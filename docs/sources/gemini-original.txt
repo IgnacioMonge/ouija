@@ -1,0 +1,49 @@
+Sí, lo veo **totalmente viable** — de hecho, tienes ya el 85% del trabajo más difícil hecho y validado en hardware real.
+
+Combinar el esqueleto de **SpecTalkZX** en el cartucho (`spctx`) con el patrón de emparejamiento/relay **`MATCH`** de **NetChessZX** encaja incluso mejor que un cliente IRC tradicional por varios motivos técnicos:
+
+---
+
+### 1. Qué reutilizas directamente de SpecTalkZX (casi sin tocar)
+
+* **Backend de red nativo de Spectranext ([`src/net_spectranext.c`](file:///Users/ignaciomongegarcia/Developer/Retro/SpecTalkZX-dev/src/net_spectranext.c)):**
+  * Gestión de sockets ROM (`ROM_SOCKET`, `ROM_CONNECT`, `ROM_POLLFD`, `ROM_RECV`, `ROM_SEND`), control de cierre limpio (`NET_DRAINING` / `NET_RX_ENDED`) y backpressure sobre el anillo de recepción (`_ring_buffer` de 2 KB).
+  * Como el parser de [`src/spectalk.c`](file:///Users/ignaciomongegarcia/Developer/Retro/SpecTalkZX-dev/src/spectalk.c) ya consume líneas terminadas en `\n` hacia `rx_line` (512 bytes), cualquier protocolo ligero basado en líneas de texto (como el de `MATCH`) entra de forma transparente sin tocar el bombeo de red.
+* **Motor UI de 64 columnas y entrada ([`30_rendering.asm`](file:///Users/ignaciomongegarcia/Developer/Retro/SpecTalkZX-dev/asm/spectalk_asm/30_rendering.asm), [`50_main_output.asm`](file:///Users/ignaciomongegarcia/Developer/Retro/SpecTalkZX-dev/asm/spectalk_asm/50_main_output.asm), [`70_input_lookup.asm`](file:///Users/ignaciomongegarcia/Developer/Retro/SpecTalkZX-dev/asm/spectalk_asm/70_input_lookup.asm)):**
+  * Renderizado rápido en 64 columnas, *word-wrap*, barra de estado con reloj SNTP ([`src/clock_spectranext.c`](file:///Users/ignaciomongegarcia/Developer/Retro/SpecTalkZX-dev/src/clock_spectranext.c)), historial de escritura, autocompletado, temas visuales y pitidos de mención/aviso.
+* **Overlays en SRAM de 4 KB y almacenamiento XFS ([`ARCHITECTURE.md`](file:///Users/ignaciomongegarcia/Developer/Retro/SpecTalkZX-dev/ARCHITECTURE.md#L40-L41)):**
+  * En Spectranext cada overlay en `Page B` (`$2000`) dispone de **4096 bytes** (el doble que en Classic) y tienes una página extra de SRAM para el **Inbox** (`SPCTLK10`), además de persistencia local en `/CFG` (slot 0) y carga directa por HTTPS.
+
+---
+
+### 2. Cómo encaja el modelo `MATCH` para mensajería instantánea
+
+En lugar de necesitar un servidor IRC completo (con RFC 1459, decenas de códigos numéricos, modos de canal, `NAMES`, `MOTD`, `NickServ`, etc.), el patrón `MATCH` permite tres flujos muy naturales en una app de mensajería para usuarios de Spectranext:
+
+1. **Emparejamiento instantáneo (`MATCH` aleatorio o por código/PIN):**
+   * Igual que buscas rival en NetChessZX, dos usuarios de SPCTX pueden conectarse en segundos mediante un código corto (p. ej. `MATCH 4821`), o entrar en cola de "charla rápida" con otro usuario conectado con su Spectrum en ese momento.
+2. **Presencia y lista de amigos ("Buddy List"):**
+   * La lista de `friends` que ya tienes en SpecTalkZX (y el selector de canales/pestañas) se convierte directamente en tu **lista de contactos online/offline** y **conversaciones activas**.
+3. **Funciones propias de mensajería instantánea (imposibles o engorrosas en IRC puro):**
+   * **Confirmación de entrega/lectura (`ACK`)** en la propia línea o barra de estado.
+   * **Indicador de *"está escribiendo..."*** en la barra de estado (un simple paquete ligero cuando el otro usuario pasa de buffer vacío a escribir).
+   * **Buzón de mensajes cortos / Inbox (`SPCTLK10`)** para avisos recibidos mientras estás en otra conversación.
+
+---
+
+### 3. Presupuesto de memoria en SPCTX: vas muy holgado
+
+En la build actual de Spectranext ([`.mex/ROUTER.md`](file:///Users/ignaciomongegarcia/Developer/Retro/SpecTalkZX-dev/.mex/ROUTER.md#L13)):
+* Quedan **~1.678 bytes libres de BSS** antes del `_ring_buffer` (`$EE72` hasta `$F500`).
+* Si haces una aplicación dedicada (quitando la lógica exclusiva de IRC de [`src/irc_handlers.c`](file:///Users/ignaciomongegarcia/Developer/Retro/SpecTalkZX-dev/src/irc_handlers.c) y [`src/user_cmds.c`](file:///Users/ignaciomongegarcia/Developer/Retro/SpecTalkZX-dev/src/user_cmds.c): numerics, modos de canal, `WHOIS`, `MOTD`, captura de `NickServ`), **liberas fácilmente entre 4 y 6 KB de código residente**, espacio de sobra para:
+  * Mantener un pequeño buffer de historial por pestaña/contacto (incluso apoyándote en páginas de SRAM del cartucho).
+  * Añadir una pantalla de **Lobby / Matchmaking / Contactos** muy cuidada en un overlay de 4 KB.
+
+---
+
+### 4. Único límite de hardware a tener en cuenta
+
+* En [`specs/spectranext-port.md`](file:///Users/ignaciomongegarcia/Developer/Retro/SpecTalkZX-dev/specs/spectranext-port.md#L16-L18) el contrato actual usa **un único socket TCP activo** a la vez (después de sincronizar el reloj por UDP SNTP al arrancar).
+* Por tanto, igual que en NetChessZX, lo ideal es que el **servidor ligero de `MATCH`/relay** multiplexe sobre esa única conexión TCP tanto el descubrimiento/estado de contactos como el envío de mensajes entre pares (`MSG <destino> <texto>` o canal emparejado por `MATCH`). Así el cartucho no tiene que abrir múltiples sockets ni lidiar con NAT/puertos entrantes en casa de cada usuario.
+
+¿Cómo te gustaría enfocarlo: como una **aplicación nueva e independiente para SPCTX** nacida de la base de SpecTalkZX (centrada 100% en contactos, lobby y `MATCH`), o como un **modo/cliente híbrido**? Si quieres, podemos esbozar el protocolo de línea y la interfaz de usuario.

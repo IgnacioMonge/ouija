@@ -1,0 +1,8 @@
+# Artefactos futuros y configuración local
+/build/
+/dist/
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
