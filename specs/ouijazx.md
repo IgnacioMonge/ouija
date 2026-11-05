@@ -1,11 +1,12 @@
 # OuijaZX: dossier de producto
 
 Fecha de inicio: 2026-11-04.
-Stage: spec. Demand: Standard para el handoff; reevaluar el esfuerzo al implementar.
+Stage: verify (M2/T-13: pantalla compartida sobre MATCH y sesiones UDP persistentes). Demand: Standard; workflow Medium, integración y aceptación en el hilo principal.
 Canonical dossier: `specs/ouijazx.md`.
-Concepto y nombre aceptados por el usuario. Spec accepted: pending para los criterios detallados y el primer hito de código.
+Spec accepted: user para iniciar M1 y reutilizar la interfaz existente. Evidencia: «Empieza. PERO RECUERDA USAR LO QUE YA ESTÁ HECHO EN SPECTALZX Y SPECTRANEXT. --> NO EMPIECES DE CERO. Usa ya la interfaz común de todas mis aplicación (banner superior, logo, badge, sistema de notificación ikkle 4, etc....)», sesión del 2026-11-04. Los límites técnicos pendientes no se presentan como capacidades aceptadas.
 Auto-advance milestones: no.
-Estado: preparación documental; no existe implementación de OuijaZX.
+Revisión visual actual: maqueta TAP aceptada («Todo bien») e integración en el cliente autorizada («Impleméntalo, ya iremos después corrigiendo cosas»). T-13 implementado y verificado en host/CPU para cartucho y laboratorio. La prueba interactiva del cliente integrado queda en manos del usuario; no se ha tocado el escritorio. PNG y maqueta conservados como referencias históricas.
+Estado: prototipo Python anterior rechazado como dependencia operativa. Sustitución autorizada por el usuario: «Pues ponte a resolver eso YA», tras identificar MATCH público y exigir conservar lobby/presencia. La evidencia M1 inferior es histórica y no acredita M2.
 
 ## 1. Intención y autorización
 
@@ -15,7 +16,9 @@ El usuario quiere una mensajería propia para el cartucho Spectranext, con la ex
 
 > «Una aplicación que entrara en el lobby, mostrara los usuarios, el estado, etc».
 
-Después solicitó un handoff que reuniera las ideas de Gemini y las del asistente, un repositorio remoto y un directorio en `C:\dev`. Eligió **OuijaZX** como nombre. Estas instrucciones autorizan la preparación y publicación inicial del repositorio documental, no una implementación o un despliegue.
+Después solicitó un handoff que reuniera las ideas de Gemini y las del asistente, un repositorio remoto y un directorio en `C:\dev`. Eligió **OuijaZX** como nombre. Esa autorización inicial era documental. El encargo posterior «Empieza», con reutilización obligatoria de SpecTalkZX y Spectranext, autorizó comenzar el desarrollo local de M1; no autorizaba despliegues, publicación ni cambios en los proyectos de origen.
+
+El 2026-11-05, «Pues haz todo y subelo a origin» autoriza crear el commit del trabajo existente, integrarlo en `main` y subirlo a `origin`. El repositorio continúa privado; no se crea una release ni se despliega un servicio. Se versionan fuentes, pruebas, herramientas, recursos, documentación y maqueta sin SDK. `build/`, las cuentas locales y el SDK externo siguen excluidos de Git.
 
 ## 2. Concepto y primera versión propuesta
 
@@ -23,7 +26,7 @@ Al arrancar, el usuario entra con su identidad, ve a otros usuarios y sus estado
 
 Alcance propuesto:
 
-- Identidad persistente, con alias visible y mecanismo de autenticación por definir.
+- Identidad de dispositivo persistente del cartucho y alias MATCH; sin atribuir autenticación al serial.
 - Lobby actualizado y contactos favoritos.
 - Disponible, ausente y ocupado; desconectado como estado observado por el servicio.
 - Conversaciones privadas con varios contactos, aunque solo una se muestre en primer plano.
@@ -32,7 +35,7 @@ Alcance propuesto:
 
 Fuera del primer hito, salvo decisión posterior: grupos, adjuntos, voz, mensajes almacenados para usuarios desconectados, historial ilimitado, confirmaciones de lectura e indicador de escritura. Estos últimos siguen siendo ideas válidas de Gemini para una fase posterior.
 
-No se han fijado todavía el máximo de contactos, conversaciones, mensajes o longitud de texto. Deben derivarse de un build y de la experiencia objetivo; no de estimaciones genéricas.
+Límites del prototipo medidos en build: ocho contactos, ocho borradores de 120 caracteres, 32 filas de historial por contacto y 16 filas visibles. ASCII imprimible; no se promete historial persistente ni texto Unicode.
 
 ## 3. Nombre e identidad visual
 
@@ -43,31 +46,94 @@ No se han fijado todavía el máximo de contactos, conversaciones, mensajes o lo
 - El usuario destacó la identidad Spectranext y propuso un fantasma estilizado. El nombre elegido posteriormente prevalece sobre los nombres anteriores con «Spectra».
 - Dirección visual propuesta: fantasma geométrico, silueta reconocible a tamaño pequeño y posible forma de bocadillo. No existe un logo aprobado.
 - El subtítulo puede explicar el destino: «Mensajería para Spectranext».
+- Contrato visual obligatorio: reutilizar el banner superior, wordmark, badge, fuente de 64 columnas, cuatro temas y avisos Ikkle-4 de SpecTalkZX. No rediseñar la interfaz común. El wordmark ya dice `OUIJAZX`; la mascota fantasmal sigue pendiente y no condiciona este incremento.
 
-## 4. Arquitectura recomendada y alternativas
+### Propuesta de pantalla compartida
 
-### Dirección recomendada: servicio propio
+Petición actual: «Haz primero un mockup realista de la nueva distribución», después de exigir contactos y chat simultáneos, estados mediante iconos de color, sobres parpadeantes, `>` para mensajes entrantes, `<` para salientes y taboption no permanente.
 
-Un servicio central mantiene las identidades, la presencia y el enrutado de mensajes. Cada cartucho mantiene una conexión al servicio, suficiente para recibir presencia y mensajes de varios contactos. El cliente ofrece la experiencia completa del lobby mientras conversa.
+[Mockup v1](mockups/split-view-v1.png), generado con `image_gen` a partir de la captura real de OuijaZX y la distribución de NetChessZX. [Prompt y referencias](mockups/split-view-v1.prompt.txt). Propuesta: panel izquierdo equivalente a20columnas y chat a44; contacto seleccionado resaltado; nombre del interlocutor en cabecera; tres filas de borrador a la derecha y barra inferior común. Taboption oculto en la vista habitual, invocable mediante EDIT. Los sobres se muestran en su fase encendida; la imagen estática no demuestra parpadeo.
 
-Esta es una recomendación de diseño, no una capacidad ya medida ni una decisión de infraestructura cerrada. No se han elegido lenguaje, framework, proveedor o alojamiento. Usar la solución más pequeña que cubra el contrato, sin introducir colas, cachés o servicios adicionales por anticipado.
+Estado del PNG: **referencia histórica, no aceptada como entrega**. Afecta AC-P-02, AC-P-03 y AC-P-05. La imagen generada aproxima la estética existente: no es un framebuffer256×192 validado ni una captura del programa. HW N/A para esa imagen.
 
-### Qué aporta MATCH
+Revisión de entrega: «Quiero un tap que ver, no me valen las imagenes» autoriza T-12: maqueta Z80 separada, Spectrum48K, datos ficticios sin red, renderer/fuente/teclado/taboption existentes, selección de contactos, sobres que parpadean y borrador local. Superficie: fuente de maqueta bajo specs/mockups, tooling de build/prueba, TAP y documentación. No cambia el cliente M2 ni controla su sesión FuseX. Cierre: arranque del binario, geometría nativa, navegación/menú/parpadeo, integridad TAP y registro de memoria/hashes; HW PENDING. Rollback: retirar sólo estos archivos y la entrada documental, sin revertir trabajo previo.
 
-El MATCH actual permite registrarse, consultar usuarios y elegir un par; NetChessZX/Shatranj ya muestra su propio selector y soporta códigos. La interfaz inspeccionada tiene nueve slots y un snapshot con fase de sesión, revisión, identificador de dispositivo, nombre y código. Esas fases no son estados personales como «ausente».
+Entrega actual: [OuijaZX-Mockup.tap](mockups/OuijaZX-Mockup.tap), fuente [split-view.c](mockups/split-view.c). Compilar con `tools/build_mockup.py` y comprobar con `tools/test_mockup.py`, usando el Python3 del host. Caps Shift+6/7 cambia contacto; Caps Shift+5/8 cambia página; escribir edita su borrador; Enter muestra el último envío local simulado; EDIT (Caps Shift+1) muestra taboption; BREAK lo oculta. En el menú,5/8 cambia grupo,6/7 cambia opción y Enter ejecuta. Delete (Caps Shift+0) borra; las letras O/P siguen disponibles para escribir. Cuatro temas y controles locales de estado/favorito/conexión para inspeccionar su representación; no hay tráfico ni ACK real. Reloj12:34 y24contactos ficticios permiten probar una página completa de18filas y otra parcial de6; esto no cambia el límite del cliente con red. La maqueta conserva un último envío por contacto; el historial circular real pertenece al cliente.
 
-MATCH es una referencia útil y podría ser una pieza si una comprobación demuestra que satisface el contrato. No está probado que mantenga presencia global, varios interlocutores o mensajería durante un emparejamiento. Una alternativa basada solo en MATCH debe superar los mismos criterios del producto; no reducirlos para encajar.
+Correcciones visuales solicitadas: sin separador de guiones entre chat y entrada; fila2 reservada a taboption, sin contenido mientras está oculto salvo la línea blanca de1píxel bajo el banner; cabecera en fila3; contactos consecutivos en filas4..21. En fila22 aparecen flecha abajo sólo si hay otra página, flecha arriba sólo si hay una anterior y contador breve. Se conserva el comportamiento inspeccionado en NetManZX: izquierda/derecha salta página y selecciona su primer contacto, arriba/abajo recorre filas y cruza los límites de página, sin envolver en los extremos. La última página limpia las filas sobrantes y sólo parpadean los sobres visibles.
 
-### Contrato mínimo por resolver
+Revisión de renderizado de T-12: los mensajes se encadenan según su longitud, sin las filas fijas4/8/11/15 de la primera maqueta. Se mantiene el renderer/fuente de SpecTalkZX; el flujo se adapta al ancho de40caracteres del chat. Entrada y cursor usan atributo$0F: tinta blanca, papel azul oscuro, sin BRIGHT ni FLASH. La línea del banner se restaura al dibujar taboption, siguiendo `switcher_close` de SpecTalkZX; su color blanco se conserva también con el menú visible. No hay borrado de panel antes de cada carácter: cachés de texto, atributos de selección y estado de iconos limitan las escrituras a lo cambiado. Arranque y cambio real de tema son las únicas rutas de reconstrucción completa. Esta entrega era la maqueta; la integración posterior en el cliente se registra en T-13.
 
-- Identidad estable y autenticación: un alias o código de emparejamiento no debe tratarse automáticamente como identidad autenticada.
-- Framing y límites: protocolo por líneas como candidato, con tamaño máximo, codificación y tratamiento de CR/LF/NUL definidos.
-- Presencia: publicación, actualizaciones, caducidad de sesiones, estado manual y reconexión.
-- Mensajes: identificador, origen validado, destino y texto; definir duplicados y reintentos.
-- Entrega: distinguir aceptado por servidor, recibido por destinatario y leído. No prometer los tres mediante un ACK sin especificar su significado.
-- Transporte: comprobar compatibilidad y confidencialidad. El backend de SpecTalkZX inspeccionado rechaza TLS; su TCP actual no acredita transporte cifrado para OuijaZX.
-- Sesiones: el contrato de SpecTalkZX posee un socket a la vez. Esto no demuestra que el hardware solo tenga uno; el driver MATCH inspeccionado maneja índices de socket 0..3.
-- Persistencia: separar identidad/favoritos/configuración de historiales temporales; comprobar escrituras fallidas y recuperación antes de usar XFS para datos duraderos.
+T-12 revisado: PASS TAP/checksums/loader/autoinicio, arranque CRT, bitmap/fuente nativos, flujo consecutivo, colores de entrada/cursor, línea blanca en cuatro temas y apertura/cierre de menú, lista compacta, paginación/límites/indicadores y limpieza de página parcial, decodificación de cursores/Delete/EDIT, borradores entre páginas, límite120caracteres, wrapping, limpieza de continuaciones antiguas y parpadeo limitado a sobres visibles. Las pruebas de escrituras en vídeo miden16stores por inserción/borrado normal,8por favorito,9por estado/conexión y0en reposo entre parpadeos, acciones sin efecto y repetición de tema/contenido. Selección, página y envío quedan confinados a sus zonas; no escriben banner, línea ni reloj. `build/mockup-tests.json` registra estas pruebas CPU y la sustitución de `frame_wait` por RET sólo durante llamadas directas; SP/IX/IY/IFF conservados y guardas intactas. `build/mockup-fusex-tests.json` registra el TAP observado en FuseX y la confirmación visual del usuario; perfil separado `build/mockup-profile-v3`. Los TAP y evidencias anteriores se conservan en `build/mockup-v1` y `build/mockup-v2`. No equivale a integración del cliente ni a HW.
+
+Memoria de la maqueta aceptada (histórica): TAP14,675B; residente14,595B incluida BSS6,798B; ORG$5DC0, fin$96C3, margen24,125B hasta la referencia$F500 del cliente; SP$FF58, reserva512B, pila ejercitada117B, cero overlays y sin SDK externo. Frente a la revisión anterior: +1,275B de residente, incluidos862B de cachés y estado de dibujo para evitar repintados. Fuente/receta/artefactos conservados en `build/mockup-before-main/mockup-build.json`. TAP SHA256 `dda0c6d98b63f2a4d93262aa2312baf2ae0ba0480aa5c23cbb22113300fcea10`. **HW PENDING**, especialmente peor pila ROM/IRQ; las cifras de la maqueta no son las del cliente M2.
+
+Preparación de `main` (2026-11-05): se regenera el TAP de maqueta con el renderer compartido actual, modificado durante T-13. TAP14,599B; residente14,519B, BSS6,798B, fin$9677 y margen24,201B hasta$F500; ORG$5DC0, SP$FF58, pila reservada512B/ejercitada117B, cero overlays y sin SDK. `tools/test_mockup.py` PASS para TAP, arranque, controles, paneles, sobres, borradores, temas y escrituras de vídeo. SHA256 `78c8f552def789ce8d91e5fde4375bed75e4a8c5431e5d10f6e48a95ecbcdf36`; fuentes y artefactos en `build/mockup-build.json`, pruebas en `build/mockup-tests.json`. La maqueta aceptada y su evidencia FuseX quedan en `build/mockup-before-main`; no se atribuye esa prueba visual al TAP regenerado. HW PENDING.
+
+Restricción operativa vigente: «No toques el escritorio sin mi permiso. Yo pruebo el FuseX». El usuario conserva las pruebas interactivas; no activar ventanas, lanzar sesiones ni enviar entradas de escritorio sin permiso explícito nuevo. No impide compilar ni ejecutar pruebas CPU sin interfaz de escritorio.
+
+### Integración autorizada de la pantalla compartida
+
+«Impleméntalo, ya iremos después corrigiendo cosas» autoriza T-13 sobre la maqueta aceptada. Spec accepted: user; demanda Standard, workflow Medium; authorized primary-tree mutation en la rama codex existente. Superficie: app/UI, scroll residente, pruebas host/CPU, artefactos y documentación. Se conservan SDK, protocolo, ocho contactos, borradores120, historial32filas/contacto, ACK/reintentos y recepción en segundo plano. Sin cambios en proyectos de origen ni automatización de escritorio.
+
+AC-P-02/03/05: contactos y conversación simultáneos; selección inmediata por cursores6/7, páginas5/8 cuando procedan, mensajes consecutivos con `>`/`<`, entrada azul oscura/blanca, línea bajo banner, sobres por contacto, menú sólo con EDIT. Historial arriba/abajo mediante CHAT y VIVO para volver al final; avisos Ikkle comparten temporalmente la fila2 cuando el menú está oculto y se pausan mientras está abierto. Se preservan indicadores `<?`/`<!` de envío pendiente/fallido y borradores hasta el ACK; `<` indica el acuse del destinatario. AC-T-02/03: reanudación XFS sin duplicados con wrapping40, ABI/memoria y escrituras de vídeo confinadas; reconstrucción completa sólo al iniciar/cambiar tema. El archivo de historial sigue siendo temporal de64B/fila y se inicializa por sesión: no requiere migración persistente. Baseline de código/build/evidencia en `build/before-split-view`; rollback por archivos afectados, conservando los cambios previos. T-13 DONE código/host/CPU/build; FuseX manual/HW pendientes.
+
+Verificación actual: `tools/test_client.py` PASS (ACK, borradores, límites, scroll, fallos XFS en cada fila y reanudación); `tools/test_net.py` PASS (red normal/laboratorio, HTTP/JSON y XFS). `tools/test_ui.py`:30comprobaciones PASS en ambos TAP enlazados, arranque CRT sin cartucho, teclado real, cuatro temas, menú/avisos, recepción en segundo plano, scroll acotado a filas4..19 y columnas físicas11..31, borrador120, ACK y errores. Registros de VRAM:16escrituras por insertar/borrar carácter,8por favorito,9por estado y0en300ticks de reposo o al repetir tema/contenido. Modelo Contact161B y ABI SP/IX/IY/IFF preservados; scroll probado con IFF0/1. Transporte y XFS se sustituyen sólo en RAM del harness, no en los TAP entregados. Evidencia visual CPU en `build/ui-shared-lobby.png`, `ui-chat-unread.png`, `ui-chat-history.png` y `ui-shared-final.png`.
+
+| Variante T-13 | TAP | Residente, incluida BSS | BSS | Final / margen hasta$F500 | Evidencia |
+|---|---:|---:|---:|---|---|
+| Laboratorio FuseX | 36,100B | 36,020B | 6,183B | $EA74 / 2,700B | `build/lab/build.json`, `build/lab/ui-tests.json` |
+| Cartucho/STUN público | 35,770B | 35,690B | 6,181B | $E92A / 3,030B | `build/native/build.json`, `build/native/ui-tests.json` |
+
+Ambos: ORG$5DC0, SP$FF58, pila reservada512B/ejercitada146B, cero overlays. Frente al laboratorio anterior: −1,043B de residente y −383B de BSS. `build/OuijaZX.tap` y su configuración raíz coinciden con laboratorio; las variantes archivadas conservan configuración y hashes propios. SHA256 TAP laboratorio `a5e6e3db178f5f7516210415407c7772d58b828fc4f8886da802f3e13faa6339`; cartucho `546db5a49d2bd016ad2b2e7c9fdba8bb5466378c2676077f441fca76741692bd`. Los ocho contactos caben en una sola página: no se muestran flechas sin destino. La maqueta histórica conserva el ensayo con24contactos; no se afirma que el cliente haya aumentado su capacidad. **HW PENDING**; sin arranque de FuseX, tráfico externo ni automatización de escritorio en esta integración.
+
+## SPEC REVISION M2 — infraestructura existente, sin servidor propio
+
+Autorización explícita actual: resolver la dependencia del servidor propio mediante la infraestructura pública MATCH de Spectranext. Se preservan AC-P-01..05, interfaz común, estados, favoritos, borradores, historial y recepción mientras se conversa. No se modifica Spectranext, NetChessZX ni SpecTalkZX. Mutación: **authorized primary-tree mutation**, rama codex existente; commit, integración en `main` y push autorizados posteriormente en §1. Sin despliegue.
+
+Hechos verificados: el controlador MATCH mantiene un único contexto/stream; liberarlo cierra el transporte. La API HTTP es independiente del tráfico UDP y permite iniciar una invocación nueva después de completar un par. `tools/match_live_probe.py` lo probó contra el endpoint público real: tres clientes, parejas AB/AC/BC, reanuncio de cada uno y listas finales completas, manteniendo tráfico entre las parejas anteriores. Todos los registros efímeros se retiraron con leave. `build/match-probe.json`: 27 POST200 y tráfico UDP bidireccional. El transporte UDP de esa prueba usa fixture loopback; **no prueba NAT público ni cartucho**.
+
+Decisión implementable: mantener un socket UDP de aplicación (driver spxudp existente), STUN sobre ese mismo socket y HTTPS al MATCH público. Emparejar de forma secuencial para obtener los endpoints; conservar los enlaces de aplicación anteriores y reanunciar presencia mediante una nueva invocación. El controlador MATCH de un solo stream no se usa como propietario de estos enlaces. Sin MQTT ni otro broker nuevo.
+
+Contrato: hasta ocho contactos; identificador del cartucho y nombre de MATCH como identidad de encaminamiento, sin atribuir autenticación al servicio. Peer UDP aceptado sólo desde endpoint seleccionado por API y con UUID de emparejamiento coincidente. ACKs vinculados a ese UUID y secuencia; borrador sólo se borra tras acuse del destinatario. UDP con reintento acotado, dedupe y keepalive; la API nunca se presenta como acuse de mensaje. Datos de lobby/presencia siguen llegando con el chat abierto. Estados personales viajan entre enlaces, ya que MATCH sólo anuncia nombres/seriales. Favoritos pasan a configuración local; no se reutilizan credenciales del antiguo servidor. Transporte P2P nativo sin afirmar cifrado o identidad autenticada que MATCH no aporta.
+
+| Tarea | Superficie máxima | Criterios | Estado |
+|---|---|---|---|
+| T-05 SPIKE | tools/match_live_probe.py, build/match-probe* | API real permite reanunciar y conservar enlaces previos | DONE; fixture UDP local y API pública |
+| T-06 IMPL | src/match_api.c/h, tests/test_match_api.c | HTTPS/HTTP/JSON acotados, errores y respuestas correctos | DONE; host HTTP/JSON y HTTPS FuseX |
+| T-07 IMPL | src/app.c/h, src/net.c, preferencias locales, build y harness existentes | AC-P-01..04, AC-T-02..03 y ausencia de backend propio | DONE; integración y pruebas host |
+| T-08 VERIFY | tests/tools/build, capturas y dossier | Tres clientes, interfaz preservada, memoria/ABI y correspondencia artefacto | DONE local del incremento previo; FuseX de ese binario PASS; HW PENDING |
+| T-09 FIX | src/app.c/h, src/net.c, regresiones y documentación | Recepción sin duplicar filas tras fallo XFS, payload UDP completo válido e identidad de reintento HTTPS estable | DONE host/CPU/build; FuseX actual parcial; HW PENDING |
+| T-10 FIX/VERIFY | src/match_api.c/h, tests/test_match_api.c, build, laboratorio y documentación | Reutilizar TLS con HTTP delimitado y reconectar ante cierre/error; repetir tres usuarios, presencia, chats y recuperación en FuseX con hashes actuales | Código y host/CPU/build DONE; lobby y chat Ada en FuseX actual PASS; resto manual pendiente, teclado cedido al usuario por petición expresa |
+| T-11 DESIGN | specs/mockups, dossier, handoff y changelog | Propuesta inspeccionable de contactos y chat simultáneos, estados gráficos, sobres, marcadores direccionales y menú oculto | PNG histórico; entrega sustituida por T-12 a petición del usuario |
+| T-12 MOCKUP | specs/mockups/split-view.c, tools/build_mockup.py, tools/test_mockup.py, TAP y documentación | Maqueta Z80 ejecutable con los recursos reales, selección, sobres y menú; sin backend | DONE TAP/CPU/FuseX y aceptación visual; HW PENDING |
+| T-13 IMPL | src/app.c/h, src/ui.c/h, src/ui_render.asm, tests/tools, builds y documentación | Integrar pantalla compartida aprobada con tráfico, ACKs, historial y dibujo incremental | DONE host/CPU/build normal y laboratorio; FuseX manual/HW pendientes |
+
+Rollback: copia local del incremento anterior en build/before-match y cambios de esta rama; no borrar cuentas ni SQLite preexistentes. El servicio anterior queda fuera del arranque normal, no como dependencia oculta. La frontera antigua F500 no era un RX implantado: cualquier cambio de presupuesto se mide contra BSS, pila reservada y buffers reales, sin inventar memoria disponible.
+
+La aprobación de M2 procede de la orden actual del usuario; no se rebaja presencia ni lobby para encajar en el único MATCH del controlador. El resultado sigue **HW PENDING** hasta prueba física.
+
+## 4. Contrato de implementación M2
+
+- **Descubrimiento:** HTTPS a `match.spectranext.net/match`, namespace `ouijazx.v1` por defecto. Serial de16hex y nombre MATCH del cartucho, o alias de compilación. No hay servidor OuijaZX, cuentas aprovisionadas ni tokens de acceso propios.
+- **Presencia:** disponible/ausente/ocupado; anuncios del lobby y keepalives entre pares mantienen los estados con cualquier conversación abierta. El anuncio usa prefijo de estado en el nombre; el cliente lo retira al mostrarlo. Las ausencias de lista caducan a60s; los enlaces sin keepalive, a30s. MATCH no autentica esos estados ni las identidades.
+- **Sesiones:** un socket UDP de aplicación permanece abierto. STUN usa ese mismo socket. La API permite emparejar secuencialmente, completar y reanunciar con una instancia nueva sin cerrar enlaces previos. Hasta ocho contactos; ningún relay alternativo.
+- **Framing UDP:** `OZ1`, tipo, UUID de16bytes y secuencia little-endian de16bits (cabecera22B). H/R/K/P llevan estado; M, ASCII imprimible1..120; A, sin payload. Se valida cada byte de M, incluido el tramo posterior a un posible NUL, antes de guardar o confirmar duplicados. Sólo se aceptan origen y UUID del emparejamiento seleccionado por API. IDs no se reutilizan dentro de un enlace; duplicados no se vuelven a guardar.
+- **Entrega:** un envío pendiente global, reintentos acotados y timeout de30s nominales. `?` pendiente o desconocido, `+` recibido por el cliente destinatario tras guardar en su historial temporal, `!` fallo conocido antes de la entrega. El acuse debe coincidir con contacto, UUID, endpoint y secuencia. No implica lectura ni durabilidad tras apagar. Sin acuse, se conserva el borrador.
+- **Almacenamiento:** ocho borradores de120caracteres en RAM. Historial circular32filas de64B por contacto en archivo temporal `/OUIJAZX.HST`, preasignado mediante XFS. Slot0 debe ser XFS local; no se promete que sea RAM física ni se ejecuta COMMIT explícito. Favoritos en `/OUIJAZX.FAV` mediante reemplazo atómico del SDK; una escritura fallida revierte el cambio visible. Identidad procede del cartucho.
+- **Recepción interrumpida:** 32B de avance en RAM para ocho contactos conservan secuencia, longitud y offset de la última fila completa. Un reintento reanuda el cuerpo sin repetir cabecera ni filas guardadas; cambio de sesión o desconexión descarta ese avance. ACK y aviso de no leído requieren mensaje completo. Mientras quedan filas pendientes se conserva el borrador y se pausa el envío a ese contacto para no intercalar mensajes; se puede esperar el reintento o reconectar. Lobby y otros contactos siguen activos. Las filas ya guardadas pueden verse antes de completar el mensaje; no se promete una transacción XFS ni recuperación tras apagar.
+- **HTTP/JSON:** buffers acotados, hasta1536B de cuerpo y ocho peers, sin malloc. Content-Length/chunked/cierre, detección de truncado y errores; solicitud repetida conserva exactamente cuerpo, instancia e ID incluso si caduca su enlace durante la respuesta o el backoff. Si caduca antes de enviar HTTP, se abandona COMPLETE y se reanuncia presencia. `Connection: keep-alive` evita el defecto CLOSE_WAIT de FuseX0.8; T-10 añadió reutilización TCP para respuestas delimitadas, con cierre ante error, cierre remoto o framing incompatible.
+- **Compatibilidad FuseX0.8:** en build de laboratorio se espera una respuesta DNS A por UDP antes de abrir HTTPS. El DNS offload del emulador omite su caché SNI; el procesador DNS UDP sí la rellena. Se valida origen, ID, pregunta y flags, con reintento acotado. No se modifica el SDK ni se desactiva TLS.
+- **Bombeo/ABI:** driver foreground, singleton TCP y UDP de estado propio. Sin ISR/NMI ni reentrada TCP desde backpressure. Se mantienen los contratos callee/fastcall del SDK. Conexión TLS bloqueante según SDK; latencia y peor pila de ROM requieren prueba física.
+- **Reutilización HTTPS:** una respuesta HTTP/1.1 delimitada por Content-Length, chunked o estado204 permite conservar el stream. HTTP/1.0, cierre remoto, cuerpo delimitado por cierre, errores o bytes inesperados lo cierran. Antes de reutilizar se comprueba POLL; un fallo de envío vuelve al reintento existente con cuerpo/instancia/ID intactos. No se atribuye asincronía a ROM CONNECT/SEND.
+- **Reloj:** NTP en el mismo socket UDP, validando origen, nonce, modo, versión y stratum; desfase local fijado al compilar. Avance nominal50Hz entre muestras y `--:--` hasta tener una válida. NTP no está autenticado; no se simula RTC.
+- **Confidencialidad:** HTTPS protege la consulta a MATCH según el soporte TLS del backend. P2P UDP nativo sin cifrado; no atribuir identidades autenticadas, relay NAT ni cifrado extremo a extremo. NAT real y hardware pendientes.
+
+### Interfaz común
+
+Banner, badge, cuatro temas, fuente y notificaciones Ikkle-4 de SpecTalkZX. Pantalla compartida aprobada: lista izquierda compacta en filas4..21, chat derecho en4..19, borrador derecho en20..22 y barra inferior23. Selección mediante atributos del contacto, iconos de estado y sobres individuales. El scroll de SpecTalkZX se limita a las21celdas físicas del chat. Cachés por carácter y estado evitan repintar contenido idéntico; reconstrucción completa sólo en arranque/cambio real de tema. El reloj y el parpadeo tienen actualizaciones acotadas propias.
+
+A petición expresa del usuario se retiran los paneles de atajos del cuerpo. Opciones en el `taboption` real de NetChessZX, grupos CHAT/YO/TEMA en fila2; EDIT (CapsShift+1) abre,5/8 cambia grupo,6/7 recorre y Enter ejecuta. Fuera del menú, CapsShift+6/7 cambia conversación y5/8 pagina si procede; letras y números son texto. CHAT ofrece ANTER/SIGUE, VIVO y scroll ARRIB/ABAJO. El menú bombea red entre las cuatro fases del roll. Cambiar de conversación conserva borrador, historial, posición de lectura y avisos. La barra23 conserva identidad/contexto/conectados en0..53, reloj55..61 e indicador62..63; los sobres pasan a cada contacto. No muestra narraciones de envío/recepción ni texto de chat. Errores Ikkle usan temporalmente la fila2 con el menú oculto; la línea blanca del banner permanece. Los acuses sólo modifican el marcador y el borrador correspondiente. Los peers de laboratorio no hacen eco.
 
 ## 5. Reutilización prevista
 
@@ -77,9 +143,13 @@ La recepción por líneas es aprovechable, pero no sustituye el parser, el ciclo
 
 La lista `friends` sigue nicks IRC; no es por sí sola una agenda de identidades autenticadas. Inbox guarda trece filas temporales de menciones de canal, se limpia al desconectar y no es un almacén de conversaciones privadas ni un buzón offline.
 
-De NetChessZX/Shatranj: patrón de lobby integrado, selección de usuario, códigos, cancelación y manejo de cierres. Reutilizar componentes o lecciones con atribución; no incorporar el motor ni las reglas del ajedrez.
+De NetChessZX/Shatranj: campos y caché del selector MATCH, cursor XOR, motor taboption y animación timer_roll, adaptados con atribución. No se incorpora el motor de ajedrez ni MATCH como identidad o relay.
 
-Antes de copiar código, revisar las licencias y avisos de cada fuente. Los README de ambos proyectos declaran GPL v2; verificar también los componentes del driver y recursos concretos. Este repositorio no contiene todavía código derivado.
+La primera extracción incorpora código derivado GPL v2 de SpecTalkZX y la fuente Ikkle-4 atribuida a Jack Oatley. La revisión, segmentos exactos, hashes y adaptaciones están en [THIRD_PARTY.md](../THIRD_PARTY.md) y [assets/upstream.json](../assets/upstream.json). Se usa el checkout limpio `e569156`, disponible localmente, sin mover ni actualizar el origen.
+
+Se reutiliza Spectranext como dependencia externa fijada a `766095a71b72f19ec0efd5635c3d150d6b6bdb83`; el build prepara sus archivos en `build/sdk` para no producir intermedios en el origen. No se ha localizado licencia del SDK: no inferirla y resolverla antes de redistribuir el binario enlazado. La reutilización local sí fue solicitada por el usuario.
+
+La interfaz ejecuta el renderer real: las rutinas de banner/64 columnas/Ikkle-4 conservan sus instrucciones; el banner pasa de overlay a residente y omite la liberación RX que aquí no tiene propietario. La caché y el scratch de glifos pasan a BSS propia. El programa principal mantiene DI; `frame_wait` instala IY `$5C3A` durante la interrupción ROM y vuelve con DI. No se copian el SCU completo, IRC, UART, BPE, ayuda, globo, atlas o cargadores ajenos al incremento.
 
 ## 6. Evidencia y límites
 
@@ -87,15 +157,17 @@ Inspección del 2026-11-04. VERIFIED significa inspección de la fuente indicada
 
 | ID | Afirmación | Clase | Ancla y límite |
 |---|---|---|---|
-| E1 | SpecTalkZX tiene UI, backend Spectranext y overlays reutilizables como base | VERIFIED | `SpecTalkZX-dev@16b18a5396b2c78366d80d327b370753a245a1f6`; la separación para OuijaZX no se ha implementado |
+| E1 | SpecTalkZX tiene UI, backend Spectranext y overlays reutilizables como base | VERIFIED | `SpecTalkZX-dev@16b18a5396b2c78366d80d327b370753a245a1f6`; renderer separado y scroll adaptado; ver manifiesto local |
 | E2 | El último informe de Spectranext registra TAP 35002 B, BSS `$EE74`, 1676 B hasta el anillo y atlas 17153 B | VERIFIED como informe histórico | `work/external-audits/about-cadence-20261104/registro.md`; no es un build de OuijaZX ni prueba de RAM disponible para su diseño |
 | E3 | MATCH de Shatranj abre una sesión entre pares y reutiliza DIRECT | VERIFIED | `netchesszx@067ef31050647c113ed7d29904699027652d8f3b`, `src/spectrum/overlay/direct_ovl.c`, `.mex/context/protocol-session.md` |
-| E4 | La interfaz local MATCH tiene nueve slots y no expone estados personales | VERIFIED para la copia local inspeccionada | `C:/dev/SpectraNext/driver/spxmatch.h`, snapshot y comandos 16..20; revisión local no fijada, volver a comprobar el contrato autoritativo antes de implementar |
+| E4 | La interfaz local MATCH tiene nueve slots y no expone estados personales | VERIFIED para la copia local inspeccionada | `C:/dev/SpectraNext/driver/spxmatch.h`, snapshot y comandos 16..20; revisión `766095a71b72f19ec0efd5635c3d150d6b6bdb83`; M2 usa su API pública; el controlador de stream único no posee los enlaces |
 | E5 | Inbox es temporal, trece filas, y se vacía al desconectar | VERIFIED | `docs/inbox.md` e `include/inbox.h` de SpecTalkZX |
 | E6 | El backend actual rechaza conexiones secure/TLS | VERIFIED | `src/net_spectranext.c:net_connect`; no implica que todas las opciones del firmware estén agotadas |
-| E7 | Un servicio central puede representar el producto con una conexión por cliente | ASSUMED como dirección de arquitectura | Pendientes contrato, prototipo y prueba del cliente real |
+| E7 | El prototipo M1 utilizó un servicio propio | HISTORICAL, descartado como dependencia | La decisión actual M2 lo sustituye por MATCH público y UDP |
 | E8 | Ahorro de 4–6 KB y «85 % terminado» | UNVERIFIED | Estimaciones de Gemini sin build comparativo ni cobertura de producto |
-| E9 | Ejecución, memoria y hardware de OuijaZX | UNVERIFIED / NEEDS BUILD | No existe código ni artefactos de OuijaZX |
+| E9 | Base visual de OuijaZX compilada y ejecutada en CPU Z80 | VERIFIED para este incremento; HW PENDING | `tools/build.py`, `tools/test_ui.py`, `build/build.json`, `build/ui-tests.json`; no acredita mensajería ni firmware |
+| E10 | El driver Spectranext dispone de TLS con hostname y puerto 443 | VERIFIED en fuente | `SpectraNext@766095a:driver/spxtls.{h,c}` y `docs/sockets.md`; MATCH público probado desde host y candidato FuseX; build final pendiente de verificación |
+| E11 | Banner, badge, cuatro temas y avisos Ikkle-4 proceden de SpecTalkZX | VERIFIED | `assets/upstream.json`, `src/ui_render.asm`, `src/ui.c`; píxeles y ABI comprobados en CPU |
 
 Referencias fijadas:
 
@@ -123,46 +195,65 @@ Original íntegro: [gemini-original.txt](../docs/sources/gemini-original.txt). A
 | G5 | ACK de entrega/lectura | Conservar; definir primero semántica. Lectura fuera del primer hito |
 | G6 | Indicador «está escribiendo» | Conservar para después del primer hito; necesita caducidad y limitar frecuencia |
 | G7 | Reutilizar Inbox para avisos | Adaptar; su capacidad, captura y vida actuales no cubren conversaciones ni mensajes offline |
-| G8 | 85 % hecho, validado en hardware, ahorro 4–6 KB | No aceptar como mediciones. El producto no existe y hay validaciones de origen pendientes |
-| G9 | Relay central sobre una conexión | Dirección recomendada para mantener presencia y varias conversaciones; falta verificar contrato y transporte |
+| G8 | 85 % hecho, validado en hardware, ahorro 4–6 KB | No aceptar como mediciones. El prototipo posterior no demuestra esas estimaciones; hardware pendiente |
+| G9 | Relay central sobre una conexión | Prototipo M1 histórico; sustituido por MATCH público y UDP directo en M2 |
 | G10 | Funciones imposibles o engorrosas en IRC | Matizar: IRCv3 ya define, por ejemplo, typing. Elegir protocolo propio por alcance y control, no por esa supuesta imposibilidad |
 | G11 | Producto independiente o híbrido | Producto independiente propuesto; el usuario confirmó mensajería propia y repositorio separado |
 
-Cobertura: revisión conceptual e inspección de fuentes; no se ha construido ni ensayado ninguna variante de OuijaZX. La comparación no convierte hipótesis de capacidad, rendimiento o seguridad en hechos.
+Cobertura de la evaluación inicial de Gemini: revisión conceptual e inspección de fuentes. La base visual construida después no demuestra sus estimaciones de ahorro, capacidad de mensajería o seguridad.
 
-## 8. Criterios propuestos para aceptar el primer hito
+## 8. Criterios de aceptación y cobertura M2
 
-| ID | Criterio | Método | Estado |
+| ID | Criterio | Evidencia actual | Estado |
 |---|---|---|---|
-| AC-P-01 | Tres identidades entran al lobby; altas, bajas y estados se actualizan sin reiniciar | Sesión con tres clientes y cambios observables | Pendiente de especificación/ejecución |
-| AC-P-02 | A y B conversan mientras C sigue viéndolos y puede escribir a A | Transcript y captura de interfaz | Pendiente |
-| AC-P-03 | A cambia de conversación sin mezclar mensajes, perder el borrador ni ocultar avisos pendientes | Interacción reproducible con dos conversaciones | Pendiente |
-| AC-P-04 | Identidad y favoritos sobreviven a un reinicio; una desconexión no muestra entregas inexistentes | Reinicio y corte controlado de red | Pendiente |
-| AC-T-01 | Contrato de identidad, presencia, límites, codificación y entrega definido antes de implementar | Revisión de protocolo y casos de error | Pendiente |
-| AC-T-02 | Entradas truncadas, inválidas, repetidas y remitentes no autorizados no alteran identidades ni corrompen estado | Pruebas de contrato y parser | Pendiente |
-| AC-T-03 | Cliente Spectranext cabe en su mapa y preserva ABI, paginación, pila e I/O | Build, mapa, pruebas enlazadas y emulador | NEEDS BUILD |
-| AC-T-04 | Transporte elegido funciona en firmware objetivo y tiene un modelo de confidencialidad explícito | Prueba del endpoint y cliente reales | UNVERIFIED |
+| AC-P-01 | Tres identidades, altas/bajas y estados sin reiniciar | Modelo/CPU T-13: lista simultánea, selección y estado por celda; FuseX previo histórico | PASS host/CPU; FuseX integrado y HW PENDING |
+| AC-P-02 | Conversar con B manteniendo presencia y enlaces de C | Recepción/presencia en segundo plano T-13 sin tocar chat activo; protocolo sin cambios | PASS host/CPU; FuseX integrado y HW PENDING |
+| AC-P-03 | Cambiar conversación sin mezclar historial, borrador ni avisos | Host y CPU T-13: selección inmediata, historial/scroll por contacto, ACK y reanudación XFS | PASS host/CPU; FuseX integrado y HW PENDING |
+| AC-P-04 | Identidad/favoritos tras reinicio; corte no inventa entrega | Serial del cartucho, pruebas XFS/reemplazo atómico/rollback y recibos UUID | PASS host; persistencia física pendiente |
+| AC-P-05 | Banner, badge, temas, Ikkle y taboption común | Maqueta aceptada; integración CPU con cuatro temas, línea blanca, Ikkle/menú y reposo sin escrituras | PASS CPU; revisión manual del cliente integrado pendiente |
+| AC-T-01 | Contrato explícito sin servidor propio | §4, fuentes y tooling; no AUTH/SQLite/servidor en arranque | IMPLEMENTED |
+| AC-T-02 | Entradas inválidas/repetidas y recibos de otro origen/sesión | Parsers HTTP/JSON, STUN, UDP y NTP; fallos XFS, bytes no imprimibles, caducidad, cambio de sesión y reutilización/cierre/reconexión HTTP | PASS host, incluido DNS nativo/laboratorio |
+| AC-T-03 | Memoria, ABI, I/O, correspondencia de fuentes/artefactos | T-13 normal/laboratorio con hashes, mapa y CPU; pila146B en harness | PASS build/CPU; HW PENDING |
+| AC-T-04 | Backend y servicio reales | T-10 histórico: lobby público, saludo/ACK Ada y mismo TCP443 durante253s; red no modificada en T-13 | T-13 NOT RUN en FuseX; NAT público/HW PENDING |
 
-El plazo de presencia, los límites y la política de reintentos deben quedar fijados en T-01. No usar criterios ambiguos como «instantáneo» o «memoria de sobra».
+No confundir CPU con ROM real, la fixture STUN con NAT público ni un acuse temporal con almacenamiento duradero.
 
-## 9. Primer hito y siguientes tareas
+## 9. Hito actual
 
-**M1 — Lobby vivo y mensajería privada con tres usuarios.** Un cliente Spectranext y dos clientes de control pueden acreditar el flujo inicial; usar tres cartuchos no es requisito para el primer experimento. La validación física posterior debe incluir el cliente real y no atribuir resultados del emulador al hardware.
+**M2 — MATCH público, lobby y conversaciones persistentes sin servidor OuijaZX.** Tareas T-05..10 de red y correcciones; T-11/12 de diseño y maqueta; T-13 integra la pantalla compartida mediante «Impleméntalo, ya iremos después corrigiendo cosas». T-09 fue autorizado el2026-11-05 mediante «Corrigelos» y T-10 mediante «Corrígelo». No requiere desplegar un servicio ni modificar los proyectos de origen. Menús y propietarios de pantalla quedan como registra T-13. Commit, integración en `main` y push autorizados en §1; no se crea una release.
 
-El hito conserva la presencia durante las conversaciones. Termina con evidencia de los criterios aplicables, costes medidos y un punto de revisión del producto. Rollback: descartar el prototipo o revertir los commits de la rama sin tocar los proyectos de origen.
+El prototipo M1 con asyncio/SQLite fue evidencia local, no una versión publicada ni una dependencia vigente. Se conserva fuera del arranque normal en la copia local `build/before-match`; cuentas y SQLite anteriores no se borraron. Sus capturas y pruebas históricas no acreditan M2.
 
-| ID | Tipo | Resultado | Dependencias | Superficie | Estado |
-|---|---|---|---|---|---|
-| T-01 | SPEC/SPIKE | Cerrar identidad, estados, entrega, límites y transporte; comprobar el mínimo que puede invalidar la arquitectura | Este dossier; aceptación del siguiente encargo antes de ejecutar prototipos | Contrato y experimento aislado autorizado, sin cambios en los proyectos de origen | READY para diseño; ejecución pendiente de autorización |
-| T-02 | IMPL | Servicio mínimo y cliente Spectranext con lobby, estados y conversaciones privadas | T-01 y aceptación de criterios/hito | Solo OuijaZX; componentes reutilizados con procedencia y licencia | TODO |
-| T-03 | VERIFY | Ejecutar escenario de tres usuarios, fallos de red y presupuestos de memoria; registrar emulador/HW por separado | T-02 | Pruebas, evidencia y dossier | TODO |
+## 10. Evidencia M2 anterior a la pantalla compartida
 
-## 10. Riesgos y siguiente acción
+Los registros de esta sección corresponden a T-05..10. Los artefactos vigentes de T-13 y sus límites están en «Integración autorizada de la pantalla compartida»; los PASS de FuseX inferiores no se trasladan al nuevo TAP.
 
-- HIGH: asumir presencia simultánea o mensajería multipar sobre MATCH sin probarlo puede cambiar la arquitectura.
-- HIGH: identidad y transporte sin contrato pueden convertir un prototipo en una experiencia de privacidad o entrega engañosa.
-- MEDIUM: ahorro residente, historial y sobrecoste de estados necesitan builds; no comprometer límites antes de medir.
-- MEDIUM: la persistencia XFS reutilizada requiere revisar fallos de escritura; el port de origen documenta limitaciones de reemplazo atómico.
-- LOW: nombre, subtítulo y mascota no requieren cerrar ahora una identidad gráfica completa.
+- `build/match-probe.json`:27POST200 al MATCH público, parejas AB/AC/BC y reanuncio final de tres identidades, manteniendo tráfico entre enlaces previos. UDP fixture local, no NAT real.
+- Tests host del cliente, HTTP/JSON, historial y UDP con fronteras SDK simuladas: ACK correcto, dedupe, pérdida/corte, rollback, parser y estado entre conversaciones. Regresiones T-09: fallos en cada fila con anillo vacío/lleno y wrapping por espacios, reintentos repetidos y cambio de sesión, todos los bytes fuera de ASCII32..126, y caducidad de enlace durante HTTP/backoff o antes de enviar COMPLETE.
+- `build/ui-tests.json`: binario Z80 corregido enlazado,41checks con cuatro temas,16matrices de teclado/IFF, ABI, borradores, scroll, recepción en segundo plano, fallo XFS tras guardar parte del cuerpo y reset de recepción fastcall. Historial y transporte sustituidos en la frontera declarada; no son ROM física.
+- Candidato aislado FuseX0.8: lobby público, saludo inicial de ambos peers, envío a Ada y Bruno con acuse y conversaciones separadas. Fuente oficial confirma defectos SNI y CLOSE_WAIT; se probaron los dos ejes antes de integrar compatibilidad.
+- Artefacto previo a T-09: `build/match-fusex-tests.json`, capturas `match-lobby`, `match-ada`, `match-bruno`, `match-continuity`, `match-draft` y `match-menu`. Ada recibe1, Bruno2 y Ada3 con un único emparejamiento por contacto. El borrador de Bruno se conserva al volver; NTP sincroniza el reloj. El ensayo usó el TAP de ese incremento sin parches ni stubs RAM; build y evidencia conservados en `build/before-audit-fixes`. No acredita FuseX del binario corregido.
+- T-10: prueba host reproduce el cierre innecesario antes del cambio y pasa después. Reutilización entre Content-Length, chunked y204; cierre explícito idempotente, HTTP/1.0, Connection:close, HUP simultáneo, socket obsoleto, datos inesperados y error de envío con identidad conservada. Revisión independiente estática sin hallazgos; no sustituye las ejecuciones.
+- `build/match-current-fusex-tests.json`: binario actual sin parches RAM, lobby con ambos peers, saludo Ada y mensajes del usuario con ACK. Capturas `match-current-lobby.png` y `match-current-ada.png`; conexión TCP443 con mismo puerto65363 y fecha de creación, observada durante253s. La prueba de teclado pasó al usuario por petición expresa; no se automatizan cambios, cortes ni reinicios mientras la usa. Cobertura restante explícita, sin heredar el PASS completo del ensayo antiguo.
 
-Siguiente acción: continuar T-01 y presentar el contrato y alcance verificable de M1. No empezar copiando todo SpecTalkZX ni eliminando IRC a ciegas. No hay logo, servidor o cliente que mantener todavía.
+Orígenes Spectranext y SpecTalkZX intactos; NetChessZX contiene trabajo concurrente ajeno. Propuesta Gemini sin modificar. Sin versión estable publicada; changelog acumulativo bajo Unreleased. Licencia del SDK sin aclarar antes de redistribución. **HW PENDING**, incluida pila ROM/IRQ/NMI, comportamiento de almacenamiento físico y NAT público.
+
+### Medidas y correspondencia de T-10 (históricas)
+
+TAP **37,143B**; residente **37,063B** (incluye imagen BSS), BSS **6,566B**, final **$EE87**, margen **1,657B** hasta reserva **$F500**. ORG$5DC0, SP$FF58, pila reservada512B, cero overlays. Coste de T-09: +456B de residente, incluidos32B de avance de recepción; T-10: +144B, incluidos2B de estado HTTP. Historial16KB fuera del residente mediante XFS. Pila ejercitada de app/UI **151B**, sin atribuirla al peor caso ROM. **41checksCPU PASS**, cero escrituras de vídeo en300ticks de reposo. Tests host red nativa/laboratorio, HTTP/JSON e historial PASS; cliente sin cambios desde su PASS anterior. `git diff --check` requerido antes de entregar.
+
+TAP SHA256 `bb93bbe6cf9400ae68c1c255deb166c09098758aa8c5dcacdeb187ded66312a2`; mapa `419231f8bc23eb6e9570948d6d674265ad33bda00ed8815e6b84969b3b4f754c`. `build/build.json`, `build/ui-tests.json`, el TAP cargado en el perfil FuseX y `build/match-current-fusex-tests.json` coinciden. `build/match-fusex-tests.json` conserva los hashes anteriores y queda como evidencia histórica; `build/before-tls-reuse` conserva el build T-09.
+
+Compatibilidad contrastada en fuente oficial FuseX0.8, commit `8af56cc309c3376e2acaa9bbbe4a08a89e165ae9`: [DNS offload sin caché SNI](https://github.com/speccytools/fusex/blob/8af56cc309c3376e2acaa9bbbe4a08a89e165ae9/peripherals/nic/spectranext_controller.c#L327), [caché desde DNS UDP](https://github.com/speccytools/fusex/blob/8af56cc309c3376e2acaa9bbbe4a08a89e165ae9/peripherals/nic/dns_processor.c#L175) y [RECV excluye CLOSE_WAIT](https://github.com/speccytools/fusex/blob/8af56cc309c3376e2acaa9bbbe4a08a89e165ae9/peripherals/nic/w5100_socket.c#L549). Copia diagnóstica retirada; evidencia separada en `build/match-diagnosis`.
+
+Límite restante: se evita CONNECT TLS en cada consulta mientras el servidor conserva el stream. La apertura inicial, las reconexiones y ROM SEND siguen pudiendo pausar el muestreo de teclado. No se afirma entrada asíncrona ni se habilitan interrupciones sobre el mapa del cartucho. Eliminar por completo ese bloqueo requiere una API cooperativa del backend; los proyectos de origen siguen fuera del ámbito de escritura.
+
+### Cierre pendiente del plan
+
+| Pendiente | Comprobación concreta para cerrarlo |
+|---|---|
+| Sesión FuseX integrada | Prueba a cargo del usuario: enviar a Ada, a Bruno y otra vez a Ada; conservar borradores al seleccionar con CapsShift+6/7; cambiar estado; usar YO/CONEC y verificar recuperación. Referir el hash del TAP T-13. No automatizar el escritorio sin nuevo permiso. |
+| Aceptación visual integrada | La maqueta está aceptada. Usuario prueba el cliente integrado con tráfico, temas, menú y avisos. Mascota opcional fuera de este incremento. |
+| Cartucho físico | Conectar un Spectranext accesible, arrancar el build normal, reiniciar y comprobar serial/favoritos; probar XFS y medir pila durante ROM/IRQ/NMI. Registrar firmware, mapa y hash del TAP probado. |
+| NAT público | Dos extremos en redes distintas: descubrimiento, chat bidireccional, conservación de un enlace previo y recuperación tras corte. Registrar topología y resultado; la fixture local no lo demuestra. |
+| Licencia SDK | Obtener del titular licencia o autorización de redistribución para los 17 archivos de la revisión fijada y enlazar la evidencia en THIRD_PARTY.md antes de distribuir. |

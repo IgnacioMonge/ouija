@@ -1,0 +1,219 @@
+/* Exercise the production P2P application model against a scripted network boundary. */
+#include "app.h"
+#include "ui.h"
+#include "history.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+static char sent[TEXT_MAX + 1], favorite_serial[17];
+static unsigned draws, closes, connects, sends, cancels, favorites;
+static uint8_t sent_slot, sent_state, favorite_slot, favorite_value;
+static uint16_t sent_seq;
+static int send_failure, state_failure, favorite_failure, history_failure;
+static unsigned history_writes, history_fail_at;
+static char history_rows[MAX_CONTACTS * HISTORY_ROWS][64];
+static unsigned clock_updates;
+static uint8_t hh, mm, ss, valid_time;
+static const char ada[] = "aaaaaaaaaaaaaaaa", bruno[] = "bbbbbbbbbbbbbbbb";
+uint8_t history_init(void) { memset(history_rows, 0, sizeof history_rows); return 1; }
+const char *history_read(uint16_t key) { return key < MAX_CONTACTS * HISTORY_ROWS ? history_rows[key] : 0; }
+uint8_t history_write(uint16_t key, const char *text) {
+    if (++history_writes == history_fail_at) return 0;
+    if (history_failure || key >= MAX_CONTACTS * HISTORY_ROWS) return 0;
+    strncpy(history_rows[key], text, 63); history_rows[key][63] = 0; return 1;
+}
+void ui_init(void) {}
+void ui_render(uint8_t flags) { (void)flags; draws++; }
+void ui_chat_append(void) { draws++; }
+void ui_tick(void) {}
+void ui_key(uint8_t key) { (void)key; }
+uint8_t ui_menu_key(uint8_t key) { (void)key; return 0; }
+void ui_clock_set(uint8_t h, uint8_t m, uint8_t s, uint8_t valid) {
+    hh = h; mm = m; ss = s; valid_time = valid; clock_updates++;
+}
+void ui_notify(const char *s) { (void)s; draws++; }
+void frame_wait(void) {}
+void net_connect(void) { connects++; }
+void net_close(void) { closes++; }
+void net_poll(void) {}
+void net_cancel_send(void) { cancels++; }
+uint8_t net_send_message(uint8_t slot, uint16_t seq, const char *text) {
+    sends++; sent_slot = slot; sent_seq = seq; strcpy(sent, text); return !send_failure;
+}
+uint8_t net_set_state(uint8_t state) { sent_state = state; return !state_failure; }
+uint8_t net_set_favorite(uint8_t slot, uint8_t value) {
+    favorites++; favorite_slot = slot; favorite_value = value;
+    if (!favorite_failure) strcpy(favorite_serial, value ? contacts[slot].serial : "");
+    return !favorite_failure;
+}
+uint8_t net_is_favorite(const char *serial) { return !strcmp(serial, favorite_serial); }
+static void ready(void) {
+    app_connect(); app_ready("Ignacio");
+    assert(app_peer(ada, "Ada_lab", 1) == 0);
+    assert(app_peer(bruno, "Bruno_lab", 1) == 1);
+    assert(connected && self_id == 1 && contacts[0].id == 1 && contacts[1].id == 2);
+}
+static void type(const char *s) { while (*s) app_key(*s++); }
+
+static void partial_receive(void) {
+    unsigned fail_at, filled, i, n, old_sends;
+    char text[TEXT_MAX + 1];
+    memset(text, 'x', TEXT_MAX); text[TEXT_MAX] = 0;
+    for (filled = 0; filled <= 1; ++filled) for (fail_at = 1; fail_at <= 3; ++fail_at) {
+        app_init(); ready(); app_key(10);
+        if (filled) for (i = 1; i <= HISTORY_ROWS; ++i) assert(app_receive(0, i, "older"));
+        history_writes = 0; history_fail_at = fail_at;
+        assert(!app_receive(0, 20, text));
+        n = contacts[0].history_count;
+        assert(contacts[0].unread == (filled ? HISTORY_ROWS : 0));
+        history_failure = 1;
+        assert(!app_receive(0, 20, text) && contacts[0].history_count == n);
+        history_failure = 0; history_fail_at = 0;
+        assert(app_receive(1, 1, "other contact"));
+        assert(app_receive(0, 20, text));
+        assert(contacts[0].history_count == (filled ? HISTORY_ROWS : 3));
+        assert(contacts[0].history_head == (filled ? 3 : 0));
+        assert(contacts[0].unread == (filled ? HISTORY_ROWS + 1 : 1));
+        n = (contacts[0].history_head + contacts[0].history_count - 3) % HISTORY_ROWS;
+        assert(history_rows[n][0] == '>' && strlen(history_rows[n]) == 42);
+        assert(strlen(history_rows[(n + 1) % HISTORY_ROWS]) == 42);
+        assert(strlen(history_rows[(n + 2) % HISTORY_ROWS]) == 42);
+    }
+    app_init(); ready();
+    history_writes = 0; history_fail_at = 3;
+    assert(!app_receive(0, 20, text) && contacts[0].history_count == 2);
+    history_fail_at = 0;
+    assert(!app_receive(0, 19, "older") && !app_receive(0, 20, "shorter"));
+    app_key(13); type("own draft"); old_sends = sends; app_key(13);
+    assert(sends == old_sends && contacts[0].history_count == 2);
+    assert(!strcmp(contacts[0].draft, "own draft"));
+    assert(app_receive(0, 20, text) && contacts[0].history_count == 3);
+    app_key(13); assert(sends == old_sends + 1);
+    app_receipt(0, sent_seq);
+
+    for (i = 0; i < 3; ++i) {
+        app_init(); ready(); history_writes = 0; history_fail_at = 3;
+        assert(!app_receive(0, 1, text));
+        history_fail_at = 0;
+        if (!i) app_reset_receive(0);
+        else if (i == 1) { app_peer_state(0, 0, 0); app_peer_state(0, 0, 1); }
+        else ready();
+        assert(app_receive(0, 1, "new session"));
+        assert(contacts[0].history_count == 3 && !strcmp(history_rows[2], "> new session"));
+    }
+    memcpy(text, "word ", 5); memset(text + 5, 'x', 60); text[65] = ' ';
+    memset(text + 66, 'y', 54); text[120] = 0;
+    for (fail_at = 1; fail_at <= 5; ++fail_at) {
+        app_init(); ready(); history_writes = 0; history_fail_at = fail_at;
+        assert(!app_receive(0, 1, text)); history_fail_at = 0;
+        assert(app_receive(0, 1, text) && contacts[0].history_count == 5);
+        assert(!strcmp(history_rows[0], "> word"));
+        assert(strlen(history_rows[1]) == 42 && strlen(history_rows[2]) == 22);
+        assert(strlen(history_rows[3]) == 42 && strlen(history_rows[4]) == 16);
+    }
+}
+
+int main(void) {
+    unsigned i, previous, n, old_sends;
+    char text[TEXT_MAX + 2], serial[17];
+    app_init(); ready();
+    n = contacts[0].history_count;
+    history_failure = 1;
+    assert(!app_receive(0, 1, "No storage") && contacts[0].history_count == n);
+    history_failure = 0;
+    previous = draws;
+    for (i = 0; i < 400; i++) app_tick();
+    assert(draws == previous);
+    app_time(23, 59, 59);
+    assert(hh == 23 && mm == 59 && ss == 59 && valid_time);
+    for (i = 0; i < 50; i++) app_tick();
+    assert(hh == 0 && mm == 0 && ss == 0 && clock_updates >= 3);
+    n = clock_updates; app_time(24, 0, 0); app_time(0, 60, 0); app_time(0, 0, 60);
+    assert(clock_updates == n && connected);
+    assert(view == 0 && selected == 0);
+    app_key(11); app_key(8); app_key(9);
+    assert(view == 0 && selected == 0);
+    type("borrador de Ada"); app_key(10);
+    assert(view == 1 && !strcmp(contacts[0].draft, "borrador de Ada"));
+    type("Hola Bruno");
+    assert(app_receive(0, 1, "Hola desde Ada"));
+    app_peer_state(1, 2, 1);
+    assert(contacts[0].unread == 1 && contacts[0].history_count == 1 && contacts[1].history_count == 0);
+    assert(contacts[1].state == 2 && !strcmp(contacts[1].draft, "Hola Bruno"));
+    app_key(13);
+    assert(sent_slot == 1 && sent_seq == 1 && !strcmp(sent, "Hola Bruno"));
+    assert(contacts[1].draft_len == 10 && history_rows[HISTORY_ROWS][0] == '?');
+    app_receipt(0, 1); app_receipt(1, 2);
+    assert(contacts[1].draft_len == 10 && history_rows[HISTORY_ROWS][0] == '?');
+    n = contacts[1].history_count; old_sends = sends;
+    app_key(13); app_key('x');
+    assert(sends == old_sends && contacts[1].history_count == n && !strcmp(contacts[1].draft, "Hola Bruno"));
+    app_receipt(1, 1);
+    assert(history_rows[HISTORY_ROWS][0] == '+' && !contacts[1].draft_len);
+    app_peer_state(0, 0, 0); app_peer_state(0, 0, 1);
+    assert(app_receive(0, 1, "Nueva sesion"));
+    assert(contacts[0].history_count == 2);
+    for (i = 2; i < 35; i++) {
+        snprintf(text, sizeof text, "Linea de historial %u", i); assert(app_receive(1, i, text));
+    }
+    assert(contacts[1].history_count == HISTORY_ROWS);
+    n = contacts[1].history_head; history_failure = 1;
+    assert(!app_receive(1, 31, "No storage") && contacts[1].history_head == n);
+    assert(contacts[1].history_count == HISTORY_ROWS); history_failure = 0;
+    app_menu_up(); assert(contacts[1].scroll == 1);
+    n = draws; assert(app_receive(1, 30, "Llega mientras lees"));
+    assert(contacts[1].scroll == 2 && contacts[1].unread == 1 && draws > n);
+    app_menu_favorite();
+    assert(favorites == 1 && favorite_slot == 1 && favorite_value == 1 && contacts[1].favorite);
+    favorite_failure = 1; app_menu_favorite(); assert(contacts[1].favorite); favorite_failure = 0;
+    app_menu_state(); assert(sent_state == 1 && local_state == 1);
+    state_failure = 1; app_menu_state(); assert(sent_state == 2 && local_state == 1); state_failure = 0;
+    app_menu_open(); type("conservar"); send_failure = 1; app_key(13);
+    assert(connected && !strcmp(contacts[1].draft, "conservar"));
+    n = (contacts[1].history_head + contacts[1].history_count - 1) % HISTORY_ROWS;
+    assert(history_rows[HISTORY_ROWS + n][0] == '!');
+    send_failure = 0; app_key(13);
+    for (i = 0; i < 1499; i++) app_tick();
+    assert(!cancels); app_tick(); assert(cancels == 1);
+    assert(!strcmp(contacts[1].draft, "conservar"));
+    app_receipt(1, sent_seq); assert(!strcmp(contacts[1].draft, "conservar"));
+    app_key(12); assert(!strcmp(contacts[1].draft, "conserva"));
+    n = contacts[0].history_count; ready();
+    assert(!strcmp(contacts[0].draft, "borrador de Ada") && contacts[0].history_count == n);
+    assert(!strcmp(contacts[1].draft, "conserva") && contacts[1].favorite);
+    assert(app_peer("AAAAAAAAAAAAAAAA", "Nombre con espacio largo", 1) == 0);
+    assert(!strcmp(contacts[0].serial, ada) && !strcmp(contacts[0].name, "Nombre con e"));
+    assert(app_peer("short", "Bad", 1) == MAX_CONTACTS);
+    assert(app_peer("gggggggggggggggg", "Bad", 1) == MAX_CONTACTS);
+    assert(app_peer("aaaaaaaaaaaaaaaaa", "Bad", 1) == MAX_CONTACTS);
+    for (i = 2; i < MAX_CONTACTS; i++) {
+        snprintf(serial, sizeof serial, "%016x", i); assert(app_peer(serial, "Extra", 1) == i);
+    }
+    assert(app_peer("cccccccccccccccc", "Overflow", 1) == MAX_CONTACTS);
+    assert(app_peer(ada, "Ada_lab", 1) == 0);
+    for (i = 1; i < MAX_CONTACTS; ++i) app_key(10);
+    assert(view == MAX_CONTACTS - 1);
+    app_key(10); assert(view == MAX_CONTACTS - 1);
+    for (i = 1; i < MAX_CONTACTS; ++i) app_key(11);
+    assert(view == 0 && contacts[0].unread == 0);
+    type("1568csf");
+    assert(!strcmp(contacts[0].draft, "borrador de Ada1568csf"));
+    for (i = 0; i < 7; ++i) app_key(12);
+    n = contacts[0].history_count;
+    assert(!app_receive(MAX_CONTACTS, 1, "Bad") && !app_receive(0, 0, "Bad"));
+    assert(!app_receive(0, 1, "") && !app_receive(0, 1, "bad\rtext"));
+    memset(text, 'a', TEXT_MAX + 1); text[TEXT_MAX + 1] = 0;
+    assert(!app_receive(0, 1, text) && contacts[0].history_count == n);
+    text[TEXT_MAX] = 0; assert(app_receive(0, 1, text));
+    app_peer_state(0, 3, 1); app_peer_state(MAX_CONTACTS, 0, 1);
+    assert(contacts[0].state == 0);
+    app_disconnect("Corte");
+    assert(!connected && !contacts[0].online && !contacts[1].online);
+    assert(!strcmp(contacts[0].draft, "borrador de Ada"));
+    assert(!app_receive(0, 1, "Offline"));
+    assert(closes && connects);
+    partial_receive();
+    puts("PASS: P2P app events, eight stable contacts, drafts/receipts/timeouts, history/scroll, favorites/state, clock, idle and invalid messages");
+    return 0;
+}

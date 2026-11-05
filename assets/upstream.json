@@ -1,0 +1,230 @@
+{
+  "repository": "https://github.com/IgnacioMonge/SpecTalkZX-dev",
+  "revision": "e569156cd1a43154f47aec800861d2338b671900",
+  "extractions": [
+    {
+      "path": "asm/spectalk_asm/30_rendering.asm",
+      "begin": "_compute_screen_base:",
+      "end_exclusive": "; =============================================================================\n; FUENTE",
+      "sha256": "b2804e6a643a8cbc274acee890bbb0f9dfe25b581188c5624fcff2a71c287cc3"
+    },
+    {
+      "path": "asm/spectalk_asm/30_rendering.asm",
+      "begin": "; =============================================================================\n; GLYPH DECOMPRESSOR",
+      "end_exclusive": "; -----------------------------------------------------------------------------\n; void put_char64_input_cached",
+      "sha256": "bc37c364cd006ced2a62c6f1812ac6586826afb4132c0c0d7ee38371e23d40c8"
+    },
+    {
+      "path": "asm/spectalk_asm/40_text_numeric_screen.asm",
+      "begin": "_fast_fill_attr:",
+      "end_exclusive": "; =============================================================================\n; void cls_fast",
+      "sha256": "88c17dd74a3f20ba8a5d79e6b7e4af8566d63ec6d205336e194b6987cedd1963"
+    },
+    {
+      "path": "asm/spectalk_asm/40_text_numeric_screen.asm",
+      "begin": "; =============================================================================\n; void draw_badge_dither",
+      "end_exclusive": "; =============================================================================\n; OPTIMIZED C",
+      "sha256": "5da590c017ae92d35b59611953fd6c8800e42170b748e97b2119e05ec60bce67"
+    },
+    {
+      "path": "asm/spectalk_asm/80_ui_runtime.asm",
+      "begin": "; void print_big_str",
+      "end_exclusive": "; char *sb_format_channel",
+      "sha256": "9e1fb667ad1ab53edbdffc453b447e93323c6a3a427df2812013344e7d1fcdcd"
+    },
+    {
+      "path": "asm/spectalk_asm/10_core_helpers.asm",
+      "begin": "_l_mul32:",
+      "end_exclusive": "; -----------------------------------------------------------------------------\n; leave_ix",
+      "sha256": "fec49f5763554a1ca174574fca5ced3b36584e8d2c940b5620aab5d1e59f2950"
+    },
+    {
+      "path": "asm/spectalk_asm/80_ui_runtime.asm",
+      "begin": "frame_wait_plain:",
+      "end_exclusive": "; Resident UART targets",
+      "sha256": "385273f095b23aa29ca52dfc711140d97d783ae42fda845cc805531cde781245"
+    },
+    {
+      "path": "src/SPECTALK.DAT",
+      "offset": 10,
+      "size": 288,
+      "output": "assets/font64.bin",
+      "sha256": "c1ea6dcc894d1dcae16c3fcb85c0a1f868bd5ecb35a929792ad41b210c7f35a7"
+    },
+    {
+      "path": "src/SPECTALK.DAT",
+      "offset": 298,
+      "size": 100,
+      "output": "assets/themes.bin",
+      "sha256": "dfdb95883ebb6db9e33bc5318fac8b703a05d440b0bf8d93b7e3f89e83fb8578"
+    },
+    {
+      "path": "asm/spectalk_asm/80_ui_runtime.asm",
+      "begin": "; =============================================================================\n; COMPACT KEYBOARD READER",
+      "end_exclusive": "; =============================================================================\n; WORD NAVIGATION",
+      "sha256": "e82c16bcd214d52b5e95cf64a6614e18a80600bfebeda65aa054143227e9cb70"
+    },
+    {
+      "path": "asm/spectalk_asm/70_input_lookup.asm",
+      "begin": "; =============================================================================\n; uint8_t read_key(void)",
+      "end_exclusive": "; =============================================================================\n; void print_char64",
+      "sha256": "7708d3941cb83edf4fa9ddfa9f87b87b79540f01b127cdfe9f607d7f28cabf74"
+    }
+  ],
+  "netchesszx": {
+    "repository": "https://github.com/IgnacioMonge/netchesszx",
+    "revision": "66150ddd79244ec2b909ad75013b63ff0fb5de6b",
+    "license": "GPL-2.0",
+    "sources": [
+      {
+        "path": "asm/spectrum/taboption.asm",
+        "sha256": "9bd68a6e4ccbb8e7b4365f8f6f8e9aff2371c45e0af59763cb746a2a597dcca7"
+      },
+      {
+        "path": "asm/spectrum/timer_roll.asm",
+        "sha256": "c05d87569e35df57a1ef2cd052022eb3de9f108f8869cf7a76ea9802dbf2de38"
+      },
+      {
+        "path": "asm/overlay/direct/match_picker.asm",
+        "sha256": "7cf09cbf4474493074cea2102042ea51a59c37808c19b7ca9926187b0b5e2fac"
+      },
+      {
+        "path": "src/spectrum/overlay/match_picker.inc",
+        "sha256": "d5fd168c6c40381699e424bd7c02414e06dd43aee30cc58011dc36857d5d9b9c"
+      },
+      {
+        "path": "asm/ula/panel_draw.inc",
+        "sha256": "29b3b1d45b4ef29d3d2c6a3419171d7ad94512168663b60fcb602a4655aa4c06"
+      }
+    ]
+  },
+  "adapted_scroll": {
+    "path": "asm/spectalk_asm/40_text_numeric_screen.asm",
+    "symbol": "_scroll_main_zone",
+    "source_file_sha256": "5175ff5e7090a38c72ccb4bc33af5fc0a6352a874d0f6cf40f50719434c98455",
+    "adaptation": "rows 4..19, physical columns 11..31; row/scanline CPU copy across thirds; preserves SP/IX/IY/IFF and every other panel"
+  },
+  "keyboard": {
+    "revision": "e569156cd1a43154f47aec800861d2338b671900",
+    "sources": [
+      {
+        "path": "asm/spectalk_asm/80_ui_runtime.asm",
+        "sha256": "d60092c9048108309c8fc7da58d6c1e523702ed93b14a5702f68fc94ac6e1d80"
+      },
+      {
+        "path": "asm/spectalk_asm/70_input_lookup.asm",
+        "sha256": "91962ea78c03cf612dcf87ba9a51df644657b18ca53dcc5e0bf0a59aa3bb7dac"
+      }
+    ],
+    "symbols": [
+      "_in_inkey",
+      "asm_in_inkey",
+      "ik_keytable",
+      "_read_key"
+    ]
+  },
+  "status_bar": {
+    "revision": "e569156cd1a43154f47aec800861d2338b671900",
+    "symbols": [
+      "print_status_left54_fast",
+      "print_line64_fast",
+      "sb_append",
+      "draw_indicator",
+      "inbox_draw"
+    ],
+    "sources": [
+      {
+        "path": "src/spectalk.c",
+        "sha256": "fb637a8ca5fd742e75c703fa7d8b509a576e80c293a14a0ba52fb483cb30799b"
+      },
+      {
+        "path": "src/inbox.c",
+        "sha256": "c793b59ff595c794658bf4fd908a15956c16c090c2eaafc1763dc30737322bd3"
+      },
+      {
+        "path": "asm/spectalk_asm/30_rendering.asm",
+        "sha256": "4b3f6ba4898ebae9b020f0d1976d52390459e622b827888ec540029c57fdec8a"
+      },
+      {
+        "path": "asm/spectalk_asm/80_ui_runtime.asm",
+        "sha256": "d60092c9048108309c8fc7da58d6c1e523702ed93b14a5702f68fc94ac6e1d80"
+      }
+    ]
+  },
+  "spectranext": {
+    "repository": "https://github.com/IgnacioMonge/SpectraNext",
+    "revision": "766095a71b72f19ec0efd5635c3d150d6b6bdb83",
+    "license": "UNRESOLVED; local reuse authorized, redistribution pending clarification",
+    "sources": [
+      {
+        "path": "driver/spxn.c",
+        "sha256": "abfdb69112a5d5fa0b3335d95db75d665c821e0fc5122d475bf6a6fafeaaae59"
+      },
+      {
+        "path": "driver/spxn.h",
+        "sha256": "c053e72739b40dcba33fbbf4e2ea6388898fc0fd323f737d358764347ac0c477"
+      },
+      {
+        "path": "driver/spxn_internal.h",
+        "sha256": "e576464ed9cc604db95db7173c52759f11f59f7d89cef9fe8920d6b5cddcd5c8"
+      },
+      {
+        "path": "driver/spxn_rom.h",
+        "sha256": "16c8e6180d95a98e1efa20e9f12f33f2aa2ad8d891b30ae4c7775a0a60b6cbed"
+      },
+      {
+        "path": "driver/spxn_rom.asm",
+        "sha256": "b8513587d0cd6b7d049d06a65dc68dac43829e8e8a89d7324606982e789e29b3"
+      },
+      {
+        "path": "driver/spxresolve.c",
+        "sha256": "d2d2ebcf9106d22d2718c1c6fa3986db6d5aa70fb0ad04193eb975e58c9aeb98"
+      },
+      {
+        "path": "driver/spxtls.c",
+        "sha256": "66b02cbefb3ab86d377f65c6baaac4f2bb0ad94eb52ffaf97534f8ebe6a1dacb"
+      },
+      {
+        "path": "driver/spxtls.h",
+        "sha256": "442f44ef20a22ea5c2d7dff73a3a3e6ddb7530f70483e32f61821cd10b8cf7cd"
+      },
+      {
+        "path": "driver/spxn_stream.c",
+        "sha256": "17f9bea094c095b2714b128e64b560dc117337371d22c3675bcaa6a50167fa26"
+      },
+      {
+        "path": "driver/spxn_stream.h",
+        "sha256": "5fcef8d9d9ffab33b73020375fb544597daceb60a25321a03b75b3164140539a"
+      },
+      {
+        "path": "driver/spxudp.c",
+        "sha256": "f53af3161ceab823b3851661262ff44c961214ec6c25c8146fad1dd0bf736a53"
+      },
+      {
+        "path": "driver/spxudp.h",
+        "sha256": "25bd469defe210b435022eb15b70f25f383a1cce0584b7b3bc31da793d556bcf"
+      },
+      {
+        "path": "driver/spxinfo.c",
+        "sha256": "22eef0f7944b8d3c0e7466dadd9a1e5be209d441a6d4a31828058093aecea409"
+      },
+      {
+        "path": "driver/spxinfo.h",
+        "sha256": "47f4f0f8cc252c55799c3555f41152a6f16041f2db4a6feedb214ed59e63a08c"
+      },
+      {
+        "path": "driver/spxf.c",
+        "sha256": "35da76caecf5d596777c8e5e45f95ed9ad3b6f8d6cf6e657f51a87822b312e0a"
+      },
+      {
+        "path": "driver/spxf.h",
+        "sha256": "65715e321dbd79f4761b5a84b2dd861a5660b391024f5e0763ee6561a93ecab4"
+      },
+      {
+        "path": "driver/spxf_replace.asm",
+        "sha256": "250a120357eda27335b6f2b04d43329186b0da1a40de0815675eabfa44fc5208"
+      }
+    ],
+    "integration": "External fixed SDK; sdcc_iy ROM bridge, callee/fastcall ABI; persistent caller-owned UDP plus singleton HTTPS TCP; XFS history/favorites. No origin modifications."
+  }
+}

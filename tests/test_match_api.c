@@ -1,0 +1,284 @@
+/* Production HTTPS/JSON parser against scripted, fragmented driver I/O. */
+#include "match_api.h"
+#include "spxtls.h"
+#include "spxn_stream.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+static char incoming[8192], sent[4096];
+static unsigned offset, length, fragment, closes, connects, sent_used;
+static int fail_send, fail_connect, bad_poll, hangup;
+
+int16_t spxtls_connect(const char *host)
+{
+    assert(!strcmp(host, "match.spectranext.net"));
+    ++connects;
+    return fail_connect ? -1 : SPXN_OK;
+}
+int16_t spxn_send_all(const void *data, uint16_t n, uint16_t budget)
+{
+    assert(budget == 50 && n + sent_used < sizeof sent);
+    memcpy(sent + sent_used, data, n);
+    sent_used += n;
+    sent[sent_used] = 0;
+    return fail_send ? -1 : SPXN_OK;
+}
+int16_t spxn_poll(void)
+{
+    if (bad_poll) return SPXN_POLLNVAL;
+    return (offset < length ? SPXN_POLLIN : 0) | (hangup ? SPXN_POLLHUP : 0);
+}
+int16_t spxn_recv(void *data, uint16_t maximum)
+{
+    unsigned n = length - offset;
+    if (n > fragment) n = fragment;
+    if (n > maximum) n = maximum;
+    memcpy(data, incoming + offset, n);
+    offset += n;
+    return (int16_t)n;
+}
+void spxn_close(void) { ++closes; }
+
+static void reset(void)
+{
+    match_api_close();
+    offset = length = sent_used = closes = connects = 0;
+    fail_send = fail_connect = bad_poll = 0;
+    fragment = 17;
+    hangup = 1;
+    assert(match_api_start("{}", "12345678-abcd-4567-8910-123456789abc", 42) == 0);
+}
+
+static int run(void)
+{
+    int r;
+    unsigned limit = 1600;
+    do { r = match_api_poll(); } while (!r && --limit);
+    assert(limit);
+    return r;
+}
+
+static int response(unsigned status, const char *json, unsigned split)
+{
+    reset();
+    fragment = split;
+    length = (unsigned)sprintf(incoming, "HTTP/1.1 %u OK\r\nContent-Length: %u\r\n\r\n%s",
+                               status, (unsigned)strlen(json), json);
+    return run();
+}
+
+static void invalid(const char *json)
+{
+    assert(response(200, json, 1) == -1);
+    assert(match_api_reply()->type == MATCH_REPLY_ERROR);
+}
+
+static int receive_http(const char *http)
+{
+    offset = 0;
+    length = (unsigned)strlen(http);
+    strcpy(incoming, http);
+    return run();
+}
+
+static void persistent(void)
+{
+    unsigned i;
+    static const char fixed[] = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}";
+    static const char *closing[] = {
+        "HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\n{}",
+        "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}",
+        "HTTP/1.1 200 OK\r\nConnection: Keep-Alive, CLOSE\r\nContent-Length: 2\r\n\r\n{}",
+        "HTTP/1.1 200 OK\r\nConnection: close\r\nConnection: keep-alive\r\nContent-Length: 2\r\n\r\n{}"
+    };
+    reset(); hangup = 0; fragment = 1;
+    assert(receive_http(fixed) == 1 && connects == 1 && closes == 0);
+    assert(match_api_start("{}", "safe", 43) == 0 && connects == 1);
+    assert(receive_http("HTTP/1.1 200 OK\r\nConnection: Keep-Alive\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n") == 1);
+    assert(closes == 0 && strstr(sent, "X-Match-Request: 43\r\n"));
+    assert(match_api_start("{}", "safe", 44) == 0 && connects == 1);
+    assert(receive_http("HTTP/1.1 204 OK\r\n\r\n") == 1 && closes == 0);
+    match_api_close();
+    assert(closes == 1 && match_api_poll() == -1);
+    match_api_close();
+    assert(closes == 1);
+
+    for (i = 0; i < sizeof closing / sizeof closing[0]; ++i) {
+        reset(); hangup = 0;
+        assert(receive_http(closing[i]) == 1 && closes == 1);
+        assert(match_api_start("{}", "safe", 43) == 0 && connects == 2);
+    }
+    for (i = 0; i < 3; ++i) {
+        reset(); hangup = 0;
+        assert(receive_http(fixed) == 1 && closes == 0);
+        if (i == 0) hangup = 1;
+        if (i == 1) bad_poll = 1;
+        if (i == 2) ++length; /* Unsolicited bytes cannot become the next reply. */
+        assert(match_api_start("{}", "safe", 43) == 0 && connects == 2 && closes == 1);
+    }
+    reset(); /* HUP together with the last response bytes forbids reuse. */
+    assert(receive_http(fixed) == 1 && closes == 1);
+    hangup = 0;
+    assert(match_api_start("{}", "safe", 43) == 0 && connects == 2);
+
+    reset(); hangup = 0;
+    assert(receive_http(fixed) == 1);
+    fail_send = 1;
+    assert(match_api_start("{}", "safe", 43) == -1 && connects == 1 && closes == 1);
+    fail_send = 0; sent_used = 0;
+    assert(match_api_start("{}", "safe", 43) == 0 && connects == 2);
+    assert(strstr(sent, "X-Match-Instance: safe\r\nX-Match-Request: 43\r\nContent-Length: 2\r\n\r\n{}"));
+    match_api_close(); /* Cancellation also closes an incomplete response. */
+    assert(closes == 2);
+}
+
+int main(void)
+{
+    const MatchReply *r;
+    char json[4096], packet[4096];
+    unsigned i, n;
+    static const char pair[] =
+        "{\"connection\":\"12345678-abcd-4567-8910-123456789abc\","
+        "\"initiator\":\"0123456789abcdef\",\"peer\":{\"device\":\"fedcba9876543210\","
+        "\"name\":\"Ada\\u0020Lab\",\"address\":{\"ip\":\"192.0.2.42\",\"port\":65535}}}";
+    for (i = 1; i <= 64; ++i) {
+        assert(response(200, pair, i) == 1);
+        r = match_api_reply();
+        assert(r->status == 200 && r->type == MATCH_REPLY_PAIR && !strcmp(r->name, "Ada Lab"));
+        assert(!strcmp(r->device, "fedcba9876543210") && r->address.port == 65535);
+        assert(r->address.ip4be[0] == 192 && r->address.ip4be[3] == 42 && !r->address.local_port);
+        assert(closes == 1 && match_api_poll() == 1);
+    }
+    assert(strstr(sent, "POST /match HTTP/1.1\r\nHost: match.spectranext.net\r\n"));
+    assert(strstr(sent, "\r\nConnection: keep-alive\r\n") && !strstr(sent, "Connection: close"));
+    assert(strstr(sent, "X-Match-Instance: 12345678-abcd-4567-8910-123456789abc\r\n"));
+    assert(strstr(sent, "X-Match-Request: 42\r\nContent-Length: 2\r\n\r\n{}"));
+
+    assert(response(200, "{\"peers\":[{\"device\":\"bad-compatible-device\",\"name\":\"ignored\"},"
+                              "{\"device\":\"0123456789abcdef\",\"name\":\"A\\\"B\\\\C\",\"requires_code\":true}],"
+                              "\"unknown\":{\"array\":[null,true,false,-2.5e+3,{\"ok\":0}]}}", 1) == 1);
+    r = match_api_reply();
+    assert(r->type == MATCH_REPLY_PEERS && r->count == 1 && r->peers[0].requires_code);
+    assert(!strcmp(r->peers[0].name, "A\"B\\C"));
+
+    n = (unsigned)sprintf(json, "{\"peers\":[");
+    for (i = 0; i < 12; ++i)
+        n += (unsigned)sprintf(json + n, "%s{\"device\":\"0123456789abcde%x\",\"name\":\"P%u\"}", i ? "," : "", i, i);
+    strcpy(json + n, "]}");
+    assert(response(200, json, 3) == 1 && match_api_reply()->count == 8);
+    strcpy(json + strlen(json) - 2, ",false]}");
+    invalid(json); /* Even ignored overflow rows must validate. */
+
+    assert(response(409, "{\"error\":\"request_out_of_order\"}", 2) == 1);
+    assert(match_api_reply()->status == 409 && match_api_reply()->type == MATCH_REPLY_ERROR);
+    assert(!strcmp(match_api_reply()->error, "request_out_of_order"));
+    assert(response(400, "{\"error\":\"invalid_request\"}", 2) == 1);
+    assert(response(200, "{}", 1) == 1 && match_api_reply()->type == MATCH_REPLY_EMPTY);
+    assert(response(204, "", 1) == 1 && match_api_reply()->type == MATCH_REPLY_EMPTY);
+
+    reset();
+    length = (unsigned)sprintf(incoming, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n%x;ok=yes\r\n%s\r\n0\r\nX-Trailer: yes\r\n\r\n", (unsigned)strlen(pair), pair);
+    fragment = 1;
+    assert(run() == 1 && match_api_reply()->type == MATCH_REPLY_PAIR);
+
+    reset();
+    length = (unsigned)sprintf(incoming, "HTTP/1.0 200 OK\r\n\r\n%s", pair);
+    fragment = 3;
+    assert(run() == 1 && match_api_reply()->type == MATCH_REPLY_PAIR);
+    assert(offset == length); /* HUP is set on every read: drain all batches. */
+
+    invalid("{\"peers\":[{\"device\":\"0123456789abcdef\",\"name\":\"bad\\nname\"}]}");
+    invalid("{\"peers\":[{\"device\":\"0123456789abcdef\",\"name\":\"bad\\u0000name\"}]}");
+    invalid("{\"peers\":[{\"device\":\"0123456789abcdef\",\"name\":\"bad\\u00e9\"}]}");
+    invalid("{\"peers\":[{\"device\":\"0123456789abcdef\",\"name\":\"bad\xc3\xa9\"}]}");
+    invalid("{\"peers\":[{\"device\":\"0123456789abcdef\",\"name\":\"123456789012345678901234\"}]}");
+    invalid("{\"peers\":[{\"device\":\"0123456789abcdef\",\"name\":\"12345678901234567890123\\u0041\"}]}");
+    invalid("{\"peers\":[],\"peers\":[]}");
+    invalid("{\"peers\":[],\"peer\":{}}");
+    invalid("{\"peers\":[],\"other\":01}");
+    invalid("{\"peers\":[],\"other\":1e}");
+    invalid("{\"peers\":[],\"other\":truex}");
+    invalid("{\"peers\":[],\"other\":[1,]}");
+    invalid("{\"peers\":[],}");
+    invalid("{}{}");
+    invalid("[]");
+    invalid("{\"error\":\"12345678901234567890123456789012\"}");
+    strcpy(json, pair);
+    strcpy(strstr(json, "65535"), "65536}}}");
+    invalid(json);
+    strcpy(json, pair);
+    strcpy(strstr(json, "192.0.2.42"), "999.0.0.1\",\"port\":1}}}");
+    invalid(json);
+    strcpy(json, pair);
+    strcpy(strstr(json, "12345678-abcd"), "wrong\"}");
+    invalid(json);
+    strcpy(json, pair);
+    strcpy(strstr(json, "0123456789abcdef"), "0123456789abcdeF\",\"peer\":{}}");
+    invalid(json);
+    invalid("{\"unknown\":[[[[[[[[[0]]]]]]]]]}");
+
+    reset();
+    strcpy(incoming, "HTTP/1.1 200 OK\r\nContent-Length: 1537\r\n\r\n{}");
+    length = (unsigned)strlen(incoming);
+    assert(run() == -1);
+    reset();
+    strcpy(incoming, "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n{}");
+    length = (unsigned)strlen(incoming);
+    assert(run() == -1 && match_api_reply()->status == 200);
+    reset();
+    strcpy(incoming, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nTransfer-Encoding: chunked\r\n\r\n{}");
+    length = (unsigned)strlen(incoming);
+    assert(run() == -1);
+    reset();
+    strcpy(incoming, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\n{}");
+    length = (unsigned)strlen(incoming);
+    assert(run() == -1);
+    reset();
+    strcpy(incoming, "HTTP/1.1 200 OK\nContent-Length: 2\n\n{}");
+    length = (unsigned)strlen(incoming);
+    assert(run() == -1);
+    reset();
+    strcpy(incoming, "HTTP/1.1 200 OK\r\nLong: ");
+    n = (unsigned)strlen(incoming);
+    memset(incoming + n, 'x', 130);
+    length = n + 130;
+    assert(run() == -1);
+    reset();
+    strcpy(incoming, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n700\r\n{}");
+    length = (unsigned)strlen(incoming);
+    assert(run() == -1);
+    reset();
+    strcpy(incoming, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}xx0\r\n\r\n");
+    length = (unsigned)strlen(incoming);
+    assert(run() == -1);
+
+    /* A full-capacity body validates without writing a 1537th byte. */
+    strcpy(json, "{}");
+    memset(json + 2, ' ', MATCH_API_BODY_MAX - 2u);
+    json[MATCH_API_BODY_MAX] = 0;
+    assert(response(200, json, 64) == 1);
+    assert(response(200, json, 1) == 1);
+    reset();
+    n = (unsigned)sprintf(packet, "HTTP/1.1 200 OK\r\n\r\n");
+    memcpy(incoming, packet, n);
+    memset(incoming + n, ' ', MATCH_API_BODY_MAX + 1u);
+    length = n + MATCH_API_BODY_MAX + 1u;
+    assert(run() == -1);
+
+    reset(); hangup = 0;
+    assert(run() == -1); /* Bounded silent response timeout. */
+    reset(); bad_poll = 1;
+    assert(run() == -1);
+    match_api_close();
+    fail_connect = 1;
+    assert(match_api_start("{}", "safe", 1) == -1);
+    fail_connect = 0; fail_send = 1;
+    assert(match_api_start("{}", "safe", 1) == -1);
+    fail_send = 0;
+    assert(match_api_start("{}", "unsafe\r\nInjected", 1) == -1);
+    assert(match_api_start(0, "safe", 1) == -1);
+    persistent();
+    puts("MATCH HTTP/JSON scripted driver PASS");
+    return 0;
+}

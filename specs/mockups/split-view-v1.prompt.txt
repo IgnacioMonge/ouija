@@ -1,0 +1,38 @@
+Generated with the built-in image_gen tool on 2026-11-05.
+Edit target: build/ui-theme-1.png
+Composition reference: C:/dev/NetChessZX/docs/screenshots/shatranj-1.4-spectranext-match-game.png
+Output: specs/mockups/split-view-v1.png
+Visual proposal only; the generated image is not a validated native Spectrum framebuffer.
+
+Create a realistic implementation-facing mockup of a new ZX Spectrum 48K messenger layout by editing reference image 1 (OuijaZX). Reference image 2 (NetChessZX / Shatranj) is ONLY a reference for the sober side-by-side panel composition, never copy its chessboard or chess labels.
+
+OUTPUT: a single flat screenshot, 4:3 aspect ratio, 1024x768 canvas representing a native 256x192 display enlarged exactly 4x with nearest-neighbour pixels. No monitor, computer, photo, desktop, outer window, explanatory labels, arrows pointing at UI, or presentation card. Everything is bitmap pixel art, no antialiasing, no shadows or gradients. Make it look like an actual Spectrum screen, with the narrow 4x8 pixel / 64-column typeface and the exact visual identity of the first reference. Keep the original top two character rows (native y=0..15) of the OuijaZX banner, its narrow white lettering and rainbow badge. Banner text is "OUIJAZX - SPECTRANEXT MESSENGER". Do not add a new logo or mascot.
+
+USER'S NEW LAYOUT: one shared screen with people ALWAYS visible at left and the conversation with the selected peer at right. One continuous flat panel layout, thin vertical divider, no speech bubbles, no cards, no separate lobby or conversation screens. Replace the existing CHAT / YO / TEMA menu strip: the taboption menu is HIDDEN in this view, so none of those menu labels nor "EDIT:MENU" appears.
+
+PRECISE GRID:
+- Native width 256 pixels = 64 text columns. Left contacts pane native x=0..79 (20 text columns), right chat pane native x=80..255 (44 columns). A thin vertical grey divider at native x=79 continues from y=16 through y=183.
+- Top banner native y=0..15 matches reference 1.
+- Compact grey context strip native y=16..23: at left a tiny pixel people icon and number "8"; at right a green pixel status disc and "Ada_lab". Blue/black narrow bitmap text on light grey. No verbose section titles.
+- Contact list below, native y=24..151. Eight rows spaced 16 native pixels. Each row has one 8x8 pixel status glyph in its own attribute cell at native x=0..7, a name starting x=12, and a small 8x8 envelope at x=64 only for unread messages. Reuse the small faceted disc shape of the existing bottom-right status icon. Contact names maximum 12 narrow characters.
+  Row 1 "Ada_lab", green status disc, selected with a light-grey strip and dark text, no unread envelope.
+  Row 2 "Bruno_lab", green status disc, small bright yellow pixel envelope (shown during ON phase of its future blink).
+  Row 3 "Clara", yellow status disc, no envelope.
+  Row 4 "Mateo", red status disc, no envelope.
+  Row 5 "Lucia", green status disc, no envelope.
+  Row 6 "Alex", yellow status disc, no envelope.
+  Row 7 "Nerea", green status disc, small yellow envelope.
+  Row 8 "Pablo", grey crossed/hollow status disc and grey name for offline, no envelope.
+- The right chat has a black background, restrained white/light-grey narrow text. Text starts native x=88. Every incoming message begins with EXACTLY ">" and every outgoing with EXACTLY "<". These directional glyphs occupy their own 8-pixel attribute cell, incoming cyan and outgoing green. Do not add sender names to each message because the selected peer is already in the context strip. Wrap to fit 42 columns maximum, without reducing the real bitmap character size.
+  Show this exact conversation with modest blank rows between messages:
+  "> Hola, Ignacio. Ya estoy aqui."
+  "  El lobby sigue a la vista."
+  "< Perfecto. Veo a Bruno conectado."
+  "> Su sobre avisa si te escribe."
+  "< Si, ahora esta parpadeando."
+  "> Seguimos por aqui."
+- Right pane native y=152..159 is a thin grey separator with black background.
+- Right pane native y=160..183 is the draft input, THREE native character rows tall, cyan background and blue bitmap text consistent with the current application. Show only "< De acuerdo, sigo aqui_" on the first row, underscore is caret. Remaining two input rows empty. Do not extend the cyan draft into the left contacts pane.
+- Bottom native y=184..191: ONE full-width grey status bar with blue bitmap text. Left reads "[Ignacio] [@Ada_lab] [7 ON]"; right reads "[12:34]" followed by the original green status glyph. Fit within 64 columns, use the exact narrow font.
+
+HARDWARE REALISM: Spectrum palette only black, grey/white, blue, cyan, green, yellow, red. Two colors per 8x8 attribute cell; align colored status/envelope glyphs and directional markers accordingly. Crisp integer-grid pixels. Maintain the authentic pixel density of reference 1, do not make oversized modern monospaced typography. This is a layout proposal using the actual application's graphic language, not a fanciful redesigned modern messenger.

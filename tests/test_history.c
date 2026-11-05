@@ -1,0 +1,149 @@
+/* Bounded record storage over a scripted cartridge VFS, no product RAM mirror. */
+#include "history.h"
+#include "spxf.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+static unsigned char file[16384];
+static unsigned position, length, reads, writes, seeks, opens, closes;
+static unsigned limit = 64, calls_left;
+static int detect = 1, selected, is_open, bad_open, bad_seek, wrong_position;
+static int bad_read, bad_write, zero_io, excess_io, count_down;
+
+int16_t spxn_detect(void) { return (int16_t)detect; }
+int16_t spxf_select_slot(uint8_t slot)
+{
+    assert(!slot);
+    return selected ? -1 : 0;
+}
+int16_t spxf_open(const char *path, uint16_t flags, uint16_t mode)
+{
+    ++opens;
+    assert(!strcmp(path, "/OUIJAZX.HST") && !mode);
+    assert(flags == (SPXF_RDWR | SPXF_CREAT | SPXF_TRUNC));
+    if (bad_open) return -1;
+    assert(!is_open);
+    is_open = 1;
+    position = length = 0;
+    return 7;
+}
+int16_t spxf_close(uint8_t fd)
+{
+    assert(fd == 7 && is_open);
+    is_open = 0;
+    ++closes;
+    return 0;
+}
+int16_t spxf_seek(uint8_t fd, int32_t offset, uint8_t whence, uint32_t *out)
+{
+    assert(fd == 7 && is_open && whence == SPXF_SEEK_SET);
+    assert(offset >= 0 && offset <= 16320 && !(offset & 63));
+    ++seeks;
+    if (bad_seek) return -1;
+    position = (unsigned)offset;
+    *out = (uint32_t)(position + wrong_position);
+    return 0;
+}
+int16_t spxf_write(uint8_t fd, const void *data, uint16_t n)
+{
+    assert(fd == 7 && is_open && n && n <= 64);
+    ++writes;
+    if (bad_write || (count_down && !calls_left--)) return -1;
+    if (zero_io) return 0;
+    if (excess_io) return (int16_t)(n + 1);
+    if (n > limit) n = (uint16_t)limit;
+    assert(position + n <= sizeof file);
+    memcpy(file + position, data, n);
+    position += n;
+    if (position > length) length = position;
+    return (int16_t)n;
+}
+int16_t spxf_read(uint8_t fd, void *data, uint16_t n)
+{
+    assert(fd == 7 && is_open && n && n <= 64);
+    ++reads;
+    if (bad_read) return -1;
+    if (zero_io) return 0;
+    if (excess_io) return (int16_t)(n + 1);
+    if (n > limit) n = (uint16_t)limit;
+    if (n > length - position) n = (uint16_t)(length - position);
+    memcpy(data, file + position, n);
+    position += n;
+    return (int16_t)n;
+}
+
+int main(void)
+{
+    unsigned i, old;
+    const char *borrowed;
+    char text[65];
+    assert(!history_read(0) && !history_write(0, "closed"));
+    detect = 0;
+    assert(!history_init() && !opens);
+    detect = 1; selected = 1;
+    assert(!history_init() && !opens);
+    selected = 0; bad_open = 1;
+    assert(!history_init() && opens == 1 && !is_open);
+    bad_open = 0; count_down = 1; calls_left = 2;
+    assert(!history_init() && !is_open && closes == 1);
+    count_down = 0;
+    assert(history_init() && is_open && length == 16384);
+    for (i = 0; i < sizeof file; ++i) assert(!file[i]);
+    assert(!strcmp(history_read(255), ""));
+    assert(history_write(255, "final slot"));
+    assert(!strcmp(history_read(255), "final slot"));
+    assert(history_write(0, "first slot"));
+    old = opens;
+    assert(history_init() && opens == old);
+    assert(!strcmp(history_read(0), "first slot"));
+    assert(!strcmp(history_read(255), "final slot"));
+    assert(history_write(31, "boundary one") && history_write(32, "boundary two"));
+    assert(!strcmp(history_read(31), "boundary one"));
+    assert(!strcmp(history_read(32), "boundary two"));
+
+    limit = 3;
+    assert(history_write(77, "short I/O completes the entire row"));
+    assert(!strcmp(history_read(77), "short I/O completes the entire row"));
+    borrowed = history_read(77);
+    assert(history_write(78, borrowed));
+    assert(!strcmp(history_read(78), "short I/O completes the entire row"));
+    assert(history_write(78, "x"));
+    for (i = 78 * 64 + 1; i < 79 * 64; ++i) assert(!file[i]);
+    memset(text, 'a', 63); text[63] = 0;
+    assert(history_write(100, text) && !strcmp(history_read(100), text));
+    text[63] = 'a'; text[64] = 0;
+    old = writes;
+    assert(!history_write(100, text) && writes == old);
+    assert(!history_write(100, "unsafe\nrow") && !history_write(100, "unsafe\x7f"));
+    assert(!history_write(100, "unsafe\xc3\xa9") && !history_write(100, 0));
+    old = seeks;
+    assert(!history_read(256) && !history_write(65535, "bad key") && seeks == old);
+    bad_seek = 1;
+    assert(!history_read(0) && !history_write(0, "bad seek"));
+    bad_seek = 0; wrong_position = 1;
+    assert(!history_read(0) && !history_write(0, "bad position"));
+    wrong_position = 0; bad_read = 1;
+    assert(!history_read(0));
+    bad_read = 0; bad_write = 1;
+    assert(!history_write(0, "bad write"));
+    bad_write = 0; zero_io = 1;
+    assert(!history_read(0) && !history_write(0, "no progress"));
+    zero_io = 0; excess_io = 1;
+    assert(!history_read(0) && !history_write(0, "oversized count"));
+    excess_io = 0;
+    memset(file + 100 * 64, 'a', 64);
+    assert(!history_read(100));
+    file[100 * 64 + 10] = 1;
+    file[100 * 64 + 63] = 0;
+    assert(!history_read(100));
+    history_close();
+    old = closes;
+    history_close();
+    assert(closes == old && !history_read(0) && !history_write(0, "closed"));
+    limit = 1;
+    assert(history_init() && !strcmp(history_read(255), ""));
+    history_close();
+    puts("History cartridge VFS PASS");
+    return 0;
+}

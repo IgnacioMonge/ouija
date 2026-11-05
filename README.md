@@ -1,29 +1,58 @@
 # OuijaZX
 
-Mensajería propia para el cartucho **Spectranext**, inspirada en la experiencia de AOL/AIM: entrar, ver quién está conectado y conversar desde el Spectrum.
+Mensajería para el cartucho **Spectranext** en un Spectrum48K. Usa el MATCH público de Spectranext para descubrir y emparejar contactos; los mensajes viajan por UDP entre los dispositivos. Mantiene enlaces anteriores y vuelve a anunciarse tras cada pareja, para conservar lobby y conversaciones. **No requiere desplegar un servidor OuijaZX.**
 
-**Estado:** concepto y handoff inicial. Todavía no hay cliente, servidor ni binarios de OuijaZX.
+Una pantalla: contactos a la izquierda y conversación seleccionada a la derecha. Iconos de estado, sobres por contacto, entrada blanca sobre azul oscuro y dibujo incremental. Conserva banner, badge, cuatro temas, avisos Ikkle-4, teclado y `taboption` de SpecTalkZX/NetChessZX. Barra inferior con identidad, conversación, conectados, reloj e indicador. Ocho contactos, borrador de120caracteres e historial reciente de32filas por contacto.
 
-## La experiencia
+## Compilar para uso normal
 
-- Lobby como pantalla principal, con usuarios y estados.
-- Identidad persistente y contactos favoritos.
-- Estados disponible, ausente y ocupado.
-- Conversaciones privadas, avisos de mensajes y un historial reciente acotado.
-- Seguir visible y poder recibir mensajes de otros contactos mientras se conversa.
+Windows, Python3, z88dk en PATH y checkout hermano SpectraNext en la revisión fijada:
 
-El nombre elegido por el usuario es **OuijaZX**. La dirección visual conserva la relación con Spectranext y contempla un fantasma estilizado; todavía no existe un logo aprobado.
+```powershell
+& 'C:/Program Files/Python311/python.exe' tools/build.py --name Ignacio
+```
 
-## Continuar el trabajo
+El nombre es opcional: se toma del MATCH del cartucho. El serial del cartucho identifica al dispositivo. Servicio predeterminado `ouijazx.v1`, API `https://match.spectranext.net/match` y STUN público `stun.l.google.com:19302`. Se exige firmware con identidad MATCH. No hay cuentas ni tokens compilados.
 
-1. Leer [HANDOFF.md](HANDOFF.md).
-2. Usar [specs/ouijazx.md](specs/ouijazx.md) como única fuente de requisitos, decisiones, evidencias y siguientes tareas.
-3. Consultar la [propuesta original de Gemini](docs/sources/gemini-original.txt) junto a su evaluación en el dossier.
+`--service NOMBRE` separa un grupo compatible; `--utc-offset MINUTOS` configura el desfase del reloj NTP (predeterminado: desfase local al compilar). Historial temporal en XFS del cartucho, con caché en el Spectrum; slot0 debe ser XFS local. Favoritos guardados localmente con el helper atómico del SDK. Borradores en RAM. No hay buzón offline.
 
-La base propuesta reutiliza componentes de SpecTalkZX y las lecciones del lobby MATCH de NetChessZX/Shatranj. Un servicio propio de presencia y distribución de mensajes es la dirección recomendada, todavía pendiente de comprobar su contrato y transporte.
+## Laboratorio de un PC
 
-El proyecto está destinado inicialmente al **cartucho Spectranext**; Spectrum Next nativo es una plataforma distinta.
+El MATCH público requiere conectividad UDP entre los extremos. En una misma máquina se utiliza una fixture STUN local, como en los ensayos de NetChessZX; la API de descubrimiento sigue siendo la pública y la fixture no transporta mensajes.
 
-## Desarrollo
+```powershell
+& 'C:/Program Files/Python311/python.exe' tools/build.py --lab --name Ignacio --service ouijazx.lab.20261104
+& 'C:/Program Files/Python311/python.exe' tools/run_lab.py
+```
 
-No hay instrucciones de compilación propias todavía. No usar los tamaños o pruebas de los proyectos de origen como resultados de OuijaZX. La creación de este repositorio autoriza su preparación documental; la implementación del producto es el siguiente encargo.
+Abre FuseX 0.8 del backend Spectranext, la fixture STUN existente de NetChessZX y dos clientes UDP de control, Ada_lab y Bruno_lab. Los clientes confirman recepción y envían un saludo inicial; no hacen eco. Los PID quedan en `build/lab-session.json`. Cerrar FuseX no detiene los procesos Python de laboratorio; deben cerrarse antes de repetir. El arranque exige FuseX0.8 por su identidad MATCH; puede instalarse con el helper existente `NetChessZX/tools/fusex_ctl.py install`.
+
+El build de laboratorio incorpora consulta DNS UDP previa para la caché SNI de FuseX0.8. El cliente reutiliza HTTPS entre respuestas HTTP/1.1 delimitadas, evitando abrir TLS en cada consulta del lobby. Cierra ante HTTP/1.0, cierre remoto, framing sin longitud, error o datos sobrantes; conserva la identidad de los reintentos. Drena la respuesta antes de cerrar para evitar la pérdida de bytes en CLOSE_WAIT. CONNECT/SEND del SDK siguen siendo bloqueantes, incluida la conexión inicial y las reconexiones.
+
+## Manejo
+
+La distribución aprobada ya está integrada en el cliente. Entregas locales: `build/lab/OuijaZX.tap` para el laboratorio FuseX existente y `build/native/OuijaZX.tap` para cartucho con STUN público. `build/OuijaZX.tap` conserva la variante de laboratorio. Cada directorio registra configuración, hashes y pruebas; un nuevo build sobrescribe la salida raíz. La [maqueta previa sin red](specs/mockups/OuijaZX-Mockup.tap) queda como referencia de diseño.
+
+- **EDIT (Caps Shift+1):** abre/cierra `taboption`. **5/8:** grupo; **6/7:** opción; **Enter:** ejecutar.
+- **Caps Shift+6/7:** cambia de contacto y muestra su chat al instante. **Caps Shift+5/8:** página cuando haya otra; los ocho contactos actuales caben en las18filas y no aparecen flechas inactivas.
+- Escribir y **Enter** envía; **Delete (Caps Shift+0)** borra. Letras y números son texto. **BREAK** cierra el menú; ya no cambia de pantalla.
+- CHAT: **ANTER/SIGUE** cambia contacto, **ARRIB/ABAJO** recorre su historial, **VIVO** vuelve al final. YO: estado, favorito y reconexión. TEMA: los cuatro temas.
+- `>` entrante, `<` saliente confirmado, `<?` pendiente/sin confirmar y `<!` fallo. El borrador sólo se borra tras el acuse correspondiente; emparejar en la API no confirma mensajes.
+- Los avisos Ikkle aparecen bajo el banner cuando el menú está oculto. Abrirlo pausa el aviso; cerrarlo lo recupera. Sobres, estados, reloj, escritura y selección actualizan sólo su zona; reconstrucción completa al arrancar o cambiar de tema.
+- Si una recepción falla al guardar en XFS, reanuda las filas pendientes sin duplicarlas. Hasta completarla o reconectar se conserva el borrador y se pausa el envío a ese contacto; lobby y demás conversaciones siguen activos.
+
+## Verificar
+
+```powershell
+& 'C:/Program Files/Python311/python.exe' tools/test_client.py
+& 'C:/Program Files/Python311/python.exe' tools/test_net.py
+& 'C:/Program Files/Python311/python.exe' tools/test_ui.py
+& 'C:/Program Files/Python311/python.exe' tools/match_live_probe.py --self-test
+git diff --check
+```
+
+HTTP/JSON y XFS tienen pruebas propias en `tests/test_match_api.c` y `tests/test_history.c`. `build/build.json` vincula fuentes, SDK y artefactos; `build/ui-tests.json` registra30comprobaciones CPU, límites de escrituras en vídeo y146B de pila ejercitada. Ambas variantes compilan y pasan esas pruebas. La nueva integración no se ha abierto ni automatizado en FuseX: el usuario controla el escritorio y las pruebas interactivas. `build/match-current-fusex-tests.json` y `build/match-probe.json` son evidencia histórica de la red anterior, no validación del nuevo TAP ni de NAT real.
+
+MATCH aporta encaminamiento, no identidades autenticadas ni cifrado del tráfico P2P. La ruta directa exige UDP accesible y no tiene relay de respaldo. **HW PENDING:** validación física, NAT público y peor caso de pila con ROM pendientes.
+
+Decisiones/cobertura: [dossier](specs/ouijazx.md). Continuación: [HANDOFF.md](HANDOFF.md). Procedencia y licencia: [THIRD_PARTY.md](THIRD_PARTY.md).
