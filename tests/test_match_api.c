@@ -173,6 +173,12 @@ int main(void)
     assert(response(409, "{\"error\":\"request_out_of_order\"}", 2) == 1);
     assert(match_api_reply()->status == 409 && match_api_reply()->type == MATCH_REPLY_ERROR);
     assert(!strcmp(match_api_reply()->error, "request_out_of_order"));
+    assert(response(409, "", 1) == 1 && match_api_reply()->status == 409);
+    assert(match_api_reply()->type == MATCH_REPLY_ERROR && !strcmp(match_api_reply()->error, "MATCH HTTP error"));
+    assert(response(502, "<html>Bad Gateway</html>", 3) == 1 && match_api_reply()->status == 502);
+    assert(match_api_reply()->type == MATCH_REPLY_ERROR && !strcmp(match_api_reply()->error, "MATCH HTTP error"));
+    assert(response(409, "{\"error\":\"12345678901234567890123456789012\"}", 2) == 1);
+    assert(match_api_reply()->type == MATCH_REPLY_ERROR && !strcmp(match_api_reply()->error, "MATCH HTTP error"));
     assert(response(400, "{\"error\":\"invalid_request\"}", 2) == 1);
     assert(response(200, "{}", 1) == 1 && match_api_reply()->type == MATCH_REPLY_EMPTY);
     assert(response(204, "", 1) == 1 && match_api_reply()->type == MATCH_REPLY_EMPTY);
@@ -188,12 +194,25 @@ int main(void)
     assert(run() == 1 && match_api_reply()->type == MATCH_REPLY_PAIR);
     assert(offset == length); /* HUP is set on every read: drain all batches. */
 
-    invalid("{\"peers\":[{\"device\":\"0123456789abcdef\",\"name\":\"bad\\nname\"}]}");
-    invalid("{\"peers\":[{\"device\":\"0123456789abcdef\",\"name\":\"bad\\u0000name\"}]}");
-    invalid("{\"peers\":[{\"device\":\"0123456789abcdef\",\"name\":\"bad\\u00e9\"}]}");
-    invalid("{\"peers\":[{\"device\":\"0123456789abcdef\",\"name\":\"bad\xc3\xa9\"}]}");
-    invalid("{\"peers\":[{\"device\":\"0123456789abcdef\",\"name\":\"123456789012345678901234\"}]}");
-    invalid("{\"peers\":[{\"device\":\"0123456789abcdef\",\"name\":\"12345678901234567890123\\u0041\"}]}");
+    assert(response(200, "{\"peers\":["
+        "{\"device\":\"0123456789abcdef\",\"name\":\"bad\\nname\"},"
+        "{\"device\":\"0123456789abcdef\",\"name\":\"bad\\u0000name\"},"
+        "{\"device\":\"0123456789abcdef\",\"name\":\"bad\\u00e9\"},"
+        "{\"device\":\"0123456789abcdef\",\"name\":\"bad\xc3\xa9\"},"
+        "{\"device\":\"0123456789abcdef\",\"name\":\"123456789012345678901234\"},"
+        "{\"device\":\"0123456789abcdef\",\"name\":\"12345678901234567890123\\u0041\"},"
+        "{\"device\":\"fedcba9876543210\",\"name\":\"0|Ada\",\"note\":\"caf\\u00e9\"}"
+        "]}", 1) == 1);
+    r = match_api_reply();
+    assert(r->type == MATCH_REPLY_PEERS && r->count == 1 && !strcmp(r->peers[0].name, "0|Ada"));
+    invalid("{\"peers\":[{\"device\":\"0123456789abcdef\",\"name\":\"bad\nname\"}]}");
+    invalid("{\"peers\":[{\"device\":\"0123456789abcdef\",\"name\":\"bad\\xname\"}]}");
+    invalid("{\"connection\":\"12345678-abcd-4567-8910-123456789abc\","
+            "\"initiator\":\"0123456789abcdef\",\"peer\":{\"device\":\"fedcba9876543210\","
+            "\"name\":\"bad\\u00e9\",\"address\":{\"ip\":\"192.0.2.42\",\"port\":65535}}}");
+    invalid("{\"connection\":\"12345678-abcd-4567-8910-123456789abc\","
+            "\"initiator\":\"0123456789abcdef\",\"peer\":{\"device\":\"fedcba9876543210\","
+            "\"name\":\"123456789012345678901234\",\"address\":{\"ip\":\"192.0.2.42\",\"port\":65535}}}");
     invalid("{\"peers\":[],\"peers\":[]}");
     invalid("{\"peers\":[],\"peer\":{}}");
     invalid("{\"peers\":[],\"other\":01}");

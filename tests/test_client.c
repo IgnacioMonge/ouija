@@ -7,7 +7,7 @@
 #include <string.h>
 
 static char sent[TEXT_MAX + 1], favorite_serial[17];
-static unsigned draws, closes, connects, sends, cancels, favorites;
+static unsigned draws, chat_renders, closes, connects, sends, cancels, favorites;
 static uint8_t sent_slot, sent_state, favorite_slot, favorite_value;
 static uint16_t sent_seq;
 static int send_failure, state_failure, favorite_failure, history_failure;
@@ -24,7 +24,7 @@ uint8_t history_write(uint16_t key, const char *text) {
     strncpy(history_rows[key], text, 63); history_rows[key][63] = 0; return 1;
 }
 void ui_init(void) {}
-void ui_render(uint8_t flags) { (void)flags; draws++; }
+void ui_render(uint8_t flags) { if (flags & UI_CHAT) chat_renders++; draws++; }
 void ui_chat_append(void) { draws++; }
 void ui_tick(void) {}
 void ui_key(uint8_t key) { (void)key; }
@@ -112,6 +112,33 @@ static void partial_receive(void) {
         assert(strlen(history_rows[1]) == 42 && strlen(history_rows[2]) == 22);
         assert(strlen(history_rows[3]) == 42 && strlen(history_rows[4]) == 16);
     }
+    memset(text, 'z', 80); text[80] = 0;
+    for (filled = 0; filled <= 1; ++filled) for (fail_at = 1; fail_at <= 2; ++fail_at) {
+        app_init(); ready();
+        if (filled) for (i = 1; i <= HISTORY_ROWS; ++i) assert(app_receive(0, i, "older"));
+        type(text); old_sends = sends;
+        history_writes = 0; history_fail_at = fail_at;
+        app_key(13);
+        assert(sends == old_sends && !strcmp(contacts[0].draft, text));
+        if (fail_at == 1) {
+            assert(contacts[0].history_count == (filled ? HISTORY_ROWS : 0));
+            assert(contacts[0].history_head == 0);
+        } else {
+            n = filled ? 0 : 0;
+            assert(contacts[0].history_count == (filled ? HISTORY_ROWS : 1));
+            assert(contacts[0].history_head == (filled ? 1 : 0));
+            assert(history_rows[n][0] == '!');
+        }
+        history_fail_at = 0;
+        app_key(13);
+        assert(sends == old_sends + 1);
+        app_receipt(0, sent_seq);
+        assert(!contacts[0].draft_len);
+        for (i = 0; i < contacts[0].history_count; ++i) {
+            n = (contacts[0].history_head + i) % HISTORY_ROWS;
+            assert(history_rows[n][0] != '?');
+        }
+    }
 }
 
 int main(void) {
@@ -162,8 +189,12 @@ int main(void) {
     assert(!app_receive(1, 31, "No storage") && contacts[1].history_head == n);
     assert(contacts[1].history_count == HISTORY_ROWS); history_failure = 0;
     app_menu_up(); assert(contacts[1].scroll == 1);
-    n = draws; assert(app_receive(1, 30, "Llega mientras lees"));
-    assert(contacts[1].scroll == 2 && contacts[1].unread == 1 && draws > n);
+    n = draws; previous = chat_renders; assert(app_receive(1, 30, "Llega mientras lees"));
+    assert(contacts[1].scroll == 2 && contacts[1].unread == 1 && draws > n && chat_renders == previous);
+    while (contacts[1].scroll < HISTORY_ROWS - CHAT_ROWS) app_menu_up();
+    assert(contacts[1].scroll == HISTORY_ROWS - CHAT_ROWS);
+    previous = chat_renders; assert(app_receive(1, 31, "Tope de anillo lleno"));
+    assert(contacts[1].scroll == HISTORY_ROWS - CHAT_ROWS && chat_renders == previous + 1);
     app_menu_favorite();
     assert(favorites == 1 && favorite_slot == 1 && favorite_value == 1 && contacts[1].favorite);
     favorite_failure = 1; app_menu_favorite(); assert(contacts[1].favorite); favorite_failure = 0;
@@ -192,6 +223,8 @@ int main(void) {
     }
     assert(app_peer("cccccccccccccccc", "Overflow", 1) == MAX_CONTACTS);
     assert(app_peer(ada, "Ada_lab", 1) == 0);
+    previous = draws;
+    assert(app_peer(ada, "Ada_lab", 1) == 0 && draws == previous);
     for (i = 1; i < MAX_CONTACTS; ++i) app_key(10);
     assert(view == MAX_CONTACTS - 1);
     app_key(10); assert(view == MAX_CONTACTS - 1);

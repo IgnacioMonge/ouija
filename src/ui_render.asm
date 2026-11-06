@@ -2,13 +2,12 @@
 ; Rendering instructions retained; font/theme data now embedded and scratch is BSS.
 SECTION code_user
 PUBLIC _clear_line, _clear_zone, _print_str64_char, _print_big_str
-PUBLIC _notif_clear, _notif_draw, _ikkle_draw, _draw_badge_dither, _frame_wait
+PUBLIC _ikkle_draw, _draw_badge_dither, _frame_wait
 PUBLIC _ui_reset_cache
-PUBLIC _scroll_main_zone, _lobby_cursor
+PUBLIC _scroll_main_zone
 EXTERN _g_ps64_y, _g_ps64_col, _g_ps64_attr, _current_theme, _theme_attrs
 EXTERN ___sdcc_enter_ix
 defc TA_MAIN_BG = 5
-defc TA_STATUS = 1
 defc _frame_wait = frame_wait_plain
 _ui_reset_cache:
     ld a, 255
@@ -45,9 +44,6 @@ _compute_attr_base:
 ; Preserves: BC, IX, IY.
 ; Destroys: AF, DE, HL.
 ; =============================================================================
-blank_glyph:
-    defb 0, 0, 0, 0, 0, 0, 0
-
 unpack_glyph:
     ld de, glyph_buffer
 unpack_glyph_de:
@@ -430,13 +426,6 @@ alto_row_ready:
     ld hl, 0xFFE7         ; square top/bottom, x=5..15
     ld (0x4200), hl
     ld (0x4420), hl
-    ld hl, 0x4040         ; erase the previous theme's separator at y=16
-    ld b, 32
-    xor a
-alto_clear_old_separator:
-    ld (hl), a
-    inc l
-    djnz alto_clear_old_separator
     ret
 ; shortcut: this gap fits a 16-character title; resize it if VERSION grows.
 alto_stripe:
@@ -549,119 +538,6 @@ ikkle_packed:
     DEFB 0xAE,0xAA,0x44,0x44,0x44,0x4C,0xAC,0xAA,0x88,0x8C,0xAE,0xEA,0xCA,0xAA,0xEA,0xAE
     DEFB 0xEA,0xE8,0xEA,0xE2,0xEA,0xCA,0xEC,0x2E,0xE4,0x44,0xAA,0xAE,0xAA,0xA4,0xAA,0xEE
     DEFB 0xA4,0x4A,0xAE,0x44,0xE6,0x8E,0xC8,0x8C,0x84,0x42,0xC4,0x4C,0x4A,0x00,0x00,0x0C
-
-; =============================================================================
-; NOTIFICATION BAR RENDERER ? Ikkle-4 font at row 20 (scanlines 2-5)
-; =============================================================================
-DEFC NOTIF_ROW_BASE = 0x5080
-DEFC NOTIF_ATTR     = 0x5A80
-
-; void notif_clear(void)
-_notif_clear:
-    di
-    ld (nc_save_sp + 1), sp
-    ld hl, NOTIF_ROW_BASE + 32
-    ld de, 0
-    ld b, 8
-nc_clear_loop:
-    ld sp, hl
-    push de
-    push de
-    push de
-    push de
-    push de
-    push de
-    push de
-    push de
-    push de
-    push de
-    push de
-    push de
-    push de
-    push de
-    push de
-    push de
-    inc h
-    djnz nc_clear_loop
-nc_save_sp:
-    ld sp, 0x0000
-    ld hl, NOTIF_ATTR
-    ld a, (_theme_attrs + TA_MAIN_BG)
-    ld bc, 32
-    jp _fast_fill_attr
-
-; void notif_draw(uint8_t start_col, const char *str, uint8_t attr)
-; Stack: [IX+4]=start_col, [IX+5,6]=str, [IX+7]=attr
-_notif_draw:
-    call ___sdcc_enter_ix
-
-    call _notif_clear
-
-    ld l, (ix+5)
-    ld h, (ix+6)                ; HL = str
-    ld c, (ix+4)                ; C = current column
-    ; notify() only feeds strings already clamped to the 64-col bar.
-    ; Stop on NUL and avoid a second in-loop end check.
-
-nd_char_loop:
-    ld a, c
-    cp 64
-    jr nc, nd_done
-
-    ld a, (hl)
-    or a
-    jr z, nd_done
-
-    push hl
-
-    ld a, c
-    srl a
-    ld b, a                     ; B = phys_x
-
-    ld a, (hl)
-
-    cp 33
-    jr c, nd_set_attr_space     ; space
-    cp 128
-    jr nc, nd_set_attr_space
-    cp 96
-    jr c, nd_no_fold
-    sub 32                      ; lowercase -> uppercase
-nd_no_fold:
-
-    sub 32
-    add a, a
-    ld e, a
-    ld d, 0
-    ld hl, ikkle_packed
-    add hl, de
-    ld d, (hl)                  ; D = packed byte 0
-    inc hl
-    ld e, (hl)                  ; E = packed byte 1
-
-    ld l, b
-    set 7, l
-    ld h, 0x52
-
-    call ikkle_blit_de_hl
-
-nd_set_attr_space:
-    ld l, b
-    set 7, l
-nd_set_attr_drawn:
-    ld h, 0x5A
-    ld a, (ix+7)
-    ld (hl), a
-
-nd_skip:
-    pop hl
-    inc hl
-    inc c
-    jr nd_char_loop
-
-nd_done:
-    pop ix
-    ret
 
 ; void ikkle_draw(uint8_t y, uint8_t start_col, const char *str, uint8_t attr)
 ; Stack: [IX+4]=y, [IX+5]=start_col, [IX+6,7]=str, [IX+8]=attr.
@@ -859,220 +735,8 @@ pbs_loop:
     inc hl              ; next char
     jr pbs_loop
 
-; SpecTalkZX original bounded status renderer and sb_append; own resident scratch.
-PUBLIC _print_status_left54_fast, _sb_append, _draw_indicator, _inbox_draw
-EXTERN _connected, _local_state
-_print_line64_fast:
-    call ___sdcc_enter_ix
-    push iy
-
-    ; --- Calcular screen_row_base[y] una sola vez ---
-    ld a, (ix+4)           ; y
-    call _compute_screen_base
-
-    ; Guardar attr y string pointer
-    ld a, (ix+7)
-    ld (plf_attr_val), a   ; attr para despu?s
-    ld e, (ix+5)
-    ld d, (ix+6)           ; DE = string pointer
-
-    ; Tambi?n guardar y para attr fill al final
-    ld a, (ix+4)
-    ld (plf_y_val), a
-
-    ; Check start offset (set by caller for wrap_indent support).
-    ; Unificado: si start=0, add a,l es no-op y sub c deja B=32.
-    ; screen row base L is a multiple of 32; start_byte 0..31 never carries into H.
-    ld a, (_plf_start_byte)
-    cp 32
-    jp nc, plf_no_ldir       ; invalid offset: reset caller state, draw nothing
-    ld c, a
-    add a, l
-    ld l, a
-    ld a, 32
-    sub c
-    ld b, a
-    ld a, (_plf_pair_count)
-    or a
-    jr z, plf_use_max_count
-    cp b
-    jr c, plf_count_ready
-plf_use_max_count:
-    ld a, b
-plf_count_ready:
-    ld (_plf_pair_count), a
-    ld iyl, a
-
-plf_pair_loop:
-    push hl                ; Guardar screen addr del byte actual
-
-    ; Fast path: if both chars in this byte are blank after normalization
-    ; (space, NUL padding, or invalid control/high byte), skip glyph unpacking.
-    ld h, d
-    ld l, e                ; HL = candidate string pointer
-    ld a, (hl)
-    or a
-    jr z, plf_blank_pair   ; left NUL: right is also padding, DE unchanged
-    cp 33
-    jr c, plf_left_blank
-    cp 128
-    jr c, plf_left_normal
-plf_left_blank:
-    inc hl                 ; left consumed
-    ld a, (hl)
-    or a
-    jr z, plf_blank_pair_set_de
-    cp 33
-    jr c, plf_right_blank
-    cp 128
-    jr c, plf_left_blank_right_normal
-plf_right_blank:
-    inc hl                 ; right consumed
-plf_blank_pair_set_de:
-    ld d, h
-    ld e, l
-plf_blank_pair:
-    pop hl                 ; screen addr
-    xor a
-    ld b, 8
-plf_blank_loop:
-    ld (hl), a
-    inc h
-    djnz plf_blank_loop
-    jr plf_pair_advance
-
-plf_left_blank_right_normal:
-    inc hl                 ; right consumed; A still holds right char
-    push hl                ; string pointer above saved screen addr
-    call unpack_glyph
-    ex de, hl              ; DE = right glyph
-    ld ix, blank_glyph
-    jr plf_write_pair
-
-plf_left_normal:
-    ; A = left char (33..127), HL = string pointer from the lookahead pass.
-    ; Expand the left glyph straight into plf_left_buf, leaving glyph_buffer
-    ; free for the right glyph without a copy.
-    inc hl                 ; consume left char
-    push hl                ; string pointer
-    ld de, plf_left_buf
-    call unpack_glyph_de   ; A still has char
-    pop hl                 ; HL = string pointer; screen addr remains stacked
-    ld ix, plf_left_buf    ; unpack_glyph preserves IX
-
-    ld a, (hl)
-    or a
-    jr z, plf_right_blank_left_direct ; NUL: no avanzar puntero, usar espacio
-    inc hl                 ; Avanzar puntero
-    cp 33
-    jr c, plf_right_blank_left_direct ; control/space: blank, pointer consumed
-    cp 128
-    jr c, plf_right_ok     ; char 33-127: OK
-plf_right_blank_left_direct:
-    push hl                ; string pointer above saved screen addr
-    ld de, blank_glyph
-    jr plf_write_pair
-plf_right_ok:
-    push hl                ; string pointer above saved screen addr
-    call unpack_glyph      ; A still has char
-    ex de, hl              ; DE = pointer to right glyph
-
-plf_write_pair:
-    ; --- Combinar y escribir 8 scanlines ---
-    ; Keep vertical alignment identical to _print_str64_char():
-    ; blank top scanline, 6 glyph rows, then blank bottom scanline.
-    pop bc                 ; BC = string pointer for next pair
-    pop hl                 ; HL = screen addr
-    push bc                ; save pointer while write loop uses BC
-
-    xor a
-    ld (hl), a             ; scanline 0 stays blank like per-char rendering
-    inc h
-
-    ld b, 6
-plf_write_loop:
-    ld a, (ix+0)           ; Glyph byte izquierdo completo
-    and 0xF0               ; Mask diferida (antes pre-masked en save loop)
-    ld c, a
-    ld a, (de)             ; Byte del char derecho
-    and 0x0F               ; Solo nibble bajo (lado derecho)
-    or c                   ; Combinar: left_high | right_low
-    ld (hl), a             ; Escribir byte completo a pantalla
-    inc ix
-    inc de
-    inc h                  ; Siguiente scanline
-    djnz plf_write_loop
-    xor a
-    ld (hl), a             ; scanline 7 bottom padding
-    inc h                  ; Keep pair-advance contract: HL is base + 8 scanlines
-
-    pop de                 ; DE = string pointer para siguiente iteraci?n
-plf_pair_advance:
-    ; HL is one screen character cell below the byte just written (H += 8).
-    ; Restore the row base without another stack round-trip.
-    ld a, h
-    sub 8
-    ld h, a
-    inc hl                 ; Siguiente byte (siguiente par de columnas)
-
-    dec iyl
-    jp nz, plf_pair_loop
-
-    ; --- Attr fill: write attributes from plf_start_byte onwards ---
-    ld a, (plf_y_val)
-    call _compute_attr_base   ; HL = attr base
-    ld a, (_plf_start_byte)
-    ld c, a
-    add hl, bc             ; Skip indent attrs
-    ld a, (plf_attr_val)
-    ld (hl), a             ; Write first byte
-    ld d, h
-    ld e, l
-    inc de
-    ld a, (_plf_pair_count)
-    dec a                  ; remaining after first byte
-    jr z, plf_no_ldir      ; start_byte=31 → BC would be 0 → LDIR = 65536 bytes
-    ld c, a
-    ldir                   ; Fill remaining attrs
-plf_no_ldir:
-    ; Reset optional caller state
-    xor a
-    ld (_plf_start_byte), a
-    ld (_plf_pair_count), a
-
-    ; (S01) Trailing update de _g_ps64_col/y/attr eliminado. Verificado:
-    ; todos los readers (main_puts, main_newline, print_char64, print_big_str,
-    ; print_str64) setean los globals antes
-    ; de usarlos. Ningún consumidor depende del valor post-retorno.
-
-    pop iy
-    pop ix
-    ret
-
-; -----------------------------------------------------------------------------
-; void print_status_left54_fast(const char *s) __z88dk_fastcall
-; Render only logical columns 0..53 of the status bar (27 physical cells).
-; Columns 54..63 are owned by draw_clock() and draw_indicator(); keeping this
-; left render bounded avoids right-side flicker when user counts update.
-; -----------------------------------------------------------------------------
-; Same IYL/DI contract as _print_line64_fast.
-_print_status_left54_fast:
-    ld a, 27
-    ld (_plf_pair_count), a
-    ld c, h                     ; C = str_hi
-    ld h, l                     ; H = str_lo
-    ld l, 21                    ; INFO_LINE
-    ld a, (_theme_attrs + TA_STATUS)
-    ld b, a                     ; B = ATTR_STATUS
-    push bc                     ; [str_hi][attr]
-    push hl                     ; [y][str_lo]
-    call _print_line64_fast
-    pop bc
-    pop bc
-    ret
-
-; -----------------------------------------------------------------------------
-
+; SpecTalkZX bounded status string helper.
+PUBLIC _sb_append
 _sb_append:
     pop af                  ; return
     pop hl                  ; dst
@@ -1087,79 +751,18 @@ sba_loop:
     or a                    ; Clear carry
     sbc hl, bc              ; HL = dst - limit
     pop hl
-    jr nc, sba_done         ; Si no carry, dst >= limit, salir
+    ret nc                  ; Si no carry, dst >= limit, salir
 
     ; 2. Leer fuente
     ld a, (de)
     or a
-    jr z, sba_done          ; Si es NULL, fin del string
+    ret z                   ; Si es NULL, fin del string
 
     ; 3. Copiar
     ld (hl), a
     inc hl
     inc de
     jr sba_loop
-
-sba_done:
-    ; HL = return value (new dst pointer)
-    ret
-
-
-; SpecTalkZX status LED: original patterns and fixed-cell blit; model selector.
-ind_pattern_solid:
-    defb 0x00,0x3C,0x7E,0x7E,0x7E,0x7E,0x3C,0x00
-    defb 0x3C,0x42,0x42,0x42,0x42,0x3C,0x00
-    defb 0x3C,0x4E,0x4E,0x4E,0x4E,0x3C,0x00
-ind_pattern_empty equ ind_pattern_solid + 7
-ind_pattern_away equ ind_pattern_solid + 14
-ind_select_pattern:
-    ld de, ind_pattern_empty
-    ld a, (_connected)
-    or a
-    ret z
-    ld de, ind_pattern_away
-    ld a, (_local_state)
-    cp 1
-    ret z
-    ld de, ind_pattern_solid
-    ret
-_draw_indicator:
-    ld c, l
-    ld hl, 0x50BF
-    call ind_select_pattern
-    ld b, 8
-di_pattern_loop:
-    ld a, (de)
-    ld (hl), a
-    inc de
-    inc h
-    djnz di_pattern_loop
-    ld a, c
-    ld (0x5ABF), a
-    ret
-
-; SpecTalkZX dev src/inbox.c inbox_draw: preserve the real envelope and blit.
-; L is caller-computed visibility; no IRC inbox/overlay/time ownership here.
-_inbox_draw:
-    ld a, l
-    or a
-    ld c, 0
-    jr z, inbox_envelope_ready
-    dec c
-inbox_envelope_ready:
-    ld de, inbox_envelope
-    ld hl, 0x50BA
-    ld b, 8
-inbox_envelope_line:
-    ld a, (de)
-    and c
-    ld (hl), a
-    inc de
-    inc h
-    djnz inbox_envelope_line
-    ret
-inbox_envelope:
-    defb 0,126,66,102,90,66,126,0
 
 _l_mul32:
     ld h, 0x00
@@ -1175,30 +778,6 @@ _hl_mul32:
     add hl, hl
     add hl, hl
     add hl, hl
-    ret
-
-; NetChessZX 66150ddd asm/overlay/direct/match_picker.asm _match_picker_cursor.
-; Keep its bitmap XOR selection; adapt to eight full-width rows starting at 6.
-_lobby_cursor:
-    ld a, l
-    cp 8
-    ret nc
-    add a, 6
-    call _compute_screen_base
-    ld c, 8
-lobby_cursor_scan:
-    push hl
-    ld b, 32
-lobby_cursor_byte:
-    ld a, (hl)
-    xor 0xFF
-    ld (hl), a
-    inc l
-    djnz lobby_cursor_byte
-    pop hl
-    inc h
-    dec c
-    jr nz, lobby_cursor_scan
     ret
 
 ; SpecTalkZX e569156 40_text_numeric_screen.asm _scroll_main_zone.
@@ -1292,8 +871,6 @@ _taboption_init:
     ld (_ui_menu_focus), a
     ld (_ui_menu_item), a
     ret
-_netchesszx_setup_nav_key_alias:
-    ret
 _spectrum_uart_background_pump:
     call _net_poll
     call _app_tick
@@ -1340,13 +917,6 @@ dmc_mid_loop:
     cp 0x47
     jr nz, dmc_scan_loop
     ret
-_taboption_set_menu:
-    ld (taboption_menu_ptr),hl
-    xor a
-    ld l,a
-    ld h,a
-    ld (taboption_focus_addr),hl
-    ret
 
 _taboption_hide:
 _spectrum_gui_hide_menu:
@@ -1392,7 +962,7 @@ taboption_label_ptr:
     add a,a
     add a,a
     add a,e
-    ld hl,(taboption_menu_ptr)
+    ld hl,taboption_menu
     inc hl
     inc hl
     inc hl
@@ -1417,7 +987,6 @@ taboption_key_visible:
     ld a,(taboption_visible_addr)
     or a
     ret z
-    call _netchesszx_setup_nav_key_alias
     ld a,l
     cp 0x81
     jr c,taboption_key_enter_test
@@ -1570,7 +1139,7 @@ tke_idx:
     add a,5
     ld e,a
     ld d,0
-    ld hl,(taboption_menu_ptr)
+    ld hl,taboption_menu
     add hl,de
     ld e,(hl)
     inc hl
@@ -1597,7 +1166,7 @@ tsr_set:
 ;   D = root_label_id of focused tab
 ;   E = base callback index of focused tab
 taboption_focus_info:
-    ld hl,(taboption_menu_ptr)
+    ld hl,taboption_menu
     ld b,(hl)
     ld de,5
     add hl,de
@@ -1634,7 +1203,7 @@ tfi_next:
 ; Input: A = tab index
 ; Output: Carry = 1 if A < tab_count, B = len, C = start_col
 taboption_find_tab:
-    ld hl,(taboption_menu_ptr)
+    ld hl,taboption_menu
     cp (hl)
     ret nc
     ld d,a
@@ -1817,8 +1386,6 @@ tr_blank_row:
     djnz tr_blank_row
     ret
 
-taboption_menu_ptr:
-    defw taboption_menu
 taboption_menu:
     defb 3
     defw _ui_menu_tabs
@@ -2137,9 +1704,3 @@ timer_roll_buffer: defs 18
 _last_k: defs 1
 _repeat_timer: defs 1
 _debounce_zero: defs 1
-
-_plf_start_byte: defs 1
-_plf_pair_count: defs 1
-plf_attr_val: defs 1
-plf_y_val: defs 1
-plf_left_buf: defs 6

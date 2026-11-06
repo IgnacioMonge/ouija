@@ -26,6 +26,8 @@ typedef struct {
     uint16_t received, seen, sent;
 } Link;
 static Link links[MAX_CONTACTS];
+static uint16_t prev_id[MAX_CONTACTS];
+static uint8_t prev_tag[MAX_CONTACTS];
 static struct spxudp_socket udp;
 static struct spxudp_endpoint stun, public_address, source, ntp;
 static uint8_t packet[192], transaction[20];
@@ -35,7 +37,7 @@ static uint32_t random_state;
 static uint16_t ticks, request_id, due, started, message_id, message_sent;
 static uint16_t listed[MAX_CONTACTS];
 static uint8_t active, phase, action, retry, stun_attempts, pair_slot = NO_PEER;
-static uint8_t outgoing = NO_PEER, select_slot = NO_PEER, notified;
+static uint8_t outgoing = NO_PEER, select_slot = NO_PEER, message_wire, notified;
 static uint8_t clock_request[48];
 static uint8_t ntp_available;
 static uint16_t clock_due;
@@ -152,7 +154,7 @@ uint8_t net_set_favorite(uint8_t slot, uint8_t value) __z88dk_callee
     memcpy(entry, old, 17); favorites[140] = favorite_checksum();
     return 0;
 }
-void net_cancel_send(void) { outgoing = NO_PEER; }
+void net_cancel_send(void) { outgoing = NO_PEER; message_wire = 0; }
 void net_close(void)
 {
     match_api_close(); spxudp_close(&udp);
@@ -183,7 +185,7 @@ uint8_t net_set_state(uint8_t state) __z88dk_fastcall
 uint8_t net_send_message(uint8_t slot, uint16_t id, const char *text) __z88dk_callee
 {
     if (!active || slot >= MAX_CONTACTS || outgoing != NO_PEER || !id || !text[0] || strlen(text) > TEXT_MAX) return 0;
-    outgoing = slot; message_id = id; message_sent = ticks - RETRY;
+    outgoing = slot; message_id = id; message_sent = ticks - RETRY; message_wire = 0;
     if (!links[slot].stage) due = 0;
     return 1;
 }
@@ -273,17 +275,18 @@ static void handle_reply(const MatchReply *reply)
     uint8_t i, slot, state; const char *display;
     phase = 0; due = 100;
     if (reply->type == MATCH_REPLY_ERROR) {
-        if (reply->status == 409) {
+        if (reply->status == 409 || action == COMPLETE) {
             pair_slot = NO_PEER; new_instance();
-            if (action == SELECT && outgoing != NO_PEER && outgoing == select_slot && !links[outgoing].stage) {
-                net_cancel_send(); app_send_failed("Contacto ocupado; borrador conservado");
-            }
+        }
+        if (reply->status == 409 && action == SELECT && outgoing != NO_PEER &&
+            outgoing == select_slot && !links[outgoing].stage && !message_wire) {
+            net_cancel_send(); app_send_failed("Contacto ocupado; borrador conservado"); return;
         }
         fail("MATCH no disponible; reintentando"); return;
     }
-    notified = 0;
-    if (action == COMPLETE) { pair_slot = NO_PEER; new_instance(); due = 1; return; }
+    if (action == COMPLETE) { notified = 0; pair_slot = NO_PEER; new_instance(); due = 1; return; }
     if (reply->type == MATCH_REPLY_PEERS) {
+        notified = 0;
         for (i = 0; i < reply->count; i++) {
             if (!strcmp(reply->peers[i].device, serial)) continue;
             peer_name(reply->peers[i].name, &display, &state);
@@ -293,10 +296,13 @@ static void handle_reply(const MatchReply *reply)
         if (!connected) app_ready(name);
         if (outgoing != NO_PEER && !links[outgoing].stage) due = 1;
     } else if (reply->type == MATCH_REPLY_PAIR) {
-        if (!strcmp(reply->device, serial)) { fail("MATCH devolvio el propio dispositivo"); return; }
+        if (!strcmp(reply->device, serial)) { new_instance(); fail("MATCH devolvio el propio dispositivo"); return; }
         peer_name(reply->name, &display, &state);
         slot = app_peer(reply->device, display, 1);
-        if (slot == MAX_CONTACTS || !decode_token(reply->connection, links[slot].token)) { fail("No cabe otra conversacion"); return; }
+        if (slot == MAX_CONTACTS || !decode_token(reply->connection, links[slot].token)) {
+            new_instance(); fail("No cabe otra conversacion"); return;
+        }
+        notified = 0;
         app_reset_receive(slot);
         links[slot].endpoint = reply->address;
         links[slot].stage = 1; links[slot].received = 0;
@@ -358,14 +364,22 @@ static void udp_poll(void)
         app_peer_state(i, packet[HEADER], 1);
         if (type == 'H') send_peer(i, 'R', 0, 0);
     } else if (type == 'M' && id && size > HEADER && size <= HEADER + TEXT_MAX) {
-        uint8_t at;
-        for (at = HEADER; at < size; ++at)
+        uint8_t at, tag = (uint8_t)size;
+        for (at = HEADER; at < size; ++at) {
             if (packet[at] < 32 || packet[at] > 126) return;
+            tag = (uint8_t)((tag << 1) ^ (tag >> 7) ^ packet[at]);
+        }
         packet[size] = 0;
-        /* Message IDs never wrap within a link UUID. */
-        if (links[i].received && id <= links[i].received) send_peer(i, 'A', id, 0);
-        else if (app_receive(i, id, (const char *)packet + HEADER)) {
-            links[i].received = id; links[i].seen = ticks;
+        /* Message IDs never wrap within a link UUID; also dedupe an unacknowledged retry across re-pair. */
+        if ((links[i].received && id <= links[i].received) ||
+            (!links[i].received && id == prev_id[i] && tag == prev_tag[i])) {
+            if (!links[i].received) links[i].received = id;
+            links[i].seen = ticks;
+            send_peer(i, 'A', id, 0);
+        } else if (app_receive(i, id, (const char *)packet + HEADER)) {
+            links[i].received = prev_id[i] = id;
+            prev_tag[i] = tag;
+            links[i].seen = ticks;
             send_peer(i, 'A', id, 0);
         }
     } else if (type == 'A' && size == HEADER && outgoing == i && message_id == id) {
@@ -410,6 +424,7 @@ void net_connect(void)
     stun.port = OUIJA_STUN_PORT; stun.local_port = 0;
     active = 1; ticks = request_id = 0; pair_slot = outgoing = NO_PEER;
     memset(links, 0, sizeof links); memset(listed, 0, sizeof listed);
+    memset(prev_id, 0, sizeof prev_id); memset(prev_tag, 0, sizeof prev_tag);
     action = ADVERTISE; retry = notified = 0; start_stun();
 }
 void net_poll(void)
@@ -438,7 +453,7 @@ void net_poll(void)
             app_peer_state(i, contacts[i].state, 0);
     }
     if (outgoing != NO_PEER && links[outgoing].stage == 2 && elapsed(message_sent) >= RETRY) {
-        send_peer(outgoing, 'M', message_id, contacts[outgoing].draft);
+        if (send_peer(outgoing, 'M', message_id, contacts[outgoing].draft)) message_wire = 1;
         message_sent = ticks;
     }
     if (phase == 1) {

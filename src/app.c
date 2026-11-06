@@ -68,8 +68,10 @@ static uint8_t add_row(uint8_t slot, const char *text)
     } else {
         c->history_count++;
     }
-    if (c->scroll && c->scroll < c->history_count - CHAT_ROWS) c->scroll++;
-    if (view == slot && !c->scroll) ui_chat_append();
+    if (c->scroll) {
+        if (c->scroll < c->history_count - CHAT_ROWS) c->scroll++;
+        else if (view == slot) ui_render(UI_CHAT);
+    } else if (view == slot) ui_chat_append();
     return at;
 }
 
@@ -128,12 +130,13 @@ uint8_t app_peer(const char *serial, const char *name, uint8_t online) __z88dk_c
 {
     char canonical[17];
     uint8_t i, slot = MAX_CONTACTS;
+    Contact *c;
     if (!serial || online > 1) return MAX_CONTACTS;
     for (i = 0; i < 16; i++) {
-        char c = serial[i];
-        if (c >= 'A' && c <= 'F') c += 'a' - 'A';
-        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return MAX_CONTACTS;
-        canonical[i] = c;
+        char ch = serial[i];
+        if (ch >= 'A' && ch <= 'F') ch += 'a' - 'A';
+        if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) return MAX_CONTACTS;
+        canonical[i] = ch;
     }
     if (serial[16]) return MAX_CONTACTS;
     canonical[16] = 0;
@@ -142,13 +145,15 @@ uint8_t app_peer(const char *serial, const char *name, uint8_t online) __z88dk_c
         else if (!strcmp(contacts[i].serial, canonical)) { slot = i; break; }
     }
     if (slot == MAX_CONTACTS) return slot;
-    if (!contacts[slot].id) {
-        contacts[slot].id = slot + 1;
-        strcpy(contacts[slot].serial, canonical);
-        contacts[slot].favorite = net_is_favorite(canonical) != 0;
-    }
-    copy_name(contacts[slot].name, name, canonical);
-    contacts[slot].online = online;
+    c = &contacts[slot];
+    copy_name(row, name, canonical);
+    if (!c->id) {
+        c->id = slot + 1;
+        strcpy(c->serial, canonical);
+        c->favorite = net_is_favorite(canonical) != 0;
+    } else if (!strcmp(c->name, row) && c->online == online) return slot;
+    strcpy(c->name, row);
+    c->online = online;
     if (view == VIEW_LOBBY) {
         selected = view = slot;
         ui_render(UI_LOBBY | UI_STATUS | UI_CHAT | UI_INPUT);
@@ -158,11 +163,12 @@ uint8_t app_peer(const char *serial, const char *name, uint8_t online) __z88dk_c
 
 void app_peer_state(uint8_t slot, uint8_t state, uint8_t online) __z88dk_callee
 {
-    if (slot >= MAX_CONTACTS || !contacts[slot].id || state > 2 || online > 1) return;
+    Contact *c = &contacts[slot];
+    if (slot >= MAX_CONTACTS || !c->id || state > 2 || online > 1) return;
     if (!online) app_reset_receive(slot);
-    if (contacts[slot].state != state || contacts[slot].online != online) {
-        contacts[slot].state = state;
-        contacts[slot].online = online;
+    if (c->state != state || c->online != online) {
+        c->state = state;
+        c->online = online;
         ui_render(UI_LOBBY | UI_STATUS);
     }
 }
@@ -237,7 +243,10 @@ static void send_draft(void)
     if (++next_id == 0) { net_close(); app_disconnect("Reconecta para renovar la sesion"); return; }
     pending_contact = view;
     pending_row = (c->history_head + c->history_count) % HISTORY_ROWS;
-    if (!message(view, c->draft, &offset, '?')) return;
+    if (!message(view, c->draft, &offset, '?')) {
+        if (offset) { pending_id = next_id; delivery('!'); pending_id = 0; }
+        return;
+    }
     pending_id = next_id;
     pending_ticks = 1500;
     if (!net_send_message(view, next_id, c->draft)) app_send_failed("No se pudo enviar; borrador conservado");

@@ -237,13 +237,14 @@ static void draw_lobby(void)
 static void draw_chat_row(uint8_t index, const char *line)
 {
     char mark[] = "  ";
-    uint8_t ink = 4;
+    uint8_t attr = theme_attrs[5], ink = 4;
     if (line[0] == '>') { mark[0] = '>'; ink = 5; }
     else if (line[0] == '?' || line[0] == '!' || line[0] == '+') {
         mark[0] = '<';
         if (line[0] != '+') { mark[1] = line[0]; ink = line[0] == '?' ? 6 : 2; }
     }
-    changed_text(4 + index, 22, mark, 2, (theme_attrs[5] & 56u) | 64u | ink, chat_cache[index]);
+    if (mark[0] != ' ') attr = (attr & 56u) | 64u | ink;
+    changed_text(4 + index, 22, mark, 2, attr, chat_cache[index]);
     changed_text(4 + index, 24, *line ? line + 2 : "", CHAT_WIDTH, theme_attrs[5], chat_cache[index] + 2);
 }
 

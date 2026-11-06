@@ -85,10 +85,6 @@
         "sha256": "c05d87569e35df57a1ef2cd052022eb3de9f108f8869cf7a76ea9802dbf2de38"
       },
       {
-        "path": "asm/overlay/direct/match_picker.asm",
-        "sha256": "7cf09cbf4474493074cea2102042ea51a59c37808c19b7ca9926187b0b5e2fac"
-      },
-      {
         "path": "src/spectrum/overlay/match_picker.inc",
         "sha256": "d5fd168c6c40381699e424bd7c02414e06dd43aee30cc58011dc36857d5d9b9c"
       },
@@ -126,11 +122,7 @@
   "status_bar": {
     "revision": "e569156cd1a43154f47aec800861d2338b671900",
     "symbols": [
-      "print_status_left54_fast",
-      "print_line64_fast",
-      "sb_append",
-      "draw_indicator",
-      "inbox_draw"
+      "sb_append"
     ],
     "sources": [
       {
@@ -140,10 +132,6 @@
       {
         "path": "src/inbox.c",
         "sha256": "c793b59ff595c794658bf4fd908a15956c16c090c2eaafc1763dc30737322bd3"
-      },
-      {
-        "path": "asm/spectalk_asm/30_rendering.asm",
-        "sha256": "4b3f6ba4898ebae9b020f0d1976d52390459e622b827888ec540029c57fdec8a"
       },
       {
         "path": "asm/spectalk_asm/80_ui_runtime.asm",

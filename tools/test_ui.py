@@ -497,6 +497,8 @@ def main():
     assert machine.hl & 255 == 0
     machine.history_fail_at = 0; receive(machine, 0, 43, "x" * 120)
     assert history(machine, 0) == before[3:] + [b"> " + b"x" * 40, b"  " + b"x" * 40, b"  " + b"x" * 40]
+    assert machine.memory[0x5800 + 18 * 32 + 11] == machine.memory[TABLE["_theme_attrs"] + 5]
+    assert machine.memory[0x5800 + 19 * 32 + 11] == machine.memory[TABLE["_theme_attrs"] + 5]
     call(machine, "_app_reset_receive", 0)
     snapshot(machine, "ui-chat-history")
     checks += ["32-row ring and bounded right-panel append scroll", "scrollback/unread survive contact changes and incoming messages", "CHAT history controls and live return", "partial XFS retry preserves exactly three wrapped rows"]
@@ -510,6 +512,19 @@ def main():
         measured(f"draft {index}", lambda: key(machine, "A"), allowed, 16 if allowed else 0)
     assert contact(machine, 0, 140) == b"\x78" and cstring(contact(machine, 0, 19, 121)) == b"A" * 120
     for row in range(20, 23): expect_pixels(machine, text_reference("A" * 40, 96, row * 8))
+    machine.history_fail_at = machine.history_writes + 2
+    key(machine, 13)
+    machine.history_fail_at = 0
+    assert history(machine, 0)[-1] == b"! " + b"A" * 40
+    expect_pixels(machine, text_reference("<!" + "A" * 40, 88, 152))
+    assert cstring(contact(machine, 0, 19, 121)) == b"A" * 120
+    for _ in range(16): call(machine, "_app_menu_up")
+    assert contact(machine, 0, 143) == b"\x10"
+    receive(machine, 0, 44, "Tope de historial")
+    assert contact(machine, 0, 143) == b"\x10"
+    expect_pixels(machine, text_reference(history(machine, 0)[0].decode("ascii"), 88, 32))
+    menu_choose(machine, 0, 2)
+    assert contact(machine, 0, 143) == contact(machine, 0, 18) == b"\0"
     for _ in range(120): key(machine, 12)
     for char in "csf1568": key(machine, char)
     assert cstring(contact(machine, 0, 19, 121)) == b"csf1568" and machine.memory[TABLE["_current_theme"]] == 1

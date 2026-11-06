@@ -54,19 +54,20 @@ static int8_t hex(uint8_t c)
     return -1;
 }
 
-/* Decode while consuming the whole string, including incompatible long IDs. */
+/* Decode while consuming the whole string, including incompatible long/UTF-8 values. */
 static int16_t string(char *out, uint8_t cap)
 {
     uint16_t n = 0, value;
-    uint8_t c, i;
+    uint8_t c, i, bad = 0;
     int8_t h;
     if (!take('"')) return -1;
     while (pos < end) {
         c = (uint8_t)*pos++;
         if (c == '"') {
-            if (cap) out[n < cap ? n : cap - 1u] = 0;
-            return (int16_t)n;
+            if (cap) out[bad ? 0 : n < cap ? n : cap - 1u] = 0;
+            return bad ? -2 : (int16_t)n;
         }
+        if (c < 32) return -1;
         if (c == '\\') {
             if (pos == end) return -1;
             c = (uint8_t)*pos++;
@@ -76,12 +77,13 @@ static int16_t string(char *out, uint8_t cap)
                     if (pos == end || (h = hex((uint8_t)*pos++)) < 0) return -1;
                     value = (uint16_t)((value << 4) | (uint8_t)h);
                 }
-                if (value < 32 || value > 126) return -1;
+                if (value < 32 || value > 126) bad = 1;
                 c = (uint8_t)value;
+            } else if (c == 'b' || c == 'f' || c == 'n' || c == 'r' || c == 't') {
+                bad = 1;
             } else if (c != '"' && c != '\\' && c != '/') return -1;
-        }
-        if (c < 32 || c > 126) return -1;
-        if (cap && n < cap - 1u) out[n] = (char)c;
+        } else if (c > 126) bad = 1;
+        if (!bad && cap && n < cap - 1u) out[n] = (char)c;
         ++n;
     }
     return -1;
@@ -126,13 +128,13 @@ static uint8_t skip(uint8_t depth)
     if (depth == 8) return 0;
     ws();
     if (pos == end) return 0;
-    if (*pos == '"') return string(0, 0) >= 0;
+    if (*pos == '"') return string(0, 0) != -1;
     if (*pos != '{' && *pos != '[')
         return literal("true") || literal("false") || literal("null") || number();
     close = *pos++ == '{' ? '}' : ']';
     if (take(close)) return 1;
     do {
-        if (close == '}' && (string(0, 0) < 0 || !take(':'))) return 0;
+        if (close == '}' && (string(0, 0) == -1 || !take(':'))) return 0;
         if (!skip((uint8_t)(depth + 1u))) return 0;
         if (take(close)) return 1;
     } while (take(','));
@@ -218,10 +220,10 @@ static uint8_t peer(MatchPeer *out, uint8_t pair)
         fields |= bit;
         if (bit == 1) {
             device_len = string(out->device, sizeof out->device);
-            if (device_len < 0) return 0;
+            if (device_len == -1) return 0;
         } else if (bit == 2) {
             name_len = string(out->name, sizeof out->name);
-            if (name_len < 0) return 0;
+            if (name_len == -1) return 0;
         } else if (bit == 4) {
             if (literal("true")) out->requires_code = 1;
             else if (!literal("false")) return 0;
@@ -230,11 +232,10 @@ static uint8_t peer(MatchPeer *out, uint8_t pair)
         } else if (!skip(0)) return 0;
         if (take('}')) {
             if (!(fields & 1) || (pair && !(fields & 8))) return 0;
-            if (device_len != 16 || !id(out->device)) {
+            if (device_len != 16 || !id(out->device) || name_len < 0 || name_len > 23) {
                 out->device[0] = 0;
                 return !pair;
             }
-            if (name_len > 23) return 0;
             if (!out->name[0]) strcpy(out->name, out->device);
             return 1;
         }
@@ -300,12 +301,12 @@ static uint8_t json(void)
 
 static int8_t finish(void)
 {
-    if (used ? !json() : reply.status != 204) return fail("Invalid MATCH JSON");
-    if (!used) reply.type = MATCH_REPLY_EMPTY;
     if (reply.status < 200 || reply.status >= 300) {
-        reply.type = MATCH_REPLY_ERROR;
+        if (!used || !json()) reply.error[0] = 0;
         if (!reply.error[0]) strcpy(reply.error, "MATCH HTTP error");
-    }
+        reply.type = MATCH_REPLY_ERROR;
+    } else if (used ? !json() : reply.status != 204) return fail("Invalid MATCH JSON");
+    else if (!used) reply.type = MATCH_REPLY_EMPTY;
     if (close_after_reply) match_api_close();
     state = READY;
     return 1;

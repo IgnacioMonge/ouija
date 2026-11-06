@@ -14,7 +14,7 @@ static unsigned sent_count, udp_opens, udp_closes, api_starts, api_closes;
 static unsigned ready_count, received_count, receive_calls, receipt_count, failed_count, times;
 static unsigned notifications, mapped_port = 54321;
 static unsigned receive_resets[MAX_CONTACTS];
-static char notification[64];
+static char notification[64], failed_reason[64];
 static unsigned time_h, time_m, time_s;
 static uint8_t receipt_slot, receive_slot, receive_ok = 1, queued;
 static uint16_t receipt_seq, receive_seq;
@@ -31,12 +31,21 @@ static const char uuid_a[] = "01234567-89ab-cdef-0123-456789abcdef";
 static const char uuid_b[] = "fedcba98-7654-3210-fedc-ba9876543210";
 static const uint8_t token_a[16] = {1,35,69,103,137,171,205,239,1,35,69,103,137,171,205,239};
 static const uint8_t token_b[16] = {254,220,186,152,118,84,50,16,254,220,186,152,118,84,50,16};
+static const char *cartridge_name = "Cart\"\\!\x7f_123456";
+static const char *expected_name = OUIJA_NAME[0] ? OUIJA_NAME : "Cart__!__123";
+static int match_name_failure;
 
 int16_t spxn_detect(void) { return 1; }
 int16_t spxinfo_string(uint8_t id, char *out, uint8_t cap)
 {
-    assert(cap == 65 && id == SPXINFO_STRING_SERIAL);
-    strcpy(out, "ABCDEF0123456789");
+    assert(cap == 65);
+    if (id == SPXINFO_STRING_SERIAL) {
+        strcpy(out, "ABCDEF0123456789");
+        return 0;
+    }
+    assert(id == SPXINFO_STRING_MATCH_NAME);
+    if (match_name_failure) return -1;
+    strcpy(out, cartridge_name);
     return 0;
 }
 int16_t spxn_resolve(const char *host, uint8_t *out)
@@ -109,7 +118,7 @@ int16_t spxf_replace_atomic(const char *target, const char *temp, const void *da
     memcpy(saved_favorites, data, size); return 0;
 }
 void app_disconnect(const char *reason) { (void)reason; connected = 0; }
-void app_ready(const char *display) { assert(!strcmp(display, OUIJA_NAME)); connected = 1; ++ready_count; }
+void app_ready(const char *display) { assert(!strcmp(display, expected_name)); connected = 1; ++ready_count; }
 uint8_t app_peer(const char *id, const char *display, uint8_t online)
 {
     uint8_t i;
@@ -135,7 +144,8 @@ uint8_t app_receive(uint8_t slot, uint16_t seq, const char *text)
 }
 void app_receipt(uint8_t slot, uint16_t seq)
 { ++receipt_count; receipt_slot = slot; receipt_seq = seq; }
-void app_send_failed(const char *reason) { (void)reason; ++failed_count; }
+void app_send_failed(const char *reason)
+{ ++failed_count; strncpy(failed_reason, reason ? reason : "", sizeof failed_reason - 1); }
 void app_time(uint8_t h, uint8_t m, uint8_t s)
 { ++times; time_h = h; time_m = m; time_s = s; }
 void ui_notify(const char *s)
@@ -313,7 +323,7 @@ int main(void)
     queue(response, 32, &stun); net_poll(); assert(!api_starts);
     answer_stun();
     assert(api_starts == 1 && !udp_closes && udp_opens == 1);
-    sprintf(expected, "{\"service\":\"%s\",\"device\":\"abcdef0123456789\",\"name\":\"0|%s\",\"transport\":\"udp\",\"address\":{\"ip\":\"198.51.100.7\",\"port\":54321}}", OUIJA_SERVICE, OUIJA_NAME);
+    sprintf(expected, "{\"service\":\"%s\",\"device\":\"abcdef0123456789\",\"name\":\"0|%s\",\"transport\":\"udp\",\"address\":{\"ip\":\"198.51.100.7\",\"port\":54321}}", OUIJA_SERVICE, expected_name);
     assert(!strcmp(api_body, expected) && api_request == 1 && strlen(api_instance) == 32);
     for (i = 0; i < 32; ++i) assert(hex_value(api_instance[i]) < 16);
 
@@ -425,6 +435,16 @@ int main(void)
     reset(); mapped_port = 54322; answer_stun();
     assert(strcmp(api_instance, retry_instance) && strstr(api_body, "\"port\":54322"));
     net_close();
+    if (!OUIJA_NAME[0]) {
+        match_name_failure = 1; expected_name = "abcdef012345";
+        reset(); answer_stun();
+        assert(strstr(api_body, "\"name\":\"0|abcdef012345\""));
+        memset(&api_answer, 0, sizeof api_answer);
+        api_answer.type = MATCH_REPLY_PEERS; api_answer.status = 200;
+        answer_api(); assert(connected);
+        net_close();
+        match_name_failure = 0; expected_name = "Cart__!__123";
+    }
 
 #if OUIJA_LAB
     /* Emulated TLS SNI priming only advances on the expected DNS response. */
@@ -460,6 +480,8 @@ int main(void)
     /* Re-pairing the same endpoint changes the session nonce. Old ACKs lose. */
     reset(); answer_stun(); pair_answer(id_a, uuid_a, &peer_a);
     wire(&peer_a, token_a, 'H', 0, &state_byte, 1);
+    wire(&peer_a, token_a, 'M', 21, "retry across repair", 19);
+    assert(received_count == 1 && receive_calls == 1);
     strcpy(contacts[0].draft, "session replacement");
     assert(net_send_message(0, 21, contacts[0].draft)); net_poll();
     next_api();
@@ -469,12 +491,20 @@ int main(void)
     wire(&peer_a, token_a, 'A', 21, 0, 0);
     assert(!receipt_count);
     wire(&peer_a, token_b, 'H', 0, &state_byte, 1);
+    old = count_type('A');
+    wire(&peer_a, token_b, 'M', 21, "retry across repair", 19);
+    assert(received_count == 1 && receive_calls == 1 && count_type('A') == old + 1);
     wire(&peer_a, token_b, 'A', 21, 0, 0);
     assert(receipt_count == 1 && !receipt_slot && receipt_seq == 21);
     /* IDs are global across contacts; a live peer can see a large valid gap. */
-    wire(&peer_a, token_b, 'M', 1, "first", 5);
     wire(&peer_a, token_b, 'M', 32770, "after other chats", 17);
     assert(received_count == 2 && receive_seq == 32770);
+    next_api();
+    memset(&api_answer, 0, sizeof api_answer); api_answer.status = 200; api_answer.type = MATCH_REPLY_EMPTY;
+    answer_api(); next_api(); pair_answer(id_a, uuid_a, &peer_a);
+    wire(&peer_a, token_a, 'H', 0, &state_byte, 1);
+    wire(&peer_a, token_a, 'M', 1, "first", 5);
+    assert(received_count == 3 && receive_seq == 1);
     net_close();
 
     /* A cancelled SELECT's late 409 cannot cancel the next contact's send. */
@@ -491,6 +521,35 @@ int main(void)
     memset(&api_answer, 0, sizeof api_answer); api_answer.status = 409; api_answer.type = MATCH_REPLY_ERROR;
     answer_api(); assert(!failed_count);
     next_api(); assert(strstr(api_body, "\"connect_to\":\"2222222222222222\""));
+    /* 409 before any UDP send marks the send failed without a duplicate MATCH notification. */
+    notifications = 0; notification[0] = 0;
+    answer_api();
+    assert(failed_count == 1 && !strcmp(failed_reason, "Contacto ocupado; borrador conservado"));
+    assert(!notifications && outgoing == NO_PEER);
+    /* Once 'M' went on the wire, link expiry + SELECT 409 must not claim known failure (!). */
+    next_api(); pair_answer(id_b, uuid_b, &peer_b);
+    wire(&peer_b, token_b, 'H', 0, &state_byte, 1);
+    next_api();
+    memset(&api_answer, 0, sizeof api_answer); api_answer.status = 500; api_answer.type = MATCH_REPLY_ERROR;
+    strcpy(retry_instance, api_instance);
+    answer_api();
+    assert(pair_slot == NO_PEER && strcmp(instance, retry_instance));
+    assert(net_send_message(1, 3, contacts[1].draft)); net_poll();
+    assert(count_type('M') == 1 && message_wire == 1);
+    ticks = (uint16_t)(links[1].seen + DEADLINE - 1u); net_poll();
+    assert(!links[1].stage);
+    next_api(); assert(action == SELECT);
+    memset(&api_answer, 0, sizeof api_answer); api_answer.status = 409; api_answer.type = MATCH_REPLY_ERROR;
+    answer_api();
+    assert(failed_count == 1 && outgoing == 1);
+    /* Rejected PAIR rotates instance and throttles repeated failure notifications. */
+    net_cancel_send(); next_api();
+    strcpy(retry_instance, api_instance); notifications = 0; notified = 0;
+    pair_answer("abcdef0123456789", uuid_a, &peer_a);
+    assert(notifications == 1 && notified == 1 && strcmp(instance, retry_instance));
+    next_api();
+    pair_answer("abcdef0123456789", uuid_a, &peer_a);
+    assert(notifications == 1);
     net_close();
     invalid_message_bytes();
     expiry_during_http();

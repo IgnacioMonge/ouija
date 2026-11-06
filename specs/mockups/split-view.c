@@ -82,7 +82,7 @@ static void icon(uint8_t row, uint8_t cell, const uint8_t *shape, uint8_t attr)
 
 static uint8_t colour(uint8_t state, uint8_t paper)
 {
-    static const uint8_t ink[] = {4,6,2,7};
+    static const uint8_t ink[] = {4,6,2,7,7};
     return (paper & 56u) | 64u | ink[state];
 }
 
@@ -96,12 +96,12 @@ static void banner(void)
 {
     const uint8_t *t = theme_raw + (current_theme - 1) * 25;
     uint8_t attr = theme_attrs[0], paper = (attr >> 3) & 7, i;
-    clear_line(0, attr | 64); clear_line(1, attr & 191);
     if (current_theme == 4) {
         clear_line(0, attr); clear_line(1, attr);
         draw_alto_stripes();
         print_big_str(0, (64 - 7) / 2, "OUIJAZX", attr);
     } else {
+        clear_line(0, attr | 64); clear_line(1, attr & 191);
         print_big_str(0, 0, "OUIJAZX - ", attr);
         print_big_str(0, 10, "SPECTRANEXT MESSENGER", attr);
         if (t[21] != 0x40) {
@@ -196,7 +196,7 @@ static void chat_line(uint8_t row, char prefix, const char *s)
     char mark[3];
     mark[0] = prefix; mark[1] = ' '; mark[2] = 0;
     changed_text(row, 22, mark, 2,
-        (theme_attrs[5] & 56u) | 64u | (prefix == '>' ? 5u : 4u), chat_cache[row - 4]);
+        prefix == ' ' ? theme_attrs[5] : (theme_attrs[5] & 56u) | 64u | (prefix == '>' ? 5u : 4u), chat_cache[row - 4]);
     changed_text(row, 24, s, 40, theme_attrs[5], chat_cache[row - 4] + 2);
 }
 
