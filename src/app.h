@@ -30,9 +30,9 @@ typedef struct {
 } Contact;
 
 extern Contact contacts[MAX_CONTACTS];
-extern uint16_t self_id;
 extern char self_name[13];
-extern uint8_t connected, local_state, selected, view, lab_mode;
+extern uint8_t connected, local_state, selected, view;
+extern uint8_t clock_valid, clock_hour, clock_minute;
 extern uint8_t draft_cursor[MAX_CONTACTS], dirty_row;
 extern char dirty_mark;
 
@@ -51,6 +51,7 @@ void app_disconnect(const char *reason) __z88dk_fastcall;
 void app_connect(void);
 uint8_t net_send_message(uint8_t slot, uint16_t seq, const char *text) __z88dk_callee;
 void net_cancel_send(void);
+void net_forget(uint8_t slot) __z88dk_fastcall;
 uint8_t net_set_state(uint8_t state) __z88dk_fastcall;
 uint8_t net_set_favorite(uint8_t slot, uint8_t value) __z88dk_callee;
 uint8_t net_is_favorite(const char *serial) __z88dk_fastcall;
@@ -60,16 +61,16 @@ void net_poll(void);
 
 /* UI reads this model; no network or model mutation in render functions. */
 void ui_render(uint8_t flags) __z88dk_fastcall;
-void ui_chat_append(void);
+void ui_chat_append(const char *line) __z88dk_fastcall;
 /* Resident taboption callbacks retain the shared UI controls. */
 void app_menu_unread(void);
 void app_menu_favorite(void);
 void app_menu_clear(void);
+void app_menu_forget(void);
 void app_menu_open(void);
 void app_menu_state_online(void);
 void app_menu_state_away(void);
 void app_menu_state_busy(void);
-void app_menu_connect(void);
 void app_menu_disconnect(void);
 void app_menu_theme1(void);
 void app_menu_theme2(void);

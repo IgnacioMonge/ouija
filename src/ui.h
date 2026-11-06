@@ -29,5 +29,4 @@ void ui_key(uint8_t key) __z88dk_fastcall;
 uint8_t ui_menu_key(uint8_t key) __z88dk_fastcall;
 void ui_tick(void);
 void ui_notify(const char *message) __z88dk_fastcall;
-void ui_clock_set(uint8_t hour, uint8_t minute, uint8_t second, uint8_t valid) __z88dk_callee;
 #endif

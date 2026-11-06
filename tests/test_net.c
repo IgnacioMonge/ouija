@@ -4,9 +4,8 @@
 #include <stdio.h>
 
 Contact contacts[MAX_CONTACTS];
-uint16_t self_id;
 char self_name[13];
-uint8_t connected, local_state, selected, view, lab_mode;
+uint8_t connected, local_state, selected, view;
 
 typedef struct { uint8_t bytes[192]; uint16_t size; struct spxudp_endpoint endpoint; } Datagram;
 static Datagram sent[512], inbound;
@@ -24,6 +23,8 @@ static int8_t api_result;
 static MatchReply api_answer;
 static int atomic_failure;
 static char saved_favorites[141];
+static int favorite_open, read_fault;
+static unsigned favorite_size = 141, read_fragment = 141, read_offset, read_calls, favorite_closes;
 static struct spxudp_endpoint peer_a = {{203, 0, 113, 10}, 31000, 0};
 static struct spxudp_endpoint peer_b = {{203, 0, 113, 11}, 31001, 0};
 static const char id_a[] = "1111111111111111", id_b[] = "2222222222222222";
@@ -107,11 +108,20 @@ int16_t spxf_select_slot(uint8_t slot) { assert(!slot); return slot_failure ? -1
 int16_t spxf_open(const char *path, uint16_t flags, uint16_t mode)
 {
     assert(!strcmp(path, "/OUIJAZX.FAV") && flags == SPXF_RDONLY && !mode);
-    return -1;
+    read_offset = read_calls = favorite_closes = 0;
+    return favorite_open ? 4 : -1;
 }
 int16_t spxf_read(uint8_t fd, void *data, uint16_t size)
-{ (void)fd; (void)data; (void)size; assert(0); return -1; }
-int16_t spxf_close(uint8_t fd) { (void)fd; assert(0); return -1; }
+{
+    unsigned n = favorite_size - read_offset;
+    assert(fd == 4 && favorite_open); ++read_calls;
+    if (read_fault && read_offset >= read_fragment) return (int16_t)read_fault;
+    if (n > read_fragment) n = read_fragment;
+    if (n > size) n = size;
+    memcpy(data, saved_favorites + read_offset, n); read_offset += n;
+    return (int16_t)n;
+}
+int16_t spxf_close(uint8_t fd) { assert(fd == 4); ++favorite_closes; return 0; }
 int16_t spxf_replace_atomic(const char *target, const char *temp, const void *data, uint16_t size)
 {
     assert(!strcmp(target, "/OUIJAZX.FAV") && !strcmp(temp, "/OUIJAZX.FTMP") && size == sizeof saved_favorites);
@@ -228,7 +238,7 @@ static void pair_answer(const char *id, const char *uuid, const struct spxudp_en
     memset(&api_answer, 0, sizeof api_answer);
     api_answer.type = MATCH_REPLY_PAIR; api_answer.status = 200;
     strcpy(api_answer.device, id); strcpy(api_answer.name, "1|Ada");
-    strcpy(api_answer.connection, uuid); strcpy(api_answer.initiator, "abcdef0123456789");
+    strcpy(api_answer.connection, uuid);
     api_answer.address = *endpoint; answer_api();
 }
 static void next_api(void)
@@ -243,13 +253,14 @@ static void reset(void)
     net_close();
     memset(contacts, 0, sizeof contacts);
     memset(prev_id, 0, sizeof prev_id); memset(prev_session, 0, sizeof prev_session);
-    peer_session[0] = 1;
+    memcpy(peer_session, "\1\2\3\4", SESSION);
     memset(receive_resets, 0, sizeof receive_resets);
-    connected = local_state = selected = view = lab_mode = queued = 0;
+    connected = local_state = selected = view = queued = 0;
     sent_count = udp_opens = udp_closes = api_starts = api_closes = 0;
     ready_count = received_count = receive_calls = receipt_count = failed_count = times = 0;
     notifications = 0; notification[0] = 0; mapped_port = 54321;
-    api_result = atomic_failure = 0; receive_ok = 1;
+    api_result = atomic_failure = favorite_open = read_fault = 0; receive_ok = 1;
+    favorite_size = read_fragment = sizeof saved_favorites;
     net_connect();
     assert(udp_opens == 1 && !udp_closes && sent_count == 1 && sent[0].size == 20);
 }
@@ -307,6 +318,120 @@ static void expiry_during_http(void)
     net_poll(); answer_stun();
     assert(action == ADVERTISE && api_request == 1);
     assert(strstr(api_body, "\"name\":") && !strstr(api_body, "\"connected\":true"));
+    net_close();
+}
+
+static void favorite_reads(void)
+{
+    char original[141];
+    reset(); app_peer(id_a, "Ada", 1);
+    assert(net_set_favorite(0, 1)); memcpy(original, saved_favorites, sizeof original);
+    favorite_open = 1; read_fragment = 17; load_favorites();
+    assert(read_calls == 9 && favorite_closes == 1 && net_is_favorite(id_a));
+    read_fault = -1; load_favorites();
+    assert(!favorites_ready && favorite_closes == 1 && !net_set_favorite(0, 0));
+    assert(!memcmp(original, saved_favorites, sizeof original));
+    read_fault = 142; load_favorites();
+    assert(!favorites_ready && favorite_closes == 1 && !net_set_favorite(0, 0));
+    assert(!memcmp(original, saved_favorites, sizeof original));
+    read_fault = 0; favorite_size = 140; load_favorites();
+    assert(!favorites_ready && favorite_closes == 1 && !net_set_favorite(0, 0));
+    assert(!memcmp(original, saved_favorites, sizeof original));
+    favorite_size = 0; load_favorites();
+    assert(!favorites_ready && !net_set_favorite(0, 1));
+    favorite_size = 141; saved_favorites[0] = 'x'; load_favorites();
+    assert(favorites_ready && !net_is_favorite(id_a) && net_set_favorite(0, 1));
+    favorite_open = 0; load_favorites();
+    assert(favorites_ready && net_set_favorite(0, 1));
+    net_close();
+}
+
+static uint32_t first_send_session(const char *uuid, const uint8_t *token)
+{
+    uint8_t state = 1;
+    uint32_t first;
+    reset(); answer_stun();
+    memset(&api_answer, 0, sizeof api_answer);
+    api_answer.type = MATCH_REPLY_PEERS; api_answer.status = 200; api_answer.count = 1;
+    strcpy(api_answer.peers[0].device, id_a); strcpy(api_answer.peers[0].name, "Ada");
+    answer_api(); strcpy(contacts[0].draft, "first");
+    assert(net_send_message(0, 1, contacts[0].draft) && !session);
+    next_api(); pair_answer(id_a, uuid, &peer_a);
+    /* Repeat every local input: only the real pairing token differs. */
+    random_state = 0x12345678; ticks = 100;
+    wire(&peer_a, token, 'H', 0, &state, 1);
+    first = session; assert(first && count_type('M') == 1);
+    assert(!memcmp(sent[sent_count - 1].bytes + HEADER, &first, SESSION));
+    ticks += RETRY; net_poll();
+    assert(session == first && count_type('M') == 2);
+    net_cancel_send();
+    return first;
+}
+
+static void session_pairing(void)
+{
+    uint32_t first = first_send_session(uuid_a, token_a);
+    uint32_t second = first_send_session(uuid_b, token_b);
+    uint8_t state = 1;
+    assert(first != second);
+    reset(); answer_stun(); pair_answer(id_a, uuid_a, &peer_a);
+    wire(&peer_a, token_a, 'H', 0, &state, 1);
+    memcpy(peer_session, &first, SESSION);
+    wire(&peer_a, token_a, 'M', 1, "first", 5);
+    next_api(); memset(&api_answer, 0, sizeof api_answer);
+    api_answer.type = MATCH_REPLY_EMPTY; api_answer.status = 200; answer_api();
+    next_api(); pair_answer(id_a, uuid_b, &peer_a);
+    wire(&peer_a, token_b, 'H', 0, &state, 1);
+    memcpy(peer_session, &second, SESSION);
+    wire(&peer_a, token_b, 'M', 1, "first", 5);
+    assert(received_count == 2 && count_type('A') == 2);
+    net_close();
+}
+
+static void forget_during_http(void)
+{
+    unsigned request;
+    uint8_t state = 1;
+    Link other;
+    for (request = ADVERTISE; request <= COMPLETE; request++) {
+        reset(); answer_stun();
+        app_peer(id_a, "Ada", 1); app_peer(id_b, "Bruno", 1);
+        if (request == SELECT) {
+            memset(&api_answer, 0, sizeof api_answer);
+            api_answer.type = MATCH_REPLY_PEERS; api_answer.status = 200; answer_api();
+            strcpy(contacts[0].draft, "pending");
+            assert(net_send_message(0, 1, contacts[0].draft)); next_api(); net_cancel_send();
+        } else if (request == COMPLETE) {
+            pair_answer(id_a, uuid_a, &peer_a);
+            wire(&peer_a, token_a, 'H', 0, &state, 1); next_api();
+        }
+        assert(action == request && phase == 2);
+        links[1].stage = 2; links[1].seen = links[1].sent = ticks;
+        links[1].endpoint = peer_b; memcpy(links[1].token, token_b, 16);
+        other = links[1]; prev_id[0] = 9; prev_id[1] = 7;
+        memset(prev_session[0], 1, SESSION); listed[0] = ticks;
+        net_forget(0); memset(&contacts[0], 0, sizeof contacts[0]);
+        assert(!links[0].stage && !listed[0] && !prev_id[0] && !prev_session[0][0]);
+        assert(!memcmp(&links[1], &other, sizeof other) && prev_id[1] == 7 && udp.open);
+        assert(pair_slot == NO_PEER && select_slot == NO_PEER && !phase);
+        /* A stale successful PAIR cannot recreate the forgotten contact. */
+        pair_answer(id_a, uuid_a, &peer_a);
+        assert(!contacts[0].id && !links[0].stage);
+        wire(&peer_a, token_a, 'M', 1, "forgotten", 9);
+        assert(!received_count);
+        wire(&peer_b, token_b, 'M', 8, "still live", 10);
+        assert(received_count == 1 && receive_slot == 1);
+        net_close();
+    }
+    /* Forgetting another contact does not abandon this pairing's completion. */
+    reset(); answer_stun(); app_peer(id_a, "Ada", 1);
+    pair_answer(id_b, uuid_b, &peer_b);
+    wire(&peer_b, token_b, 'H', 0, &state, 1); next_api();
+    assert(action == COMPLETE && pair_slot == 1);
+    net_forget(0); memset(&contacts[0], 0, sizeof contacts[0]);
+    assert(pair_slot == 1 && links[1].stage == 2);
+    next_api();
+    assert(action == COMPLETE && strstr(api_body, uuid_b) && strstr(api_body, "\"connected\":true"));
     net_close();
 }
 
@@ -579,6 +704,9 @@ int main(void)
     net_close();
     invalid_message_bytes();
     expiry_during_http();
+    favorite_reads();
+    session_pairing();
+    forget_during_http();
     puts("MATCH/STUN/UDP network boundary PASS");
     return 0;
 }

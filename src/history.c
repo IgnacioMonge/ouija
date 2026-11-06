@@ -9,12 +9,14 @@ static uint8_t active, handle;
 static uint16_t allocated;
 static char read_row[64], write_row[64];
 
+#ifdef OUIJA_HOST
 void history_close(void)
 {
     if (active) (void)spxf_close(handle);
     active = 0;
     allocated = 0;
 }
+#endif
 
 static uint8_t seek_row(uint16_t key)
 {

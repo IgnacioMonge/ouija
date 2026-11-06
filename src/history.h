@@ -9,6 +9,8 @@ uint8_t history_init(void);
    until the next read; NULL means unavailable. Writes copy before returning. */
 const char *history_read(uint16_t key) SPXN_FASTCALL;
 uint8_t history_write(uint16_t key, const char *text) SPXN_CALLEE;
+#ifdef OUIJA_HOST
 void history_close(void);
+#endif
 
 #endif

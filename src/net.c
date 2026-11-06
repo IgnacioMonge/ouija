@@ -3,6 +3,7 @@
 #include "ui.h"
 #include "client_config.h"
 #include "match_api.h"
+#include "codec.h"
 #include "history.h"
 #include "spxn.h"
 #include "spxn_stream.h"
@@ -70,19 +71,10 @@ static uint32_t random_word(void)
     random_state ^= random_state << 5;
     return random_state;
 }
-static char *decimal(char *p, uint16_t n)
+static void mix_entropy(const uint8_t *bytes)
 {
-    char digits[5]; uint8_t count = 0;
-    do { digits[count++] = '0' + n % 10; n /= 10; } while (n);
-    while (count) *p++ = digits[--count];
-    *p = 0; return p;
-}
-static uint8_t hex_value(char c)
-{
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return 255;
+    uint8_t i;
+    for (i = 0; i < 16; i++) { random_state ^= bytes[i]; random_word(); }
 }
 static uint8_t valid_serial(const char *s)
 {
@@ -118,16 +110,22 @@ static uint8_t favorite_checksum(void)
 }
 static void load_favorites(void)
 {
-    int16_t fd, n; uint8_t i;
+    int16_t fd, n; uint8_t i, done = 0;
     memset(favorites, 0, sizeof favorites);
     /* Without slot 0 the file state is unknown: refuse writes that would replace it. */
     favorites_ready = spxf_select_slot(0) == SPXN_OK;
     if (!favorites_ready) return;
     fd = spxf_open(favorites_path, SPXF_RDONLY, 0);
     if (fd < 0) return;
-    n = spxf_read((uint8_t)fd, favorites, sizeof favorites);
+    while (done < sizeof favorites) {
+        n = spxf_read((uint8_t)fd, favorites + done, sizeof favorites - done);
+        if (n <= 0 || n > (int16_t)(sizeof favorites - done)) {
+            favorites_ready = 0; break;
+        }
+        done += (uint8_t)n;
+    }
     spxf_close((uint8_t)fd);
-    if (n != sizeof favorites || memcmp(favorites, favorites_magic, 4) ||
+    if (!favorites_ready || memcmp(favorites, favorites_magic, 4) ||
         favorite_checksum() != (uint8_t)favorites[140]) goto invalid;
     for (i = 0; i < MAX_CONTACTS; i++) {
         char *entry = favorites + 4 + i * 17;
@@ -162,6 +160,16 @@ uint8_t net_set_favorite(uint8_t slot, uint8_t value) __z88dk_callee
     return 0;
 }
 void net_cancel_send(void) { outgoing = NO_PEER; message_wire = 0; }
+void net_forget(uint8_t slot) __z88dk_fastcall
+{
+    if (slot >= MAX_CONTACTS) return;
+    memset(&links[slot], 0, sizeof links[slot]); listed[slot] = prev_id[slot] = 0;
+    memset(prev_session[slot], 0, SESSION);
+    if (pair_slot == slot) pair_slot = NO_PEER;
+    /* A pending discovery reply may name this contact before the slot is reused. */
+    match_api_close(); phase = due = 0; select_slot = NO_PEER; new_instance();
+    action = ADVERTISE;
+}
 void net_close(void)
 {
     match_api_close(); spxudp_close(&udp);
@@ -195,14 +203,7 @@ uint8_t net_set_state(uint8_t state) __z88dk_fastcall
 }
 uint8_t net_send_message(uint8_t slot, uint16_t id, const char *text) __z88dk_callee
 {
-    uint8_t i;
     if (!active || slot >= MAX_CONTACTS || outgoing != NO_PEER || !id || !text[0] || strlen(text) > TEXT_MAX) return 0;
-    if (!session) {
-        /* Boot timing can repeat on a cartridge; send time and link bytes do not. */
-        random_state ^= ((uint32_t)ticks << 16) ^ public_address.port;
-        for (i = 0; i < 16; i++) random_state = random_state * 33 + links[slot].token[i];
-        session = random_word() | 1;
-    }
     outgoing = slot; message_id = id; message_sent = ticks - RETRY; message_wire = 0;
     if (!links[slot].stage) due = 0;
     return 1;
@@ -252,8 +253,8 @@ static void build_request(void)
         strcat(body, name); strcat(body, "\",\"transport\":\"udp\"");
     }
     strcat(body, ",\"address\":{\"ip\":\""); p = body + strlen(body);
-    for (i = 0; i < 4; i++) { p = decimal(p, public_address.ip4be[i]); *p++ = i == 3 ? '"' : '.'; }
-    strcpy(p, ",\"port\":"); p = decimal(p + 8, public_address.port); *p++ = '}'; *p = 0;
+    for (i = 0; i < 4; i++) { p = decimal_digits(p, public_address.ip4be[i]); *p++ = i == 3 ? '"' : '.'; }
+    strcpy(p, ",\"port\":"); p = decimal_digits(p + 8, public_address.port); *p++ = '}'; *p = 0;
     strcat(body, "}");
 }
 static void issue_request(void)
@@ -273,17 +274,14 @@ static void peer_name(const char *advertised, const char **out, uint8_t *state)
         *state = advertised[0] - '0'; *out += 2;
     }
 }
-static uint8_t decode_token(const char *uuid, uint8_t *out)
+static void decode_token(const char *uuid, uint8_t *out)
 {
-    uint8_t count = 0, hi = 255;
-    while (*uuid) {
-        uint8_t n;
-        if (*uuid == '-') { uuid++; continue; }
-        n = hex_value(*uuid++); if (n > 15) return 0;
-        if (hi == 255) hi = n;
-        else { if (count == 16) return 0; out[count++] = (hi << 4) | n; hi = 255; }
+    uint8_t i;
+    /* MATCH validates the canonical UUID before exposing a PAIR reply. */
+    for (i = 0; i < 16; i++) {
+        if (*uuid == '-') uuid++;
+        out[i] = (hex_value(uuid[0]) << 4) | hex_value(uuid[1]); uuid += 2;
     }
-    return count == 16 && hi == 255;
 }
 static void handle_reply(const MatchReply *reply)
 {
@@ -314,9 +312,10 @@ static void handle_reply(const MatchReply *reply)
         if (!strcmp(reply->device, serial)) { new_instance(); fail("MATCH devolvio el propio dispositivo"); return; }
         peer_name(reply->name, &display, &state);
         slot = app_peer(reply->device, display, 1);
-        if (slot == MAX_CONTACTS || !decode_token(reply->connection, links[slot].token)) {
+        if (slot == MAX_CONTACTS) {
             new_instance(); fail("No cabe otra conversacion"); return;
         }
+        decode_token(reply->connection, links[slot].token);
         notified = 0;
         app_reset_receive(slot);
         links[slot].endpoint = reply->address;
@@ -420,7 +419,7 @@ void net_connect(void)
     frame_seed = *(volatile uint16_t *)23672;
 #endif
     random_state = 0x4f5a3101UL ^ frame_seed;
-    for (i = 0; i < 16; i++) random_state = random_state * 33 + serial[i];
+    mix_entropy((const uint8_t *)serial);
     load_favorites();
     if (!history_init()) { app_disconnect("No se puede abrir el historial RAM XFS"); return; }
     ntp_available = spxn_resolve("time.google.com", ntp.ip4be) == SPXN_OK;
@@ -461,6 +460,11 @@ void net_poll(void)
             app_peer_state(i, contacts[i].state, 0);
     }
     if (outgoing != NO_PEER && links[outgoing].stage == 2 && elapsed(message_sent) >= RETRY) {
+        if (!session) {
+            /* First transmission has the real pairing token; retries keep this session. */
+            random_state ^= ((uint32_t)ticks << 16) ^ public_address.port;
+            mix_entropy(links[outgoing].token); session = random_word() | 1;
+        }
         if (send_peer(outgoing, 'M', message_id, contacts[outgoing].draft)) message_wire = 1;
         message_sent = ticks;
     }

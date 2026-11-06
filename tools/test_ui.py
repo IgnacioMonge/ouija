@@ -338,7 +338,7 @@ def main():
         assert sha256(ROOT / name) == digest, ("stale source", name)
     for name, digest in report["artifact_sha256"].items():
         assert sha256(BUILD / name) == digest, ("stale artifact", name)
-    assert TABLE["_self_id"] - TABLE["_contacts"] == 8 * 161, "Contact ABI changed"
+    assert TABLE["_self_name"] - TABLE["_contacts"] == 8 * 161, "Contact ABI changed"
     for part in ("visible", "focus", "item"):
         assert TABLE[f"taboption_{part}_addr"] == TABLE[f"_ui_menu_{part}"]
     assert TABLE["taboption_cache"] == TABLE["timer_roll_buffer"] + 5
@@ -357,7 +357,7 @@ def main():
     machine.set_memory_block(TABLE["_net_send_message"], b"\xC1" + b"\x33" * 5 + b"\xC5\x2E\x01\xC9")
     machine.set_memory_block(TABLE["_net_set_favorite"], b"\xC1\xD1\xC5\x2E\x01\xC9")
     machine.set_memory_block(TABLE["_net_set_state"], b"\x2E\x01\xC9")
-    for symbol in ("_net_cancel_send", "_net_close", "_frame_wait"):
+    for symbol in ("_net_cancel_send", "_net_close", "_net_forget", "_frame_wait"):
         machine.set_memory_block(TABLE[symbol], b"\xC9")
     machine.set_memory_block(TABLE["_net_poll"], b"\x21\x00\x21\x34\xC9")
     machine.set_memory_block(TABLE["_net_connect"], b"\x21\x01\x21\x34\xC9")
@@ -398,8 +398,8 @@ def main():
     measured("clock", lambda: clock(machine, 12, 34, 10), status_clock_addresses())
     expect_pixels(machine, text_reference("[12:34]", 220, 168))
     measured("clock seconds", lambda: clock(machine, 12, 34, 11), set(), 0)
-    for args in ((24, 0, 0, 1), (12, 60, 0, 1), (12, 34, 60, 1), (12, 34, 11, 0)):
-        measured(str(args), lambda: call(machine, "_ui_clock_set", stack_args=bytes(args)), set(), 0)
+    for args in ((24, 0, 0), (12, 60, 0), (12, 34, 60)):
+        measured(str(args), lambda: clock(machine, *args), set(), 0)
     snapshot(machine, "ui-shared-lobby")
     checks = ["real CRT/main boot without cartridge", "unchanged Contact and taboption ABI", *keyboard_checks,
               "first peer opens automatically; simultaneous compact list and chat", "native banner, hairline, 64-col full-width input and cursor",
@@ -471,7 +471,9 @@ def main():
     checks += ["typing/deletion touch two glyphs; cursor mid-line insert/delete; favorite/state bounded", "immediate selection, no wrapping, per-peer drafts", "menu animation pumps network and stays in row 2"]
 
     status = rows(machine, 21, 21)
+    reads_before = machine.history_reads
     measured("send", lambda: key(machine, 13), cells(5, 5, 11, 32))
+    assert machine.history_reads == reads_before, "append must use the row already in RAM"
     assert history(machine, 0) == [b"? Hola Ada"]
     expect_pixels(machine, text_reference("< Hola Ada", 88, 40))
     assert machine.memory[0x5800 + 5 * 32 + 11] == 0x46
@@ -490,7 +492,9 @@ def main():
     assert history(machine, 0) == [b"+ Hola Ada"] and contact(machine, 0, 140) == b"\0"
     expect_pixels(machine, text_reference("< Hola Ada", 88, 40))
     assert machine.memory[0x5800 + 5 * 32 + 11] == 0x44
+    reads_before = machine.history_reads
     measured("incoming", lambda: receive(machine, 0, 1, "Hola Ignacio, seguimos aqui."), cells(6, 6, 11, 32))
+    assert machine.history_reads == reads_before, "incoming append must not read cartridge history"
     expect_pixels(machine, text_reference("> Hola Ignacio, seguimos aqui.", 88, 48))
     assert rows(machine, 21, 21) == status
     right = {a: machine.memory[a] for a in cells(5, 20, 10, 32)}
@@ -591,6 +595,27 @@ def main():
     menu_choose(machine, 2, 0)
     assert machine.memory[0x2101] == 1 and machine.memory[TABLE["_connected"]] == 0
     checks += ["notification length bound, queue and tab-safe area", "marker colour follows contact switch", "menu reconnect callback preserves shared screen"]
+    machine.set_memory_block(0x2000, b"Ignacio\0"); call(machine, "_app_ready", 0x2000)
+    call(machine, "_app_peer_state", stack_args=bytes((0, 0, 1)))
+    key(machine, 13)
+    menu_choose(machine, 0, 4)
+    assert machine.memory[TABLE["_view"]] == 0 and contact(machine, 0, 0, 2) == b"\x01\0"
+    machine.set_memory_block(0x2000, b"Fallo simulado\0"); call(machine, "_app_send_failed", 0x2000)
+    machine.history_fail_at = machine.history_writes + 2
+    machine.set_memory_block(0x2200, b"z" * 120 + b"\0")
+    call(machine, "_app_receive", stack_args=struct.pack("<BHH", 0, 99, 0x2200))
+    assert machine.hl & 255 == 0
+    menu_choose(machine, 0, 2); machine.history_fail_at = 0
+    receive(machine, 0, 99, "z" * 120)
+    assert history(machine, 0) == [b"> " + b"z" * 40, b"  " + b"z" * 40, b"  " + b"z" * 40]
+    menu_choose(machine, 0, 4)
+    assert contact(machine, 0, 0, 161) == bytes(161) and machine.memory[TABLE["_draft_cursor"]] == 0
+    assert machine.memory[TABLE["_view"]] == 1
+    menu_choose(machine, 0, 4)
+    assert machine.memory[TABLE["_view"]] == 255
+    expect_ikkle(machine, "(0/8)", 12, 3)
+    assert all(byte == 0 for byte in machine.memory[TABLE["_contacts"]:TABLE["_contacts"] + 8 * 161])
+    checks += ["live appends read zero history rows; ACK still reads one", "BORRA resets partial reception before retry", "OLVID blocks pending ACK, clears slots and returns to empty lobby"]
     assert bytes(machine.memory[0xF500:0xFD00]) == b"\xA7" * 2048
     touched = [i for i, byte in enumerate(machine.memory[0xFD58:0xFF58]) if byte != 0xA5]
     stack = 512 - min(touched) if touched else 0

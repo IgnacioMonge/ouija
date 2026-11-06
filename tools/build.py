@@ -70,7 +70,7 @@ def main():
                "-pragma-define:CLIB_STDIO_HEAP_SIZE=0", "-pragma-define:CRT_ENABLE_STDIO=0",
                "-pragma-define:CRT_STACK_SIZE=512", "-pragma-define:REGISTER_SP=65368",
                "-Wl,--gc-sections", "-Wall", "-Isdk", "-Iconfig", "../src/main.c", "../src/ui.c",
-               "../src/app.c", "../src/net.c", "../src/match_api.c", "../src/history.c",
+               "../src/app.c", "../src/net.c", "../src/match_api.c", "../src/codec.c", "../src/history.c",
                "../src/ui_render.asm", "sdk/spxn.c", "sdk/spxn_rom.asm",
                "sdk/spxresolve.c", "sdk/spxtls.c", "sdk/spxn_stream.c", "sdk/spxudp.c",
                "sdk/spxinfo.c", "sdk/spxf.c", "sdk/spxf_replace.asm", "-DSPXINFO_STRING_ONLY",

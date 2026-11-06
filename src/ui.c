@@ -19,7 +19,6 @@ static char name_cache[12], footer_cache[54], clock_cache[7], prompt_cache[2];
 static struct { char name[13]; uint8_t attr, state, envelope; } lobby_cache[MAX_CONTACTS];
 static uint8_t cached_count, cached_peer_state, cached_favorite, cached_scroll, cached_led;
 static uint8_t blink_ticks, blink_on;
-static uint8_t clock_hour, clock_minute, clock_valid;
 static char notif_buf[64];
 static uint8_t notif_slide_len, notif_slide_pos;
 static uint16_t notif_timeout;
@@ -29,7 +28,7 @@ static const uint8_t offline[] = {0,60,66,66,66,66,60,0};
 static const uint8_t envelope[] = {0,126,66,102,90,66,126,0};
 static const char history_missing[] = "  Historial no disponible";
 const char ui_menu_tabs[] = "CHAT \0ESTAD\0RED  \0TEMA \0";
-const char ui_menu_labels[] = "CHAT NUEVOFAVORBORRAVIVO "
+const char ui_menu_labels[] = "CHAT NUEVOFAVORBORRAVIVO OLVID"
                               "ESTADDISPOAUSENOCUPA"
                               "RED  CONECDESCO"
                               "TEMA UNO  DOS  TRES ALTO ";
@@ -201,12 +200,6 @@ static void draw_status(void)
     }
 }
 
-void ui_clock_set(uint8_t hour, uint8_t minute, uint8_t second, uint8_t valid) __z88dk_callee
-{
-    if (!valid || hour > 23 || minute > 59 || second > 59) return;
-    clock_hour = hour; clock_minute = minute; clock_valid = 1; draw_status();
-}
-
 static void draw_envelope(uint8_t slot)
 {
     uint8_t visible = contacts[slot].unread && blink_on;
@@ -348,28 +341,22 @@ void ui_render(uint8_t flags) __z88dk_fastcall
     if (flags & UI_STATUS) draw_status();
 }
 
-void ui_chat_append(void)
+void ui_chat_append(const char *line) __z88dk_fastcall
 {
-    Contact *c;
-    const char *line;
-    if (view >= MAX_CONTACTS) return;
-    c = &contacts[view];
-    if (c->scroll || !c->history_count) return;
-    line = history_read((uint16_t)view * HISTORY_ROWS + (c->history_head + c->history_count - 1) % HISTORY_ROWS);
+    Contact *c = &contacts[view];
     if (c->history_count > CHAT_ROWS) {
         scroll_main_zone();
         memmove(chat_cache, chat_cache[1], (CHAT_ROWS - 1) * (CHAT_WIDTH + 2));
         memset(chat_cache[CHAT_ROWS - 1], ' ', CHAT_WIDTH + 2);
     }
     draw_chat_row(c->history_count < CHAT_ROWS ? c->history_count - 1 : CHAT_ROWS - 1,
-                  line ? line : history_missing);
+                  line);
 }
 
 void ui_init(void)
 {
     current_theme = 1; blink_ticks = 0; blink_on = 1;
     notif_timeout = notif_slide_len = notif_slide_pos = 0; notif_buf[0] = 0;
-    clock_valid = 0;
     memcpy(theme_attrs, theme_raw, 20); taboption_init(); ui_reset_cache(); zx_border(theme_attrs[19]);
 }
 

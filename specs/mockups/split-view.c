@@ -26,7 +26,7 @@ static const uint8_t away[] = {0,60,78,78,78,78,60,0};
 static const uint8_t offline[] = {0,60,66,66,66,66,60,0};
 static const uint8_t envelope[] = {0,126,66,102,90,66,126,0};
 const char ui_menu_tabs[] = "CHAT \0ESTAD\0RED  \0TEMA \0";
-const char ui_menu_labels[] = "CHAT NUEVOFAVORBORRAVIVO "
+const char ui_menu_labels[] = "CHAT NUEVOFAVORBORRAVIVO OLVID"
                               "ESTADDISPOAUSENOCUPA"
                               "RED  CONECDESCO"
                               "TEMA UNO  DOS  TRES ALTO ";
@@ -368,6 +368,11 @@ void app_menu_clear(void)
     chat();
 }
 
+void app_menu_forget(void)
+{
+    ikkle_draw(2, 25, "Solo en cliente", top_attr());
+}
+
 void mock_key(uint8_t key) __z88dk_fastcall
 {
     uint8_t *length = &draft_len[mock_selected];
@@ -427,7 +432,7 @@ void app_menu_favorite(void) { favorite[mock_selected] ^= 1; header(); }
 void app_menu_state_online(void) { local_state = 0; footer(); }
 void app_menu_state_away(void) { local_state = 1; footer(); }
 void app_menu_state_busy(void) { local_state = 2; footer(); }
-void app_menu_connect(void) { connected = 1; footer(); }
+void app_connect(void) { connected = 1; footer(); }
 void app_menu_disconnect(void) { connected = 0; footer(); }
 void app_menu_theme1(void) { theme(1); }
 void app_menu_theme2(void) { theme(2); }

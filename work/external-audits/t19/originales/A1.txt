@@ -1,0 +1,110 @@
+Lista lista para pegar a Codex. A-1 sigue pendiente de tu decisión y la he marcado como tal. Ahí elige entre reutilizar ranuras automáticamente o un comando «olvidar contacto», o dile que lo deje.
+
+```text
+OuijaZX — hallazgos a aplicar. Base: 072305f (codex/ui-editor = codex/z80-cleanup).
+Reglas: rama codex/, CHANGELOG bajo Unreleased, dossier/HANDOFF al día, git diff --check,
+tests host + tools/test_ui.py en lab y native, registrar tamaños (residente, BSS, margen, pila).
+HW PENDING. Los ahorros en bytes son estimaciones sin build: mídelos.
+
+== Corrección ==
+
+X-1 [ALTA] tools/archive.py:25 — "archive.py .." pasa el filtro (Path("..").name == "..") y
+    hace shutil.rmtree(ROOT).
+    Fix: aceptar solo {"lab","native"}; comprobar que out.resolve().parent == BUILD.resolve();
+    montar el conjunto en una carpeta temporal dentro de build/, verificar hashes y solo
+    entonces reemplazar el anterior (rename).
+
+X-2 [ALTA] src/net.c:124 (load_favorites) — favorites_ready=1 antes de leer. Un read
+    corto o con error vacía la caché y la siguiente net_set_favorite reemplaza el archivo,
+    perdiendo los favoritos.
+    Fix: leer en bucle hasta 141 B (spxf_read puede ser corto, como en history.c);
+    un read negativo => favorites_ready=0. Si falla el open, permitir escribir (el firmware
+    no distingue ENOENT de EIO; si no, nunca se guardaría el primer favorito). Si el
+    contenido está completo pero es inválido (magic/checksum/entradas), permitir escribir:
+    no hay nada que perder. Tests: read corto, read con error, open fallido.
+
+X-3 [MEDIA] src/net.c:200 (net_send_message) — la sesión se genera mezclando
+    links[slot].token, que vale ceros si aún no hay enlace (envío desde el lobby).
+    Misma semilla y temporización => sesión repetida => el receptor da ACK sin entregar.
+    Fix: generar la sesión en net_poll al transmitir el primer 'M' (links[outgoing].stage==2,
+    token real), una vez por conexión; los reintentos la conservan. Corregir el comentario.
+    Test: dos emparejamientos con semilla/ticks idénticos => sesiones distintas y entrega.
+
+A-1 [MEDIA, DECISIÓN DEL USUARIO PENDIENTE] src/app.c:138 (app_peer) — las 8 ranuras de
+    contacto solo se liberan en app_init. En el lobby público ouijazx.v1, los 8 primeros
+    seriales vistos ocupan la lista hasta reiniciar; el 9.º nunca aparece ni puede emparejar
+    ("No cabe otra conversacion", net.c:318).
+    Opción A: con la lista llena, reutilizar la ranura de un contacto desconectado que no
+    sea favorito, no esté en vista, sin borrador, sin no leídos, sin envío pendiente y sin
+    enlace; el más antiguo según listed[].
+    Opción B: comando de menú "olvidar contacto".
+    En ambas: limpiar Contact (history_count/head/scroll/unread/draft), draft_cursor,
+    receiving[], y en net.c links[], listed[], prev_session[], prev_id[] (exponer un
+    net_forget(slot)).
+
+A-2 [BAJA] src/app.c:350 (app_menu_clear) — BORRA con una recepción a medias
+    (receiving[view].offset>0) hace que el reintento guarde solo el resto del mensaje.
+    Fix: receiving[view].seq = 0 en app_menu_clear.
+
+== Rendimiento ==
+
+P-1 [MEDIA] src/ui.c:351 (ui_chat_append) — vuelve a leer con history_read la fila que
+    add_row acaba de escribir: 1 seek + 1 lectura de cartucho por fila.
+    Fix: ui_chat_append(const char *line) __z88dk_fastcall, llamada desde add_row con el
+    texto ya en memoria; quitar las comprobaciones que add_row ya garantiza (view==slot,
+    scroll==0, history_count>0). Ajustar los contadores de lecturas en tools/test_ui.py.
+
+== Craft: código muerto y duplicado ==
+
+C-1 [ALTA] src/match_api.c:25 (fail) — los ~13 textos de error (~263 B en ___str_*), más
+    reply.error[32], el strncpy y el parseo del campo "error", nunca se muestran: net.c no
+    lee reply->error, solo tests/test_match_api.c.
+    Fix: fail() sin texto (o un código uint8_t); mantener la detección del campo "error"
+    (fields==16 => MATCH_REPLY_ERROR) validándolo con string(0,0); conservar reply.status
+    (lo usa el 409). Actualizar test_match_api.c.
+
+C-2 [ALTA] clones entre módulos: net.c:80 hex_value ≡ match_api.c:49 hex;
+    net.c:73 decimal ≡ match_api.c:433 digits. Fix: dejar uno de cada, exportado, ajustando
+    el centinela (255 / -1) en los llamadores.
+
+C-3 [MEDIA] src/match_api.c:218,280 — requires_code e initiator se parsean, validan y
+    guardan, y nadie los lee. Fix: tratarlos con skip(0) conservando el bit de presencia de
+    initiator (la forma PAIR exige fields==14); quitar MatchPeer.requires_code y
+    reply.initiator[17]. Actualizar test_match_api.c y test_net.c:231.
+
+C-4 [MEDIA] src/net.c:203 y net.c:423 — el mismo bucle de mezcla de entropía, con 16
+    multiplicaciones uint32 *33. Fix: un helper static (XOR de bytes sobre random_state y
+    después random_word()), usado en las dos llamadas. Medir bytes.
+
+C-5 [MEDIA] reloj duplicado: app.c (clock_hour/minute/second/valid) y ui.c:22
+    (clock_hour/minute/valid). ui_clock_set recibe second y valid solo para revalidar;
+    ui_clock_set(0,0,0,0) en app_init (app.c:119) no hace nada.
+    Fix: una sola fuente del reloj (app.c); ui la lee al dibujar el estado;
+    ui_clock_set(hour, minute) o ui_render(UI_STATUS). Ajustar tools/test_ui.py:402.
+
+C-6 [BAJA] validación repetida: app_receive (app.c:185-189) revalida slot, ID, texto y
+    longitud que udp_poll (net.c:381-383) ya validó; decode_token (net.c:276) revalida un
+    UUID que ya pasó uuid() en match_api.c. Fix: dejar la validación en la entrada
+    (udp_poll / match_api); app_receive conserva solo !connected, el estado de receiving y
+    el guardado; decode_token se queda en un bucle de pares hexadecimales saltando '-'.
+    Ajustar los tests que llaman a app_receive con datos inválidos.
+
+C-7 [BAJA] restos:
+    - history_close (history.c:12): solo lo usa test_history.c; quitarlo o moverlo a host.
+    - self_id y lab_mode (app.c:8,10,111,113): solo se escriben. tools/test_ui.py:341 usa
+      _self_id - _contacts como ancla del ABI de Contact: cambiarla por otro símbolo
+      adyacente o por sizeof.
+    - literales duplicados "true", "false" y "connection" en match_api.c (pasar a static const).
+    - fast_reply (app.c:279): (slot + 1) & 7 => % MAX_CONTACTS.
+    - app_menu_connect duplica app_connect: dejar un solo cuerpo.
+    - alias ASM sin uso _spectrum_gui_handle_menu_key / _netchesszx_asm_menu_key
+      (ui_render.asm:950-951, 0 B).
+
+== Solo observaciones (no aplicar sin decisión) ==
+
+A-3 Un solo envío en vuelo para todos los contactos (app.c:243): no se puede enviar a B
+    mientras se espera el ACK de A (hasta 30 s).
+P-2 Cambio de contacto: hasta 16 seeks + 16 lecturas de cartucho (ui.c:285). La primera
+    escritura en una ranura alta rellena hasta 224 filas (history.c:87). Medir en hardware
+    antes de cambiar nada; si se nota, saltarse el seek cuando la lectura es consecutiva.
+```

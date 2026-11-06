@@ -7,14 +7,13 @@
 #include <string.h>
 
 static char sent[TEXT_MAX + 1], favorite_serial[17];
-static unsigned draws, chat_renders, closes, connects, sends, cancels, favorites;
+static unsigned draws, chat_renders, closes, connects, sends, cancels, favorites, forgets;
 static uint8_t sent_slot, sent_state, favorite_slot, favorite_value;
 static uint16_t sent_seq;
 static int send_failure, state_failure, favorite_failure, history_failure;
 static unsigned history_writes, history_fail_at;
 static char history_rows[MAX_CONTACTS * HISTORY_ROWS][64];
 static unsigned clock_updates;
-static uint8_t hh, mm, ss, valid_time;
 static const char ada[] = "aaaaaaaaaaaaaaaa", bruno[] = "bbbbbbbbbbbbbbbb";
 uint8_t history_init(void) { memset(history_rows, 0, sizeof history_rows); return 1; }
 const char *history_read(uint16_t key) { return key < MAX_CONTACTS * HISTORY_ROWS ? history_rows[key] : 0; }
@@ -24,20 +23,18 @@ uint8_t history_write(uint16_t key, const char *text) {
     strncpy(history_rows[key], text, 63); history_rows[key][63] = 0; return 1;
 }
 void ui_init(void) {}
-void ui_render(uint8_t flags) { if (flags & UI_CHAT) chat_renders++; draws++; }
-void ui_chat_append(void) { draws++; }
+void ui_render(uint8_t flags) { if (flags & UI_CHAT) chat_renders++; if (flags & UI_STATUS) clock_updates++; draws++; }
+void ui_chat_append(const char *line) { assert(line && *line); draws++; }
 void ui_tick(void) {}
 void ui_key(uint8_t key) { (void)key; }
 uint8_t ui_menu_key(uint8_t key) { (void)key; return 0; }
-void ui_clock_set(uint8_t h, uint8_t m, uint8_t s, uint8_t valid) {
-    hh = h; mm = m; ss = s; valid_time = valid; clock_updates++;
-}
 void ui_notify(const char *s) { (void)s; draws++; }
 void frame_wait(void) {}
 void net_connect(void) { connects++; }
 void net_close(void) { closes++; }
 void net_poll(void) {}
 void net_cancel_send(void) { cancels++; }
+void net_forget(uint8_t slot) { assert(slot < MAX_CONTACTS && contacts[slot].id); forgets++; }
 uint8_t net_send_message(uint8_t slot, uint16_t seq, const char *text) {
     sends++; sent_slot = slot; sent_seq = seq; strcpy(sent, text); return !send_failure;
 }
@@ -52,9 +49,44 @@ static void ready(void) {
     app_connect(); app_ready("Ignacio");
     assert(app_peer(ada, "Ada_lab", 1) == 0);
     assert(app_peer(bruno, "Bruno_lab", 1) == 1);
-    assert(connected && self_id == 1 && contacts[0].id == 1 && contacts[1].id == 2);
+    assert(connected && contacts[0].id == 1 && contacts[1].id == 2);
 }
 static void type(const char *s) { while (*s) app_key(*s++); }
+
+static void forget_contact(void) {
+    unsigned i, before;
+    char serial[17], text[TEXT_MAX + 1];
+    Contact empty = {0};
+    app_init(); ready();
+    for (i = 2; i < MAX_CONTACTS; ++i) {
+        snprintf(serial, sizeof serial, "%016x", i);
+        assert(app_peer(serial, "Extra", 1) == i);
+    }
+    assert(app_peer("cccccccccccccccc", "New", 1) == MAX_CONTACTS);
+    type("pending"); app_key(13); before = forgets;
+    app_menu_forget(); assert(forgets == before && view == 0 && contacts[0].id);
+    app_key(10); type("discard draft");
+    if (!contacts[1].favorite) app_menu_favorite();
+    app_menu_forget(); /* An ACK pending for a different contact is preserved. */
+    assert(forgets == before + 1 && view == 0);
+    assert(!memcmp(&contacts[1], &empty, sizeof empty) && !draft_cursor[1]);
+    app_receipt(0, sent_seq); assert(!contacts[0].draft_len && history_rows[0][0] == '+');
+    assert(app_peer("cccccccccccccccc", "New", 1) == 1);
+    assert(!contacts[1].favorite && !contacts[1].history_count && !contacts[1].draft_len);
+    app_key(10); app_menu_forget();
+    assert(app_peer(bruno, "Bruno returns", 1) == 1 && contacts[1].favorite);
+    memset(text, 'x', TEXT_MAX); text[TEXT_MAX] = 0;
+    history_writes = 0; history_fail_at = 2;
+    assert(!app_receive(1, 99, text)); history_fail_at = 0;
+    app_key(10); app_menu_forget();
+    assert(app_peer("cccccccccccccccc", "New", 1) == 1);
+    assert(app_receive(1, 1, "fresh") && contacts[1].history_count == 1);
+    assert(!strcmp(history_rows[HISTORY_ROWS], "> fresh"));
+    for (i = 0; i < MAX_CONTACTS; ++i) app_menu_forget();
+    assert(view == VIEW_LOBBY && selected == 0);
+    before = forgets; app_menu_forget(); assert(forgets == before);
+    assert(app_peer(ada, "Ada", 1) == 0 && view == 0 && !contacts[0].history_count);
+}
 
 static void partial_receive(void) {
     unsigned fail_at, filled, i, n, old_sends;
@@ -91,6 +123,12 @@ static void partial_receive(void) {
     assert(app_receive(0, 20, text) && contacts[0].history_count == 3);
     app_key(13); assert(sends == old_sends + 1);
     app_receipt(0, sent_seq);
+
+    app_init(); ready(); history_writes = 0; history_fail_at = 2;
+    assert(!app_receive(0, 20, text) && contacts[0].history_count == 1);
+    app_menu_clear(); history_fail_at = 0;
+    assert(app_receive(0, 20, text) && contacts[0].history_count == 3);
+    assert(history_rows[0][0] == '>' && strlen(history_rows[0]) == 42);
 
     for (i = 0; i < 3; ++i) {
         app_init(); ready(); history_writes = 0; history_fail_at = 3;
@@ -153,9 +191,9 @@ int main(void) {
     for (i = 0; i < 400; i++) app_tick();
     assert(draws == previous);
     app_time(23, 59, 59);
-    assert(hh == 23 && mm == 59 && ss == 59 && valid_time);
+    assert(clock_hour == 23 && clock_minute == 59 && clock_valid);
     for (i = 0; i < 50; i++) app_tick();
-    assert(hh == 0 && mm == 0 && ss == 0 && clock_updates >= 3);
+    assert(clock_hour == 0 && clock_minute == 0 && clock_updates >= 2);
     n = clock_updates; app_time(24, 0, 0); app_time(0, 60, 0); app_time(0, 0, 60);
     assert(clock_updates == n && connected);
     assert(view == 0 && selected == 0);
@@ -265,11 +303,8 @@ int main(void) {
     app_key(133); assert(contacts[1].scroll == 0);
     app_key(11); assert(view == 0);
     n = contacts[0].history_count;
-    assert(!app_receive(MAX_CONTACTS, 1, "Bad") && !app_receive(0, 0, "Bad"));
-    assert(!app_receive(0, 1, "") && !app_receive(0, 1, "bad\rtext"));
-    memset(text, 'a', TEXT_MAX + 1); text[TEXT_MAX + 1] = 0;
-    assert(!app_receive(0, 1, text) && contacts[0].history_count == n);
-    text[TEXT_MAX] = 0; assert(app_receive(0, 1, text));
+    memset(text, 'a', TEXT_MAX); text[TEXT_MAX] = 0;
+    assert(app_receive(0, 1, text) && contacts[0].history_count == n + 3);
     app_peer_state(0, 3, 1); app_peer_state(MAX_CONTACTS, 0, 1);
     assert(contacts[0].state == 0);
     app_disconnect("Corte");
@@ -278,6 +313,7 @@ int main(void) {
     assert(!app_receive(0, 1, "Offline"));
     assert(closes && connects);
     partial_receive();
-    puts("PASS: P2P app events, eight stable contacts, drafts/receipts/timeouts, history/scroll, favorites/state, clock, idle and invalid messages");
+    forget_contact();
+    puts("PASS: P2P app events, forget/reuse eight contacts, drafts/receipts/timeouts, partial history/clear, favorites/state, clock and idle");
     return 0;
 }

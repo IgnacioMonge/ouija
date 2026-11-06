@@ -203,7 +203,7 @@ def main():
     measured("state", lambda: call(machine, "_app_menu_state_away"), cells((21,), 31, 32), 9)
     measured("disconnect", lambda: call(machine, "_app_menu_disconnect"), cells((21,), 0, 32), 64)
     measured("state while offline", lambda: call(machine, "_app_menu_state_busy"), set(), 0)
-    call(machine, "_app_menu_state_online"); call(machine, "_app_menu_connect")
+    call(machine, "_app_menu_state_online"); call(machine, "_app_connect")
 
     # Use the real keyboard decoder for Caps Shift plus the Spectrum cursor keys.
     for row, bit, expected in ((3, 4, 8), (4, 2, 9), (4, 4, 10), (4, 3, 11), (4, 0, 12), (3, 0, 7)):
@@ -314,6 +314,21 @@ def main():
         measured(f"theme {number} repeated", lambda: call(machine, f"_app_menu_theme{number}"), set(), 0)
         key(machine, 7); expect_separator(machine); key(machine, 3)
     checks += ["EDIT reveals shared taboption only on row 2; BREAK and selection hide it; four themes"]
+    key(machine, 7)
+    for _ in range(4):
+        if machine.memory[TABLE["_ui_menu_focus"]] == 0: break
+        key(machine, "8")
+    for _ in range(4): key(machine, "6")
+    assert machine.memory[TABLE["_ui_menu_item"]] == 5, "CHAT OLVID is its fifth action"
+    selected = machine.memory[TABLE["_mock_selected"]]
+    preserved = {a: machine.memory[a] for a in cells(range(3, 24))}
+    measured("forget fixture notice", lambda: key(machine, 13), cells((2,)), 1024)
+    assert machine.memory[TABLE["_ui_menu_visible"]] == 0
+    assert machine.memory[TABLE["_mock_selected"]] == selected
+    assert all(machine.memory[a] == value for a, value in preserved.items())
+    expect_ikkle(machine, "Solo en cliente", 25)
+    expect_separator(machine)
+    checks += ["CHAT OLVID explains the fixed fictional fixture without removing a contact or changing its panels"]
     checks += ["VRAM write bounds/counts: typing, deletion, selection, pages, send, favorite, state, menu and no-op actions; full redraw only on actual theme change"]
     assert bytes(machine.memory[0xF500:0xFD00]) == b"\xA7" * 2048
     touched = [i for i, b in enumerate(machine.memory[0xFD58:0xFF58]) if b != 0xA5]

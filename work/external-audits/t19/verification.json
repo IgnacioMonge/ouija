@@ -1,0 +1,88 @@
+{
+  "base": "072305f",
+  "branch": "codex/ui-editor",
+  "source_sha256": {
+    "src/app.c": "ea85b0354b31ad41d2ac34a4f1852f6e22a451dac1374c032d943695bf2a1962",
+    "src/app.h": "b36815f7a2b6440c7fce4db3bdac39646945469dfc789be7c29a894ff8b804ae",
+    "src/codec.c": "9766bf4ec4fc4f9a1d6b15f9bc961695a91f199db40509ea51a130f080d9420d",
+    "src/codec.h": "4d503f63ba7097338e764b23dbc3f96957de56fcc7cf650772e8cd6027fcbd11",
+    "src/history.c": "715c8ce0c3a4bf883307796a2cb16249e3c1d541d535aa4bd47dde346d8cd404",
+    "src/history.h": "09ac1b510eb808699db6913e5849c5d12b34d32d4d6c42fd139f4f415258a584",
+    "src/main.c": "4708cecf6b2bee0f56a005c51985f7e87658a41eb620be41996f149067a0a3cf",
+    "src/match_api.c": "a77f00cf43dd0e851ef5600c5f5770b07bf33c4093a7dd59b431ecc14c197123",
+    "src/match_api.h": "b0d255a5506df05eb167346422e85bd5b65095b2aca5c1c98b6ca744507d4090",
+    "src/net.c": "26ba44e8ffd3d5d4eff4782f445cfddbeaf86dd28511f5723e6b82c262ed280f",
+    "src/ui.c": "d53a12216a64eb2ad71a3fd330f67e333dba196f8e2bf7b7e0819a7175af1eb0",
+    "src/ui.h": "9ef5039b5a3261e9b7503795f2f959913807b75d6cbcefd7edd5b74c7d0abe76",
+    "src/ui_render.asm": "d8b030830d0efe5f0d0d4427be14635c421bf7ffc22beefb0ab606654bd91b7c",
+    "assets/font64.bin": "c1ea6dcc894d1dcae16c3fcb85c0a1f868bd5ecb35a929792ad41b210c7f35a7",
+    "assets/themes.bin": "dfdb95883ebb6db9e33bc5318fac8b703a05d440b0bf8d93b7e3f89e83fb8578",
+    "tools/build.py": "43d58da5085e126a09659748a62b1fb5836ca8bac131a5446bb9d6a9b4669eaa"
+  },
+  "sdk_revision": "766095a71b72f19ec0efd5635c3d150d6b6bdb83",
+  "variants": {
+    "lab": {
+      "tap_bytes": 36209,
+      "resident_bytes": 36129,
+      "bss_bytes": 6160,
+      "bss_end": 60129,
+      "headroom_to_reserved_rx": 2591,
+      "origin": 24000,
+      "stack_top": 65368,
+      "stack_reserved_bytes": 512,
+      "overlays": [],
+      "artifact_sha256": {
+        "OuijaZX.tap": "115c80ace2f9d9521aa3023fd51e805ce2f1b8aa1d888904f64f7ab35626f141",
+        "OuijaZX_CODE.bin": "6a7860f2c4e3fe29bd178ff8c9c3f36957244b0c5322f7a9d27dadb766447f5f",
+        "OuijaZX.map": "11af5f9a528ee2fa21ee7e9a1a33cd5026097a47f44953571f7ea598f9770baf"
+      },
+      "config_sha256": "3ae8c7e5a4cb0f5fe73faceba84a04c2daa69d2d5d0afe08cdbecd9fdd4daf30",
+      "resident_delta": -958,
+      "bss_delta": -63,
+      "cpu_checks": 34,
+      "stack_exercised_bytes": 144,
+      "video_idle_write_count": 0
+    },
+    "native": {
+      "tap_bytes": 35889,
+      "resident_bytes": 35809,
+      "bss_bytes": 6158,
+      "bss_end": 59809,
+      "headroom_to_reserved_rx": 2911,
+      "origin": 24000,
+      "stack_top": 65368,
+      "stack_reserved_bytes": 512,
+      "overlays": [],
+      "artifact_sha256": {
+        "OuijaZX.tap": "8fcb306a7fd6f8a20e400bbec9b8ffa507915fb9c75ac02ed7369d9aa8428e74",
+        "OuijaZX_CODE.bin": "93ec619f871a4bf4c7bd7ba85139481498d74768b5c473aa2752b9bc85904b9b",
+        "OuijaZX.map": "4e5fd7b91d17f9355f979dde039454cbd5e1d10258ae627bb08637da55f151be"
+      },
+      "config_sha256": "a19a204e54e84f3eb17eab9fa28c2036c4664fcc86ee0897b53091013f1fce93",
+      "resident_delta": -958,
+      "bss_delta": -63,
+      "cpu_checks": 34,
+      "stack_exercised_bytes": 144,
+      "video_idle_write_count": 0
+    }
+  },
+  "mockup": {
+    "tap_bytes": 15044,
+    "resident_bytes": 14964,
+    "bss_bytes": 6838,
+    "bss_end": 38964,
+    "stack_exercised_bytes": 121,
+    "tap_sha256": "996df96f6dda0dfe9ea83b2d4a81fede42631a78534fedb17a7230e9f0511cc1"
+  },
+  "host": [
+    "test_client PASS",
+    "test_net: 4 configurations PASS",
+    "test_match_api PASS",
+    "test_history PASS",
+    "test_archive: 10 tests PASS (delegated execution, fixtures only)"
+  ],
+  "hardware": "PENDING",
+  "fusex": "NOT RUN; user owns desktop testing",
+  "external_network": "NOT RUN",
+  "size_scope": "Net T-19 vs T-18 only; no isolated byte claims per candidate"
+}

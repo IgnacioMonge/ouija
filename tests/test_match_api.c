@@ -1,5 +1,6 @@
 /* Production HTTPS/JSON parser against scripted, fragmented driver I/O. */
 #include "match_api.h"
+#include "codec.h"
 #include "spxtls.h"
 #include "spxn_stream.h"
 #include <assert.h>
@@ -133,6 +134,27 @@ static void persistent(void)
     assert(closes == 2);
 }
 
+static void codec_tests(void)
+{
+    static const uint16_t values[] = {0, 1, 9, 10, 99, 100, 999, 1000, 9999, 10000, 65535};
+    static const char lower[] = "0123456789abcdef", upper[] = "0123456789ABCDEF";
+    static const uint8_t invalid_hex[] = {0, '/', ':', '@', 'G', '`', 'g', 127, 255};
+    char actual[8], expected[6];
+    unsigned i, j;
+    for (i = 0; i < 16; ++i) {
+        assert(hex_value((uint8_t)lower[i]) == i);
+        assert(hex_value((uint8_t)upper[i]) == i);
+    }
+    for (i = 0; i < sizeof invalid_hex; ++i) assert(hex_value(invalid_hex[i]) == 255);
+    for (i = 0; i < sizeof values / sizeof values[0]; ++i) {
+        memset(actual, '#', sizeof actual);
+        sprintf(expected, "%u", (unsigned)values[i]);
+        assert(decimal_digits(actual + 1, values[i]) == actual + 1 + strlen(expected));
+        assert(!strcmp(actual + 1, expected) && actual[0] == '#');
+        for (j = (unsigned)strlen(expected) + 2; j < sizeof actual; ++j) assert(actual[j] == '#');
+    }
+}
+
 int main(void)
 {
     const MatchReply *r;
@@ -142,6 +164,7 @@ int main(void)
         "{\"connection\":\"12345678-abcd-4567-8910-123456789abc\","
         "\"initiator\":\"0123456789abcdef\",\"peer\":{\"device\":\"fedcba9876543210\","
         "\"name\":\"Ada\\u0020Lab\",\"address\":{\"ip\":\"192.0.2.42\",\"port\":65535}}}";
+    codec_tests();
     for (i = 1; i <= 64; ++i) {
         assert(response(200, pair, i) == 1);
         r = match_api_reply();
@@ -161,7 +184,7 @@ int main(void)
                               "{\"device\":\"0123456789abcdef\",\"name\":\"A\\\"B\\\\C\",\"requires_code\":true}],"
                               "\"unknown\":{\"array\":[null,true,false,-2.5e+3,{\"ok\":0}]}}", 1) == 1);
     r = match_api_reply();
-    assert(r->type == MATCH_REPLY_PEERS && r->count == 1 && r->peers[0].requires_code);
+    assert(r->type == MATCH_REPLY_PEERS && r->count == 1);
     assert(!strcmp(r->peers[0].name, "A\"B\\C"));
 
     n = (unsigned)sprintf(json, "{\"peers\":[");
@@ -174,13 +197,12 @@ int main(void)
 
     assert(response(409, "{\"error\":\"request_out_of_order\"}", 2) == 1);
     assert(match_api_reply()->status == 409 && match_api_reply()->type == MATCH_REPLY_ERROR);
-    assert(!strcmp(match_api_reply()->error, "request_out_of_order"));
     assert(response(409, "", 1) == 1 && match_api_reply()->status == 409);
-    assert(match_api_reply()->type == MATCH_REPLY_ERROR && !strcmp(match_api_reply()->error, "MATCH HTTP error"));
+    assert(match_api_reply()->type == MATCH_REPLY_ERROR);
     assert(response(502, "<html>Bad Gateway</html>", 3) == 1 && match_api_reply()->status == 502);
-    assert(match_api_reply()->type == MATCH_REPLY_ERROR && !strcmp(match_api_reply()->error, "MATCH HTTP error"));
+    assert(match_api_reply()->type == MATCH_REPLY_ERROR);
     assert(response(409, "{\"error\":\"12345678901234567890123456789012\"}", 2) == 1);
-    assert(match_api_reply()->type == MATCH_REPLY_ERROR && !strcmp(match_api_reply()->error, "MATCH HTTP error"));
+    assert(match_api_reply()->type == MATCH_REPLY_ERROR);
     assert(response(400, "{\"error\":\"invalid_request\"}", 2) == 1);
     assert(response(200, "{}", 1) == 1 && match_api_reply()->type == MATCH_REPLY_EMPTY);
     assert(response(204, "", 1) == 1 && match_api_reply()->type == MATCH_REPLY_EMPTY);
@@ -224,7 +246,26 @@ int main(void)
     invalid("{\"peers\":[],}");
     invalid("{}{}");
     invalid("[]");
-    invalid("{\"error\":\"12345678901234567890123456789012\"}");
+    assert(response(200, "{\"error\":\"12345678901234567890123456789012\"}", 1) == 1);
+    assert(match_api_reply()->type == MATCH_REPLY_ERROR);
+    assert(response(200, "{\"error\":\"caf\\u00e9\"}", 1) == 1);
+    assert(match_api_reply()->type == MATCH_REPLY_ERROR);
+    invalid("{\"error\":[]}");
+    invalid("{\"error\":\"bad\\xescape\"}");
+    invalid("{\"error\":\"bad\nline\"}");
+    assert(response(200, "{\"peers\":[{\"device\":\"0123456789abcdef\","
+                         "\"requires_code\":{\"unused\":[true,false,null]}}]}", 1) == 1);
+    assert(match_api_reply()->count == 1);
+    invalid("{\"peers\":[{\"device\":\"0123456789abcdef\",\"requires_code\":[1,]}]}");
+    invalid("{\"peers\":[{\"device\":\"0123456789abcdef\",\"requires_code\":[[[[[[[[[0]]]]]]]]]}]}");
+    strcpy(json, pair);
+    strcpy(strstr(json, "0123456789abcdef"), "ignored\",\"peer\":{\"device\":\"fedcba9876543210\","
+           "\"address\":{\"ip\":\"192.0.2.42\",\"port\":1}}}");
+    assert(response(200, json, 1) == 1 && match_api_reply()->type == MATCH_REPLY_PAIR);
+    strcpy(strstr(json, "\"initiator\":"), "\"initiator\":[1,],\"peer\":{}}");
+    invalid(json);
+    invalid("{\"connection\":\"12345678-abcd-4567-8910-123456789abc\","
+            "\"peer\":{\"device\":\"fedcba9876543210\",\"address\":{\"ip\":\"192.0.2.42\",\"port\":1}}}");
     strcpy(json, pair);
     strcpy(strstr(json, "65535"), "65536}}}");
     invalid(json);

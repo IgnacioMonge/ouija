@@ -14,16 +14,14 @@
 
 typedef struct {
     char device[17], name[24];
-    uint8_t requires_code;
 } MatchPeer;
 
 typedef struct {
     uint16_t status;
     uint8_t type, count;
     MatchPeer peers[MATCH_API_PEERS_MAX];
-    char device[17], name[24], connection[37], initiator[17];
+    char device[17], name[24], connection[37];
     struct spxudp_endpoint address;
-    char error[32];
 } MatchReply;
 
 /* Start owns only the driver's TCP stream; UDP descriptors remain untouched.
