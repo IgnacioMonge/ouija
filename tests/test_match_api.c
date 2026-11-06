@@ -156,6 +156,8 @@ int main(void)
     assert(strstr(sent, "X-Match-Request: 42\r\nContent-Length: 2\r\n\r\n{}"));
 
     assert(response(200, "{\"peers\":[{\"device\":\"bad-compatible-device\",\"name\":\"ignored\"},"
+                              "{\"device\":\"0123456789ABCDEF\",\"name\":\"upper\"},"
+                              "{\"device\":\"gggggggggggggggg\",\"name\":\"nonhex\"},"
                               "{\"device\":\"0123456789abcdef\",\"name\":\"A\\\"B\\\\C\",\"requires_code\":true}],"
                               "\"unknown\":{\"array\":[null,true,false,-2.5e+3,{\"ok\":0}]}}", 1) == 1);
     r = match_api_reply();

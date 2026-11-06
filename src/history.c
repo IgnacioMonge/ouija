@@ -76,6 +76,7 @@ const char *history_read(uint16_t key) SPXN_FASTCALL
 uint8_t history_write(uint16_t key, const char *text) SPXN_CALLEE
 {
     uint8_t n = 0;
+    char first;
     if (!text) return 0;
     while (text[n]) {
         if (n == 63u || (uint8_t)text[n] < 32u || (uint8_t)text[n] > 126u) return 0;
@@ -88,7 +89,12 @@ uint8_t history_write(uint16_t key, const char *text) SPXN_CALLEE
         ++allocated;
     }
     memcpy(write_row, text, n);
+    /* Byte 0 is committed last: an interrupted transfer reads as unavailable, never mixed. */
+    first = write_row[0];
+    write_row[0] = 1;
     if (!write_record()) return 0;
     if (key == allocated) ++allocated;
-    return 1;
+    if (!seek_row(key)) return 0;
+    write_row[0] = first;
+    return spxf_write(handle, write_row, 1) == 1;
 }

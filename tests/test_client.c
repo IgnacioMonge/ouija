@@ -198,6 +198,9 @@ int main(void) {
     app_menu_favorite();
     assert(favorites == 1 && favorite_slot == 1 && favorite_value == 1 && contacts[1].favorite);
     favorite_failure = 1; app_menu_favorite(); assert(contacts[1].favorite); favorite_failure = 0;
+    connected = 0; app_menu_favorite();
+    assert(favorites == 3 && !favorite_value && !contacts[1].favorite);
+    app_menu_favorite(); assert(favorites == 4 && contacts[1].favorite); connected = 1;
     app_menu_state_away(); assert(sent_state == 1 && local_state == 1);
     state_failure = 1; app_menu_state_busy(); assert(sent_state == 2 && local_state == 1); state_failure = 0;
     app_menu_state_online(); assert(sent_state == 0 && local_state == 0);
@@ -215,10 +218,9 @@ int main(void) {
     n = contacts[0].history_count; ready();
     assert(!strcmp(contacts[0].draft, "borrador de Ada") && contacts[0].history_count == n);
     assert(!strcmp(contacts[1].draft, "conserva") && contacts[1].favorite);
-    assert(app_peer("AAAAAAAAAAAAAAAA", "Nombre con espacio largo", 1) == 0);
+    assert(app_peer(ada, "Nombre con espacio largo", 1) == 0);
     assert(!strcmp(contacts[0].serial, ada) && !strcmp(contacts[0].name, "Nombre con e"));
     assert(app_peer("short", "Bad", 1) == MAX_CONTACTS);
-    assert(app_peer("gggggggggggggggg", "Bad", 1) == MAX_CONTACTS);
     assert(app_peer("aaaaaaaaaaaaaaaaa", "Bad", 1) == MAX_CONTACTS);
     for (i = 2; i < MAX_CONTACTS; i++) {
         snprintf(serial, sizeof serial, "%016x", i); assert(app_peer(serial, "Extra", 1) == i);

@@ -7,12 +7,17 @@
 #include <string.h>
 #include <arch/zx.h>
 
+#if MAX_CONTACTS > LOBBY_ROWS
+#error "the lobby draws one page; add pagination before raising MAX_CONTACTS"
+#endif
+#define NOTICE_COLS 39 /* row 2 columns 25..63; columns 1..23 hold the menu tabs */
+
 uint8_t current_theme = 1, theme_attrs[20];
 uint8_t g_ps64_y, g_ps64_col, g_ps64_attr;
 static char chat_cache[CHAT_ROWS][CHAT_WIDTH + 2], input_cache[TEXT_MAX];
 static char name_cache[12], footer_cache[54], clock_cache[7], prompt_cache[2];
 static struct { char name[13]; uint8_t attr, state, envelope; } lobby_cache[MAX_CONTACTS];
-static uint8_t lobby_offset, cached_count, cached_peer_state, cached_favorite, cached_scroll, cached_led;
+static uint8_t cached_count, cached_peer_state, cached_favorite, cached_scroll, cached_led;
 static uint8_t blink_ticks, blink_on;
 static uint8_t clock_hour, clock_minute, clock_valid;
 static char notif_buf[64];
@@ -22,6 +27,7 @@ static const uint8_t disc[] = {0,60,126,126,126,126,60,0};
 static const uint8_t away[] = {0,60,78,78,78,78,60,0};
 static const uint8_t offline[] = {0,60,66,66,66,66,60,0};
 static const uint8_t envelope[] = {0,126,66,102,90,66,126,0};
+static const char history_missing[] = "  Historial no disponible";
 const char ui_menu_tabs[] = "CHAT \0ESTAD\0RED  \0TEMA \0";
 const char ui_menu_labels[] = "CHAT NUEVOFAVORBORRAVIVO "
                               "ESTADDISPOAUSENOCUPA"
@@ -32,17 +38,6 @@ static uint8_t *bitmap(uint8_t row, uint8_t cell)
 {
     return (uint8_t *)(0x4000u + ((uint16_t)(row & 24u) << 8) +
                        ((uint16_t)(row & 7u) << 5) + cell);
-}
-
-static void rect(uint8_t row, uint8_t cell, uint8_t width, uint8_t height, uint8_t attr)
-{
-    uint8_t scan;
-    while (height--) {
-        uint8_t *p = bitmap(row, cell);
-        for (scan = 0; scan < 8; ++scan, p += 256) memset(p, 0, width);
-        memset((void *)(0x5800u + (uint16_t)row * 32u + cell), attr, width);
-        ++row;
-    }
 }
 
 static void changed_text(uint8_t row, uint8_t col, const char *s, uint8_t width,
@@ -217,25 +212,20 @@ static void draw_envelope(uint8_t slot)
     uint8_t visible = contacts[slot].unread && blink_on;
     if (visible != lobby_cache[slot].envelope) {
         uint8_t attr = lobby_cache[slot].attr;
-        icon(5 + slot - lobby_offset, 8, visible ? envelope : 0, visible ? colour(1, attr) : attr);
+        icon(5 + slot, 8, visible ? envelope : 0, visible ? colour(1, attr) : attr);
         lobby_cache[slot].envelope = visible;
     }
 }
 
 static void draw_lobby(void)
 {
-    uint8_t i, row, total = 0, offset = selected / LOBBY_ROWS * LOBBY_ROWS;
+    uint8_t i, row, total = 0;
     uint8_t state, attr;
-    char count[] = "(0/8)", page[] = "0/0";
+    char count[] = "(0/8)";
     Contact *c;
-    if (offset != lobby_offset) {
-        lobby_offset = offset; memset(lobby_cache, 255, sizeof(lobby_cache));
-        rect(5, 0, 9, LOBBY_ROWS + 1, theme_attrs[5]); cached_count = 255;
-    }
     for (i = 0; i < MAX_CONTACTS; ++i) {
         c = &contacts[i]; if (c->id) ++total;
-        if (i < offset || i >= offset + LOBBY_ROWS) continue;
-        row = 5 + i - offset;
+        row = 5 + i;
         attr = c->id && i == selected ? theme_attrs[1] : theme_attrs[5];
         state = c->id ? (c->online ? c->state : 3) : 4;
         if (lobby_cache[i].attr != attr) {
@@ -254,11 +244,6 @@ static void draw_lobby(void)
         count[1] = '0' + total;
         ikkle_draw(3, 12, count, current_theme == 4 ? theme_attrs[3] : theme_attrs[14]);
         cached_count = total;
-        rect(20, 0, 9, 1, theme_attrs[5]);
-        if (offset + LOBBY_ROWS < total) ikkle_draw(20, 0, "$", theme_attrs[9]);
-        if (offset) ikkle_draw(20, 16, "^", theme_attrs[9]);
-        page[0] = '1' + offset / LOBBY_ROWS; page[2] = '0' + (total + LOBBY_ROWS - 1) / LOBBY_ROWS;
-        if (total > LOBBY_ROWS) ikkle_draw(20, 7, page, theme_attrs[9]);
     }
 }
 
@@ -266,6 +251,7 @@ static void draw_chat_row(uint8_t index, const char *line)
 {
     char mark[] = "  ";
     uint8_t attr = theme_attrs[5], ink = 4;
+    uint8_t *cell = (uint8_t *)(0x5800u + (uint16_t)(5 + index) * 32u + 11);
     if (line[0] == '>') { mark[0] = '>'; ink = 5; }
     else if (line[0] == '?' || line[0] == '!' || line[0] == '+') {
         mark[0] = '<';
@@ -275,6 +261,8 @@ static void draw_chat_row(uint8_t index, const char *line)
     if (mark[0] != ' ' && current_theme != 4)
         attr = ((attr & 56u) ? (attr & 0xF8u) : 64u) | (current_theme == 2 ? 4u : ink);
     changed_text(5 + index, 22, mark, 2, attr, chat_cache[index]);
+    /* Pending and confirmed rows share the "< " glyphs; only the colour differs. */
+    if (*cell != attr) *cell = attr;
     if (!line[0] || line[1])
         changed_text(5 + index, 24, *line ? line + 2 : "", CHAT_WIDTH, theme_attrs[5], chat_cache[index] + 2);
 }
@@ -291,13 +279,13 @@ static void draw_chat(void)
         if (start + i < count) {
             r = (c->history_head + start + i) % HISTORY_ROWS;
             if (dirty_row < HISTORY_ROWS) {
-                if (r == dirty_row) { chat_cache[i][0] = 0; draw_chat_row(i, dirty); }
+                if (r == dirty_row) draw_chat_row(i, dirty);
                 continue;
             }
             line = history_read((uint16_t)view * HISTORY_ROWS + r);
         } else if (dirty_row < HISTORY_ROWS) continue;
         else line = "";
-        draw_chat_row(i, line ? line : "  Historial no disponible");
+        draw_chat_row(i, line ? line : history_missing);
     }
 }
 
@@ -374,12 +362,12 @@ void ui_chat_append(void)
         memset(chat_cache[CHAT_ROWS - 1], ' ', CHAT_WIDTH + 2);
     }
     draw_chat_row(c->history_count < CHAT_ROWS ? c->history_count - 1 : CHAT_ROWS - 1,
-                  line ? line : "  Historial no disponible");
+                  line ? line : history_missing);
 }
 
 void ui_init(void)
 {
-    current_theme = 1; lobby_offset = blink_ticks = 0; blink_on = 1;
+    current_theme = 1; blink_ticks = 0; blink_on = 1;
     notif_timeout = notif_slide_len = notif_slide_pos = 0; notif_buf[0] = 0;
     clock_valid = 0;
     memcpy(theme_attrs, theme_raw, 20); taboption_init(); ui_reset_cache(); zx_border(theme_attrs[19]);
@@ -406,12 +394,13 @@ void ui_tick(void)
     uint8_t i;
     if (++blink_ticks == 25) {
         blink_ticks = 0; blink_on ^= 1;
-        for (i = lobby_offset; i < MAX_CONTACTS && i < lobby_offset + LOBBY_ROWS; ++i) draw_envelope(i);
+        for (i = 0; i < MAX_CONTACTS; ++i) draw_envelope(i);
     }
     if (!notif_timeout || ui_menu_visible) return;
-    if (notif_slide_pos < notif_slide_len) {
+    if (notif_slide_pos < notif_slide_len && notif_slide_pos < NOTICE_COLS) {
         notif_slide_pos += 6;
         if (notif_slide_pos > notif_slide_len) notif_slide_pos = notif_slide_len;
+        if (notif_slide_pos > NOTICE_COLS) notif_slide_pos = NOTICE_COLS;
         draw_tabs();
     }
     if (!--notif_timeout) { notif_buf[0] = 0; draw_tabs(); }

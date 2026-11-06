@@ -113,6 +113,15 @@ int main(void)
     for (i = 78 * 64 + 1; i < 79 * 64; ++i) assert(!file[i]);
     memset(text, 'a', 63); text[63] = 0;
     assert(history_write(100, text) && !strcmp(history_read(100), text));
+    /* A replacement interrupted mid-row, or before its commit byte, never mixes texts. */
+    limit = 4; count_down = 1; calls_left = 2;
+    assert(!history_write(100, "NEW message") && !history_read(100));
+    calls_left = 16;
+    assert(!history_write(100, "NEW message") && !history_read(100));
+    count_down = 0;
+    assert(history_write(100, "NEW message") && !strcmp(history_read(100), "NEW message"));
+    assert(history_write(100, text) && !strcmp(history_read(100), text));
+    limit = 64;
     text[63] = 'a'; text[64] = 0;
     old = writes;
     assert(!history_write(100, text) && writes == old);

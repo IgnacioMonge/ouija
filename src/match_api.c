@@ -472,11 +472,9 @@ int8_t match_api_start(const char *text, const char *instance, uint16_t request)
     p = digits(p, n);
     p = append_str(p, "\r\n\r\n");
     hdr_len = (uint16_t)(p - body);
-    if (hdr_len + n <= sizeof body) {
-        memcpy(p, text, n);
-        if (spxn_send_all(body, (uint16_t)(hdr_len + n), 50) != SPXN_OK) return fail("MATCH send failed");
-    } else if (spxn_send_all(body, hdr_len, 50) != SPXN_OK ||
-               spxn_send_all(text, n, 50) != SPXN_OK) return fail("MATCH send failed");
+    if (hdr_len + n <= sizeof body) { memcpy(p, text, n); hdr_len += n; n = 0; }
+    if (spxn_send_all(body, hdr_len, 50) != SPXN_OK ||
+        (n && spxn_send_all(text, n, 50) != SPXN_OK)) return fail("MATCH send failed");
     return 0;
 }
 

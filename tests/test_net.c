@@ -102,7 +102,8 @@ int8_t match_api_poll(void) { int8_t result = api_result; api_result = 0; return
 const MatchReply *match_api_reply(void) { return &api_answer; }
 void match_api_close(void) { ++api_closes; }
 uint8_t history_init(void) { return 1; }
-int16_t spxf_select_slot(uint8_t slot) { assert(!slot); return 0; }
+static int slot_failure;
+int16_t spxf_select_slot(uint8_t slot) { assert(!slot); return slot_failure ? -1 : 0; }
 int16_t spxf_open(const char *path, uint16_t flags, uint16_t mode)
 {
     assert(!strcmp(path, "/OUIJAZX.FAV") && flags == SPXF_RDONLY && !mode);
@@ -211,14 +212,16 @@ static void answer_stun(void)
 }
 static void answer_api(void)
 { api_result = 1; net_poll(); }
+static uint8_t peer_session[SESSION] = {1, 2, 3, 4};
 static void wire(const struct spxudp_endpoint *endpoint, const uint8_t *token,
                  uint8_t type, uint16_t seq, const void *payload, unsigned size)
 {
-    uint8_t data[192];
+    uint8_t data[192], at = 22;
     memcpy(data, "OZ1", 3); data[3] = type; memcpy(data + 4, token, 16);
     data[20] = (uint8_t)seq; data[21] = (uint8_t)(seq >> 8);
-    if (size) memcpy(data + 22, payload, size);
-    queue(data, 22 + size, endpoint); net_poll();
+    if (type == 'M') { memcpy(data + at, peer_session, SESSION); at += SESSION; }
+    if (size) memcpy(data + at, payload, size);
+    queue(data, at + size, endpoint); net_poll();
 }
 static void pair_answer(const char *id, const char *uuid, const struct spxudp_endpoint *endpoint)
 {
@@ -239,6 +242,8 @@ static void reset(void)
 {
     net_close();
     memset(contacts, 0, sizeof contacts);
+    memset(prev_id, 0, sizeof prev_id); memset(prev_session, 0, sizeof prev_session);
+    peer_session[0] = 1;
     memset(receive_resets, 0, sizeof receive_resets);
     connected = local_state = selected = view = lab_mode = queued = 0;
     sent_count = udp_opens = udp_closes = api_starts = api_closes = 0;
@@ -259,7 +264,7 @@ static void invalid_message_bytes(void)
     for (value = 0; value <= 255; ++value) if (value < 32 || value > 126) {
         payload[2] = (uint8_t)value;
         wire(&peer_a, token_a, 'M', 1, payload, sizeof payload);
-        assert(!receive_calls && !count_type('A') && !links[0].received);
+        assert(!receive_calls && !count_type('A') && !prev_id[0]);
     }
     wire(&peer_a, token_a, 'M', 1, "ok x", 4);
     assert(received_count == 1 && !strcmp(received_text, "ok x") && count_type('A') == 1);
@@ -419,6 +424,10 @@ int main(void)
     assert(!net_set_favorite(0, 0) && net_is_favorite(id_a));
     atomic_failure = 0;
     assert(net_set_favorite(0, 0) && !net_is_favorite(id_a));
+    /* Unknown file state (slot 0 unavailable at load) never overwrites the file. */
+    slot_failure = 1; load_favorites(); slot_failure = 0;
+    assert(!net_set_favorite(0, 1) && !net_is_favorite(id_a));
+    load_favorites(); assert(net_set_favorite(0, 1) && net_set_favorite(0, 0));
     net_close(); assert(udp_closes == 1);
 
     /* An interrupted HTTPS request retries exactly the same instance/id/body. */
@@ -503,8 +512,25 @@ int main(void)
     memset(&api_answer, 0, sizeof api_answer); api_answer.status = 200; api_answer.type = MATCH_REPLY_EMPTY;
     answer_api(); next_api(); pair_answer(id_a, uuid_a, &peer_a);
     wire(&peer_a, token_a, 'H', 0, &state_byte, 1);
+    /* Same session: an id below the last delivery is a stale retry, ACK only.
+       A restarted peer reuses ids and even texts under a new session: deliver each. */
+    old = count_type('A');
     wire(&peer_a, token_a, 'M', 1, "first", 5);
-    assert(received_count == 3 && receive_seq == 1);
+    assert(received_count == 2 && count_type('A') == old + 1);
+    peer_session[0] = 2; old = count_type('A');
+    wire(&peer_a, token_a, 'M', 1, "first", 5);
+    assert(received_count == 3 && receive_seq == 1 && count_type('A') == old + 1);
+    peer_session[0] = 3; old = count_type('A');
+    wire(&peer_a, token_a, 'M', 1, "first", 5);
+    assert(received_count == 4 && count_type('A') == old + 1);
+    /* Our own reconnect keeps the record: the peer's unacknowledged retry is not shown twice. */
+    net_close(); net_connect(); answer_stun(); pair_answer(id_a, uuid_b, &peer_a);
+    wire(&peer_a, token_b, 'H', 0, &state_byte, 1);
+    old = count_type('A');
+    wire(&peer_a, token_b, 'M', 1, "first", 5);
+    assert(received_count == 4 && count_type('A') == old + 1);
+    wire(&peer_a, token_b, 'M', 2, "second", 6);
+    assert(received_count == 5 && receive_seq == 2);
     net_close();
 
     /* A cancelled SELECT's late 409 cannot cancel the next contact's send. */

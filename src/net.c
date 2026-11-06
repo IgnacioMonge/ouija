@@ -15,24 +15,30 @@
 #define ADVERTISE 1u
 #define SELECT 2u
 #define COMPLETE 3u
-#define LEAVE 4u
 #define HEADER 22
+#define SESSION 4 /* 'M' payload: sender session nonce, then text */
 #define RETRY 25u
 #define DEADLINE 1500u
 
 typedef struct {
     struct spxudp_endpoint endpoint;
     uint8_t token[16], stage;
-    uint16_t received, seen, sent;
+    uint16_t seen, sent;
 } Link;
 static Link links[MAX_CONTACTS];
+/* Last delivery per contact; kept across re-pairs and our reconnects. */
 static uint16_t prev_id[MAX_CONTACTS];
-static uint8_t prev_tag[MAX_CONTACTS];
+static uint8_t prev_session[MAX_CONTACTS][SESSION];
+static uint32_t session;
+static const char hex_digits[] = "0123456789abcdef";
+static const char favorites_path[] = "/OUIJAZX.FAV";
+static const char favorites_magic[] = "OZF1";
 static struct spxudp_socket udp;
 static struct spxudp_endpoint stun, public_address, source, ntp;
 static uint8_t packet[192], transaction[20];
 static char serial[17], name[13], instance[33], body[384], info[65];
 static char favorites[141];
+static uint8_t favorites_ready;
 static uint32_t random_state;
 static uint16_t ticks, request_id, due, started, message_id, message_sent;
 static uint16_t listed[MAX_CONTACTS];
@@ -87,11 +93,10 @@ static uint8_t valid_serial(const char *s)
 }
 static void new_instance(void)
 {
-    static const char hex[] = "0123456789abcdef";
     uint8_t i; uint32_t value = 0;
     for (i = 0; i < 32; i++) {
         if (!(i & 7)) value = random_word();
-        instance[i] = hex[value & 15]; value >>= 4;
+        instance[i] = hex_digits[value & 15]; value >>= 4;
     }
     instance[32] = 0; request_id = 0;
 }
@@ -115,12 +120,14 @@ static void load_favorites(void)
 {
     int16_t fd, n; uint8_t i;
     memset(favorites, 0, sizeof favorites);
-    if (spxf_select_slot(0) != SPXN_OK) return;
-    fd = spxf_open("/OUIJAZX.FAV", SPXF_RDONLY, 0);
+    /* Without slot 0 the file state is unknown: refuse writes that would replace it. */
+    favorites_ready = spxf_select_slot(0) == SPXN_OK;
+    if (!favorites_ready) return;
+    fd = spxf_open(favorites_path, SPXF_RDONLY, 0);
     if (fd < 0) return;
     n = spxf_read((uint8_t)fd, favorites, sizeof favorites);
     spxf_close((uint8_t)fd);
-    if (n != sizeof favorites || memcmp(favorites, "OZF1", 4) ||
+    if (n != sizeof favorites || memcmp(favorites, favorites_magic, 4) ||
         favorite_checksum() != (uint8_t)favorites[140]) goto invalid;
     for (i = 0; i < MAX_CONTACTS; i++) {
         char *entry = favorites + 4 + i * 17;
@@ -140,7 +147,7 @@ uint8_t net_is_favorite(const char *id) __z88dk_fastcall
 uint8_t net_set_favorite(uint8_t slot, uint8_t value) __z88dk_callee
 {
     uint8_t i, at = NO_PEER; char old[17]; char *entry;
-    if (slot >= MAX_CONTACTS || !contacts[slot].serial[0]) return 0;
+    if (!favorites_ready || slot >= MAX_CONTACTS || !contacts[slot].serial[0]) return 0;
     for (i = 0; i < MAX_CONTACTS; i++) {
         entry = favorites + 4 + i * 17;
         if (!strcmp(entry, contacts[slot].serial)) { at = i; break; }
@@ -149,8 +156,8 @@ uint8_t net_set_favorite(uint8_t slot, uint8_t value) __z88dk_callee
     if (at == NO_PEER) return !value;
     entry = favorites + 4 + at * 17; memcpy(old, entry, 17);
     if (value) strcpy(entry, contacts[slot].serial); else memset(entry, 0, 17);
-    memcpy(favorites, "OZF1", 4); favorites[140] = favorite_checksum();
-    if (spxf_replace_atomic("/OUIJAZX.FAV", "/OUIJAZX.FTMP", favorites, sizeof favorites) == SPXN_OK) return 1;
+    memcpy(favorites, favorites_magic, 4); favorites[140] = favorite_checksum();
+    if (spxf_replace_atomic(favorites_path, "/OUIJAZX.FTMP", favorites, sizeof favorites) == SPXN_OK) return 1;
     memcpy(entry, old, 17); favorites[140] = favorite_checksum();
     return 0;
 }
@@ -169,7 +176,11 @@ static uint8_t send_peer(uint8_t slot, uint8_t type, uint16_t id, const char *te
     memcpy(packet, "OZ1", 3); packet[3] = type;
     memcpy(packet + 4, links[slot].token, 16);
     packet[20] = id; packet[21] = id >> 8;
-    if (text) { size = strlen(text); if (size > TEXT_MAX) return 0; memcpy(packet + HEADER, text, size); }
+    if (text) {
+        size = strlen(text); if (size > TEXT_MAX) return 0;
+        memcpy(packet + HEADER, &session, SESSION); memcpy(packet + HEADER + SESSION, text, size);
+        size += SESSION;
+    }
     else if (type != 'A') packet[HEADER + size++] = local_state;
     return spxudp_sendto(&udp, packet, HEADER + size, &links[slot].endpoint) == (int16_t)(HEADER + size);
 }
@@ -184,7 +195,14 @@ uint8_t net_set_state(uint8_t state) __z88dk_fastcall
 }
 uint8_t net_send_message(uint8_t slot, uint16_t id, const char *text) __z88dk_callee
 {
+    uint8_t i;
     if (!active || slot >= MAX_CONTACTS || outgoing != NO_PEER || !id || !text[0] || strlen(text) > TEXT_MAX) return 0;
+    if (!session) {
+        /* Boot timing can repeat on a cartridge; send time and link bytes do not. */
+        random_state ^= ((uint32_t)ticks << 16) ^ public_address.port;
+        for (i = 0; i < 16; i++) random_state = random_state * 33 + links[slot].token[i];
+        session = random_word() | 1;
+    }
     outgoing = slot; message_id = id; message_sent = ticks - RETRY; message_wire = 0;
     if (!links[slot].stage) due = 0;
     return 1;
@@ -229,16 +247,13 @@ static void build_request(void)
     strcat(body, serial); strcat(body, "\"");
     if (action == SELECT) { strcat(body, ",\"connect_to\":\""); strcat(body, contacts[select_slot].serial); strcat(body, "\""); }
     else if (action == COMPLETE) { strcat(body, ",\"connection\":\""); strcat(body, info); strcat(body, "\",\"connected\":true"); }
-    else if (action == LEAVE) strcat(body, ",\"leave\":true");
     else {
         strcat(body, ",\"name\":\"0|"); body[strlen(body) - 2] += local_state;
         strcat(body, name); strcat(body, "\",\"transport\":\"udp\"");
     }
-    if (action != LEAVE) {
-        strcat(body, ",\"address\":{\"ip\":\""); p = body + strlen(body);
-        for (i = 0; i < 4; i++) { p = decimal(p, public_address.ip4be[i]); *p++ = i == 3 ? '"' : '.'; }
-        strcpy(p, ",\"port\":"); p = decimal(p + 8, public_address.port); *p++ = '}'; *p = 0;
-    }
+    strcat(body, ",\"address\":{\"ip\":\""); p = body + strlen(body);
+    for (i = 0; i < 4; i++) { p = decimal(p, public_address.ip4be[i]); *p++ = i == 3 ? '"' : '.'; }
+    strcpy(p, ",\"port\":"); p = decimal(p + 8, public_address.port); *p++ = '}'; *p = 0;
     strcat(body, "}");
 }
 static void issue_request(void)
@@ -305,7 +320,7 @@ static void handle_reply(const MatchReply *reply)
         notified = 0;
         app_reset_receive(slot);
         links[slot].endpoint = reply->address;
-        links[slot].stage = 1; links[slot].received = 0;
+        links[slot].stage = 1;
         links[slot].seen = ticks; links[slot].sent = ticks - RETRY;
         pair_slot = slot; strcpy(info, reply->connection);
         listed[slot] = ticks; app_peer_state(slot, state, 1);
@@ -316,7 +331,7 @@ static void udp_poll(void)
 {
     int16_t flags, size; uint8_t i, type; uint16_t id;
     flags = spxudp_poll(&udp);
-    if (flags < 0 || (flags & SPXN_POLLNVAL)) { net_close(); app_disconnect("Socket UDP perdido; C para reconectar"); return; }
+    if (flags < 0 || (flags & SPXN_POLLNVAL)) { net_close(); app_disconnect("Socket UDP perdido; usa RED > CONEC"); return; }
     if (!(flags & SPXN_POLLIN)) return;
     size = spxudp_recvfrom(&udp, packet, sizeof packet - 1, &source);
     if (size < 0) return;
@@ -363,22 +378,15 @@ static void udp_poll(void)
         links[i].seen = ticks; links[i].stage = 2;
         app_peer_state(i, packet[HEADER], 1);
         if (type == 'H') send_peer(i, 'R', 0, 0);
-    } else if (type == 'M' && id && size > HEADER && size <= HEADER + TEXT_MAX) {
-        uint8_t at, tag = (uint8_t)size;
-        for (at = HEADER; at < size; ++at) {
-            if (packet[at] < 32 || packet[at] > 126) return;
-            tag = (uint8_t)((tag << 1) ^ (tag >> 7) ^ packet[at]);
-        }
+    } else if (type == 'M' && id && size > HEADER + SESSION && size <= HEADER + SESSION + TEXT_MAX) {
+        uint8_t at, repeat;
+        for (at = HEADER + SESSION; at < size; ++at) if (packet[at] < 32 || packet[at] > 126) return;
         packet[size] = 0;
-        /* Message IDs never wrap within a link UUID; also dedupe an unacknowledged retry across re-pair. */
-        if ((links[i].received && id <= links[i].received) ||
-            (!links[i].received && id == prev_id[i] && tag == prev_tag[i])) {
-            if (!links[i].received) links[i].received = id;
-            links[i].seen = ticks;
-            send_peer(i, 'A', id, 0);
-        } else if (app_receive(i, id, (const char *)packet + HEADER)) {
-            links[i].received = prev_id[i] = id;
-            prev_tag[i] = tag;
+        /* (session, id) names one delivery: ids rise within a sender session and a
+           restarted sender draws a new session, so equal ids or texts cannot collide. */
+        repeat = !memcmp(packet + HEADER, prev_session[i], SESSION) && id <= prev_id[i];
+        if (repeat || app_receive(i, id, (const char *)packet + HEADER + SESSION)) {
+            if (!repeat) { memcpy(prev_session[i], packet + HEADER, SESSION); prev_id[i] = id; }
             links[i].seen = ticks;
             send_peer(i, 'A', id, 0);
         }
@@ -389,7 +397,8 @@ static void udp_poll(void)
 void spxn_send_idle(void)
 {
     frame_wait(); ui_tick();
-    /* No TCP reentry; UDP uses an independent caller-owned descriptor. */
+    /* Never re-enters MATCH (phase is 2/3 here). UDP may store, render or close the
+       stream; a closed stream fails the stalled send with SPXN_EBADSTATE. */
     if (active && udp.open) udp_poll();
 }
 void net_connect(void)
@@ -397,9 +406,9 @@ void net_connect(void)
     uint8_t i; uint16_t frame_seed = 1;
     if (spxn_detect() != 1) { app_disconnect("No se detecta el cartucho Spectranext"); return; }
     if (spxinfo_string(SPXINFO_STRING_SERIAL, info, sizeof info) != SPXN_OK || !valid_serial(info)) {
-        app_disconnect("Se necesita firmware Spectranext con identidad MATCH"); return;
+        app_disconnect("Firmware sin identidad MATCH"); return;
     }
-    for (i = 0; i < 16; i++) serial[i] = "0123456789abcdef"[hex_value(info[i])];
+    for (i = 0; i < 16; i++) serial[i] = hex_digits[hex_value(info[i])];
     serial[16] = 0;
     strcpy(name, OUIJA_NAME);
     if (!name[0]) {
@@ -422,9 +431,8 @@ void net_connect(void)
         app_disconnect("No se puede iniciar STUN UDP"); return;
     }
     stun.port = OUIJA_STUN_PORT; stun.local_port = 0;
-    active = 1; ticks = request_id = 0; pair_slot = outgoing = NO_PEER;
+    active = 1; ticks = request_id = 0; pair_slot = outgoing = NO_PEER; session = 0;
     memset(links, 0, sizeof links); memset(listed, 0, sizeof listed);
-    memset(prev_id, 0, sizeof prev_id); memset(prev_tag, 0, sizeof prev_tag);
     action = ADVERTISE; retry = notified = 0; start_stun();
 }
 void net_poll(void)

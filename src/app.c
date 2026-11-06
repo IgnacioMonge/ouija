@@ -15,6 +15,7 @@ static uint8_t pending_contact, pending_row, last_unread, prev_view;
 static char row[64];
 static uint8_t clock_valid, clock_hour, clock_minute, clock_second, clock_ticks;
 static struct { uint16_t seq; uint8_t offset, length; } receiving[MAX_CONTACTS];
+static const char default_name[] = "Spectranext";
 
 static void copy_name(char *out, const char *name, const char *fallback)
 {
@@ -108,7 +109,7 @@ void app_init(void)
     memset(receiving, 0, sizeof receiving);
     memset(draft_cursor, 0, sizeof draft_cursor);
     self_id = 1;
-    strcpy(self_name, "Spectranext");
+    strcpy(self_name, default_name);
     connected = local_state = selected = lab_mode = 0;
     view = last_unread = prev_view = dirty_row = VIEW_LOBBY;
     next_id = pending_id = 0;
@@ -129,36 +130,28 @@ void app_connect(void)
 
 void app_ready(const char *name) __z88dk_fastcall
 {
-    copy_name(self_name, name, "Spectranext");
+    copy_name(self_name, name, default_name);
     connected = 1;
     ui_render(UI_LOBBY | UI_STATUS);
 }
 
 uint8_t app_peer(const char *serial, const char *name, uint8_t online) __z88dk_callee
 {
-    char canonical[17];
     uint8_t i, slot = MAX_CONTACTS;
     Contact *c;
-    if (!serial || online > 1) return MAX_CONTACTS;
-    for (i = 0; i < 16; i++) {
-        char ch = serial[i];
-        if (ch >= 'A' && ch <= 'F') ch += 'a' - 'A';
-        if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) return MAX_CONTACTS;
-        canonical[i] = ch;
-    }
-    if (serial[16]) return MAX_CONTACTS;
-    canonical[16] = 0;
+    /* match_api accepts only 16 lowercase hex digits; this guards Contact.serial. */
+    if (!serial || online > 1 || strlen(serial) != 16) return MAX_CONTACTS;
     for (i = 0; i < MAX_CONTACTS; i++) {
         if (!contacts[i].id) { if (slot == MAX_CONTACTS) slot = i; }
-        else if (!strcmp(contacts[i].serial, canonical)) { slot = i; break; }
+        else if (!strcmp(contacts[i].serial, serial)) { slot = i; break; }
     }
     if (slot == MAX_CONTACTS) return slot;
     c = &contacts[slot];
-    copy_name(row, name, canonical);
+    copy_name(row, name, serial);
     if (!c->id) {
         c->id = slot + 1;
-        strcpy(c->serial, canonical);
-        c->favorite = net_is_favorite(canonical) != 0;
+        strcpy(c->serial, serial);
+        c->favorite = net_is_favorite(serial) != 0;
     } else if (!strcmp(c->name, row) && c->online == online) return slot;
     strcpy(c->name, row);
     c->online = online;
@@ -246,9 +239,9 @@ static void send_draft(void)
     Contact *c = &contacts[view];
     uint8_t offset = 0;
     if (!c->draft_len) return;
-    if (!connected || !c->online) { ui_notify("Contacto desconectado; borrador conservado"); return; }
-    if (pending_id) { ui_notify("Espera la confirmacion del envio anterior"); return; }
-    if (receiving[view].seq) { ui_notify("Recepcion incompleta; espera o reconecta"); return; }
+    if (!connected || !c->online) { ui_notify("Contacto offline; borrador conservado"); return; }
+    if (pending_id) { ui_notify("Espera el ACK del envio anterior"); return; }
+    if (receiving[view].seq) { ui_notify("Recepcion a medias; espera o reconecta"); return; }
     if (++next_id == 0) { net_close(); app_disconnect("Reconecta para renovar la sesion"); return; }
     pending_contact = view;
     pending_row = (c->history_head + c->history_count) % HISTORY_ROWS;
@@ -386,8 +379,8 @@ void app_menu_state_busy(void) { set_local_state(2); }
 void app_menu_favorite(void)
 {
     uint8_t slot = view < MAX_CONTACTS ? view : selected;
-    if (slot < MAX_CONTACTS && contacts[slot].id &&
-        (!connected || net_set_favorite(slot, !contacts[slot].favorite))) {
+    /* Favorites are a local file: they persist while offline too. */
+    if (slot < MAX_CONTACTS && contacts[slot].id && net_set_favorite(slot, !contacts[slot].favorite)) {
         contacts[slot].favorite = !contacts[slot].favorite;
         ui_render(UI_LOBBY | UI_STATUS);
     }
@@ -399,7 +392,7 @@ void app_tick(void)
         delivery('?');
         pending_id = 0;
         net_cancel_send();
-        ui_notify("Sin confirmacion; revisa antes de reenviar");
+        ui_notify("Sin ACK; revisa antes de reenviar");
     }
     /* SpecTalkZX advances between time samples at the nominal 50 Hz frame rate. */
     if (clock_valid && ++clock_ticks == 50) {

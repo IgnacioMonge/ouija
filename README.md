@@ -31,14 +31,14 @@ El build de laboratorio incorpora consulta DNS UDP previa para la caché SNI de 
 
 ## Manejo
 
-La distribución aprobada ya está integrada en el cliente. Entregas locales: `build/lab/OuijaZX.tap` para el laboratorio FuseX existente y `build/native/OuijaZX.tap` para cartucho con STUN público. `build/OuijaZX.tap` conserva la variante de laboratorio. Cada directorio registra configuración, hashes y pruebas; un nuevo build sobrescribe la salida raíz. La [maqueta previa sin red](specs/mockups/OuijaZX-Mockup.tap) queda como referencia de diseño.
+La distribución aprobada ya está integrada en el cliente. Entregas locales: `build/lab/OuijaZX.tap` para el laboratorio FuseX existente y `build/native/OuijaZX.tap` para cartucho con STUN público. `build/OuijaZX.tap` conserva la variante de laboratorio. Cada directorio contiene TAP, `CODE.bin`, mapa, configuración, `build.json` y `ui-tests.json`; un nuevo build sobrescribe la salida raíz. Para archivar una variante: `tools/build.py [--lab]`, `tools/test_ui.py` y `tools/archive.py <lab|native>`, que rechaza conjuntos incompletos o con hashes distintos. La [maqueta previa sin red](specs/mockups/OuijaZX-Mockup.tap) queda como referencia de diseño.
 
 - **EDIT (Caps Shift+1):** abre/cierra `taboption`. **5/8:** grupo; **6/7:** opción; **Enter:** ejecutar.
-- **Caps Shift+6/7:** cambia de contacto y muestra su chat al instante. **Caps Shift+5/8:** página cuando haya otra; los ocho contactos actuales caben en las18filas y no aparecen flechas inactivas.
-- Escribir y **Enter** envía; **Delete (Caps Shift+0)** borra. Letras y números son texto. **BREAK** cierra el menú; ya no cambia de pantalla.
-- CHAT: **ANTER/SIGUE** cambia contacto, **ARRIB/ABAJO** recorre su historial, **VIVO** vuelve al final. YO: estado, favorito y reconexión. TEMA: los cuatro temas.
-- `>` entrante, `<` saliente confirmado, `<?` pendiente/sin confirmar y `<!` fallo. El borrador sólo se borra tras el acuse correspondiente; emparejar en la API no confirma mensajes.
-- Los avisos Ikkle aparecen bajo el banner cuando el menú está oculto. Abrirlo pausa el aviso; cerrarlo lo recupera. Sobres, estados, reloj, escritura y selección actualizan sólo su zona; reconstrucción completa al arrancar o cambiar de tema.
+- **Caps Shift+6/7:** cambia de contacto y muestra su chat al instante; los ocho contactos caben en una página. **Caps Shift+5/8:** mueve el cursor del borrador. **Caps Shift+2 (TAB):** salta al último contacto con mensajes sin leer o vuelve al anterior. **Caps Shift+3/4** o **Symbol Shift+Q/W:** historial arriba/abajo; **Symbol Shift+I/E:** vuelve al final.
+- Escribir y **Enter** envía; **Delete (Caps Shift+0)** borra antes del cursor. Letras y números son texto. **BREAK** cierra el menú; ya no cambia de pantalla.
+- CHAT: **NUEVO** (último sin leer), **FAVOR**, **BORRA** (vacía el historial visible) y **VIVO**. ESTAD: disponible, ausente u ocupado. RED: conectar o desconectar. TEMA: los cuatro temas.
+- `>` entrante; `<` saliente en amarillo mientras espera el acuse y en verde al confirmarse; `<!` fallo. El borrador sólo se borra tras el acuse correspondiente; emparejar en la API no confirma mensajes.
+- Los avisos Ikkle aparecen en la fila del menú, a la derecha de las pestañas (columnas25..63), cuando el menú está oculto. Abrirlo pausa el aviso; cerrarlo lo recupera. Sobres, estados, reloj, escritura y selección actualizan sólo su zona; reconstrucción completa al arrancar o cambiar de tema.
 - Si una recepción falla al guardar en XFS, reanuda las filas pendientes sin duplicarlas. Hasta completarla o reconectar se conserva el borrador y se pausa el envío a ese contacto; lobby y demás conversaciones siguen activos.
 
 ## Verificar

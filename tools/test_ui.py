@@ -476,6 +476,13 @@ def main():
     expect_pixels(machine, text_reference("< Hola Ada", 88, 40))
     assert machine.memory[0x5800 + 5 * 32 + 11] == 0x46
     assert cstring(contact(machine, 0, 19, 121)) == b"Hola Ada"
+    count_at = TABLE["_contacts"] + 161 + 141
+    machine.history_rows[32] = b"+ Confirmado".ljust(64, b"\0"); machine.memory[count_at] = 1
+    key(machine, 10); assert machine.memory[TABLE["_view"]] == 1
+    assert machine.memory[0x5800 + 5 * 32 + 11] == 0x44, "confirmed marker kept the pending colour"
+    key(machine, 11); assert machine.memory[TABLE["_view"]] == 0
+    assert machine.memory[0x5800 + 5 * 32 + 11] == 0x46, "pending marker kept the confirmed colour"
+    del machine.history_rows[32]; machine.memory[count_at] = 0
     measured("stale ACK", lambda: (receipt(machine, 1, 1), receipt(machine, 0, 2)), set(), 0)
     reads_before = machine.history_reads
     measured("ACK", lambda: receipt(machine, 0, 1), cells(5, 5, 11, 12) | cells(22, 22, 1, 6))
@@ -567,9 +574,12 @@ def main():
     snapshot(machine, "ui-shared-final")
     checks += ["120-character input covers two 64-col rows and never reaches status bar", "letters/digits remain text", "failed send is marked and retains draft", "300 idle app/UI ticks produce zero video writes"]
 
+    tabs = {a: machine.memory[a] for a in cells(2, 2, 0, 12)}
     machine.set_memory_block(0x2400, b"X" * 300 + b"\0"); call(machine, "_ui_notify", 0x2400)
     start = TABLE["_notif_buf"]
     assert bytes(machine.memory[start:start + 63]) == b"X" * 62 + b"\0"
+    for _ in range(12): call(machine, "_ui_tick")
+    assert all(machine.memory[a] == b for a, b in tabs.items()), "notice overwrote the menu tabs"
     for _ in range(250): call(machine, "_ui_tick")
     for value in (b"uno", b"dos", b"tres"):
         machine.set_memory_block(0x2000, value + b"\0"); call(machine, "_ui_notify", 0x2000)
@@ -580,7 +590,7 @@ def main():
     menu_choose(machine, 2, 1); assert machine.memory[TABLE["_connected"]] == 0
     menu_choose(machine, 2, 0)
     assert machine.memory[0x2101] == 1 and machine.memory[TABLE["_connected"]] == 0
-    checks += ["notification length bound and queue", "menu reconnect callback preserves shared screen"]
+    checks += ["notification length bound, queue and tab-safe area", "marker colour follows contact switch", "menu reconnect callback preserves shared screen"]
     assert bytes(machine.memory[0xF500:0xFD00]) == b"\xA7" * 2048
     touched = [i for i, byte in enumerate(machine.memory[0xFD58:0xFF58]) if byte != 0xA5]
     stack = 512 - min(touched) if touched else 0

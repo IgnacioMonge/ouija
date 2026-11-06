@@ -169,14 +169,12 @@ _clear_zone:
     ; Si lines == 0, salir. inc/dec preserva B y refleja Z sin tocar A.
     inc b
     dec b
-    jr z, cz_done
+    ret z
 
 cz_loop:
     call cli_internal
     inc a
     djnz cz_loop
-
-cz_done:
     ret
 
 ; =============================================================================
@@ -446,80 +444,59 @@ dbc_add_col:
     ld l, a
     ret
 
-dbc_left_core:
+; Copy B glyph bytes, each to two scanlines, keeping only the C nibble of each.
+dbc_core:
     ld a, (de)
     xor (hl)
-    and 0xF0
+    and c
     xor (hl)
     ld (hl), a
     inc h
     ld a, (de)
     xor (hl)
-    and 0xF0
-    xor (hl)
-    ld (hl), a
-    inc h
-    inc de
-    djnz dbc_left_core
-    ret
-
-dbc_right_core:
-    ld a, (de)
-    xor (hl)
-    and 0x0F
-    xor (hl)
-    ld (hl), a
-    inc h
-    ld a, (de)
-    xor (hl)
-    and 0x0F
+    and c
     xor (hl)
     ld (hl), a
     inc h
     inc de
-    djnz dbc_right_core
+    djnz dbc_core
     ret
 
-; Shared: mask 2 scanlines with C (preserve nibble), advance HL
+; Clear the C nibble on 2 scanlines, advance HL.
 ; Trailing inc h is harmless for bot callers (HL not used after ret).
 dbc_mask_2sc:
-    ld a, (hl)
-    and c
+    ld a, c
+    cpl
+    and (hl)
     ld (hl), a
     inc h
-    ld a, (hl)
-    and c
+    ld a, c
+    cpl
+    and (hl)
     ld (hl), a
     inc h
+    ret
+
+; C = nibble owned by the current column: high for even, low for odd.
+dbc_take_mask:
+    ld a, (_g_ps64_col)
+    rra
+    ld c, 0xF0
+    ret nc
+    ld c, 0x0F
     ret
 
 dbc_render_top:
-    ld a, (_g_ps64_col)
-    rra
-    jr c, dbc_rt_right
-    ld c, 0x0F
+    call dbc_take_mask
     call dbc_mask_2sc
     ld b, 3
-    jr dbc_left_core
-dbc_rt_right:
-    ld c, 0xF0
-    call dbc_mask_2sc
-    ld b, 3
-    jr dbc_right_core
+    jr dbc_core
 
 dbc_render_bot:
-    ld a, (_g_ps64_col)
-    rra
-    jr c, dbc_rb_right
+    call dbc_take_mask
     ld b, 3
-    call dbc_left_core
-    ld c, 0x0F
-    jp dbc_mask_2sc
-dbc_rb_right:
-    ld b, 3
-    call dbc_right_core
-    ld c, 0xF0
-    jp dbc_mask_2sc
+    call dbc_core
+    jr dbc_mask_2sc
 
 ; =============================================================================
 ; IKKLE-4 FONT DATA (nibble-packed, 128 bytes ? uppercase only)
@@ -654,14 +631,14 @@ ib_odd_pair:
     inc h
     ret
 
-_fast_fill_attr:
-    ld (hl), a              ; Write first byte
+; Fill the 21 chat-panel bytes of one scanline or attribute row (cells 11..31).
+fill_chat_row:
+    ld (hl), a
     ld d, h
     ld e, l
-    inc de                  ; DE = HL+1
-    dec bc                  ; BC = count-1
+    inc de
+    ld bc, 20
     ldir
-    ex de, hl               ; HL = byte after the filled range
     ret
 
 ; =============================================================================
@@ -770,15 +747,9 @@ sba_loop:
     inc de
     jr sba_loop
 
+; HL = L * 32.
 _l_mul32:
     ld h, 0x00
-    ; fall through to _hl_mul32
-
-; -----------------------------------------------------------------------------
-; hl_mul32: HL = HL * 32 (used by peephole rule for channels[] indexing)
-; Replaces 5x add hl,hl (5 bytes) with call (3 bytes) saving 2 bytes/site
-; -----------------------------------------------------------------------------
-_hl_mul32:
     add hl, hl
     add hl, hl
     add hl, hl
@@ -843,8 +814,7 @@ smz_attr_loop:
 smz_clear20_px:
     push af
     xor a
-    ld bc, 21
-    call _fast_fill_attr
+    call fill_chat_row
     inc h
     ld l, 0x8B
     pop af
@@ -852,8 +822,7 @@ smz_clear20_px:
     jr nz, smz_clear20_px
     ld hl, 0x5A8B
     ld a, (_theme_attrs + TA_MAIN_BG)
-    ld bc, 21
-    jp _fast_fill_attr
+    jp fill_chat_row
 
 
 ; NetChessZX 66150ddd taboption.asm + timer_roll.asm, GPL-2.0-only.
