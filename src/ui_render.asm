@@ -530,14 +530,14 @@ dbc_rb_right:
 ; -----------------------------------------------------------------------------
 _ikkle_packed:
 ikkle_packed:
-    DEFB 0x00,0x00,0x88,0x08,0x08,0x00,0xF9,0xF0,0xF9,0xF0,0xF9,0xF0,0xF9,0xF0,0x08,0x00
-    DEFB 0x48,0x84,0x84,0x48,0x08,0x00,0x04,0xE4,0x00,0x0C,0x00,0xC0,0x00,0x08,0x24,0x48
+    DEFB 0x00,0x00,0x88,0x08,0x08,0x00,0xF9,0xF0,0x44,0xE4,0xF9,0xF0,0xF9,0xF0,0x08,0x00
+    DEFB 0x48,0x84,0x84,0x48,0xA4,0xA0,0x04,0xE4,0x00,0x0C,0x00,0xC0,0x00,0x08,0x24,0x48
     DEFB 0xEA,0xAE,0xC4,0x4E,0xE2,0x4E,0xE6,0x2E,0x8A,0xE2,0xEC,0x2C,0xEC,0xAE,0xE2,0x48
     DEFB 0xEE,0xAE,0xEA,0x6E,0x08,0x08,0x04,0x0C,0x06,0x86,0x0C,0x0C,0x0C,0x2C,0xE6,0x04
     DEFB 0x4E,0x4A,0xEA,0xEA,0xEE,0xAE,0xC8,0x8C,0xCA,0xAE,0xEC,0x8E,0xE8,0xC8,0xE8,0xAE
     DEFB 0xAE,0xAA,0x44,0x44,0x44,0x4C,0xAC,0xAA,0x88,0x8C,0xAE,0xEA,0xCA,0xAA,0xEA,0xAE
     DEFB 0xEA,0xE8,0xEA,0xE2,0xEA,0xCA,0xEC,0x2E,0xE4,0x44,0xAA,0xAE,0xAA,0xA4,0xAA,0xEE
-    DEFB 0xA4,0x4A,0xAE,0x44,0xE6,0x8E,0xC8,0x8C,0x84,0x42,0xC4,0x4C,0x4A,0x00,0x00,0x0C
+    DEFB 0xA4,0x4A,0xAE,0x44,0xE6,0x8E,0xC8,0x8C,0x84,0x42,0xC4,0x4C,0x4E,0x44,0x00,0x0C
 
 ; void ikkle_draw(uint8_t y, uint8_t start_col, const char *str, uint8_t attr)
 ; Stack: [IX+4]=y, [IX+5]=start_col, [IX+6,7]=str, [IX+8]=attr.
@@ -565,7 +565,7 @@ id_char_loop:
     ld b, a                     ; B = physical x byte
 
     ld a, (hl)
-    cp 33
+    cp 32
     jr c, id_set_attr_space
     cp 128
     jr nc, id_set_attr_space
@@ -621,12 +621,16 @@ ikkle_blit_de_hl:
     ld d, e
 ib_even_pair:
     ld a, d
+    xor (hl)
     and 0xF0
+    xor (hl)
     ld (hl), a
     inc h
     ld a, d
-    and 0x0F
     rlca \ rlca \ rlca \ rlca
+    xor (hl)
+    and 0xF0
+    xor (hl)
     ld (hl), a
     inc h
     ret
@@ -637,13 +641,15 @@ ib_odd_col:
 ib_odd_pair:
     ld a, d
     rrca \ rrca \ rrca \ rrca
+    xor (hl)
     and 0x0F
-    or (hl)
+    xor (hl)
     ld (hl), a
     inc h
     ld a, d
+    xor (hl)
     and 0x0F
-    or (hl)
+    xor (hl)
     ld (hl), a
     inc h
     ret
@@ -781,10 +787,10 @@ _hl_mul32:
     ret
 
 ; SpecTalkZX e569156 40_text_numeric_screen.asm _scroll_main_zone.
-; CPU copy bounded to chat rows 4..19, physical columns 11..31.
+; CPU copy bounded to chat rows 5..20, physical columns 11..31.
 ; Preserve IX/IY/SP and the caller's interrupt state; never copy the lobby.
 _scroll_main_zone:
-    ld a, 4
+    ld a, 5
 smz_row_loop:
     push af
     call _compute_screen_base
@@ -815,10 +821,10 @@ smz_scanline_loop:
     jr nz, smz_scanline_loop
     pop af
     inc a
-    cp 19
+    cp 20
     jr nz, smz_row_loop
-    ld de, 0x588B
-    ld hl, 0x58AB
+    ld de, 0x58AB
+    ld hl, 0x58CB
     ld a, 15
 smz_attr_loop:
     push af
@@ -832,19 +838,19 @@ smz_attr_loop:
     pop af
     dec a
     jr nz, smz_attr_loop
-    ld hl, 0x506B
+    ld hl, 0x508B
     ld a, 8
-smz_clear19_px:
+smz_clear20_px:
     push af
     xor a
     ld bc, 21
     call _fast_fill_attr
     inc h
-    ld l, 0x6B
+    ld l, 0x8B
     pop af
     dec a
-    jr nz, smz_clear19_px
-    ld hl, 0x5A6B
+    jr nz, smz_clear20_px
+    ld hl, 0x5A8B
     ld a, (_theme_attrs + TA_MAIN_BG)
     ld bc, 21
     jp _fast_fill_attr
@@ -857,9 +863,9 @@ smz_clear19_px:
 PUBLIC _taboption_init, _taboption_key, _taboption_hide, _taboption_cursor
 EXTERN _spectrum_render_menu, _ui_menu_tabs, _ui_menu_labels
 EXTERN _net_poll, _app_tick, _ui_tick
-EXTERN _app_menu_lobby, _app_menu_next, _app_menu_open
-EXTERN _app_menu_up, _app_menu_down, _app_menu_state
-EXTERN _app_menu_favorite, _app_menu_connect
+EXTERN _app_menu_unread, _app_menu_favorite, _app_menu_clear, _app_menu_open
+EXTERN _app_menu_state_online, _app_menu_state_away, _app_menu_state_busy
+EXTERN _app_menu_connect, _app_menu_disconnect
 EXTERN _app_menu_theme1, _app_menu_theme2, _app_menu_theme3, _app_menu_theme4
 DEFC taboption_cache = timer_roll_buffer + 5
 DEFC timer_roll_font = ikkle_packed
@@ -935,11 +941,7 @@ _netchesszx_asm_menu_roll:
     or 0x20
     ld (timer_roll_buffer),a
     push hl
-    ld a,l
-    rrca
-    rrca
-    rrca
-    rrca
+    ld a,(taboption_item_addr)
     call taboption_label_ptr
     ld de,taboption_cache
     ld bc,5
@@ -957,7 +959,6 @@ _netchesszx_asm_menu_roll:
     jp tr_start
 
 taboption_label_ptr:
-    and 15
     ld e,a
     add a,a
     add a,a
@@ -1096,13 +1097,6 @@ taboption_key_roll_inc:
 taboption_key_roll_add:
     add a,d
 taboption_key_roll_next:
-    ld c,a
-    ld a,b
-    rlca
-    rlca
-    rlca
-    rlca
-    or c
     ld l,a
 taboption_key_roll_phase:
     push hl
@@ -1120,7 +1114,6 @@ taboption_key_roll_phase:
     jr taboption_key_roll_phase
 taboption_key_roll_done:
     ld a,l
-    and 15
     ld (taboption_item_addr),a
     jr taboption_key_zero
 
@@ -1387,12 +1380,13 @@ tr_blank_row:
     ret
 
 taboption_menu:
-    defb 3
+    defb 4
     defw _ui_menu_tabs
     defw _ui_menu_labels
-    defb 5, 3, 4
-    defw _app_menu_lobby, _app_menu_next, _app_menu_open, _app_menu_up, _app_menu_down
-    defw _app_menu_state, _app_menu_favorite, _app_menu_connect
+    defb 4, 3, 2, 4
+    defw _app_menu_unread, _app_menu_favorite, _app_menu_clear, _app_menu_open
+    defw _app_menu_state_online, _app_menu_state_away, _app_menu_state_busy
+    defw _app_menu_connect, _app_menu_disconnect
     defw _app_menu_theme1, _app_menu_theme2, _app_menu_theme3, _app_menu_theme4
 
 ; SpecTalkZX e569156: original raw keyboard map and debounced/repeating input.

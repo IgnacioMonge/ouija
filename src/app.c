@@ -8,8 +8,10 @@ Contact contacts[MAX_CONTACTS];
 uint16_t self_id;
 char self_name[13];
 uint8_t connected, local_state, selected, view, lab_mode;
+uint8_t draft_cursor[MAX_CONTACTS], dirty_row = 255;
+char dirty_mark;
 static uint16_t next_id, pending_id, pending_ticks;
-static uint8_t pending_contact, pending_row;
+static uint8_t pending_contact, pending_row, last_unread, prev_view;
 static char row[64];
 static uint8_t clock_valid, clock_hour, clock_minute, clock_second, clock_ticks;
 static struct { uint16_t seq; uint8_t offset, length; } receiving[MAX_CONTACTS];
@@ -29,7 +31,12 @@ static void delivery(char marker)
             strcpy(row, saved);
             row[0] = marker;
             if (history_write(key, row)) {
-                if (view == pending_contact) ui_render(UI_CHAT);
+                if (view == pending_contact) {
+                    dirty_row = pending_row;
+                    dirty_mark = marker;
+                    ui_render(UI_CHAT);
+                    dirty_row = 255;
+                }
                 return;
             }
         }
@@ -99,10 +106,11 @@ void app_init(void)
 {
     memset(contacts, 0, sizeof contacts);
     memset(receiving, 0, sizeof receiving);
+    memset(draft_cursor, 0, sizeof draft_cursor);
     self_id = 1;
     strcpy(self_name, "Spectranext");
     connected = local_state = selected = lab_mode = 0;
-    view = VIEW_LOBBY;
+    view = last_unread = prev_view = dirty_row = VIEW_LOBBY;
     next_id = pending_id = 0;
     clock_valid = clock_ticks = clock_hour = clock_minute = clock_second = 0;
     ui_init();
@@ -200,6 +208,7 @@ uint8_t app_receive(uint8_t slot, uint16_t seq, const char *text) __z88dk_callee
     receiving[slot].seq = 0;
     if (view != slot || contacts[slot].scroll) {
         if (contacts[slot].unread < 99) contacts[slot].unread++;
+        last_unread = slot;
         ui_notify(contacts[slot].name);
         ui_render(UI_LOBBY | UI_STATUS);
     }
@@ -212,7 +221,7 @@ void app_receipt(uint8_t slot, uint16_t seq) __z88dk_callee
         delivery('+');
         pending_id = 0;
         contacts[slot].draft[0] = 0;
-        contacts[slot].draft_len = 0;
+        contacts[slot].draft_len = draft_cursor[slot] = 0;
         if (view == slot) ui_render(UI_INPUT);
     }
 }
@@ -255,8 +264,10 @@ static void send_draft(void)
 static void select_contact(uint8_t slot)
 {
     if (slot >= MAX_CONTACTS || !contacts[slot].id || view == slot) return;
+    prev_view = view;
     view = selected = slot;
     if (!contacts[slot].scroll) contacts[slot].unread = 0;
+    if (last_unread == slot && !contacts[slot].unread) last_unread = VIEW_LOBBY;
     ui_render(UI_LOBBY | UI_STATUS | UI_CHAT | UI_INPUT);
 }
 
@@ -269,31 +280,16 @@ static void move_contact(uint8_t down)
     }
 }
 
-static void page_contact(uint8_t down)
+static void fast_reply(void)
 {
-    uint8_t offset = selected / LOBBY_ROWS * LOBBY_ROWS;
-    if (down) {
-        if (offset + LOBBY_ROWS < MAX_CONTACTS) select_contact(offset + LOBBY_ROWS);
-    } else if (offset) select_contact(offset - LOBBY_ROWS);
-}
-
-void app_key(uint8_t key) __z88dk_fastcall
-{
-    Contact *c;
-    if (ui_menu_key(key)) return;
-    if (key == 11 || key == 10) { move_contact(key == 10); return; }
-    if (key == 8 || key == 9) { page_contact(key == 9); return; }
-    if (view >= MAX_CONTACTS) return;
-    c = &contacts[view];
-    if (key == 13) send_draft();
-    else if (pending_id && pending_contact == view) return;
-    else if (key == 12) {
-        if (c->draft_len) { c->draft[--c->draft_len] = 0; ui_render(UI_INPUT); }
-    } else if (key >= 32 && key <= 126 && c->draft_len < TEXT_MAX) {
-        c->draft[c->draft_len++] = key;
-        c->draft[c->draft_len] = 0;
-        ui_render(UI_INPUT);
+    uint8_t i, slot = last_unread < MAX_CONTACTS ? last_unread : 0;
+    for (i = 0; i < MAX_CONTACTS; ++i, slot = (slot + 1) & 7) {
+        if (contacts[slot].id && contacts[slot].unread && slot != view) {
+            select_contact(slot);
+            return;
+        }
     }
+    if (prev_view < MAX_CONTACTS) select_contact(prev_view);
 }
 
 static void scroll_chat(uint8_t down)
@@ -305,40 +301,93 @@ static void scroll_chat(uint8_t down)
     limit = c->history_count > CHAT_ROWS ? c->history_count - CHAT_ROWS : 0;
     if (down) { if (!c->scroll) return; --c->scroll; }
     else { if (c->scroll >= limit) return; ++c->scroll; }
-    if (!c->scroll) c->unread = 0;
+    if (!c->scroll) {
+        c->unread = 0;
+        if (last_unread == view) last_unread = VIEW_LOBBY;
+    }
     ui_render(UI_CHAT | UI_LOBBY);
 }
 
-void app_menu_lobby(void) { move_contact(0); }
-void app_menu_next(void) { move_contact(1); }
-void app_menu_open(void) {
+void app_key(uint8_t key) __z88dk_fastcall
+{
+    Contact *c;
+    uint8_t cur, len;
+    if (ui_menu_key(key)) return;
+    if (key == 11 || key == 10) { move_contact(key == 10); return; }
+    if (key == 6) { fast_reply(); return; }
+    if (key == 128 || key == 131) { scroll_chat(0); return; }
+    if (key == 129 || key == 132) { scroll_chat(1); return; }
+    if (key == 130 || key == 133) { app_menu_open(); return; }
+    if (view >= MAX_CONTACTS) return;
+    c = &contacts[view];
+    len = c->draft_len;
+    cur = draft_cursor[view];
+    if (cur > len) cur = len;
+    if (key == 13) { send_draft(); return; }
+    if (pending_id && pending_contact == view) return;
+    if (key == 8) {
+        if (!cur) return;
+        --cur;
+    } else if (key == 9) {
+        if (cur >= len) return;
+        ++cur;
+    } else if (key == 12) {
+        if (!cur) return;
+        --cur;
+        c->draft_len = --len;
+        memmove(c->draft + cur, c->draft + cur + 1, len - cur + 1);
+    } else if (key >= 32 && key <= 126 && len < TEXT_MAX) {
+        memmove(c->draft + cur + 1, c->draft + cur, len - cur + 1);
+        c->draft[cur++] = key;
+        c->draft_len = ++len;
+    } else return;
+    draft_cursor[view] = cur;
+    ui_render(UI_INPUT);
+}
+
+void app_menu_unread(void) { fast_reply(); }
+void app_menu_open(void)
+{
     if (view < MAX_CONTACTS) {
         contacts[view].scroll = contacts[view].unread = 0;
+        if (last_unread == view) last_unread = VIEW_LOBBY;
         ui_render(UI_CHAT | UI_LOBBY);
     }
 }
-void app_menu_up(void) { scroll_chat(0); }
-void app_menu_down(void) { scroll_chat(1); }
+void app_menu_clear(void)
+{
+    if (view < MAX_CONTACTS && contacts[view].id) {
+        if (pending_id && pending_contact == view) pending_row = HISTORY_ROWS;
+        contacts[view].history_count = contacts[view].history_head = 0;
+        contacts[view].scroll = contacts[view].unread = 0;
+        if (last_unread == view) last_unread = VIEW_LOBBY;
+        ui_render(UI_CHAT | UI_LOBBY);
+    }
+}
 void app_menu_connect(void) { app_connect(); }
+void app_menu_disconnect(void) { net_close(); app_disconnect("Sesion cerrada"); }
 void app_menu_theme1(void) { ui_key('1'); }
 void app_menu_theme2(void) { ui_key('2'); }
 void app_menu_theme3(void) { ui_key('3'); }
 void app_menu_theme4(void) { ui_key('4'); }
 
-void app_menu_state(void)
+static void set_local_state(uint8_t state)
 {
-    uint8_t state = (local_state + 1) % 3;
-    if (connected && net_set_state(state)) {
+    if (!connected || net_set_state(state)) {
         local_state = state;
         ui_render(UI_STATUS | UI_LOBBY);
     }
 }
 
+void app_menu_state_online(void) { set_local_state(0); }
+void app_menu_state_away(void) { set_local_state(1); }
+void app_menu_state_busy(void) { set_local_state(2); }
+
 void app_menu_favorite(void)
 {
     uint8_t slot = view < MAX_CONTACTS ? view : selected;
-    if (connected && slot < MAX_CONTACTS && contacts[slot].id &&
-        net_set_favorite(slot, !contacts[slot].favorite)) {
+    if (slot < MAX_CONTACTS && contacts[slot].id &&
+        (!connected || net_set_favorite(slot, !contacts[slot].favorite))) {
         contacts[slot].favorite = !contacts[slot].favorite;
         ui_render(UI_LOBBY | UI_STATUS);
     }

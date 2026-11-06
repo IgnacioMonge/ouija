@@ -419,19 +419,15 @@ static uint8_t byte(uint8_t c)
         if (++header_bytes > 8192u) return 0;
         return line_byte(c);
     }
-    if (state == CHUNK_CR) { if (c != '\r') return 0; state = CHUNK_LF; }
-    else if (state == CHUNK_LF) { if (c != '\n') return 0; state = CHUNK_SIZE; }
-    else {
-        if (used == MATCH_API_BODY_MAX) return 0;
-        body[used++] = (char)c;
-        if (state != UNTIL_CLOSE && !--remaining) state = state == FIXED ? READY : CHUNK_CR;
-    }
-    return 1;
+    if (state == CHUNK_CR) { if (c != '\r') return 0; state = CHUNK_LF; return 1; }
+    if (state == CHUNK_LF) { if (c != '\n') return 0; state = CHUNK_SIZE; return 1; }
+    return 0;
 }
 
-static uint8_t send_text(const char *s)
+static char *append_str(char *dst, const char *src)
 {
-    return spxn_send_all(s, (uint16_t)strlen(s), 50) == SPXN_OK;
+    while ((*dst = *src++)) ++dst;
+    return dst;
 }
 
 static char *digits(char *s, uint16_t n)
@@ -444,9 +440,10 @@ static char *digits(char *s, uint16_t n)
 
 int8_t match_api_start(const char *text, const char *instance, uint16_t request)
 {
-    uint16_t n;
+    uint16_t n, hdr_len;
     int16_t flags;
     const char *s;
+    char *p;
     if (state != READY) match_api_close();
     else if (stream_open) {
         flags = spxn_poll();
@@ -466,12 +463,20 @@ int8_t match_api_start(const char *text, const char *instance, uint16_t request)
         if (spxtls_connect("match.spectranext.net") != SPXN_OK) return fail("MATCH TLS failed");
         stream_open = 1;
     }
-    if (!send_text("POST /match HTTP/1.1\r\nHost: match.spectranext.net\r\nContent-Type: application/json\r\nConnection: keep-alive\r\nX-Match-Instance: ") ||
-        !send_text(instance) || !send_text("\r\nX-Match-Request: ")) return fail("MATCH send failed");
-    digits(line, request);
-    if (!send_text(line) || !send_text("\r\nContent-Length: ")) return fail("MATCH send failed");
-    digits(line, n);
-    if (!send_text(line) || !send_text("\r\n\r\n") || !send_text(text)) return fail("MATCH send failed");
+    p = append_str(body, "POST /match HTTP/1.1\r\nHost: match.spectranext.net\r\n"
+                         "Content-Type: application/json\r\nConnection: keep-alive\r\nX-Match-Instance: ");
+    p = append_str(p, instance);
+    p = append_str(p, "\r\nX-Match-Request: ");
+    p = digits(p, request);
+    p = append_str(p, "\r\nContent-Length: ");
+    p = digits(p, n);
+    p = append_str(p, "\r\n\r\n");
+    hdr_len = (uint16_t)(p - body);
+    if (hdr_len + n <= sizeof body) {
+        memcpy(p, text, n);
+        if (spxn_send_all(body, (uint16_t)(hdr_len + n), 50) != SPXN_OK) return fail("MATCH send failed");
+    } else if (spxn_send_all(body, hdr_len, 50) != SPXN_OK ||
+               spxn_send_all(text, n, 50) != SPXN_OK) return fail("MATCH send failed");
     return 0;
 }
 
@@ -489,10 +494,19 @@ int8_t match_api_poll(void)
         count = spxn_recv(rx, sizeof rx);
         if (count < 0 || count > (int16_t)sizeof rx) return fail("MATCH receive failed");
         if (count) polls = 0;
-        for (i = 0; i < count; ++i) {
-            if (!byte(rx[i])) return fail("Invalid MATCH HTTP");
+        for (i = 0; i < count; ) {
+            if (state == FIXED || state == CHUNK_DATA || state == UNTIL_CLOSE) {
+                uint16_t span = (uint16_t)count - i;
+                if (state != UNTIL_CLOSE && span > remaining) span = remaining;
+                if (span > MATCH_API_BODY_MAX - used) return fail("Invalid MATCH HTTP");
+                memcpy(body + used, rx + i, span);
+                used += span;
+                i = (uint8_t)(i + span);
+                if (state != UNTIL_CLOSE && !(remaining -= span))
+                    state = state == FIXED ? READY : CHUNK_CR;
+            } else if (!byte(rx[i++])) return fail("Invalid MATCH HTTP");
             if (state == READY || (state == FIXED && !remaining)) {
-                if (i + 1u != (uint16_t)count) return fail("MATCH trailing bytes");
+                if (i != (uint8_t)count) return fail("MATCH trailing bytes");
                 return finish();
             }
         }

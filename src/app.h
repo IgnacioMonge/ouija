@@ -10,7 +10,7 @@
 #define HISTORY_ROWS 32
 #define CHAT_ROWS 16
 #define CHAT_WIDTH 40
-#define LOBBY_ROWS 18
+#define LOBBY_ROWS 15
 #define TEXT_MAX 120
 #define VIEW_LOBBY 255
 #define UI_LOBBY 1
@@ -33,6 +33,8 @@ extern Contact contacts[MAX_CONTACTS];
 extern uint16_t self_id;
 extern char self_name[13];
 extern uint8_t connected, local_state, selected, view, lab_mode;
+extern uint8_t draft_cursor[MAX_CONTACTS], dirty_row;
+extern char dirty_mark;
 
 void app_init(void);
 void app_key(uint8_t key) __z88dk_fastcall;
@@ -60,14 +62,15 @@ void net_poll(void);
 void ui_render(uint8_t flags) __z88dk_fastcall;
 void ui_chat_append(void);
 /* Resident taboption callbacks retain the shared UI controls. */
-void app_menu_lobby(void);
-void app_menu_next(void);
-void app_menu_open(void);
-void app_menu_up(void);
-void app_menu_down(void);
-void app_menu_state(void);
+void app_menu_unread(void);
 void app_menu_favorite(void);
+void app_menu_clear(void);
+void app_menu_open(void);
+void app_menu_state_online(void);
+void app_menu_state_away(void);
+void app_menu_state_busy(void);
 void app_menu_connect(void);
+void app_menu_disconnect(void);
 void app_menu_theme1(void);
 void app_menu_theme2(void);
 void app_menu_theme3(void);

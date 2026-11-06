@@ -6,17 +6,16 @@
 #include <string.h>
 
 #define MOCK_CONTACTS 24
-#define PAGE_ROWS 18
-#define INPUT_ATTR 15 /* White ink, dark blue paper; no BRIGHT or FLASH. */
+#define PAGE_ROWS 15
 
 uint8_t current_theme = 1, theme_attrs[20];
 uint8_t g_ps64_y, g_ps64_col, g_ps64_attr;
 uint8_t connected = 1, local_state, mock_selected, mock_offset, mock_blink = 1;
 static uint8_t blink_ticks, unread[MOCK_CONTACTS] = {0,1,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,1};
-static uint8_t favorite[MOCK_CONTACTS], draft_len[MOCK_CONTACTS];
+static uint8_t favorite[MOCK_CONTACTS], draft_len[MOCK_CONTACTS], cleared[MOCK_CONTACTS], scroll_pos[MOCK_CONTACTS];
 static char drafts[MOCK_CONTACTS][121], sent[MOCK_CONTACTS][121];
 static char chat_cache[16][42], input_cache[120], name_cache[12], footer_cache[54];
-static uint8_t painted, cached_peer_state, cached_favorite, cached_local_state;
+static uint8_t painted, cached_peer_state, cached_favorite, cached_scroll, cached_local_state, prev_selected;
 static const char *names[MOCK_CONTACTS] = {"Ada_lab", "Bruno_lab", "Clara", "Mateo",
     "Lucia", "Alex", "Nerea", "Pablo", "Alba", "Berta", "Cesar", "Dani",
     "Elena", "Fabio", "Gema", "Hugo", "Irene", "Jorge", "Lara", "Mario",
@@ -26,12 +25,10 @@ static const uint8_t disc[] = {0,60,126,126,126,126,60,0};
 static const uint8_t away[] = {0,60,78,78,78,78,60,0};
 static const uint8_t offline[] = {0,60,66,66,66,66,60,0};
 static const uint8_t envelope[] = {0,126,66,102,90,66,126,0};
-static const uint8_t people[] = {36,90,36,0,126,126,126,0};
-static const uint8_t arrow_up[] = {0,24,60,126,24,24,24,0};
-static const uint8_t arrow_down[] = {0,24,24,24,126,60,24,0};
-const char ui_menu_tabs[] = "CHAT \0YO   \0TEMA \0";
-const char ui_menu_labels[] = "CHAT ANTERSIGUEABRIRARRIBABAJO"
-                              "YO   ESTADFAVORCONEC"
+const char ui_menu_tabs[] = "CHAT \0ESTAD\0RED  \0TEMA \0";
+const char ui_menu_labels[] = "CHAT NUEVOFAVORBORRAVIVO "
+                              "ESTADDISPOAUSENOCUPA"
+                              "RED  CONECDESCO"
                               "TEMA UNO  DOS  TRES ALTO ";
 
 static uint8_t *bitmap(uint8_t row, uint8_t cell)
@@ -82,13 +79,24 @@ static void icon(uint8_t row, uint8_t cell, const uint8_t *shape, uint8_t attr)
 
 static uint8_t colour(uint8_t state, uint8_t paper)
 {
-    static const uint8_t ink[] = {4,6,2,7,7};
-    return (paper & 56u) | 64u | ink[state];
+    static const uint8_t ink[] = {4,6,2,7,0};
+    if (state >= 4 || current_theme == 4) return paper;
+    if (current_theme == 2) return (paper & 56u) ? paper : (paper | 64u);
+    if ((paper & 56u) >= 16u)
+        return (paper & 0xF8u) | (state == 2 ? 2u : state == 0 ? 4u : (paper & 7u));
+    return (paper & 56u) ? ((paper & 0xF8u) | ink[state]) : (64u | ink[state]);
 }
 
 static void status_icon(uint8_t row, uint8_t cell, uint8_t state, uint8_t paper)
 {
     icon(row, cell, state == 3 ? offline : state == 1 ? away : disc, colour(state, paper));
+}
+
+static uint8_t top_attr(void)
+{
+    uint8_t attr = theme_attrs[1];
+    if ((attr & 7) != 7 && (attr & 56) != 56) attr = (attr & 199) | 56;
+    return attr;
 }
 
 /* Same banner, theme attributes and badge as the current client. */
@@ -117,50 +125,64 @@ static void banner(void)
 static void menu(void)
 {
     char label[6];
-    uint8_t group, attr = ui_menu_visible ? theme_attrs[1] : 7;
-    /* The separator shares row 2's attributes: retain a white ink or paper. */
-    if ((attr & 7) != 7 && (attr & 56) != 56) attr = (attr & 199) | 56;
+    uint8_t group, attr = top_attr();
     clear_line(2, attr);
-    if (ui_menu_visible) {
-        for (group = 0; group < 3; ++group) {
-            memcpy(label, ui_menu_tabs + group * 6, 5); label[5] = 0;
-            if (group == ui_menu_focus) memcpy(label, ui_menu_labels + ui_menu_item * 5, 5);
-            ikkle_draw(2, 1 + group * 6, label, attr);
-        }
-        taboption_cursor(ui_menu_focus);
+    for (group = 0; group < 4; ++group) {
+        memcpy(label, ui_menu_tabs + group * 6, 5); label[5] = 0;
+        if (ui_menu_visible && group == ui_menu_focus)
+            memcpy(label, ui_menu_labels + ui_menu_item * 5, 5);
+        ikkle_draw(2, 1 + group * 6, label, attr);
     }
+    if (ui_menu_visible) taboption_cursor(ui_menu_focus);
     /* SpecTalkZX switcher_close: restore the hairline after clearing the tabs. */
     memset((void *)0x4040, (attr & 7) == 7 ? 255 : 0, 32);
 }
 
 static void header(void)
 {
-    uint8_t state = states[mock_selected], fav = favorite[mock_selected];
+    uint8_t state = states[mock_selected], fav = favorite[mock_selected], scroll = scroll_pos[mock_selected];
+    uint8_t name_attr = (theme_attrs[5] & 56u) ? theme_attrs[5] : (theme_attrs[5] | 64u);
+    char aligned[13];
+    uint8_t len = (uint8_t)strlen(names[mock_selected]);
+    if (len > 12) len = 12;
+    memset(aligned, ' ', 12); aligned[12] = 0;
+    memcpy(aligned + (12 - len), names[mock_selected], len);
     if (state != cached_peer_state) {
-        status_icon(3, 11, state, theme_attrs[1]); cached_peer_state = state;
+        status_icon(3, 31, state, theme_attrs[5]);
+        cached_peer_state = state;
     }
-    changed_text(3, 24, names[mock_selected], 12, theme_attrs[1], name_cache);
+    if (memcmp(name_cache, aligned, 12) != 0) {
+        memcpy(name_cache, aligned, 12);
+        ikkle_draw(3, 50, aligned, name_attr);
+    }
     if (fav != cached_favorite) {
-        text(3, 60, fav ? "*" : " ", theme_attrs[1]); cached_favorite = fav;
+        ikkle_draw(3, 22, fav ? "*" : " ", theme_attrs[3]);
+        cached_favorite = fav;
+    }
+    if (scroll != cached_scroll) {
+        ikkle_draw(3, 24, scroll ? "^" : " ", theme_attrs[12]);
+        cached_scroll = scroll;
     }
 }
 
 static void contact_attributes(uint8_t slot)
 {
-    uint8_t row = 4 + slot - mock_offset;
+    uint8_t row = 5 + slot - mock_offset;
     uint8_t attr = slot == mock_selected ? theme_attrs[1] : theme_attrs[5];
     uint8_t *p = (uint8_t *)(0x5800u + (uint16_t)row * 32u);
-    memset(p, attr, 9); p[0] = colour(states[slot], attr); p[8] = colour(1, attr);
+    memset(p, attr, 9); p[0] = colour(states[slot], attr);
+    if (unread[slot] && mock_blink) p[8] = colour(1, attr);
 }
 
 static void contact(uint8_t slot)
 {
-    uint8_t row = 4 + slot - mock_offset;
+    uint8_t row = 5 + slot - mock_offset;
     uint8_t attr = slot == mock_selected ? theme_attrs[1] : theme_attrs[5];
+    uint8_t vis = unread[slot] && mock_blink;
     rect(row, 0, 9, 1, attr);
     status_icon(row, 0, states[slot], attr);
     text(row, 3, names[slot], attr);
-    icon(row, 8, unread[slot] && mock_blink ? envelope : 0, colour(1, attr));
+    icon(row, 8, vis ? envelope : 0, vis ? colour(1, attr) : attr);
 }
 
 static void contacts_page(void)
@@ -169,42 +191,46 @@ static void contacts_page(void)
     char page[] = "0/0";
     for (i = 0; i < PAGE_ROWS; ++i) {
         if (mock_offset + i < MOCK_CONTACTS) contact(mock_offset + i);
-        else rect(4 + i, 0, 9, 1, theme_attrs[5]);
+        else rect(5 + i, 0, 9, 1, theme_attrs[5]);
     }
-    rect(22, 0, 9, 1, theme_attrs[5]);
+    rect(20, 0, 9, 1, theme_attrs[5]);
     /* NetManZX 95394d6, spectranext/ui.asm showScrollIndicators: only valid directions. */
-    if (mock_offset + PAGE_ROWS < MOCK_CONTACTS) icon(22, 0, arrow_down, theme_attrs[9]);
-    if (mock_offset) icon(22, 8, arrow_up, theme_attrs[9]);
+    if (mock_offset + PAGE_ROWS < MOCK_CONTACTS) ikkle_draw(20, 0, "$", theme_attrs[9]);
+    if (mock_offset) ikkle_draw(20, 16, "^", theme_attrs[9]);
     page[0] = '1' + mock_offset / PAGE_ROWS;
     page[2] = '0' + (MOCK_CONTACTS + PAGE_ROWS - 1) / PAGE_ROWS;
-    if (MOCK_CONTACTS > PAGE_ROWS) text(22, 7, page, theme_attrs[9]);
+    if (MOCK_CONTACTS > PAGE_ROWS) ikkle_draw(20, 7, page, theme_attrs[9]);
 }
 
 static void footer(void)
 {
     char line[55];
-    strcpy(line, "[Ignacio] [@"); strcat(line, names[mock_selected]); strcat(line, "] [22 ON]");
-    changed_text(23, 0, line, 54, theme_attrs[1], footer_cache);
-    if (cached_local_state != (connected ? local_state : 3)) {
-        cached_local_state = connected ? local_state : 3;
-        status_icon(23, 31, cached_local_state, theme_attrs[1]);
+    uint8_t state = connected ? local_state : 3;
+    strcpy(line, "[Ignacio] [@"); strcat(line, names[mock_selected]);
+    strcat(line, connected ? "] [22 ON]" : "] [OFF]");
+    changed_text(21, 0, line, 54, theme_attrs[1], footer_cache);
+    if (cached_local_state != state) {
+        cached_local_state = state;
+        status_icon(21, 31, state, theme_attrs[1]);
     }
 }
 
 static void chat_line(uint8_t row, char prefix, const char *s)
 {
     char mark[3];
+    uint8_t attr = theme_attrs[5];
     mark[0] = prefix; mark[1] = ' '; mark[2] = 0;
-    changed_text(row, 22, mark, 2,
-        prefix == ' ' ? theme_attrs[5] : (theme_attrs[5] & 56u) | 64u | (prefix == '>' ? 5u : 4u), chat_cache[row - 4]);
-    changed_text(row, 24, s, 40, theme_attrs[5], chat_cache[row - 4] + 2);
+    if (prefix != ' ' && current_theme != 4)
+        attr = ((attr & 56u) ? (attr & 0xF8u) : 64u) | (current_theme == 2 ? 4u : (prefix == '>' ? 5u : 4u));
+    changed_text(row, 22, mark, 2, attr, chat_cache[row - 5]);
+    changed_text(row, 24, s, 40, theme_attrs[5], chat_cache[row - 5] + 2);
 }
 
 static uint8_t message(uint8_t row, uint8_t incoming, const char *s)
 {
     char line[41];
     char prefix = incoming ? '>' : '<';
-    while (*s && row < 20) {
+    while (*s && row < 21) {
         uint8_t n = 0, space = 0;
         while (s[n] && n < 40) { if (s[n] == ' ') space = n; ++n; }
         if (s[n] && space) n = space;
@@ -217,21 +243,27 @@ static uint8_t message(uint8_t row, uint8_t incoming, const char *s)
 
 static void chat(void)
 {
-    uint8_t row = message(4, 1, mock_selected ? "Hola, Ignacio. Este es nuestro chat." : "Hola, Ignacio. Ya estoy aqui. El lobby sigue a la vista.");
-    row = message(row, 0, "Perfecto. Veo a Bruno conectado.");
-    row = message(row, 1, "Su sobre avisa si te escribe.");
-    row = message(row, 0, sent[mock_selected][0] ? sent[mock_selected] : "Si, ahora esta parpadeando.");
-    while (row < 20) chat_line(row++, ' ', "");
+    uint8_t row = 5;
+    if (!cleared[mock_selected]) {
+        row = message(5, 1, mock_selected ? "Hola, Ignacio. Este es nuestro chat." : "Hola, Ignacio. Ya estoy aqui. El lobby sigue a la vista.");
+        row = message(row, 0, "Perfecto. Veo a Bruno conectado.");
+        row = message(row, 1, "Su sobre avisa si te escribe.");
+        row = message(row, 0, sent[mock_selected][0] ? sent[mock_selected] : "Si, ahora esta parpadeando.");
+    } else if (sent[mock_selected][0]) {
+        row = message(5, 0, sent[mock_selected]);
+    }
+    while (row < 21) chat_line(row++, ' ', "");
 }
 
 static void input(void)
 {
-    uint8_t i, n = draft_len[mock_selected];
+    uint8_t i, n = draft_len[mock_selected], pos;
     char c;
     for (i = 0; i < 120; ++i) {
         c = i < n ? drafts[mock_selected][i] : i == n ? '_' : ' ';
         if (input_cache[i] != c) {
-            g_ps64_y = 20 + i / 40; g_ps64_col = 24 + i % 40; g_ps64_attr = INPUT_ATTR;
+            pos = i + 2;
+            g_ps64_y = 22 + (pos >> 6); g_ps64_col = pos & 63; g_ps64_attr = theme_attrs[7];
             print_str64_char(c); input_cache[i] = c;
         }
     }
@@ -239,21 +271,30 @@ static void input(void)
 
 static void redraw(void)
 {
-    uint8_t row, scan;
+    uint8_t row, scan, div_attr;
     memset(chat_cache, 0, sizeof(chat_cache)); memset(input_cache, 0, sizeof(input_cache));
     memset(name_cache, 0, sizeof(name_cache)); memset(footer_cache, 0, sizeof(footer_cache));
-    cached_peer_state = cached_favorite = cached_local_state = 255;
-    clear_zone(2, 22, theme_attrs[5]);
-    clear_line(3, theme_attrs[1]); clear_line(23, theme_attrs[1]);
-    icon(3, 0, people, theme_attrs[1]); text(3, 3, "24", theme_attrs[1]);
-    text(23, 55, "[12:34]", theme_attrs[1]);
-    rect(20, 10, 22, 3, INPUT_ATTR); text(20, 22, "< ", INPUT_ATTR);
+    cached_peer_state = cached_favorite = cached_scroll = cached_local_state = 255;
+    clear_zone(3, 18, theme_attrs[5]);
+    clear_line(21, theme_attrs[1]);
+    clear_zone(22, 2, theme_attrs[7]);
+    ikkle_draw(3, 0, "CONTACTOS", theme_attrs[3]);
+    ikkle_draw(3, 12, "(24)", current_theme == 4 ? theme_attrs[3] : theme_attrs[14]);
+    text(21, 55, "[12:34]", theme_attrs[1]);
+    text(22, 0, "> ", theme_attrs[6]);
+    div_attr = current_theme == 4 ? theme_attrs[5] : theme_attrs[14];
+    memset((void *)0x4180, 255, 9);
+    *(uint8_t *)0x418Au = 0x7Fu;
+    memset((void *)0x418Bu, 255, 21);
+    memset((void *)0x5880, div_attr, 32);
+    for (row = 3; row < 21; ++row) {
+        uint8_t *p = bitmap(row, 9);
+        for (scan = 0; scan < 8; ++scan, p += 256)
+            *p = (row == 3 && scan < 2) || (row == 20 && scan > 5) ? 0 : 8;
+        *(uint8_t *)(0x5800u + (uint16_t)row * 32u + 9) = div_attr;
+    }
     banner(); menu(); header(); contacts_page();
     chat(); input(); footer();
-    for (row = 3; row < 23; ++row) {
-        uint8_t *p = bitmap(row, 9);
-        for (scan = 0; scan < 8; ++scan, p += 256) *p = 1;
-    }
 }
 
 static void select_contact(uint8_t next)
@@ -261,17 +302,18 @@ static void select_contact(uint8_t next)
     uint8_t previous = mock_selected, next_offset = next / PAGE_ROWS * PAGE_ROWS;
     uint8_t had_unread;
     if (next >= MOCK_CONTACTS || next == previous) return;
+    prev_selected = previous;
     had_unread = unread[next];
     mock_selected = next; unread[next] = 0;
     if (next_offset != mock_offset) { mock_offset = next_offset; contacts_page(); }
     else {
         contact_attributes(previous); contact_attributes(next);
-        if (had_unread) icon(4 + next - mock_offset, 8, 0, colour(1, theme_attrs[1]));
+        if (had_unread) icon(5 + next - mock_offset, 8, 0, colour(1, theme_attrs[1]));
     }
     header(); chat(); input(); footer();
 }
 
-/* NetManZX cursor/page boundary behavior, adapted to this 18-row C panel. */
+/* NetManZX cursor/page boundary behavior, adapted to this 15-row C panel. */
 static void move_contact(uint8_t down)
 {
     if (down) { if (mock_selected + 1 < MOCK_CONTACTS) select_contact(mock_selected + 1); }
@@ -299,6 +341,33 @@ void mock_init(void)
     taboption_init(); theme(1);
 }
 
+void app_menu_unread(void)
+{
+    uint8_t i, slot = (mock_selected + 1) % MOCK_CONTACTS;
+    for (i = 0; i < MOCK_CONTACTS; ++i, slot = (slot + 1) % MOCK_CONTACTS) {
+        if (unread[slot] && slot != mock_selected) {
+            select_contact(slot);
+            return;
+        }
+    }
+    if (prev_selected < MOCK_CONTACTS && prev_selected != mock_selected) select_contact(prev_selected);
+}
+
+void app_menu_open(void)
+{
+    scroll_pos[mock_selected] = 0;
+    header();
+}
+
+void app_menu_clear(void)
+{
+    cleared[mock_selected] = 1;
+    sent[mock_selected][0] = 0;
+    scroll_pos[mock_selected] = 0;
+    header();
+    chat();
+}
+
 void mock_key(uint8_t key) __z88dk_fastcall
 {
     uint8_t *length = &draft_len[mock_selected];
@@ -316,7 +385,11 @@ void mock_key(uint8_t key) __z88dk_fastcall
     }
     if (key == 11 || key == 10) { move_contact(key == 10); return; }
     if (key == 8 || key == 9) { page(key == 9); return; }
+    if (key == 6) { app_menu_unread(); return; }
+    if (key == 128 || key == 131) { scroll_pos[mock_selected] = 1; header(); return; }
+    if (key == 129 || key == 132 || key == 130 || key == 133) { app_menu_open(); return; }
     if (key == 13 && *length) {
+        cleared[mock_selected] = 0;
         strcpy(sent[mock_selected], drafts[mock_selected]);
         *length = 0; drafts[mock_selected][0] = 0; chat(); input();
     } else if (key == 12) {
@@ -334,22 +407,28 @@ void ui_tick(void)
     blink_ticks = 0; mock_blink ^= 1;
     for (i = mock_offset; i < MOCK_CONTACTS && i < mock_offset + PAGE_ROWS; ++i) if (unread[i]) {
         uint8_t attr = i == mock_selected ? theme_attrs[1] : theme_attrs[5];
-        icon(4 + i - mock_offset, 8, mock_blink ? envelope : 0, colour(1, attr));
+        icon(5 + i - mock_offset, 8, mock_blink ? envelope : 0, mock_blink ? colour(1, attr) : attr);
     }
 }
 
 /* The shared menu's pump has no transport in this standalone layout study. */
 void net_poll(void) {}
 void app_tick(void) {}
-void spectrum_render_menu(uint8_t mark) __z88dk_fastcall { (void)mark; menu(); }
-void app_menu_lobby(void) { move_contact(0); }
-void app_menu_next(void) { move_contact(1); }
-void app_menu_open(void) { taboption_hide(); }
-void app_menu_up(void) { app_menu_lobby(); }
-void app_menu_down(void) { app_menu_next(); }
-void app_menu_state(void) { local_state = (local_state + 1) % 3; footer(); }
+void spectrum_render_menu(uint8_t mark) __z88dk_fastcall
+{
+    if (mark & 0x80u) {
+        taboption_cursor((mark >> 3) & 7u);
+        taboption_cursor(mark & 7u);
+        return;
+    }
+    menu();
+}
 void app_menu_favorite(void) { favorite[mock_selected] ^= 1; header(); }
-void app_menu_connect(void) { connected ^= 1; footer(); }
+void app_menu_state_online(void) { local_state = 0; footer(); }
+void app_menu_state_away(void) { local_state = 1; footer(); }
+void app_menu_state_busy(void) { local_state = 2; footer(); }
+void app_menu_connect(void) { connected = 1; footer(); }
+void app_menu_disconnect(void) { connected = 0; footer(); }
 void app_menu_theme1(void) { theme(1); }
 void app_menu_theme2(void) { theme(2); }
 void app_menu_theme3(void) { theme(3); }

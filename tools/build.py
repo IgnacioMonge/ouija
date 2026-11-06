@@ -45,11 +45,10 @@ def main():
     if not -720 <= args.utc_offset <= 840:
         parser.error("UTC offset must be -720..840 minutes")
     sdk = args.spectranext.resolve()
-    revision = subprocess.check_output(["git", "-C", str(sdk), "rev-parse", "HEAD"], text=True).strip()
+    revision = subprocess.check_output(
+        ["git", "-C", str(sdk), "rev-parse", f"{SDK_REVISION}^{{commit}}"], text=True).strip()
     if revision != SDK_REVISION:
         raise SystemExit(f"SDK revision must be {SDK_REVISION}, found {revision}")
-    subprocess.run(["git", "-C", str(sdk), "diff", "--exit-code", "HEAD", "--",
-                    *("driver/" + name for name in SDK_FILES)], check=True)
     compiler = shutil.which("zcc")
     if not compiler:
         raise SystemExit("z88dk zcc must be on PATH")
@@ -63,7 +62,8 @@ def main():
     staged_sdk = build / "sdk"
     staged_sdk.mkdir(parents=True, exist_ok=True)
     for name in SDK_FILES:
-        shutil.copyfile(sdk / "driver" / name, staged_sdk / name)
+        blob = subprocess.check_output(["git", "-C", str(sdk), "show", f"{SDK_REVISION}:driver/{name}"])
+        (staged_sdk / name).write_bytes(blob)
     command = [compiler, "+zx", "-vn", "-SO3", "-startup=31", "-compiler=sdcc",
                "-clib=sdcc_iy", "-zorg=24000", "--opt-code-size", "--fomit-frame-pointer",
                "-Cc--Werror", "-pragma-define:CLIB_MALLOC_HEAP_SIZE=0",

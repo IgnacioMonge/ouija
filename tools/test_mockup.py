@@ -30,6 +30,20 @@ def expect_text(machine, value, x, y, scale=1):
                     assert actual == (bits >> (3 - bit)) & 1, (value, px, py)
 
 
+def expect_ikkle(machine, message, col, row=2):
+    message = message.upper()
+    x = col * 4
+    font = TABLE["_ikkle_packed"]
+    for i, char in enumerate(message):
+        at = font + (ord(char) - 32) * 2
+        packed = machine.memory[at:at + 2]
+        for y, bits in enumerate(n for byte in packed for n in (byte >> 4, byte & 15)):
+            for bit in range(4):
+                px, py = x + i * 4 + bit, row * 8 + 2 + y
+                actual = (machine.memory[pixel_address(px, py)] >> (7 - px % 8)) & 1
+                assert actual == ((bits >> (3 - bit)) & 1), (message, px, py)
+
+
 def call(machine, name, arg=0):
     machine.set_memory_block(0x1000, b"\xcd" + TABLE[name].to_bytes(2, "little"))
     machine.pc, machine.sp, machine.hl = 0x1000, 0xFF58, arg
@@ -61,8 +75,11 @@ def expect_separator(machine, hidden=False):
         colour = attr & 7 if byte & (128 >> (x % 8)) else (attr >> 3) & 7
         assert colour == 7, ("missing white banner hairline", x)
     if hidden:
-        assert not any(machine.memory[pixel_address(x, y)]
-                       for y in range(17, 24) for x in range(0, 256, 8)), "hidden menu is occupied"
+        expect_ikkle(machine, "CHAT ", 1, 2)
+        expect_ikkle(machine, "ESTAD", 7, 2)
+        expect_ikkle(machine, "RED  ", 13, 2)
+        expect_ikkle(machine, "TEMA ", 19, 2)
+        assert not any(machine.memory[pixel_address(x, y)] for x in range(100, 256) for y in range(18, 22))
 
 
 def snapshot(machine, name):
@@ -119,28 +136,34 @@ def main():
             break
     assert machine.memory[TABLE["_ui_menu_visible"]] == 0
     expect_text(machine, "OUIJAZX", 0, 0, 2)
-    expect_text(machine, "Ada_lab", 12, 32)
-    expect_text(machine, "Bruno_lab", 12, 40)
-    expect_text(machine, "Pablo", 12, 88)
-    expect_text(machine, "Jorge", 12, 168)
-    expect_text(machine, ">", 88, 32)
-    expect_text(machine, "Hola, Ignacio. Ya estoy aqui. El lobby", 96, 32)
-    expect_text(machine, "sigue a la vista.", 96, 40)
-    expect_text(machine, "<", 88, 48)
-    expect_text(machine, "Perfecto. Veo a Bruno conectado.", 96, 48)
-    expect_text(machine, ">", 88, 56)
-    expect_text(machine, "Su sobre avisa si te escribe.", 96, 56)
-    expect_text(machine, "<", 88, 64)
-    expect_text(machine, "Si, ahora esta parpadeando.", 96, 64)
-    expect_text(machine, "De acuerdo, sigo aqui_", 96, 160)
-    assert all(machine.memory[a] == 15 for a in cells(range(20, 23), 10, 32) if a >= 0x5800), "input/cursor must be white on dark blue"
-    expect_text(machine, "[12:34]", 220, 184)
+    expect_ikkle(machine, "CONTACTOS", 0, 3)
+    expect_ikkle(machine, "(24)", 12, 3)
+    expect_ikkle(machine, "     ADA_LAB", 50, 3)
+    expect_text(machine, "Ada_lab", 12, 40)
+    expect_text(machine, "Bruno_lab", 12, 48)
+    expect_text(machine, "Pablo", 12, 96)
+    expect_text(machine, "Gema", 12, 152)
+    expect_text(machine, ">", 88, 40)
+    expect_text(machine, "Hola, Ignacio. Ya estoy aqui. El lobby", 96, 40)
+    expect_text(machine, "sigue a la vista.", 96, 48)
+    expect_text(machine, "<", 88, 56)
+    expect_text(machine, "Perfecto. Veo a Bruno conectado.", 96, 56)
+    expect_text(machine, ">", 88, 64)
+    expect_text(machine, "Su sobre avisa si te escribe.", 96, 64)
+    expect_text(machine, "<", 88, 72)
+    expect_text(machine, "Si, ahora esta parpadeando.", 96, 72)
+    expect_text(machine, "> ", 0, 176)
+    expect_text(machine, "De acuerdo, sigo aqui_", 8, 176)
+    in_attr = machine.memory[TABLE["_theme_attrs"] + 7]
+    assert all(machine.memory[a] == in_attr for a in cells(range(22, 24), 1, 32) if a >= 0x5800)
+    expect_text(machine, "[12:34]", 220, 168)
     expect_separator(machine, hidden=True)
-    assert not any(machine.memory[a] for a in cells((19,), 10, 32) if a < 0x5800), "unnecessary chat/input separator"
-    expect_text(machine, "1/2", 28, 176)
-    assert all(machine.memory[pixel_address(72, y)] == 1 for y in range(24, 184))
+    expect_ikkle(machine, "$", 0, 20)
+    expect_ikkle(machine, "1/2", 7, 20)
+    assert machine.memory[0x4188] == 0xFF and machine.memory[0x4189] == 0x08 and machine.memory[0x418A] == 0x7F
+    assert all(machine.memory[pixel_address(72, y)] == (8 if 26 <= y <= 165 else 0) for y in range(24, 168))
     snapshot(machine, "mockup-native")
-    checks += ["real CRT/main boot; native font, consecutive wrapped messages, white banner hairline, white/dark-blue input and cursor"]
+    checks += ["real CRT/main boot; native font, consecutive wrapped messages, white banner hairline, full-width 64-col input and cursor"]
 
     machine.clear_breakpoint(TABLE["_frame_wait"])
     machine.set_breakpoint(0x1003)
@@ -164,23 +187,23 @@ def main():
     measured("idle 24 frames", lambda: [call(machine, "_ui_tick") for _ in range(24)], set(), 0)
     writes.clear()
     call(machine, "_ui_tick")
-    assert set(writes) == cells((5, 10), 8, 9), "blink crossed its two envelope cells"
+    assert set(writes) == cells((6, 11), 8, 9), "blink crossed its two envelope cells"
     assert not machine.memory[TABLE["_mock_blink"]]
     writes.clear()
     for _ in range(25): call(machine, "_ui_tick")
-    assert set(writes) == cells((5, 10), 8, 9), "blink crossed its two envelope cells"
+    assert set(writes) == cells((6, 11), 8, 9), "blink crossed its two envelope cells"
     assert machine.memory[TABLE["_mock_blink"]]
     checks += ["25-frame envelope blink writes only visible unread cells"]
     measured("same theme", lambda: call(machine, "_app_menu_theme1"), set(), 0)
     measured("same content", lambda: [call(machine, name) for name in ("_header", "_chat", "_input", "_footer")], set(), 0)
-    measured("type", lambda: key(machine, "X"), cells((20,), 22, 24), 18)
-    measured("delete", lambda: key(machine, 12), cells((20,), 22, 24), 18)
-    measured("favorite", lambda: call(machine, "_app_menu_favorite"), cells((3,), 30, 31), 9)
+    measured("type", lambda: key(machine, "X"), cells((22,), 11, 13), 18)
+    measured("delete", lambda: key(machine, 12), cells((22,), 11, 13), 18)
+    measured("favorite", lambda: call(machine, "_app_menu_favorite"), cells((3,), 11, 12), 9)
     call(machine, "_app_menu_favorite")
-    measured("state", lambda: call(machine, "_app_menu_state"), cells((23,), 31, 32), 9)
-    measured("disconnect", lambda: call(machine, "_app_menu_connect"), cells((23,), 31, 32), 9)
-    measured("state while offline", lambda: call(machine, "_app_menu_state"), set(), 0)
-    call(machine, "_app_menu_state"); call(machine, "_app_menu_connect")
+    measured("state", lambda: call(machine, "_app_menu_state_away"), cells((21,), 31, 32), 9)
+    measured("disconnect", lambda: call(machine, "_app_menu_disconnect"), cells((21,), 0, 32), 64)
+    measured("state while offline", lambda: call(machine, "_app_menu_state_busy"), set(), 0)
+    call(machine, "_app_menu_state_online"); call(machine, "_app_menu_connect")
 
     # Use the real keyboard decoder for Caps Shift plus the Spectrum cursor keys.
     for row, bit, expected in ((3, 4, 8), (4, 2, 9), (4, 4, 10), (4, 3, 11), (4, 0, 12), (3, 0, 7)):
@@ -199,46 +222,47 @@ def main():
     measured("first page bounds", lambda: (key(machine, 11), key(machine, 8)), set(), 0)
     assert machine.memory[TABLE["_mock_selected"]] == 0
     measured("next page", lambda: key(machine, 9),
-             cells(range(4, 23), 0, 9) | cells((3,), 11, 31) |
-             cells(range(4, 23), 11, 32) | cells((23,), 0, 27), 4000)
-    assert machine.memory[TABLE["_mock_selected"]] == 18 and machine.memory[TABLE["_mock_offset"]] == 18
-    expect_text(machine, "Lara", 12, 32); expect_text(machine, "Sara", 12, 72)
-    expect_text(machine, "2/2", 28, 176)
-    assert not any(machine.memory[a] for a in cells(range(10, 22), 0, 9) if a < 0x5800), "stale rows on partial page"
-    assert not any(machine.memory[a] for a in cells((22,), 0, 1) if a < 0x5800), "down arrow on final page"
-    assert any(machine.memory[a] for a in cells((22,), 8, 9) if a < 0x5800), "missing up arrow"
+             cells(range(5, 21), 0, 9) | cells((3,), 10, 32) |
+             cells(range(5, 21), 11, 32) | cells((21,), 0, 27) | cells(range(22, 24), 1, 32), 4000)
+    assert machine.memory[TABLE["_mock_selected"]] == 15 and machine.memory[TABLE["_mock_offset"]] == 15
+    expect_text(machine, "Hugo", 12, 40); expect_text(machine, "Sara", 12, 104)
+    expect_ikkle(machine, "2/2", 7, 20)
+    expect_ikkle(machine, "^", 16, 20)
+    assert not any(machine.memory[a] for a in cells(range(14, 20), 0, 9) if a < 0x5800), "stale rows on partial page"
+    assert not any(machine.memory[a] for a in cells((20,), 0, 1) if a < 0x5800), "down arrow on final page"
+    assert any(machine.memory[a] for a in cells((20,), 8, 9) if a < 0x5800), "missing up arrow"
     snapshot(machine, "mockup-native-page2")
     writes.clear()
     for _ in range(25): call(machine, "_ui_tick")
-    assert set(writes) == cells((9,), 8, 9), "off-page unread marker leaked into screen"
-    for slot in range(19, 24):
+    assert set(writes) == cells((8, 13), 8, 9), "off-page unread marker leaked into screen"
+    for slot in range(16, 24):
         key(machine, 10)
         assert machine.memory[TABLE["_mock_selected"]] == slot
     key(machine, 10); key(machine, 9)
     assert machine.memory[TABLE["_mock_selected"]] == 23, "navigation wrapped beyond final contact"
     key(machine, 8)
     assert machine.memory[TABLE["_mock_selected"]] == 0
-    assert any(machine.memory[a] for a in cells((22,), 0, 1) if a < 0x5800), "missing down arrow"
-    assert not any(machine.memory[a] for a in cells((22,), 8, 9) if a < 0x5800), "up arrow on first page"
-    for _ in range(18): key(machine, 10)
-    assert machine.memory[TABLE["_mock_selected"]] == 18 and machine.memory[TABLE["_mock_offset"]] == 18
+    assert any(machine.memory[a] for a in cells((20,), 0, 1) if a < 0x5800), "missing down arrow"
+    assert not any(machine.memory[a] for a in cells((20,), 8, 9) if a < 0x5800), "up arrow on first page"
+    for _ in range(15): key(machine, 10)
+    assert machine.memory[TABLE["_mock_selected"]] == 15 and machine.memory[TABLE["_mock_offset"]] == 15
     key(machine, 11)
-    assert machine.memory[TABLE["_mock_selected"]] == 17 and machine.memory[TABLE["_mock_offset"]] == 0
+    assert machine.memory[TABLE["_mock_selected"]] == 14 and machine.memory[TABLE["_mock_offset"]] == 0
     key(machine, 9); key(machine, 8)
     expect_separator(machine, hidden=True)
     checks += ["NetManZX paging boundaries; arrows only for available pages; partial-page cleanup and off-page blink isolation"]
 
-    selection_attrs = {a for a in cells((4, 5), 0, 9) if a >= 0x5800}
+    selection_attrs = {a for a in cells((5, 6), 0, 9) if a >= 0x5800}
     measured("select contact", lambda: key(machine, 10),
-             selection_attrs | cells((5,), 8, 9) | cells((3,), 11, 31) |
-             cells(range(4, 23), 11, 32) | cells((23,), 0, 27), 2000)
+             selection_attrs | cells((6,), 8, 9) | cells((3,), 10, 32) |
+             cells(range(5, 21), 11, 32) | cells((21,), 0, 27) | cells(range(22, 24), 1, 32), 2000)
     key(machine, "B"); key(machine, 11)
     initial_draft = b"De acuerdo, sigo aqui\0"
     assert bytes(machine.memory[TABLE["_drafts"]:TABLE["_drafts"] + len(initial_draft)]) == initial_draft
     key(machine, 10)
     assert machine.memory[TABLE["_drafts"] + 121] == ord("B")
     key(machine, 9); key(machine, "Z"); key(machine, 8); key(machine, 9)
-    assert machine.memory[TABLE["_drafts"] + 18 * 121] == ord("Z")
+    assert machine.memory[TABLE["_drafts"] + 15 * 121] == ord("Z")
     key(machine, 8); key(machine, 10)
     checks += ["per-contact drafts survive row and page navigation"]
 
@@ -247,22 +271,23 @@ def main():
         affected = set()
         if index < 120:
             for position in range(index, min(index + 2, 120)):
-                affected |= cells((20 + position // 40,), 12 + position % 40 // 2, 13 + position % 40 // 2)
+                abs_pos = position + 2
+                affected |= cells((22 + (abs_pos >> 6),), (abs_pos & 63) // 2, (abs_pos & 63) // 2 + 1)
         measured(f"type at {index}", lambda: key(machine, "A"), affected, 18 if affected else 0)
     assert machine.memory[TABLE["_draft_len"] + 1] == 120
     assert machine.memory[TABLE["_drafts"] + 121 + 120] == 0
     measured("local send", lambda: key(machine, 13),
-             cells(range(7, 10), 11, 32) | cells(range(20, 23), 12, 32), 2300)
+             cells(range(8, 11), 11, 32) | cells(range(22, 24), 0, 32), 2300)
     assert machine.memory[TABLE["_draft_len"] + 1] == 0
     assert bytes(machine.memory[TABLE["_sent"] + 121:TABLE["_sent"] + 241]) == b"A" * 120
-    expect_text(machine, "A" * 40, 96, 56)
     expect_text(machine, "A" * 40, 96, 64)
     expect_text(machine, "A" * 40, 96, 72)
+    expect_text(machine, "A" * 40, 96, 80)
     measured("empty send/delete", lambda: (key(machine, 13), key(machine, 12)), set(), 0)
     # Replacing a long local preview must remove its former continuation rows.
     key(machine, "Z"); key(machine, 13)
-    expect_text(machine, "Z", 96, 56)
-    assert not any(machine.memory[a] for a in cells((8, 9), 11, 32) if a < 0x5800)
+    expect_text(machine, "Z", 96, 64)
+    assert not any(machine.memory[a] for a in cells((9, 10), 11, 32) if a < 0x5800)
     expect_separator(machine, hidden=True)
     checks += ["120-character draft and local send wrap within right panel; no network or receipt claim"]
 
@@ -276,15 +301,16 @@ def main():
     expect_separator(machine, hidden=True)
     for number in range(1, 5):
         key(machine, 7)
-        for _ in range(3):
-            if machine.memory[TABLE["_ui_menu_focus"]] == 2: break
+        for _ in range(4):
+            if machine.memory[TABLE["_ui_menu_focus"]] == 3: break
             key(machine, "8")
         for _ in range(number - 1): key(machine, "6")
         key(machine, 13)
         assert machine.memory[TABLE["_current_theme"]] == number
         assert machine.memory[TABLE["_ui_menu_visible"]] == 0
         expect_separator(machine, hidden=True)
-        assert all(machine.memory[a] == 15 for a in cells(range(20, 23), 10, 32) if a >= 0x5800)
+        in_attr = machine.memory[TABLE["_theme_attrs"] + 7]
+        assert all(machine.memory[a] == in_attr for a in cells(range(22, 24), 1, 32) if a >= 0x5800)
         measured(f"theme {number} repeated", lambda: call(machine, f"_app_menu_theme{number}"), set(), 0)
         key(machine, 7); expect_separator(machine); key(machine, 3)
     checks += ["EDIT reveals shared taboption only on row 2; BREAK and selection hide it; four themes"]
