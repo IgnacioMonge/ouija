@@ -26,6 +26,8 @@ class Peer(asyncio.DatagramProtocol):
         self.stun_transaction = None
         self.address = None
         self.message_id = 0
+        # Sender session nonce in every 'M'; nonzero, one per peer process.
+        self.session = secrets.token_bytes(3) + b"\x01"
         self.sent_greeting = set()
         self.received = set()
         self.pending = {}
@@ -52,8 +54,8 @@ class Peer(asyncio.DatagramProtocol):
             link["ready"] = True
             if kind == "H": self.send(link, "R")
             if self.pair is link: self.complete = True
-        elif kind == "M" and seq and 1 <= len(payload) <= 120 and all(32 <= b <= 126 for b in payload):
-            key = token, seq
+        elif kind == "M" and seq and 5 <= len(payload) <= 124 and all(32 <= b <= 126 for b in payload[4:]):
+            key = payload[:4], seq
             if key not in self.received:
                 self.received.add(key)
                 print(f"{self.alias}: received {seq} from {link['device']}", flush=True)
@@ -62,7 +64,7 @@ class Peer(asyncio.DatagramProtocol):
             self.pending.pop((token, seq), None)
 
     def send(self, link, kind, seq=0, text=None):
-        payload = text.encode("ascii") if text is not None else (b"" if kind == "A" else b"\0")
+        payload = self.session + text.encode("ascii") if text is not None else (b"" if kind == "A" else b"\0")
         self.transport.sendto(b"OZ1" + kind.encode() + link["token"] + struct.pack("<H", seq) + payload, link["address"])
         link["sent"] = time.monotonic()
 
