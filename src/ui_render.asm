@@ -836,6 +836,7 @@ PUBLIC _taboption_init, _taboption_key, _taboption_hide, _taboption_cursor
 EXTERN _spectrum_render_menu, _ui_menu_tabs, _ui_menu_labels
 EXTERN _net_poll, _app_tick, _ui_tick
 EXTERN _app_menu_unread, _app_menu_favorite, _app_menu_clear, _app_menu_open, _app_menu_forget
+EXTERN _app_menu_block, _app_menu_unblock
 EXTERN _app_menu_state_online, _app_menu_state_away, _app_menu_state_busy
 EXTERN _app_connect, _app_menu_disconnect
 EXTERN _app_menu_theme1, _app_menu_theme2, _app_menu_theme3, _app_menu_theme4
@@ -1345,10 +1346,11 @@ taboption_menu:
     defb 4
     defw _ui_menu_tabs
     defw _ui_menu_labels
-    defb 5, 3, 2, 4
+    defb 6, 3, 3, 4
     defw _app_menu_unread, _app_menu_favorite, _app_menu_clear, _app_menu_open, _app_menu_forget
+    defw _app_menu_block
     defw _app_menu_state_online, _app_menu_state_away, _app_menu_state_busy
-    defw _app_connect, _app_menu_disconnect
+    defw _app_connect, _app_menu_disconnect, _app_menu_unblock
     defw _app_menu_theme1, _app_menu_theme2, _app_menu_theme3, _app_menu_theme4
 
 ; SpecTalkZX e569156: original raw keyboard map and debounced/repeating input.

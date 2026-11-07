@@ -47,7 +47,7 @@ Revisión del 2026-11-05: los 17 archivos fijados siguen sin declaración locali
 Origen: `C:/dev/NetChessZX`, revisión `66150ddd79244ec2b909ad75013b63ff0fb5de6b`, GPL v2 según README y LICENSE. Los archivos reutilizados coinciden con esa revisión; hay cambios ajenos en otras partes del checkout que OuijaZX no modifica.
 
 - `src/spectrum/overlay/match_picker.inc`: campos de ancho fijo, caché de filas y selección incremental del lobby; la pantalla compartida selecciona mediante atributos del panel izquierdo.
-- `asm/spectrum/taboption.asm` y `timer_roll.asm`: motor original de opciones y animación Ikkle, descriptor fijo `taboption_menu` CHAT/YO/TEMA y callbacks OuijaZX. Se conservan recorridos y caché; desde T-22 las pestañas empiezan en la columna 0 y el cursor invierte un rectángulo alineado a la columna par de cada pestaña; los puntos de bombeo atienden la conexión del cliente entre fases.
+- `asm/spectrum/taboption.asm` y `timer_roll.asm`: motor original de opciones y animación Ikkle, descriptor fijo `taboption_menu` CHAT/STATE/NET/THEME y callbacks OuijaZX (T-23 añade BLOCK y UNBLK). Se conservan recorridos y caché; desde T-22 las pestañas empiezan en la columna 0 y el cursor invierte un rectángulo alineado a la columna par de cada pestaña; los puntos de bombeo atienden la conexión del cliente entre fases.
 - Cursor de la barra derivado de `asm/ula/panel_draw.inc`. No se incorpora el motor de ajedrez ni MATCH como autenticación.
 
 Las adaptaciones están en `src/ui.c`, `src/ui_render.asm` y callbacks de `src/app.c`. El mapa verifica que los alias de estado apuntan a BSS; las pruebas ejecutan el menú enlazado, el despacho y la preservación del chat. `assets/upstream.json` conserva hashes de fuentes.

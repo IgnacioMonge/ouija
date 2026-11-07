@@ -29,4 +29,5 @@ void ui_key(uint8_t key) __z88dk_fastcall;
 uint8_t ui_menu_key(uint8_t key) __z88dk_fastcall;
 void ui_tick(void);
 void ui_notify(const char *message) __z88dk_fastcall;
+void ui_ask(uint8_t on) __z88dk_fastcall;
 #endif

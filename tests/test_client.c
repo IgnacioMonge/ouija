@@ -13,7 +13,7 @@ static uint16_t sent_seq;
 static int send_failure, state_failure, favorite_failure, history_failure;
 static unsigned history_writes, history_fail_at;
 static char history_rows[MAX_CONTACTS * HISTORY_ROWS][64];
-static unsigned clock_updates;
+static unsigned clock_updates, notices;
 static const char ada[] = "aaaaaaaaaaaaaaaa", bruno[] = "bbbbbbbbbbbbbbbb";
 uint8_t history_init(void) { memset(history_rows, 0, sizeof history_rows); return 1; }
 const char *history_read(uint16_t key) { return key < MAX_CONTACTS * HISTORY_ROWS ? history_rows[key] : 0; }
@@ -28,7 +28,9 @@ void ui_chat_append(const char *line) { assert(line && *line); draws++; }
 void ui_tick(void) {}
 void ui_key(uint8_t key) { (void)key; }
 uint8_t ui_menu_key(uint8_t key) { (void)key; return 0; }
-void ui_notify(const char *s) { (void)s; draws++; }
+void ui_notify(const char *s) { (void)s; draws++; notices++; }
+static uint8_t asked;
+void ui_ask(uint8_t on) { asked = on; }
 void frame_wait(void) {}
 void net_connect(void) { connects++; }
 void net_close(void) { closes++; }
@@ -45,6 +47,10 @@ uint8_t net_set_favorite(uint8_t slot, uint8_t value) {
     return !favorite_failure;
 }
 uint8_t net_is_favorite(const char *serial) { return !strcmp(serial, favorite_serial); }
+static unsigned blocks, unblocks;
+static int block_failure;
+uint8_t net_block(uint8_t slot) { assert(slot < MAX_CONTACTS && contacts[slot].id); blocks++; return !block_failure; }
+uint8_t net_unblock_all(void) { unblocks++; return !block_failure; }
 static void ready(void) {
     app_connect(); app_ready("Ignacio");
     assert(app_peer(ada, "Ada_lab", 1) == 0);
@@ -97,6 +103,39 @@ static void send_restores_input(void) {
     app_key(13); assert(!contacts[0].draft_len && !strcmp(sent, "dos"));
     app_disconnect("Corte"); /* unknown outcome: the text returns for review */
     assert(!strcmp(contacts[0].draft, "dos") && draft_cursor[0] == 3 && history_rows[1][0] == '?');
+}
+
+static void consent(void) {
+    unsigned before, old_forgets;
+    favorite_serial[0] = 0; app_init(); ready();
+    assert(trust[0] == TRUST_NONE && trust[1] == TRUST_NONE && view == 0);
+    before = notices; app_request(1); app_request(1); /* net calls it once per pairing attempt */
+    assert(trust[1] == TRUST_REQUEST && notices == before + 2);
+    type("hola"); app_key(13); assert(trust[0] == TRUST_ACCEPTED); /* writing accepts */
+    app_menu_block(); assert(!blocks && contacts[0].id); /* its ACK is still pending */
+    app_receipt(0, sent_seq);
+    app_key(10); assert(view == 0 && selected == 1 && asked); /* its chat stays closed */
+    type("x"); app_key(13); app_key(7); app_key(11); /* only Y, N and BREAK answer */
+    assert(view == 0 && selected == 1 && asked && !contacts[0].draft_len && !contacts[1].draft_len);
+    app_key(3); assert(view == 0 && selected == 0 && !asked && trust[1] == TRUST_REQUEST); /* BREAK leaves it */
+    app_key(10); app_key('Y');
+    assert(trust[1] == TRUST_ACCEPTED && view == 1 && selected == 1 && !asked && !contacts[1].draft_len);
+    app_menu_forget(); assert(!contacts[1].id && !trust[1]);
+    assert(view == 0 && app_peer(bruno, "Bruno_lab", 1) == 1 && trust[1] == TRUST_NONE);
+    app_key(10); assert(view == 1);
+    app_menu_favorite(); assert(contacts[1].favorite && trust[1] == TRUST_ACCEPTED);
+    app_menu_favorite(); assert(!contacts[1].favorite && trust[1] == TRUST_ACCEPTED);
+    block_failure = 1; app_menu_block(); assert(blocks == 1 && contacts[1].id);
+    app_menu_unblock(); assert(unblocks == 1);
+    block_failure = 0; old_forgets = forgets; app_menu_block();
+    assert(blocks == 2 && forgets == old_forgets + 1 && !contacts[1].id && !trust[1]);
+    app_menu_unblock(); assert(unblocks == 2);
+    /* N rejects: the requester is forgotten once and the open chat stays. */
+    app_init(); ready(); app_request(1); app_key(10); app_key('n');
+    assert(!contacts[1].id && view == 0 && selected == 0 && !asked);
+    /* A request from the open chat closes it and asks at once. */
+    app_request(0); assert(view == VIEW_LOBBY && selected == 0 && asked);
+    app_key('y'); assert(view == 0 && trust[0] == TRUST_ACCEPTED && !asked);
 }
 
 static void partial_receive(void) {
@@ -328,6 +367,7 @@ int main(void) {
     partial_receive();
     forget_contact();
     send_restores_input();
-    puts("PASS: P2P app events, forget/reuse eight contacts, drafts/receipts/timeouts, send clears/restores input, partial history/clear, favorites/state, clock and idle");
+    consent();
+    puts("PASS: P2P app events, forget/reuse eight contacts, drafts/receipts/timeouts, send clears/restores input, requests/accept/block, partial history/clear, favorites/state, clock and idle");
     return 0;
 }

@@ -7,7 +7,7 @@
 Contact contacts[MAX_CONTACTS];
 char self_name[13];
 uint8_t connected, local_state, selected, view;
-uint8_t draft_cursor[MAX_CONTACTS], dirty_row = 255;
+uint8_t draft_cursor[MAX_CONTACTS], trust[MAX_CONTACTS], dirty_row = 255;
 char dirty_mark;
 static uint16_t next_id, pending_id, pending_ticks;
 static uint8_t pending_contact, pending_row, last_unread, prev_view;
@@ -18,6 +18,7 @@ uint8_t clock_valid, clock_hour, clock_minute;
 static uint8_t clock_second, clock_ticks;
 static struct { uint16_t seq; uint8_t offset, length; } receiving[MAX_CONTACTS];
 static const char default_name[] = "Spectranext";
+static const char blocks_unsaved[] = "Blocks not saved";
 
 static void copy_name(char *out, const char *name, const char *fallback)
 {
@@ -43,7 +44,7 @@ static void delivery(char marker)
                 return;
             }
         }
-        ui_notify("No se pudo actualizar el historial");
+        ui_notify("Could not update history");
     }
 }
 
@@ -79,7 +80,7 @@ static uint8_t add_row(uint8_t slot, const char *text)
         at = (c->history_head + c->history_count) % HISTORY_ROWS;
     }
     if (!history_write(slot * HISTORY_ROWS + at, text)) {
-        ui_notify("No se pudo guardar el historial");
+        ui_notify("Could not save history");
         return HISTORY_ROWS;
     }
     if (c->history_count == HISTORY_ROWS) {
@@ -120,6 +121,7 @@ void app_init(void)
     memset(contacts, 0, sizeof contacts);
     memset(receiving, 0, sizeof receiving);
     memset(draft_cursor, 0, sizeof draft_cursor);
+    memset(trust, 0, sizeof trust);
     strcpy(self_name, default_name);
     connected = local_state = selected = 0;
     view = last_unread = prev_view = dirty_row = VIEW_LOBBY;
@@ -162,6 +164,7 @@ uint8_t app_peer(const char *serial, const char *name, uint8_t online) __z88dk_c
         c->id = slot + 1;
         strcpy(c->serial, serial);
         c->favorite = net_is_favorite(serial) != 0;
+        trust[slot] = c->favorite ? TRUST_ACCEPTED : TRUST_NONE;
     } else if (!strcmp(c->name, row) && c->online == online) return slot;
     strcpy(c->name, row);
     c->online = online;
@@ -182,6 +185,19 @@ void app_peer_state(uint8_t slot, uint8_t state, uint8_t online) __z88dk_callee
         c->online = online;
         ui_render(UI_LOBBY | UI_STATUS);
     }
+}
+
+/* A pairing this client did not start, from a contact not yet accepted. */
+/* A requester's chat never opens: its row is selected and Y/N answer on the notice line. */
+static void drop(uint8_t slot);
+static uint8_t asking(void) { return selected < MAX_CONTACTS && trust[selected] == TRUST_REQUEST; }
+
+void app_request(uint8_t slot) __z88dk_fastcall
+{
+    trust[slot] = TRUST_REQUEST;
+    if (view == slot) { view = VIEW_LOBBY; ui_render(UI_STATUS | UI_CHAT | UI_INPUT); }
+    strcpy(row, "Chat request from "); strcat(row, contacts[slot].name);
+    ui_notify(row); ui_ask(asking());
 }
 
 void app_reset_receive(uint8_t slot) __z88dk_fastcall
@@ -243,10 +259,11 @@ static void send_draft(void)
     Contact *c = &contacts[view];
     uint8_t offset = 0;
     if (!c->draft_len) return;
-    if (!connected || !c->online) { ui_notify("Contacto offline; borrador conservado"); return; }
-    if (pending_id) { ui_notify("Espera el ACK del envio anterior"); return; }
-    if (receiving[view].seq) { ui_notify("Recepcion a medias; espera o reconecta"); return; }
-    if (++next_id == 0) { net_close(); app_disconnect("Reconecta para renovar la sesion"); return; }
+    trust[view] = TRUST_ACCEPTED; /* writing to someone accepts their pairing */
+    if (!connected || !c->online) { ui_notify("Contact offline; draft kept"); return; }
+    if (pending_id) { ui_notify("Wait for the previous ACK"); return; }
+    if (receiving[view].seq) { ui_notify("Partial receive; wait or reconnect"); return; }
+    if (++next_id == 0) { net_close(); app_disconnect("Reconnect to renew the session"); return; }
     pending_contact = view;
     pending_row = (c->history_head + c->history_count) % HISTORY_ROWS;
     if (!message(view, c->draft, &offset, '?')) {
@@ -257,7 +274,7 @@ static void send_draft(void)
     pending_ticks = 1500;
     strcpy(pending_text, c->draft);
     if (!net_send_message(view, next_id, pending_text)) {
-        app_send_failed("No se pudo enviar; borrador conservado");
+        app_send_failed("Send failed; draft kept");
         return;
     }
     c->draft[0] = 0;
@@ -268,11 +285,12 @@ static void send_draft(void)
 static void select_contact(uint8_t slot)
 {
     if (slot >= MAX_CONTACTS || !contacts[slot].id || view == slot) return;
+    if (trust[slot] == TRUST_REQUEST) { selected = slot; ui_render(UI_LOBBY); ui_ask(1); return; }
     prev_view = view;
     view = selected = slot;
     if (!contacts[slot].scroll) contacts[slot].unread = 0;
     if (last_unread == slot && !contacts[slot].unread) last_unread = VIEW_LOBBY;
-    ui_render(UI_LOBBY | UI_STATUS | UI_CHAT | UI_INPUT);
+    ui_render(UI_LOBBY | UI_STATUS | UI_CHAT | UI_INPUT); ui_ask(0);
 }
 
 static void move_contact(uint8_t down)
@@ -316,6 +334,14 @@ void app_key(uint8_t key) __z88dk_fastcall
 {
     Contact *c;
     uint8_t cur, len;
+    if (asking()) { /* only Y, N and BREAK answer a selected request */
+        if ((key | 32) == 'y') { trust[selected] = TRUST_ACCEPTED; select_contact(selected); ui_notify("Accepted"); }
+        else if ((key | 32) == 'n') {
+            drop(selected); selected = view < MAX_CONTACTS ? view : 0;
+            ui_render(UI_LOBBY | UI_STATUS); ui_ask(asking()); ui_notify("Request rejected");
+        } else if (key == 3 && view < MAX_CONTACTS) { selected = view; ui_render(UI_LOBBY); ui_ask(0); }
+        return;
+    }
     if (ui_menu_key(key)) return;
     if (key == 11 || key == 10) { move_contact(key == 10); return; }
     if (key == 6) { fast_reply(); return; }
@@ -368,20 +394,28 @@ void app_menu_clear(void)
         ui_render(UI_CHAT | UI_LOBBY);
     }
 }
-void app_menu_forget(void)
+/* OLVID and BLOQU act on the open conversation once its send has settled. */
+/* Forget one contact's slot, conversation, draft, reception and link. */
+static void drop(uint8_t slot)
 {
-    uint8_t slot = view, i;
-    if (slot >= MAX_CONTACTS || !contacts[slot].id) return;
-    if (pending_id && pending_contact == slot) {
-        ui_notify("Espera el ACK antes de olvidar");
-        return;
-    }
     net_forget(slot);
     memset(&contacts[slot], 0, sizeof contacts[slot]);
     memset(&receiving[slot], 0, sizeof receiving[slot]);
-    draft_cursor[slot] = 0;
+    draft_cursor[slot] = trust[slot] = 0;
     if (last_unread == slot) last_unread = VIEW_LOBBY;
     if (prev_view == slot) prev_view = VIEW_LOBBY;
+}
+static uint8_t can_forget(void)
+{
+    if (view >= MAX_CONTACTS || !contacts[view].id) return 0;
+    if (pending_id && pending_contact == view) { ui_notify("Wait for the ACK first"); return 0; }
+    return 1;
+}
+void app_menu_forget(void)
+{
+    uint8_t i;
+    if (!can_forget()) return;
+    drop(view);
     view = VIEW_LOBBY; selected = 0;
     for (i = 0; i < MAX_CONTACTS; ++i) if (contacts[i].id) {
         select_contact(i);
@@ -389,7 +423,15 @@ void app_menu_forget(void)
     }
     ui_render(UI_LOBBY | UI_STATUS | UI_CHAT | UI_INPUT);
 }
-void app_menu_disconnect(void) { net_close(); app_disconnect("Sesion cerrada"); }
+void app_menu_block(void)
+{
+    if (!can_forget()) return;
+    if (!net_block(view)) { ui_notify(blocks_unsaved); return; }
+    app_menu_forget();
+    ui_notify("Blocked (NET > UNBLK)");
+}
+void app_menu_unblock(void) { ui_notify(net_unblock_all() ? "Blocks cleared" : blocks_unsaved); }
+void app_menu_disconnect(void) { net_close(); app_disconnect("Session closed"); }
 void app_menu_theme1(void) { ui_key('1'); }
 void app_menu_theme2(void) { ui_key('2'); }
 void app_menu_theme3(void) { ui_key('3'); }
@@ -413,6 +455,7 @@ void app_menu_favorite(void)
     /* Favorites are a local file: they persist while offline too. */
     if (slot < MAX_CONTACTS && contacts[slot].id && net_set_favorite(slot, !contacts[slot].favorite)) {
         contacts[slot].favorite = !contacts[slot].favorite;
+        if (contacts[slot].favorite) trust[slot] = TRUST_ACCEPTED;
         ui_render(UI_LOBBY | UI_STATUS);
     }
 }
@@ -424,7 +467,7 @@ void app_tick(void)
         restore_pending();
         pending_id = 0;
         net_cancel_send();
-        ui_notify("Sin ACK; revisa antes de reenviar");
+        ui_notify("No ACK; check before resending");
     }
     /* SpecTalkZX advances between time samples at the nominal 50 Hz frame rate. */
     if (clock_valid && ++clock_ticks == 50) {

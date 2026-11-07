@@ -25,11 +25,11 @@ static const uint8_t disc[] = {0,60,126,126,126,126,60,0};
 static const uint8_t away[] = {0,60,78,78,78,78,60,0};
 static const uint8_t offline[] = {0,60,66,66,66,66,60,0};
 static const uint8_t envelope[] = {0,126,66,102,90,66,126,0};
-const char ui_menu_tabs[] = "CHAT \0ESTAD\0RED  \0TEMA \0";
-const char ui_menu_labels[] = "CHAT NUEVOFAVORBORRAVIVO OLVID"
-                              "ESTADDISPOAUSENOCUPA"
-                              "RED  CONECDESCO"
-                              "TEMA UNO  DOS  TRES ALTO ";
+const char ui_menu_tabs[] = "CHAT \0STATE\0NET  \0THEME\0";
+const char ui_menu_labels[] = "CHAT NEW  FAV  CLEARLIVE FORGTBLOCK"
+                              "STATEAVAILAWAY BUSY "
+                              "NET  CONN DISC UNBLK"
+                              "THEMEONE  TWO  THREEHIGH ";
 
 /* One pixel right along n bytes of a scanline; the last byte's bit 0 must be blank. */
 static void nudge(uint8_t *p, uint8_t n)
@@ -257,10 +257,10 @@ static void chat(void)
 {
     uint8_t row = 5;
     if (!cleared[mock_selected]) {
-        row = message(5, 1, mock_selected ? "Hola, Ignacio. Este es nuestro chat." : "Hola, Ignacio. Ya estoy aqui. El lobby sigue a la vista.");
-        row = message(row, 0, "Perfecto. Veo a Bruno conectado.");
-        row = message(row, 1, "Su sobre avisa si te escribe.");
-        row = message(row, 0, sent[mock_selected][0] ? sent[mock_selected] : "Si, ahora esta parpadeando.");
+        row = message(5, 1, mock_selected ? "Hi Ignacio. This is our chat." : "Hi Ignacio. I am here; the lobby stays in view.");
+        row = message(row, 0, "Great. I can see Bruno online.");
+        row = message(row, 1, "His envelope shows when he writes.");
+        row = message(row, 0, sent[mock_selected][0] ? sent[mock_selected] : "Yes, it is blinking now.");
     } else if (sent[mock_selected][0]) {
         row = message(5, 0, sent[mock_selected]);
     }
@@ -290,7 +290,7 @@ static void redraw(void)
     clear_zone(3, 18, theme_attrs[5]);
     clear_line(21, bar_attr());
     clear_zone(22, 2, theme_attrs[7]);
-    text(3, 0, "CONTACTOS", theme_attrs[3]);
+    text(3, 0, "CONTACTS", theme_attrs[3]);
     text(3, 12, "(24)", theme_attrs[3]);
     text(21, 55, "[12:34]", bar_attr());
     text(22, 0, "> ", theme_attrs[6]);
@@ -349,7 +349,7 @@ static void theme(uint8_t number)
 
 void mock_init(void)
 {
-    strcpy(drafts[0], "De acuerdo, sigo aqui"); draft_len[0] = strlen(drafts[0]);
+    strcpy(drafts[0], "OK, still here"); draft_len[0] = strlen(drafts[0]);
     taboption_init(); theme(1);
 }
 
@@ -382,8 +382,10 @@ void app_menu_clear(void)
 
 void app_menu_forget(void)
 {
-    ikkle_draw(2, 25, "Solo en cliente", top_attr());
+    ikkle_draw(20, 53, "Client only", theme_attrs[3]); /* notice line, as in the client */
 }
+void app_menu_block(void) { app_menu_forget(); }
+void app_menu_unblock(void) { app_menu_forget(); }
 
 void mock_key(uint8_t key) __z88dk_fastcall
 {

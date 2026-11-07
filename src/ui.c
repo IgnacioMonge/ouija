@@ -10,7 +10,7 @@
 #if MAX_CONTACTS > LOBBY_ROWS
 #error "the lobby draws one page; add pagination before raising MAX_CONTACTS"
 #endif
-#define NOTICE_COLS 39 /* row 2 columns 25..63; columns 1..23 hold the menu tabs */
+#define NOTICE_COLS 42 /* row 20 columns 22..63: the free line under the chat */
 
 uint8_t current_theme = 1, theme_attrs[20];
 uint8_t g_ps64_y, g_ps64_col, g_ps64_attr;
@@ -22,16 +22,18 @@ static uint8_t blink_ticks, blink_on;
 static char notif_buf[64];
 static uint8_t notif_slide_len, notif_slide_pos;
 static uint16_t notif_timeout;
+static uint8_t ask_on;
+static const char ask_text[] = "Accept chat request? Y/N";
 static const uint8_t disc[] = {0,60,126,126,126,126,60,0};
 static const uint8_t away[] = {0,60,78,78,78,78,60,0};
 static const uint8_t offline[] = {0,60,66,66,66,66,60,0};
 static const uint8_t envelope[] = {0,126,66,102,90,66,126,0};
-static const char history_missing[] = "  Historial no disponible";
-const char ui_menu_tabs[] = "CHAT \0ESTAD\0RED  \0TEMA \0";
-const char ui_menu_labels[] = "CHAT NUEVOFAVORBORRAVIVO OLVID"
-                              "ESTADDISPOAUSENOCUPA"
-                              "RED  CONECDESCO"
-                              "TEMA UNO  DOS  TRES ALTO ";
+static const char history_missing[] = "  History unavailable";
+const char ui_menu_tabs[] = "CHAT \0STATE\0NET  \0THEME\0";
+const char ui_menu_labels[] = "CHAT NEW  FAV  CLEARLIVE FORGTBLOCK"
+                              "STATEAVAILAWAY BUSY "
+                              "NET  CONN DISC UNBLK"
+                              "THEMEONE  TWO  THREEHIGH ";
 
 static uint8_t *bitmap(uint8_t row, uint8_t cell)
 {
@@ -147,13 +149,26 @@ static void draw_tabs(void)
             memcpy(label, ui_menu_labels + ui_menu_item * 5, 5);
         ikkle_draw(2, group * 6, label, attr);
     }
-    if (ui_menu_visible) {
-        taboption_cursor(ui_menu_focus);
-    } else if (notif_timeout && notif_slide_pos) {
-        ikkle_draw(2, 64 - notif_slide_pos, notif_buf + notif_slide_len - notif_slide_pos, attr);
-    }
+    if (ui_menu_visible) taboption_cursor(ui_menu_focus);
     /* SpecTalkZX switcher_close: keep the hairline outside the Ikkle glyphs. */
     memset((void *)0x4040, (attr & 7) == 7 ? 255 : 0, 32);
+}
+
+/* SpecTalkZX/NetChessZX notice line: row 20 under the chat; row 2 belongs to the menu. */
+static void draw_notice(void)
+{
+    uint8_t scan, *p = bitmap(20, 11);
+    for (scan = 0; scan < 8; ++scan, p += 256) memset(p, 0, 21);
+    memset((void *)(0x5800u + 20 * 32 + 11), theme_attrs[5], 21);
+    if (ask_on) ikkle_draw(20, 64 - (sizeof ask_text - 1), ask_text, theme_attrs[3]);
+    else if (notif_timeout && notif_slide_pos)
+        ikkle_draw(20, 64 - notif_slide_pos, notif_buf + notif_slide_len - notif_slide_pos, theme_attrs[3]);
+}
+
+/* The selected contact's pending request keeps its question on the notice line. */
+void ui_ask(uint8_t on) __z88dk_fastcall
+{
+    if (ask_on != on) { ask_on = on; draw_notice(); }
 }
 
 void spectrum_render_menu(uint8_t mark) __z88dk_fastcall
@@ -234,13 +249,20 @@ static void draw_status(void)
     }
 }
 
+/* Blinking envelope: 1 = unread (yellow), 2 = pairing request (red), 0 = hidden. */
+static uint8_t envelope_kind(uint8_t slot)
+{
+    if (!blink_on) return 0;
+    return trust[slot] == TRUST_REQUEST ? 2 : contacts[slot].unread != 0;
+}
+
 static void draw_envelope(uint8_t slot)
 {
-    uint8_t visible = contacts[slot].unread && blink_on;
-    if (visible != lobby_cache[slot].envelope) {
+    uint8_t kind = envelope_kind(slot);
+    if (kind != lobby_cache[slot].envelope) {
         uint8_t attr = lobby_cache[slot].attr;
-        icon(5 + slot, 8, visible ? envelope : 0, visible ? colour(1, attr) : attr);
-        lobby_cache[slot].envelope = visible;
+        icon(5 + slot, 8, kind ? envelope : 0, kind ? colour(kind, attr) : attr);
+        lobby_cache[slot].envelope = kind;
     }
 }
 
@@ -258,7 +280,7 @@ static void draw_lobby(void)
         if (lobby_cache[i].attr != attr) {
             uint8_t *a = (uint8_t *)(0x5800u + (uint16_t)row * 32u);
             memset(a, attr, 9); a[0] = colour(state, attr);
-            if (c->unread && blink_on) a[8] = colour(1, attr);
+            if (envelope_kind(i)) a[8] = colour(envelope_kind(i), attr);
             lobby_cache[i].attr = attr;
         }
         if (lobby_cache[i].state != state) {
@@ -354,7 +376,7 @@ void ui_render(uint8_t flags) __z88dk_fastcall
         clear_zone(3, 18, theme_attrs[5]);
         clear_line(21, bar_attr());
         clear_zone(22, 2, theme_attrs[7]);
-        header(0, "CONTACTOS", theme_attrs[3], 1);
+        header(0, "CONTACTS", theme_attrs[3], 1);
         div_attr = current_theme == 4 ? theme_attrs[5] : theme_attrs[14];
         memset((void *)0x4180, 255, 9);
         *(uint8_t *)0x418Au = 0x7Fu;
@@ -366,7 +388,7 @@ void ui_render(uint8_t flags) __z88dk_fastcall
                 *p = (row == 3 && scan < 2) || (row == 20 && scan > 5) ? 0 : 8;
             *(uint8_t *)(0x5800u + (uint16_t)row * 32u + 9) = div_attr;
         }
-        draw_banner(); draw_tabs(); flags |= UI_LOBBY | UI_CHAT | UI_INPUT | UI_STATUS;
+        draw_banner(); draw_tabs(); draw_notice(); flags |= UI_LOBBY | UI_CHAT | UI_INPUT | UI_STATUS;
     }
     if (flags & UI_LOBBY) draw_lobby();
     if (flags & (UI_LOBBY | UI_CHAT | UI_STATUS)) draw_context();
@@ -390,11 +412,11 @@ void ui_chat_append(const char *line) __z88dk_fastcall
 void ui_init(void)
 {
     current_theme = 1; blink_ticks = 0; blink_on = 1;
-    notif_timeout = notif_slide_len = notif_slide_pos = 0; notif_buf[0] = 0;
+    notif_timeout = notif_slide_len = notif_slide_pos = ask_on = 0; notif_buf[0] = 0;
     memcpy(theme_attrs, theme_raw, 20); taboption_init(); ui_reset_cache(); zx_border(theme_attrs[19]);
 }
 
-/* SpecTalkZX notification queue; the menu temporarily owns the shared row. */
+/* SpecTalkZX notification queue. */
 void ui_notify(const char *message) __z88dk_fastcall
 {
     char *d = notif_buf, *end = notif_buf + 62;
@@ -417,14 +439,14 @@ void ui_tick(void)
         blink_ticks = 0; blink_on ^= 1;
         for (i = 0; i < MAX_CONTACTS; ++i) draw_envelope(i);
     }
-    if (!notif_timeout || ui_menu_visible) return;
+    if (!notif_timeout) return;
     if (notif_slide_pos < notif_slide_len && notif_slide_pos < NOTICE_COLS) {
         notif_slide_pos += 6;
         if (notif_slide_pos > notif_slide_len) notif_slide_pos = notif_slide_len;
         if (notif_slide_pos > NOTICE_COLS) notif_slide_pos = NOTICE_COLS;
-        draw_tabs();
+        draw_notice();
     }
-    if (!--notif_timeout) { notif_buf[0] = 0; draw_tabs(); }
+    if (!--notif_timeout) { notif_buf[0] = 0; draw_notice(); }
 }
 
 void ui_key(uint8_t key) __z88dk_fastcall

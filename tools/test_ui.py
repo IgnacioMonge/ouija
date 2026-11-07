@@ -107,7 +107,7 @@ def boot():
     assert machine.pc == TABLE["_frame_wait"]
     assert machine.memory[TABLE["_connected"]] == 0
     at = TABLE["_notif_buf"]
-    assert bytes(machine.memory[at:at + 64]).split(b"\0")[0] == b"No se detecta el cartucho Spectranext"
+    assert bytes(machine.memory[at:at + 64]).split(b"\0")[0] == b"Spectranext cartridge not found"
     expect_pixels(machine, text_reference("OUI-JA!", 1, 0, 2))
     expect_pixels(machine, text_reference("[--:--]", 55 * 4, 168))
 
@@ -308,9 +308,9 @@ def expect_separator(machine, hidden=False):
         assert (attr & 7 if bit else (attr >> 3) & 7) == 7, ("banner hairline", x)
     if hidden:
         expect_ikkle(machine, "CHAT ", 0, 2)
-        expect_ikkle(machine, "ESTAD", 6, 2)
-        expect_ikkle(machine, "RED  ", 12, 2)
-        expect_ikkle(machine, "TEMA ", 18, 2)
+        expect_ikkle(machine, "STATE", 6, 2)
+        expect_ikkle(machine, "NET  ", 12, 2)
+        expect_ikkle(machine, "THEME", 18, 2)
         assert not any(machine.memory[screen_address(x, y)] for x in range(100, 256) for y in range(18, 22))
 
 
@@ -380,7 +380,7 @@ def main():
     measured("no contacts", lambda: (key(machine, 10), key(machine, 11), key(machine, 13)), set(), 0)
     ready(machine); peer(machine, 0, "Ada_lab", favorite=1); peer(machine, 1, "Ben_lab", state=1)
     assert machine.memory[TABLE["_view"]] == machine.memory[TABLE["_selected"]] == 0
-    expect_pixels(machine, text_reference("CONTACTOS", 1, 25))
+    expect_pixels(machine, text_reference("CONTACTS", 1, 25))
     expect_pixels(machine, text_reference("(2/8)", 49, 25))
     expect_ikkle(machine, "*", 22, 3)
     expect_pixels(machine, text_reference("     Ada_lab", 200, 25))
@@ -427,19 +427,16 @@ def main():
         preserved = rows(machine, 3, 23)
         machine.set_memory_block(0x2000, b"Mensaje de Ada_lab\0")
         call(machine, "_ui_notify", 0x2000)
-        measured("notification", lambda: [call(machine, "_ui_tick") for _ in range(8)], cells(2, 2))
-        expect_ikkle(machine, "Mensaje de Ada_lab"); expect_separator(machine)
-        menu_open(machine, 0); expect_separator(machine)
-        pending = bytes(machine.memory[TABLE["_notif_timeout"]:TABLE["_notif_timeout"] + 2])
-        for _ in range(250): call(machine, "_ui_tick")
-        assert bytes(machine.memory[TABLE["_notif_timeout"]:TABLE["_notif_timeout"] + 2]) == pending
-        key(machine, 3); expect_ikkle(machine, "Mensaje de Ada_lab")
+        measured("notification", lambda: [call(machine, "_ui_tick") for _ in range(8)], cells(20, 20, 11, 32))
+        expect_ikkle(machine, "Mensaje de Ada_lab", row=20); expect_separator(machine)
+        menu_open(machine, 0); expect_separator(machine); expect_ikkle(machine, "Mensaje de Ada_lab", row=20)
+        key(machine, 3); expect_ikkle(machine, "Mensaje de Ada_lab", row=20)
         for _ in range(250): call(machine, "_ui_tick")
         assert rows(machine, 3, 23) == preserved, "notification/menu overwrote content"
         expect_separator(machine, hidden=True)
         snapshot(machine, f"ui-theme-{theme}")
     call(machine, "_ui_key", ord("1"))
-    checks += ["four themes and badge pixels", "Ikkle notifications coexist with menu, pause and restore, then expire", "hairline survives every theme and menu transition"]
+    checks += ["four themes and badge pixels", "Ikkle notifications on row 20 under the chat, independent of the menu, then expire", "hairline survives every theme and menu transition"]
 
     measured("favorite", lambda: call(machine, "_app_menu_favorite"), cells(3, 3, 11, 12), 8)
     measured("state", lambda: call(machine, "_app_menu_state_away"), cells(21, 21, 31, 32), 9)
@@ -467,9 +464,9 @@ def main():
     pumps = machine.memory[0x2100]
     preserved = rows(machine, 3, 23)
     measured("open menu", lambda: menu_open(machine, 0), cells(2, 2))
-    expect_ikkle(machine, "NUEVO", 0, 2, inverse=True)
-    key(machine, "6"); expect_ikkle(machine, "FAVOR", 0, 2, inverse=True)
-    key(machine, "7"); expect_ikkle(machine, "NUEVO", 0, 2, inverse=True)
+    expect_ikkle(machine, "NEW  ", 0, 2, inverse=True)
+    key(machine, "6"); expect_ikkle(machine, "FAV  ", 0, 2, inverse=True)
+    key(machine, "7"); expect_ikkle(machine, "NEW  ", 0, 2, inverse=True)
     assert rows(machine, 3, 23) == preserved and machine.memory[0x2100] != pumps
     key(machine, 13); assert machine.memory[TABLE["_view"]] == 1
     menu_choose(machine, 0, 0); assert machine.memory[TABLE["_view"]] == 0
@@ -583,12 +580,12 @@ def main():
     snapshot(machine, "ui-shared-final")
     checks += ["120-character input covers two 64-col rows and never reaches status bar", "letters/digits remain text", "failed send is marked and returns its text to the input", "300 idle app/UI ticks produce zero video writes"]
 
-    tabs = {a: machine.memory[a] for a in cells(2, 2, 0, 12)}
+    tabs = {a: machine.memory[a] for a in cells(2, 2) | cells(20, 20, 0, 11)}
     machine.set_memory_block(0x2400, b"X" * 300 + b"\0"); call(machine, "_ui_notify", 0x2400)
     start = TABLE["_notif_buf"]
     assert bytes(machine.memory[start:start + 63]) == b"X" * 62 + b"\0"
     for _ in range(12): call(machine, "_ui_tick")
-    assert all(machine.memory[a] == b for a, b in tabs.items()), "notice overwrote the menu tabs"
+    assert all(machine.memory[a] == b for a, b in tabs.items()), "notice left the chat side of row 20"
     for _ in range(250): call(machine, "_ui_tick")
     for value in (b"uno", b"dos", b"tres"):
         machine.set_memory_block(0x2000, value + b"\0"); call(machine, "_ui_notify", 0x2000)
@@ -621,6 +618,15 @@ def main():
     expect_pixels(machine, text_reference("(0/8)", 49, 25))
     assert all(byte == 0 for byte in machine.memory[TABLE["_contacts"]:TABLE["_contacts"] + 8 * 161])
     checks += ["live appends read zero history rows; ACK still reads one", "BORRA resets partial reception before retry", "OLVID blocks pending ACK, clears slots and returns to empty lobby"]
+    ready(machine); peer(machine, 0, "Carla_lab"); call(machine, "_app_request", 0)
+    assert machine.memory[TABLE["_view"]] == 255 and machine.memory[TABLE["_selected"]] == 0
+    expect_ikkle(machine, "Accept chat request? Y/N", row=20)
+    unanswered = rows(machine, 3, 23)
+    for value in ("x", 13, 7, 10): key(machine, value)
+    assert rows(machine, 3, 23) == unanswered, "only Y, N and BREAK answer a selected request"
+    key(machine, "y")
+    assert machine.memory[TABLE["_trust"]] == 2 and machine.memory[TABLE["_view"]] == 0
+    checks += ["a selected request keeps its chat closed and asks Y/N on the notice line; other keys do nothing"]
     assert bytes(machine.memory[0xF500:0xFD00]) == b"\xA7" * 2048
     touched = [i for i, byte in enumerate(machine.memory[0xFD58:0xFF58]) if byte != 0xA5]
     stack = 512 - min(touched) if touched else 0

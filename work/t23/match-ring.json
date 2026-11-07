@@ -1,0 +1,214 @@
+{
+  "service": "ouijazx.verify.341e54d3ffee",
+  "devices": {
+    "A": "probe-83595253c16ebf00",
+    "B": "probe-54960d51a18369db",
+    "C": "probe-c18663db7308bd4c"
+  },
+  "log": [
+    {
+      "t": 0.3,
+      "client": "A",
+      "instance": "95a395",
+      "action": "advertise",
+      "status": 200,
+      "response": {
+        "peers": []
+      }
+    },
+    {
+      "t": 1.4,
+      "client": "B",
+      "instance": "61eba2",
+      "action": "advertise",
+      "status": 200,
+      "response": {
+        "peers": [
+          {
+            "device": "probe-83595253c16ebf00",
+            "name": "Ouija probe A",
+            "requires_code": false
+          }
+        ]
+      }
+    },
+    {
+      "t": 2.6,
+      "client": "C",
+      "instance": "43519f",
+      "action": "advertise",
+      "status": 200,
+      "response": {
+        "peers": [
+          {
+            "device": "probe-54960d51a18369db",
+            "name": "Ouija probe B",
+            "requires_code": false
+          },
+          {
+            "device": "probe-83595253c16ebf00",
+            "name": "Ouija probe A",
+            "requires_code": false
+          }
+        ]
+      }
+    },
+    {
+      "t": 3.6,
+      "client": "B",
+      "instance": "61eba2",
+      "action": "connect_to bf00",
+      "status": 200,
+      "response": {
+        "connection": "99c2eedd-747a-43ef-adf0-4d4378616e28",
+        "initiator": "probe-54960d51a18369db",
+        "peer": {
+          "device": "probe-83595253c16ebf00",
+          "name": "Ouija probe A",
+          "address": {
+            "ip": "127.0.0.1",
+            "port": 51591
+          }
+        }
+      }
+    },
+    {
+      "t": 5.8,
+      "client": "A",
+      "instance": "95a395",
+      "action": "advertise",
+      "status": 200,
+      "response": {
+        "connection": "99c2eedd-747a-43ef-adf0-4d4378616e28",
+        "initiator": "probe-54960d51a18369db",
+        "peer": {
+          "device": "probe-54960d51a18369db",
+          "name": "Ouija probe B",
+          "address": {
+            "ip": "127.0.0.1",
+            "port": 51592
+          }
+        }
+      }
+    },
+    {
+      "t": 8.4,
+      "client": "A",
+      "instance": "95a395",
+      "action": "advertise",
+      "status": 200,
+      "response": {
+        "connection": "99c2eedd-747a-43ef-adf0-4d4378616e28",
+        "initiator": "probe-54960d51a18369db",
+        "peer": {
+          "device": "probe-54960d51a18369db",
+          "name": "Ouija probe B",
+          "address": {
+            "ip": "127.0.0.1",
+            "port": 51592
+          }
+        }
+      }
+    },
+    {
+      "t": 10.6,
+      "client": "A",
+      "instance": "95a395",
+      "action": "advertise",
+      "status": 200,
+      "response": {
+        "connection": "99c2eedd-747a-43ef-adf0-4d4378616e28",
+        "initiator": "probe-54960d51a18369db",
+        "peer": {
+          "device": "probe-54960d51a18369db",
+          "name": "Ouija probe B",
+          "address": {
+            "ip": "127.0.0.1",
+            "port": 51592
+          }
+        }
+      }
+    },
+    {
+      "t": 12.8,
+      "client": "A",
+      "instance": "95a395",
+      "action": "advertise",
+      "status": 200,
+      "response": {
+        "connection": "99c2eedd-747a-43ef-adf0-4d4378616e28",
+        "initiator": "probe-54960d51a18369db",
+        "peer": {
+          "device": "probe-54960d51a18369db",
+          "name": "Ouija probe B",
+          "address": {
+            "ip": "127.0.0.1",
+            "port": 51592
+          }
+        }
+      }
+    },
+    {
+      "t": 15.0,
+      "client": "A",
+      "instance": "95a395",
+      "action": "advertise",
+      "status": 200,
+      "response": {
+        "connection": "99c2eedd-747a-43ef-adf0-4d4378616e28",
+        "initiator": "probe-54960d51a18369db",
+        "peer": {
+          "device": "probe-54960d51a18369db",
+          "name": "Ouija probe B",
+          "address": {
+            "ip": "127.0.0.1",
+            "port": 51592
+          }
+        }
+      }
+    },
+    {
+      "t": 17.5,
+      "client": "A",
+      "instance": "95a395",
+      "action": "advertise",
+      "status": 200,
+      "response": {
+        "connection": "99c2eedd-747a-43ef-adf0-4d4378616e28",
+        "initiator": "probe-54960d51a18369db",
+        "peer": {
+          "device": "probe-54960d51a18369db",
+          "name": "Ouija probe B",
+          "address": {
+            "ip": "127.0.0.1",
+            "port": 51592
+          }
+        }
+      }
+    },
+    {
+      "t": 18.5,
+      "client": "A",
+      "instance": "95a395",
+      "action": "leave",
+      "status": 200,
+      "response": {}
+    },
+    {
+      "t": 19.5,
+      "client": "B",
+      "instance": "61eba2",
+      "action": "leave",
+      "status": 200,
+      "response": {}
+    },
+    {
+      "t": 20.7,
+      "client": "C",
+      "instance": "43519f",
+      "action": "leave",
+      "status": 200,
+      "response": {}
+    }
+  ]
+}
