@@ -2,7 +2,7 @@
 ; Rendering instructions retained; font/theme data now embedded and scratch is BSS.
 SECTION code_user
 PUBLIC _clear_line, _clear_zone, _print_str64_char, _print_big_str
-PUBLIC _ikkle_draw, _draw_badge, _frame_wait
+PUBLIC _ikkle_draw, _draw_badge, _draw_divider, _frame_wait
 PUBLIC _ui_reset_cache
 PUBLIC _scroll_main_zone
 EXTERN _g_ps64_y, _g_ps64_col, _g_ps64_attr, _current_theme, _theme_attrs
@@ -688,6 +688,153 @@ badge_bitmap:
     defb 0x05, 0x2B, 0x17, 0xAF, 0x5F, 0xBF, 0x7F, 0xFF
 badge_attrs:
     defb 0x50, 0x42, 0x72, 0x56, 0x66, 0x74, 0x6C, 0x65, 0x45, 0x68
+
+; void draw_divider(uint16_t entries_first) __z88dk_fastcall
+; L = lobby entries, H = first visible entry (<= entries - 15).
+; Divider x=76 (cell 9, rows 3..20) doubles as the lobby scroll track. Above
+; 15 entries a white 3px thumb (x=75..77) with an "=" grip tracks the visible
+; window over rows 5..19, one step per scrolled entry. Height follows SPX
+; Browser 1.4 (Spectranext firmware beta-1.4-5217bab9) proportions, capped at
+; 24px by user decision; reimplemented for this panel, see THIRD_PARTY.md.
+_draw_divider:
+    ld d, 0xFF              ; no thumb: its top lies below the last line
+    ld a, l
+    cp 16                   ; LOBBY_ROWS + 1
+    jr c, divider_attrs
+    ld c, l
+    push hl
+    ld hl, 120 * 15         ; track height * visible rows
+    call divider_div
+    cp 8
+    jr nc, divider_cap
+    ld a, 8
+divider_cap:
+    cp 24
+    jr c, divider_length
+    ld a, 24
+divider_length:
+    pop hl
+    ld b, a
+    push bc                 ; B = thumb height
+    ld a, 120
+    sub b
+    ld e, a
+    ld d, 0                 ; DE = track left free by the thumb
+    ld a, c
+    sub 15
+    ld c, a                 ; C = last first-visible entry
+    ld b, h
+    ld hl, 0
+    inc b
+    jr divider_mul_next
+divider_mul:
+    add hl, de
+divider_mul_next:
+    djnz divider_mul        ; HL = free track * first
+    call divider_div        ; first entry at the top, last at the bottom
+    add a, 40               ; y of lobby row 5
+    ld d, a
+    pop bc
+    add a, b
+    ld e, a                 ; first line below the thumb
+divider_attrs:
+    ld a, (_current_theme)
+    cp 4
+    ld a, (_theme_attrs + 14)
+    jr nz, divider_base
+    ld a, (_theme_attrs + TA_MAIN_BG)
+divider_base:
+    ld c, a
+    ld hl, 0x5869           ; row 3, cell 9
+    ld b, 24
+divider_attr_row:
+    ld a, b
+    add a, 7
+    cp d
+    ld a, c
+    jr c, divider_attr_put  ; cell above the thumb
+    ld a, b
+    cp e
+    ld a, c
+    jr nc, divider_attr_put ; cell below the thumb
+    and 0x38
+    cp 0x38
+    ld a, c
+    jr z, divider_attr_put  ; white paper (Alto) keeps the theme ink
+    or 7
+divider_attr_put:
+    ld (hl), a
+    ld a, l
+    add a, 32
+    ld l, a
+    jr nc, divider_attr_next
+    inc h
+divider_attr_next:
+    ld a, b
+    add a, 8
+    ld b, a
+    cp 168
+    jr nz, divider_attr_row
+    ld a, e
+    sub d
+    srl a
+    add a, d
+    ld c, a                 ; grip centre (unused without thumb)
+    ld hl, 0x4069           ; y=24, cell 9
+    ld b, 24
+divider_line:
+    ld a, b
+    sub 26
+    cp 166 - 26
+    ld a, 0
+    jr nc, divider_put      ; y=24..25 and 166..167 stay clear
+    ld a, b
+    cp d
+    jr c, divider_track
+    cp e
+    jr nc, divider_track
+    inc a
+    cp c
+    jr z, divider_grip      ; y = centre - 1
+    sub 2
+    cp c
+    jr z, divider_grip      ; y = centre + 1
+    ld a, 0x1C              ; x=75..77
+    jr divider_put
+divider_grip:
+    ld a, 0x14              ; x=75 and x=77
+    jr divider_put
+divider_track:
+    ld a, 0x08              ; x=76
+divider_put:
+    ld (hl), a
+    inc h
+    ld a, h
+    and 7
+    jr nz, divider_next
+    ld a, l
+    add a, 32
+    ld l, a
+    jr c, divider_next
+    ld a, h
+    sub 8
+    ld h, a
+divider_next:
+    inc b
+    ld a, b
+    cp 168
+    jr nz, divider_line
+    ret
+
+; A = HL / C by repeated subtraction; callers keep the quotient below 256.
+divider_div:
+    ld b, 0
+    xor a
+divider_sub:
+    sbc hl, bc
+    ret c
+    inc a
+    jr divider_sub
 
 ; void print_big_str(uint8_t y, uint8_t col, const char *s, uint8_t attr) __z88dk_callee
 ; Sets g_ps64_y, g_ps64_col, g_ps64_attr, then loops calling draw_big_char per char.
