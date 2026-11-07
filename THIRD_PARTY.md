@@ -10,11 +10,11 @@ Copyright (C) 2026 M. Ignacio Monge Garcia. El proyecto declara **GPL v2.0** en 
 |---|---|---|
 | `src/ui_render.asm` | `asm/spectalk_asm/{10_core_helpers,30_rendering,40_text_numeric_screen,80_ui_runtime}.asm` | Selección de rutinas de pantalla, banner, Ikkle-4 y espera de frame; sin parser IRC ni cargador de overlays. Fuente incrustada; scratch de glifos y caché de fila en BSS propia. El badge de dither se sustituyó en T-21 por `draw_badge` (ver más abajo). |
 | `src/ui.c` | `overlay/spectalk_ovl.c:banner_render_ovl`, `src/spectalk.c:print_str64`, `notify` y bucle de notificaciones | Banner residente con nombre OuijaZX y cuatro temas; en el tema1 dibuja el badge Spectranext de T-21. Avisos de 62 caracteres, combinación de dos avisos, entrada de seis caracteres por frame y caducidad de 250 frames. Sin filtrado de sintaxis IRC. |
-| `assets/themes.bin` | `src/SPECTALK.DAT`, bytes 298..397 | Cuatro registros originales de 25 bytes sin modificación. |
+| `assets/themes.bin` | `src/SPECTALK.DAT`, bytes 298..397 | Cuatro registros originales de 25 bytes; desde T-22, los bytes 6..7 del tema 1 (prompt y entrada) son `$45`/`$47` en lugar de `$29`/`$28`, y el byte 14 (reglas y divisor) es `$47` en lugar de `$05`. El hash de `assets/upstream.json` es el del extracto original. |
 
 El formato empaquetado de la fuente de 64 columnas (3 bytes por carácter, dos filas por byte) y su renderer siguen siendo los de SpecTalkZX; desde T-21 los glifos proceden de Bow Commander.
 
-La fuente **Ikkle-4**, de **Jack Oatley**, figura como dominio público en el bloque `IKKLE-4 FONT DATA` de la fuente original. Se conserva su tabla y atribución. El wordmark usa la fuente del propio programa; no se ha creado ni aprobado una mascota gráfica nueva.
+La fuente **Ikkle-4**, de **Jack Oatley**, figura como dominio público en el bloque `IKKLE-4 FONT DATA` de la fuente original. Se conserva su tabla y atribución; desde T-22 cada glifo ocupa las tres columnas derechas de su celda (desplazado 1 px) y `#`, `%` y `&` son cuadros de 3 px. El wordmark usa la fuente del propio programa; no se ha creado ni aprobado una mascota gráfica nueva.
 
 [assets/upstream.json](assets/upstream.json) fija la revisión, los segmentos y los SHA256 extraídos. Los hashes de los bloques ASM normalizan finales de línea y espacios finales; las adaptaciones de zonas y parámetros se documentan en la fuente. `tools/test_ui.py` ejecuta los píxeles producidos por el binario Z80.
 
@@ -47,7 +47,7 @@ Revisión del 2026-11-05: los 17 archivos fijados siguen sin declaración locali
 Origen: `C:/dev/NetChessZX`, revisión `66150ddd79244ec2b909ad75013b63ff0fb5de6b`, GPL v2 según README y LICENSE. Los archivos reutilizados coinciden con esa revisión; hay cambios ajenos en otras partes del checkout que OuijaZX no modifica.
 
 - `src/spectrum/overlay/match_picker.inc`: campos de ancho fijo, caché de filas y selección incremental del lobby; la pantalla compartida selecciona mediante atributos del panel izquierdo.
-- `asm/spectrum/taboption.asm` y `timer_roll.asm`: motor original de opciones y animación Ikkle, descriptor fijo `taboption_menu` CHAT/YO/TEMA y callbacks OuijaZX. Se conservan recorridos y caché; los puntos de bombeo atienden la conexión del cliente entre fases.
+- `asm/spectrum/taboption.asm` y `timer_roll.asm`: motor original de opciones y animación Ikkle, descriptor fijo `taboption_menu` CHAT/YO/TEMA y callbacks OuijaZX. Se conservan recorridos y caché; desde T-22 las pestañas empiezan en la columna 0 y el cursor invierte un rectángulo alineado a la columna par de cada pestaña; los puntos de bombeo atienden la conexión del cliente entre fases.
 - Cursor de la barra derivado de `asm/ula/panel_draw.inc`. No se incorpora el motor de ajedrez ni MATCH como autenticación.
 
 Las adaptaciones están en `src/ui.c`, `src/ui_render.asm` y callbacks de `src/app.c`. El mapa verifica que los alias de estado apuntan a BSS; las pruebas ejecutan el menú enlazado, el despacho y la preservación del chat. `assets/upstream.json` conserva hashes de fuentes.

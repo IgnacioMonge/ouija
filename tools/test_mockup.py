@@ -75,10 +75,10 @@ def expect_separator(machine, hidden=False):
         colour = attr & 7 if byte & (128 >> (x % 8)) else (attr >> 3) & 7
         assert colour == 7, ("missing white banner hairline", x)
     if hidden:
-        expect_ikkle(machine, "CHAT ", 1, 2)
-        expect_ikkle(machine, "ESTAD", 7, 2)
-        expect_ikkle(machine, "RED  ", 13, 2)
-        expect_ikkle(machine, "TEMA ", 19, 2)
+        expect_ikkle(machine, "CHAT ", 0, 2)
+        expect_ikkle(machine, "ESTAD", 6, 2)
+        expect_ikkle(machine, "RED  ", 12, 2)
+        expect_ikkle(machine, "TEMA ", 18, 2)
         assert not any(machine.memory[pixel_address(x, y)] for x in range(100, 256) for y in range(18, 22))
 
 
@@ -135,10 +135,10 @@ def main():
             assert machine.pc == TABLE["_frame_wait"]
             break
     assert machine.memory[TABLE["_ui_menu_visible"]] == 0
-    expect_text(machine, "OUIJAZX", 0, 0, 2)
-    expect_ikkle(machine, "CONTACTOS", 0, 3)
-    expect_ikkle(machine, "(24)", 12, 3)
-    expect_ikkle(machine, "     ADA_LAB", 50, 3)
+    expect_text(machine, "OUI-JA!", 1, 0, 2)
+    expect_text(machine, "CONTACTOS", 0, 24)
+    expect_text(machine, "(24)", 48, 24)
+    expect_text(machine, "     Ada_lab", 200, 24)
     expect_text(machine, "Ada_lab", 12, 40)
     expect_text(machine, "Bruno_lab", 12, 48)
     expect_text(machine, "Pablo", 12, 96)

@@ -8,7 +8,7 @@
 #endif
 #define MAX_CONTACTS 8
 #define HISTORY_ROWS 32
-#define CHAT_ROWS 16
+#define CHAT_ROWS 15
 #define CHAT_WIDTH 40
 #define LOBBY_ROWS 15
 #define TEXT_MAX 120

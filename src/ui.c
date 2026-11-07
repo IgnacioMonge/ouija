@@ -51,6 +51,41 @@ static void changed_text(uint8_t row, uint8_t col, const char *s, uint8_t width,
     }
 }
 
+/* One pixel right along n bytes of a scanline; the last byte's bit 0 must be blank. */
+static void nudge(uint8_t *p, uint8_t n)
+{
+    uint8_t b, carry = 0;
+    while (n--) { b = *p; *p++ = (uint8_t)((b >> 1) | carry); carry = (uint8_t)(b << 7); }
+}
+
+/* Moves n row-3 cells one scanline down, and one pixel right if asked. Callers redraw
+   each cell whole or leave its other nibble blank, so nothing moves twice. */
+static void lower(uint8_t first, uint8_t n, uint8_t right)
+{
+    uint8_t scan, *p;
+    for (scan = 7; scan; --scan) {
+        p = bitmap(3, first) + ((uint16_t)scan << 8);
+        memcpy(p, p - 256, n);
+        if (right) nudge(p, n);
+    }
+    memset(bitmap(3, first), 0, n);
+}
+
+/* Row-3 headers in the 64-column font, one scanline below the other text. */
+static void header(uint8_t col, const char *s, uint8_t attr, uint8_t right)
+{
+    g_ps64_y = 3; g_ps64_col = col; g_ps64_attr = attr;
+    while (*s) { print_str64_char(*s++); ++g_ps64_col; }
+    lower(col >> 1, (uint8_t)(((g_ps64_col + 1) >> 1) - (col >> 1)), right);
+}
+
+/* Status bar: black ink unless the theme paper is black (theme 4). */
+static uint8_t bar_attr(void)
+{
+    uint8_t attr = theme_attrs[1];
+    return (attr & 56) ? attr & 0xF8 : attr;
+}
+
 static void icon(uint8_t row, uint8_t cell, const uint8_t *shape, uint8_t attr)
 {
     uint8_t scan, *p = bitmap(row, cell);
@@ -76,7 +111,8 @@ static void status_icon(uint8_t row, uint8_t cell, uint8_t state, uint8_t paper)
 static uint8_t top_attr(void)
 {
     uint8_t attr = theme_attrs[1];
-    if ((attr & 7) != 7 && (attr & 56) != 56) attr = (attr & 0xC7) | 56;
+    /* White paper and black ink for tabs, notices and the menu cursor; theme 4 keeps white ink. */
+    if ((attr & 7) != 7) attr = (attr & 0xC0) | 56;
     return attr;
 }
 
@@ -84,15 +120,17 @@ static uint8_t top_attr(void)
 static void draw_banner(void)
 {
     const uint8_t *t = theme_raw + (current_theme - 1) * 25;
-    uint8_t attr = theme_attrs[0], paper = (attr >> 3) & 7;
+    uint8_t attr = theme_attrs[0], paper = (attr >> 3) & 7, scan;
     if (current_theme == 4) {
         clear_line(0, attr); clear_line(1, attr);
         draw_alto_stripes();
-        print_big_str(0, (64 - 7) / 2, "OUIJAZX", attr);
+        print_big_str(0, (64 - 7) / 2, "OUI-JA!", attr);
     } else {
         clear_line(0, attr | 64); clear_line(1, attr & 191);
-        print_big_str(0, 0, "OUIJAZX - ", attr);
+        print_big_str(0, 0, "OUI-JA! - ", attr);
         print_big_str(0, 10, "SPECTRANEXT MESSENGER", attr);
+        /* One pixel in from the screen edge; the text ends in cell 15, whose right half is blank. */
+        for (scan = 0; scan < 16; ++scan) nudge(bitmap(scan >> 3, 0) + ((uint16_t)(scan & 7) << 8), 16);
         if (t[21] != 0x40) draw_badge();
         else print_big_str(0, paper ? 58 : 61, paper ? "_ [] X" : "<<<", attr);
     }
@@ -107,7 +145,7 @@ static void draw_tabs(void)
         memcpy(label, ui_menu_tabs + group * 6, 5); label[5] = 0;
         if (ui_menu_visible && group == ui_menu_focus)
             memcpy(label, ui_menu_labels + ui_menu_item * 5, 5);
-        ikkle_draw(2, 1 + group * 6, label, attr);
+        ikkle_draw(2, group * 6, label, attr);
     }
     if (ui_menu_visible) {
         taboption_cursor(ui_menu_focus);
@@ -156,11 +194,12 @@ static void draw_context(void)
     if (len) memcpy(aligned + (12 - len), c->name, len);
     if (state != cached_peer_state) {
         status_icon(3, 31, state, theme_attrs[5]);
+        lower(31, 1, 0); /* level with the peer name */
         cached_peer_state = state;
     }
     if (memcmp(name_cache, aligned, 12) != 0) {
         memcpy(name_cache, aligned, 12);
-        ikkle_draw(3, 50, aligned, name_attr);
+        header(50, aligned, name_attr, 0);
     }
     if (fav != cached_favorite) {
         ikkle_draw(3, 22, fav ? "*" : " ", theme_attrs[3]);
@@ -183,12 +222,12 @@ static void draw_status(void)
     p = sb_append(p, view < MAX_CONTACTS ? contacts[view].name : "--", line + 31);
     *p++ = ']'; users[2] = '0' + online;
     p = sb_append(p, connected ? users : " [OFF]", line + 54); *p = 0;
-    changed_text(21, 0, line, 54, theme_attrs[1], footer_cache);
+    changed_text(21, 0, line, 54, bar_attr(), footer_cache);
     if (clock_valid) {
         clock[1] = '0' + clock_hour / 10; clock[2] = '0' + clock_hour % 10;
         clock[4] = '0' + clock_minute / 10; clock[5] = '0' + clock_minute % 10;
     }
-    changed_text(21, 55, clock, 7, theme_attrs[1], clock_cache);
+    changed_text(21, 55, clock, 7, bar_attr(), clock_cache);
     if (state != cached_led) {
         status_icon(21, 31, state, theme_attrs[1]);
         cached_led = state;
@@ -230,7 +269,7 @@ static void draw_lobby(void)
     }
     if (total != cached_count) {
         count[1] = '0' + total;
-        ikkle_draw(3, 12, count, current_theme == 4 ? theme_attrs[3] : theme_attrs[14]);
+        header(12, count, theme_attrs[3], 1);
         cached_count = total;
     }
 }
@@ -313,9 +352,9 @@ void ui_render(uint8_t flags) __z88dk_fastcall
         memset(lobby_cache, 255, sizeof(lobby_cache));
         cached_count = cached_peer_state = cached_favorite = cached_scroll = cached_led = 255;
         clear_zone(3, 18, theme_attrs[5]);
-        clear_line(21, theme_attrs[1]);
+        clear_line(21, bar_attr());
         clear_zone(22, 2, theme_attrs[7]);
-        ikkle_draw(3, 0, "CONTACTOS", theme_attrs[3]);
+        header(0, "CONTACTOS", theme_attrs[3], 1);
         div_attr = current_theme == 4 ? theme_attrs[5] : theme_attrs[14];
         memset((void *)0x4180, 255, 9);
         *(uint8_t *)0x418Au = 0x7Fu;
