@@ -15,7 +15,7 @@ static uint8_t blink_ticks, unread[MOCK_CONTACTS] = {0,1,0,0,0,0,1,0,0,0,0,0,0,0
 static uint8_t favorite[MOCK_CONTACTS], draft_len[MOCK_CONTACTS], cleared[MOCK_CONTACTS], scroll_pos[MOCK_CONTACTS];
 static char drafts[MOCK_CONTACTS][121], sent[MOCK_CONTACTS][121];
 static char chat_cache[16][42], input_cache[120], name_cache[12], footer_cache[54];
-static uint8_t painted, cached_peer_state, cached_favorite, cached_scroll, cached_local_state, prev_selected;
+static uint8_t painted, cached_peer_state, cached_scroll, cached_local_state, prev_selected;
 static const char *names[MOCK_CONTACTS] = {"Ada_lab", "Bruno_lab", "Clara", "Mateo",
     "Lucia", "Alex", "Nerea", "Pablo", "Alba", "Berta", "Cesar", "Dani",
     "Elena", "Fabio", "Gema", "Hugo", "Irene", "Jorge", "Lara", "Mario",
@@ -25,11 +25,13 @@ static const uint8_t disc[] = {0,60,126,126,126,126,60,0};
 static const uint8_t away[] = {0,60,78,78,78,78,60,0};
 static const uint8_t offline[] = {0,60,66,66,66,66,60,0};
 static const uint8_t envelope[] = {0,126,66,102,90,66,126,0};
-const char ui_menu_tabs[] = "CHAT \0STATE\0NET  \0THEME\0";
-const char ui_menu_labels[] = "CHAT NEW  FAV  CLEARLIVE FORGTBLOCK"
-                              "STATEAVAILAWAY BUSY "
-                              "NET  CONN DISC UNBLK"
-                              "THEMEONE  TWO  THREEHIGH ";
+static const uint8_t heart[] = {0,0,20,42,34,20,8,0}; /* same favourite mark as the client */
+/* T-25: five 6-character tabs, as in the client; CONFIG and ABOUT act directly.
+   ONLINE|DISCNT and ADDFAV|REMFAV follow the mock state; BLOCK and FAVS are client-only. */
+const char ui_menu_tabs[] = "STATUS\0USERS \0THEME \0CONFIG\0ABOUT \0";
+char ui_menu_labels[] = "STATUSONLINE AWAY  BUSY "
+                        "USERS ADDFAVBLOCK FORGETCLEAR  FAVS "
+                        "THEME SPCTNXTERMNLCOMNDRALTOX ";
 
 /* One pixel right along n bytes of a scanline; the last byte's bit 0 must be blank. */
 static void nudge(uint8_t *p, uint8_t n)
@@ -136,23 +138,38 @@ static void banner(void)
 
 static void menu(void)
 {
-    char label[6];
+    char label[7];
     uint8_t group, attr = top_attr();
     clear_line(2, attr);
-    for (group = 0; group < 4; ++group) {
-        memcpy(label, ui_menu_tabs + group * 6, 5); label[5] = 0;
-        if (ui_menu_visible && group == ui_menu_focus)
-            memcpy(label, ui_menu_labels + ui_menu_item * 5, 5);
-        ikkle_draw(2, group * 6, label, attr);
+    for (group = 0; group < 5; ++group) {
+        memcpy(label, ui_menu_tabs + group * 7, 7);
+        if (ui_menu_visible && group == ui_menu_focus && ui_menu_counts[group])
+            memcpy(label, ui_menu_labels + ui_menu_item * 6, 6);
+        ikkle_draw(2, group * 8, label, attr);
     }
     if (ui_menu_visible) taboption_cursor(ui_menu_focus);
     /* SpecTalkZX switcher_close: restore the hairline after clearing the tabs. */
     memset((void *)0x4040, (attr & 7) == 7 ? 255 : 0, 32);
 }
 
+/* CONTACTS in Ikkle-4, white ink; white paper (HIGH) keeps its own ink. */
+static uint8_t contacts_attr(void)
+{
+    uint8_t attr = theme_attrs[5];
+    if ((attr & 56u) == 56u) return attr;
+    return (attr & 56u) ? (attr & 0xF8u) | 7u : 0x47u;
+}
+
+/* Notice line under the chat (row 20, cells 11..31), right-aligned as in the client. */
+static void notice(const char *s)
+{
+    rect(20, 11, 21, 1, theme_attrs[5]);
+    ikkle_draw(20, 64 - (uint8_t)strlen(s), s, theme_attrs[3]);
+}
+
 static void header(void)
 {
-    uint8_t state = states[mock_selected], fav = favorite[mock_selected], scroll = scroll_pos[mock_selected];
+    uint8_t state = states[mock_selected], scroll = scroll_pos[mock_selected];
     uint8_t name_attr = (theme_attrs[5] & 56u) ? theme_attrs[5] : (theme_attrs[5] | 64u);
     char aligned[13];
     uint8_t len = (uint8_t)strlen(names[mock_selected]);
@@ -167,10 +184,6 @@ static void header(void)
         memcpy(name_cache, aligned, 12);
         text(3, 50, aligned, name_attr);
     }
-    if (fav != cached_favorite) {
-        ikkle_draw(3, 22, fav ? "*" : " ", theme_attrs[3]);
-        cached_favorite = fav;
-    }
     if (scroll != cached_scroll) {
         ikkle_draw(3, 24, scroll ? "^" : " ", theme_attrs[12]);
         cached_scroll = scroll;
@@ -183,6 +196,7 @@ static void contact_attributes(uint8_t slot)
     uint8_t attr = slot == mock_selected ? theme_attrs[1] : theme_attrs[5];
     uint8_t *p = (uint8_t *)(0x5800u + (uint16_t)row * 32u);
     memset(p, attr, 9); p[0] = colour(states[slot], attr);
+    if (favorite[slot]) p[7] = colour(2, attr);
     if (unread[slot] && mock_blink) p[8] = colour(1, attr);
 }
 
@@ -194,6 +208,7 @@ static void contact(uint8_t slot)
     rect(row, 0, 9, 1, attr);
     status_icon(row, 0, states[slot], attr);
     text(row, 3, names[slot], attr);
+    if (favorite[slot]) icon(row, 7, heart, colour(2, attr));
     icon(row, 8, vis ? envelope : 0, vis ? colour(1, attr) : attr);
 }
 
@@ -283,12 +298,12 @@ static void redraw(void)
     uint8_t div_attr;
     memset(chat_cache, 0, sizeof(chat_cache)); memset(input_cache, 0, sizeof(input_cache));
     memset(name_cache, 0, sizeof(name_cache)); memset(footer_cache, 0, sizeof(footer_cache));
-    cached_peer_state = cached_favorite = cached_scroll = cached_local_state = 255;
+    cached_peer_state = cached_scroll = cached_local_state = 255;
     clear_zone(3, 18, theme_attrs[5]);
     clear_line(21, bar_attr());
     clear_zone(22, 2, theme_attrs[7]);
-    text(3, 0, "CONTACTS", theme_attrs[3]);
-    text(3, 12, "(24)", theme_attrs[3]);
+    ikkle_draw(3 | IKKLE_LOW, 0, "CONTACTS", contacts_attr());
+    ikkle_draw(3 | IKKLE_LOW, 12, "(24)", contacts_attr());
     text(21, 55, "[12:34]", bar_attr());
     text(22, 0, "> ", theme_attrs[6]);
     div_attr = current_theme == 4 ? theme_attrs[5] : theme_attrs[14];
@@ -358,7 +373,7 @@ void mock_init(void)
     taboption_init(); theme(1);
 }
 
-void app_menu_unread(void)
+static void next_unread(void)
 {
     uint8_t i, slot = (mock_selected + 1) % MOCK_CONTACTS;
     for (i = 0; i < MOCK_CONTACTS; ++i, slot = (slot + 1) % MOCK_CONTACTS) {
@@ -386,17 +401,19 @@ void app_menu_clear(void)
     chat();
 }
 
-void app_menu_forget(void)
-{
-    ikkle_draw(20, 53, "Client only", theme_attrs[3]); /* notice line, as in the client */
-}
+void app_menu_forget(void) { notice("Client only"); }
 void app_menu_block(void) { app_menu_forget(); }
-void app_menu_unblock(void) { app_menu_forget(); }
+void app_menu_filter(void) { app_menu_forget(); }
+void app_menu_config(void) { notice("Settings are not available yet"); }
+void app_menu_about(void) { notice("OUI-JA! by M. Ignacio Monge - GPL-2.0"); }
 
 void mock_key(uint8_t key) __z88dk_fastcall
 {
     uint8_t *length = &draft_len[mock_selected];
-    if (key == 7) { taboption_key(0x90); return; }
+    if (key == 7) {
+        ui_menu_toggle((connected && !local_state) | favorite[mock_selected] << 1);
+        taboption_key(0x90); return;
+    }
     if (ui_menu_visible) {
         if (key == 3 || key == 27) taboption_hide();
         else {
@@ -410,7 +427,7 @@ void mock_key(uint8_t key) __z88dk_fastcall
     }
     if (key == 11 || key == 10) { move_contact(key == 10); return; }
     if (key == 8 || key == 9) { page(key == 9); return; }
-    if (key == 6) { app_menu_unread(); return; }
+    if (key == 6) { next_unread(); return; }
     if (key == 128 || key == 131) { scroll_pos[mock_selected] = 1; header(); return; }
     if (key == 129 || key == 132 || key == 130 || key == 133) { app_menu_open(); return; }
     if (key == 13 && *length) {
@@ -448,12 +465,20 @@ void spectrum_render_menu(uint8_t mark) __z88dk_fastcall
     }
     menu();
 }
-void app_menu_favorite(void) { favorite[mock_selected] ^= 1; header(); }
-void app_menu_state_online(void) { local_state = 0; footer(); }
-void app_menu_state_away(void) { local_state = 1; footer(); }
-void app_menu_state_busy(void) { local_state = 2; footer(); }
-void app_connect(void) { connected = 1; footer(); }
-void app_menu_disconnect(void) { connected = 0; footer(); }
+void app_menu_favorite(void)
+{
+    uint8_t on = favorite[mock_selected] ^= 1;
+    icon(5 + mock_selected - mock_offset, 7, on ? heart : 0, on ? colour(2, theme_attrs[1]) : theme_attrs[1]);
+}
+/* As in the client, STATUS owns the connection: DISCNT only when connected and online. */
+static void mock_state(uint8_t state) { local_state = state; connected = 1; footer(); }
+void app_menu_state_online(void)
+{
+    if (connected && !local_state) { connected = 0; footer(); }
+    else mock_state(0);
+}
+void app_menu_state_away(void) { mock_state(1); }
+void app_menu_state_busy(void) { mock_state(2); }
 void app_menu_theme1(void) { theme(1); }
 void app_menu_theme2(void) { theme(2); }
 void app_menu_theme3(void) { theme(3); }

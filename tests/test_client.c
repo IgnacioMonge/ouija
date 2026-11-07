@@ -7,7 +7,7 @@
 #include <string.h>
 
 static char sent[TEXT_MAX + 1], favorite_serial[17];
-static unsigned draws, chat_renders, closes, connects, sends, cancels, favorites, forgets;
+static unsigned draws, chat_renders, chat_scrolls, closes, connects, sends, cancels, favorites, forgets;
 static uint8_t sent_slot, sent_state, favorite_slot, favorite_value;
 static uint16_t sent_seq;
 static int send_failure, state_failure, favorite_failure, history_failure;
@@ -25,9 +25,11 @@ uint8_t history_write(uint16_t key, const char *text) {
 void ui_init(void) {}
 void ui_render(uint8_t flags) { if (flags & UI_CHAT) chat_renders++; if (flags & UI_STATUS) clock_updates++; draws++; }
 void ui_chat_append(const char *line) { assert(line && *line); draws++; }
+void ui_chat_scroll(uint8_t older) { (void)older; chat_scrolls++; draws++; }
 void ui_tick(void) {}
 void ui_key(uint8_t key) { (void)key; }
 uint8_t ui_menu_key(uint8_t key) { (void)key; return 0; }
+uint8_t ui_menu_visible;
 void ui_notify(const char *s) { (void)s; draws++; notices++; }
 static uint8_t asked;
 void ui_ask(uint8_t on) { asked = on; }
@@ -49,8 +51,14 @@ uint8_t net_set_favorite(uint8_t slot, uint8_t value) {
 uint8_t net_is_favorite(const char *serial) { return !strcmp(serial, favorite_serial); }
 static unsigned blocks, unblocks;
 static int block_failure;
-uint8_t net_block(uint8_t slot) { assert(slot < MAX_CONTACTS && contacts[slot].id); blocks++; return !block_failure; }
-uint8_t net_unblock_all(void) { unblocks++; return !block_failure; }
+static char blocked_serial[17];
+uint8_t net_set_blocked(uint8_t slot, uint8_t value) {
+    assert(slot < MAX_CONTACTS && contacts[slot].id);
+    if (value) blocks++; else unblocks++;
+    if (!block_failure) strcpy(blocked_serial, value ? contacts[slot].serial : "");
+    return !block_failure;
+}
+uint8_t net_is_blocked(const char *serial) { return !strcmp(serial, blocked_serial); }
 static void ready(void) {
     app_connect(); app_ready("Ignacio");
     assert(app_peer(ada, "Ada_lab", 1) == 0);
@@ -89,7 +97,7 @@ static void forget_contact(void) {
     assert(app_receive(1, 1, "fresh") && contacts[1].history_count == 1);
     assert(!strcmp(history_rows[HISTORY_ROWS], "> fresh"));
     for (i = 0; i < MAX_CONTACTS; ++i) app_menu_forget();
-    assert(view == VIEW_LOBBY && selected == 0);
+    assert(view == VIEW_LOBBY && selected == VIEW_LOBBY);
     before = forgets; app_menu_forget(); assert(forgets == before);
     assert(app_peer(ada, "Ada", 1) == 0 && view == 0 && !contacts[0].history_count);
 }
@@ -125,11 +133,26 @@ static void consent(void) {
     app_key(10); assert(view == 1);
     app_menu_favorite(); assert(contacts[1].favorite && trust[1] == TRUST_ACCEPTED);
     app_menu_favorite(); assert(!contacts[1].favorite && trust[1] == TRUST_ACCEPTED);
-    block_failure = 1; app_menu_block(); assert(blocks == 1 && contacts[1].id);
-    app_menu_unblock(); assert(unblocks == 1);
-    block_failure = 0; old_forgets = forgets; app_menu_block();
-    assert(blocks == 2 && forgets == old_forgets + 1 && !contacts[1].id && !trust[1]);
-    app_menu_unblock(); assert(unblocks == 2);
+    block_failure = 1; app_menu_block(); assert(blocks == 1 && view == 1 && trust[1] == TRUST_ACCEPTED);
+    block_failure = 0; old_forgets = forgets; type("kept"); app_menu_block();
+    /* BLOCK keeps the row, its history and draft; the link drops and the chat closes. */
+    assert(blocks == 2 && forgets == old_forgets + 1 && contacts[1].id && trust[1] == TRUST_BLOCKED);
+    assert(view == VIEW_LOBBY && selected == 1 && contact_listed(1) && !asked);
+    type("x"); app_key(13); assert(!strcmp(contacts[1].draft, "kept")); /* keys never reach it */
+    app_key(11); assert(view == 0); app_key(10); assert(view == VIEW_LOBBY && selected == 1);
+    app_menu_favorite(); assert(contacts[1].favorite && trust[1] == TRUST_BLOCKED); /* never unblocks */
+    app_menu_forget(); assert(!contacts[1].id && view == 0); /* FORGET reaches the blocked row */
+    view = selected = VIEW_LOBBY; /* the block persists and a blocked newcomer never opens */
+    assert(app_peer(bruno, "Bruno_lab", 1) == 1 && trust[1] == TRUST_BLOCKED && view == VIEW_LOBBY);
+    ui_menu_visible = 1; /* an open menu keeps its target: a newcomer waits */
+    assert(app_peer("cccccccccccccccc", "Carla", 1) == 2 && view == VIEW_LOBBY); ui_menu_visible = 0;
+    app_key(10); app_key(10); assert(view == VIEW_LOBBY && selected == 1);
+    app_menu_block(); /* UNBLCK reopens the chat; the favourite is accepted again */
+    assert(unblocks == 1 && trust[1] == TRUST_ACCEPTED && view == 1 && selected == 1);
+    /* STATUS owns the connection: DISCNT while online; offline, any state connects with it. */
+    before = closes; app_menu_state_online(); assert(!connected && closes == before + 1); /* DISCNT */
+    before = connects; app_menu_state_busy(); assert(connects == before + 1 && local_state == 2);
+    before = connects; app_menu_state_online(); assert(connects == before + 1 && !local_state);
     /* N rejects: the requester is forgotten once and the open chat stays. */
     app_init(); ready(); app_request(1); app_key(10); app_key('n');
     assert(!contacts[1].id && view == 0 && selected == 0 && !asked);
@@ -229,6 +252,25 @@ static void partial_receive(void) {
     }
 }
 
+/* USERS: ADDFAV|REMFAV toggles the favourite; FAVS lists only favourites and the cursor skips the rest. */
+static void favorites_filter(void) {
+    unsigned before;
+    favorite_serial[0] = blocked_serial[0] = 0; app_init(); ready();
+    assert(app_peer("cccccccccccccccc", "Carla", 1) == 2);
+    app_key(10); assert(view == 1);
+    before = favorites; app_menu_favorite();
+    assert(favorites == before + 1 && contacts[1].favorite && trust[1] == TRUST_ACCEPTED);
+    app_key(11); assert(view == 0);
+    app_menu_filter(); /* Ada is hidden: Bruno, the only listed contact, opens */
+    assert(favorites_only && view == 1 && selected == 1 && !contact_listed(0) && !contact_listed(2));
+    app_key(10); app_key(11); assert(view == 1);
+    app_menu_favorite(); /* the last favourite leaves: no selection and no open chat */
+    assert(!contacts[1].favorite && view == VIEW_LOBBY && selected == VIEW_LOBBY && !asked);
+    app_key(10); app_key(11); assert(view == VIEW_LOBBY && selected == VIEW_LOBBY);
+    assert(app_peer("dddddddddddddddd", "Dora", 1) == 3 && view == VIEW_LOBBY); /* a hidden newcomer stays closed */
+    app_menu_filter(); assert(!favorites_only && view == 0 && selected == 0);
+}
+
 int main(void) {
     unsigned i, previous, n, old_sends;
     char text[TEXT_MAX + 2], serial[17];
@@ -244,6 +286,12 @@ int main(void) {
     assert(clock_hour == 23 && clock_minute == 59 && clock_valid);
     for (i = 0; i < 50; i++) app_tick();
     assert(clock_hour == 0 && clock_minute == 0 && clock_updates >= 2);
+    /* Seconds advance without redrawing the bar; a new minute redraws it. */
+    n = clock_updates;
+    for (i = 0; i < 50 * 59; i++) app_tick();
+    assert(clock_updates == n && clock_minute == 0);
+    for (i = 0; i < 50; i++) app_tick();
+    assert(clock_updates == n + 1 && clock_minute == 1);
     n = clock_updates; app_time(24, 0, 0); app_time(0, 60, 0); app_time(0, 0, 60);
     assert(clock_updates == n && connected);
     assert(view == 0 && selected == 0);
@@ -345,12 +393,15 @@ int main(void) {
     app_key(6);
     assert(view == 0 && selected == 0);
     app_key(10); assert(view == 1);
+    n = chat_renders; previous = chat_scrolls;
     app_key(128); assert(contacts[1].scroll == 1);
     app_key(131); assert(contacts[1].scroll == 2);
     app_key(129); assert(contacts[1].scroll == 1);
     app_key(132); assert(contacts[1].scroll == 0);
     app_key(128); app_key(128); assert(contacts[1].scroll == 2);
-    app_key(130); assert(contacts[1].scroll == 0);
+    /* One-row steps move the panel (ui_chat_scroll); only LIVE redraws the chat. */
+    assert(chat_scrolls == previous + 6 && chat_renders == n);
+    app_key(130); assert(contacts[1].scroll == 0 && chat_renders == n + 1);
     app_key(128); assert(contacts[1].scroll == 1);
     app_key(133); assert(contacts[1].scroll == 0);
     app_key(11); assert(view == 0);
@@ -368,6 +419,7 @@ int main(void) {
     forget_contact();
     send_restores_input();
     consent();
-    puts("PASS: P2P app events, forget/reuse eight contacts, drafts/receipts/timeouts, send clears/restores input, requests/accept/block, partial history/clear, favorites/state, clock and idle");
+    favorites_filter();
+    puts("PASS: P2P app events, forget/reuse eight contacts, drafts/receipts/timeouts, send clears/restores input, requests/accept, visible block/unblock, ONLINE|DISCNT, favourites filter, partial history/clear, favorites/state, clock and idle");
     return 0;
 }

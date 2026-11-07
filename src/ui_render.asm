@@ -4,10 +4,12 @@ SECTION code_user
 PUBLIC _clear_line, _clear_zone, _print_str64_char, _print_big_str
 PUBLIC _ikkle_draw, _draw_badge, _draw_divider, _frame_wait
 PUBLIC _ui_reset_cache
-PUBLIC _scroll_main_zone
+PUBLIC _scroll_main_zone, _chat_cache
 EXTERN _g_ps64_y, _g_ps64_col, _g_ps64_attr, _current_theme, _theme_attrs
 EXTERN ___sdcc_enter_ix
 defc TA_MAIN_BG = 5
+defc CHAT_CACHE_ROWS = 15     ; app.h CHAT_ROWS
+defc CHAT_CACHE_WIDTH = 43    ; app.h CHAT_WIDTH + 3: marker, text and its kind
 defc _frame_wait = frame_wait_plain
 _ui_reset_cache:
     ld a, 255
@@ -94,9 +96,9 @@ packed_glyph_addr:
 ; =============================================================================
 
 ; -----------------------------------------------------------------------------
-; Rutina interna para clear_line/clear_zone
-; input: A = line Y, C = atributo
-; Preserva: IX, IY (ya preservados por caller)
+; Internal routine for clear_line/clear_zone
+; input: A = line Y, C = attribute
+; Preserves: IX, IY (already preserved by the caller)
 ; -----------------------------------------------------------------------------
 cli_internal:
     push bc
@@ -104,7 +106,7 @@ cli_internal:
     push hl
     push af
 
-    ; Calcular direcci?n de screen
+    ; Compute the screen address
     call _compute_screen_base
     ld d, h
     ld e, l
@@ -125,7 +127,7 @@ cli_px_loop:
     inc d
     djnz cli_px_loop
 
-    ; Atributos via lookup table (preserva A para clear_zone caller)
+    ; Attributes via lookup table (keeps A for the clear_zone caller)
     pop af
     call _compute_attr_base
 
@@ -166,7 +168,7 @@ _clear_zone:
     ld a, c             ; start
     ld c, l             ; attr
 
-    ; Si lines == 0, salir. inc/dec preserva B y refleja Z sin tocar A.
+    ; If lines == 0, leave. inc/dec keeps B and sets Z without touching A.
     inc b
     dec b
     ret z
@@ -178,14 +180,14 @@ cz_loop:
     ret
 
 ; =============================================================================
-; IMPRESI?N 64 COLUMNAS
+; 64-COLUMN PRINTING
 ; =============================================================================
 
 ; -----------------------------------------------------------------------------
-; Cache helper: devuelve base de fila screen usando cache y refresca attr en miss.
-; Input: (none, usa _g_ps64_y y cache_row_y)
+; Cache helper: returns the screen row base from the cache and refreshes attr on a miss.
+; Input: (none, uses _g_ps64_y and cache_row_y)
 ; Output: HL = base addr
-; Destroys: AF, DE (solo si cache miss)
+; Destroys: AF, DE (only on a cache miss)
 ; -----------------------------------------------------------------------------
 p64_get_scr_base:
     ld a, (_g_ps64_y)
@@ -208,10 +210,10 @@ p64_scr_miss:
 
 ; -----------------------------------------------------------------------------
 ; void print_str64_char(uint8_t ch) __z88dk_fastcall
-; Draw a 4-pixel character usando fuente 64 columnas
+; Draw a 4-pixel character with the 64-column font
 ; Input: L = ASCII character
 ; No preserva: AF, BC, DE, HL
-; Preserva: IY (no lo usa)
+; Preserves: IY (unused)
 ; -----------------------------------------------------------------------------
 _print_str64_char:
     ; Validate character. Space/control/high bytes use direct clear path.
@@ -222,21 +224,21 @@ _print_str64_char:
     jr nc, p64_space_path
 
 p64_not_space:
-    ; Ubicar glifo empaquetado (3 bytes = 6 scanlines).
+    ; Locate the packed glyph (3 bytes = 6 scanlines).
     call packed_glyph_addr  ; Input: A = char, Output: HL = packed glyph
-    push hl                 ; Guardar puntero fuente empaquetada
+    push hl                 ; Save the packed font pointer
 
     ; Obtener screen base (cache o lookup)
     call p64_get_scr_base   ; HL = screen row base
-    call dbc_add_col        ; HL += col/2, B = col (para paridad)
+    call dbc_add_col        ; HL += col/2, B = col (for parity)
 
-    pop de                  ; DE = puntero fuente empaquetada
+    pop de                  ; DE = packed font pointer
 
     ; Decidir lado izquierdo o derecho
     bit 0, b
     jr nz, p64_right
 
-    ; === LADO IZQUIERDO (columna par) ===
+    ; === LEFT SIDE (even column) ===
     ld a, (hl)
     and 0x0F                ; Conservar nibble derecho
     ld (hl), a
@@ -246,8 +248,8 @@ p64_not_space:
 p64_left_loop:
     ld a, (de)
     xor (hl)
-    and 0xF0                ; Tomar nibble superior de fuente (U_g:0)
-    xor (hl)                ; Combinar con nibble derecho de pantalla
+    and 0xF0                ; Take the font's upper nibble (U_g:0)
+    xor (hl)                ; Merge with the screen's right nibble
     ld (hl), a
     inc h
     ld a, (de)
@@ -256,7 +258,7 @@ p64_left_loop:
     rlca
     rlca
     xor (hl)
-    and 0xF0                ; Tomar nibble inferior de fuente (L_g:0)
+    and 0xF0                ; Take the font's lower nibble (L_g:0)
     xor (hl)
     ld (hl), a
     inc de
@@ -268,9 +270,9 @@ p64_left_loop:
     jr p64_set_attr
 
 p64_right:
-    ; === LADO DERECHO (columna impar) ===
+    ; === RIGHT SIDE (odd column) ===
     ld a, (hl)
-    and 0xF0                ; Conservar nibble izquierdo
+    and 0xF0                ; Keep the left nibble
     ld (hl), a
     inc h
 
@@ -282,13 +284,13 @@ p64_right_loop:
     rrca
     rrca
     xor (hl)
-    and 0x0F                ; Tomar nibble superior de fuente (0:U_g)
-    xor (hl)                ; Combinar con nibble izquierdo de pantalla
+    and 0x0F                ; Take the font's upper nibble (0:U_g)
+    xor (hl)                ; Merge with the screen's left nibble
     ld (hl), a
     inc h
     ld a, (de)
     xor (hl)
-    and 0x0F                ; Tomar nibble inferior de fuente (0:L_g)
+    and 0x0F                ; Take the font's lower nibble (0:L_g)
     xor (hl)
     ld (hl), a
     inc de
@@ -299,7 +301,7 @@ p64_right_loop:
     ld (hl), a
 
 p64_set_attr:
-    ; cache_atr_base queda v?lida tras p64_get_scr_base
+    ; cache_atr_base stays valid after p64_get_scr_base
     ld hl, (cache_atr_base)
 
     ld a, (_g_ps64_col)
@@ -307,7 +309,7 @@ p64_set_attr:
     add a, l
     ld l, a
 
-    ; Escribir atributo solo si cambia (evita store redundante)
+    ; Write the attribute only if it changes (avoids a redundant store)
     ld a, (_g_ps64_attr)
     cp (hl)
     ret z
@@ -317,7 +319,7 @@ p64_set_attr:
 p64_space_path:
     ; Obtener screen base (cache o lookup)
     call p64_get_scr_base   ; HL = screen row base
-    call dbc_add_col        ; HL += col/2, B = col (para paridad)
+    call dbc_add_col        ; HL += col/2, B = col (for parity)
 
     ; Space clear (8 scanlines): C = nibble preserve mask
     ; Even col (bit0=0) -> AND 0x0F ; odd col (bit0=1) -> AND 0xF0
@@ -499,7 +501,7 @@ dbc_render_bot:
     jr dbc_mask_2sc
 
 ; =============================================================================
-; IKKLE-4 FONT DATA (nibble-packed, 128 bytes ? uppercase only)
+; IKKLE-4 FONT DATA (nibble-packed, 128 bytes, uppercase only)
 ; =============================================================================
 ; Jack Oatley's "Ikkle-4" font (public domain), 4px wide x 4px tall.
 ; OuijaZX keeps each glyph in the right three pixels of its cell, so text at
@@ -520,7 +522,8 @@ ikkle_packed:
 
 ; void ikkle_draw(uint8_t y, uint8_t start_col, const char *str, uint8_t attr)
 ; Stack: [IX+4]=y, [IX+5]=start_col, [IX+6,7]=str, [IX+8]=attr.
-; Draws Ikkle-4 glyphs at scanlines 2..5 of the chosen 8px text row.
+; Draws Ikkle-4 glyphs at scanlines 2..5 of the chosen 8px text row; y | 0x80 (IKKLE_LOW)
+; draws them at 3..6.
 _ikkle_draw:
     call ___sdcc_enter_ix
 
@@ -563,9 +566,13 @@ id_no_fold:
     ld e, (hl)
 
     ld a, (ix+4)
-    call _compute_screen_base
+    call _compute_screen_base   ; ignores bit 7
     inc h
     inc h                       ; scanline 2
+    bit 7, (ix+4)
+    jr z, id_scan2
+    inc h                       ; IKKLE_LOW: scanline 3
+id_scan2:
     ld a, b
     add a, l
     ld l, a
@@ -575,6 +582,7 @@ id_no_fold:
 id_set_attr_space:
 id_set_attr_drawn:
     ld a, (ix+4)
+    and 0x1F                    ; drop IKKLE_LOW
     call _compute_attr_base
     ld a, b
     add a, l
@@ -633,31 +641,25 @@ ib_odd_pair:
     inc h
     ret
 
-; Fill the 21 chat-panel bytes of one scanline or attribute row (cells 11..31).
-fill_chat_row:
-    ld (hl), a
-    ld d, h
-    ld e, l
-    inc de
-    ld bc, 20
-    ldir
-    ret
-
 ; =============================================================================
 ; void draw_badge(void)
 ; Spectranext stripe badge from assets/badge-spectranext.scr (T-21): ten cells
 ; alternate two bitmaps under fixed attributes; banner row 1 repeats row 0 one
-; cell to the left. Row 0 uses cells 22..31, row 1 cells 21..30.
+; cell to the left. T-25 moves it one cell right: row 0 uses cells 23..31 and
+; loses its tenth cell at the screen edge, row 1 uses cells 22..31.
 ; Clobbers AF, BC, DE, HL.
 ; =============================================================================
 _draw_badge:
-    ld hl, 0x4016
+    ld hl, 0x4017
     call badge_row
-    ld hl, 0x4035
+    ld hl, 0x4036
 badge_row:
     ld de, badge_attrs
     ld b, 10
 badge_cell:
+    ld a, l
+    and 0x1F
+    ret z                   ; past cell 31: clip without changing B's bitmap parity
     push bc
     push hl
     ld a, (de)
@@ -858,7 +860,7 @@ _print_big_str:
 pbs_loop:
     ld a, (hl)
     or a
-    ret z               ; null ? done, ret to caller
+    ret z               ; null -> done, ret to caller
     push hl             ; save string pointer
     ld l, a             ; fastcall arg for draw_big_char
     call _draw_big_char
@@ -878,18 +880,18 @@ _sb_append:
     push af                 ; callee-cleaned stack now has only return
 
 sba_loop:
-    ; 1. Chequear l?mite: if (dst >= limit) exit
-    ; Comparamos HL con BC usando resta temporal
+    ; 1. Check the limit: if (dst >= limit) exit
+    ; Compare HL with BC through a temporary subtraction
     push hl
     or a                    ; Clear carry
     sbc hl, bc              ; HL = dst - limit
     pop hl
-    ret nc                  ; Si no carry, dst >= limit, salir
+    ret nc                  ; No carry: dst >= limit, leave
 
-    ; 2. Leer fuente
+    ; 2. Read the source
     ld a, (de)
     or a
-    ret z                   ; Si es NULL, fin del string
+    ret z                   ; NULL: end of the string
 
     ; 3. Copiar
     ld (hl), a
@@ -910,10 +912,22 @@ _l_mul32:
 ; SpecTalkZX e569156 40_text_numeric_screen.asm _scroll_main_zone.
 ; CPU copy bounded to chat rows 5..19, physical columns 11..31.
 ; Preserve IX/IY/SP and the caller's interrupt state; never copy the lobby.
+; uint8_t scroll_main_zone(uint8_t older) __z88dk_fastcall
+; L = 0: rows 6..19 move up; L != 0 (OuijaZX, scroll towards older rows): rows 5..18
+; move down. The chat cache follows the panel. The entering row (19 or 5) keeps its
+; pixels and its cache row, which still match, so the caller redraws only what differs.
+; Returns L = that chat row (14 or 0).
 _scroll_main_zone:
+    ld a, l
+    or a
+    ld bc, 0x0E01           ; 14 rows; source = destination + 1
     ld a, 5
+    jr z, smz_row_loop
+    ld c, 0xFF              ; source = destination - 1
+    ld a, 19
 smz_row_loop:
-    push af
+    push bc
+    push af                 ; A = destination row
     call _compute_screen_base
     ld a, l
     or 11
@@ -921,73 +935,77 @@ smz_row_loop:
     ld d, h
     pop af
     push af
-    inc a
+    add a, c
     call _compute_screen_base
     ld a, l
     or 11
     ld l, a
-    ld a, 8
+    ld b, 8
 smz_scanline_loop:
-    push af
+    push bc
     push hl
     push de
     ld bc, 21
     ldir
     pop de
     pop hl
+    pop bc
     inc d
     inc h
-    pop af
-    dec a
-    jr nz, smz_scanline_loop
-    pop af
-    inc a
-    cp 19
-    jr nz, smz_row_loop
-    ld de, 0x58AB
-    ld hl, 0x58CB
-    ld a, 14
-smz_attr_loop:
-    push af
-    ld bc, 21
+    djnz smz_scanline_loop
+    ld a, h                 ; H = $48/$50/$58 past the third's 8 scanlines
+    rrca
+    rrca
+    rrca
+    and 3
+    add a, 0x57             ; attribute row $58 + third; L keeps row & 7 and cell 11
+    ld h, a
+    ld a, d
+    rrca
+    rrca
+    rrca
+    and 3
+    add a, 0x57
+    ld d, a
+    ld c, 21                ; B = 0 after DJNZ
     ldir
-    ld bc, 11
-    add hl, bc
-    ex de, hl
-    add hl, bc
-    ex de, hl
     pop af
-    dec a
-    jr nz, smz_attr_loop
-    ld hl, 0x506B
-    ld a, 8
-smz_clear19_px:
-    push af
-    xor a
-    call fill_chat_row
-    inc h
-    ld l, 0x6B
-    pop af
-    dec a
-    jr nz, smz_clear19_px
-    ld hl, 0x5A6B
-    ld a, (_theme_attrs + TA_MAIN_BG)
-    jp fill_chat_row
+    pop bc
+    add a, c
+    djnz smz_row_loop
+    sub 5                   ; A = the entering chat row: 14 up, 0 down
+    ld bc, (CHAT_CACHE_ROWS - 1) * CHAT_CACHE_WIDTH
+    jr z, smz_cache_down
+    ld hl, _chat_cache + CHAT_CACHE_WIDTH
+    ld de, _chat_cache
+    ldir
+    ld l, a
+    ret
+smz_cache_down:
+    ld hl, _chat_cache + (CHAT_CACHE_ROWS - 1) * CHAT_CACHE_WIDTH - 1
+    ld de, _chat_cache + CHAT_CACHE_ROWS * CHAT_CACHE_WIDTH - 1
+    lddr
+    ld l, a
+    ret
 
 
 ; NetChessZX 66150ddd taboption.asm + timer_roll.asm, GPL-2.0-only.
 ; Original descriptor, callback dispatch, focus and four-phase Ikkle rolling.
-; Adaptations: resident BSS/font, three Ouija groups, row-2 renderer, cooperative
-; Ouija network pump; omit chess/about dependencies and unrelated clock entries.
-PUBLIC _taboption_init, _taboption_key, _taboption_hide, _taboption_cursor
+; Adaptations: resident BSS/font, five Ouija tabs with 6-character labels (T-25;
+; CONFIG and ABOUT are direct tabs; the C side rewrites binary labels in RAM before
+; each EDIT), tabs every eight columns, row-2 renderer, cooperative Ouija network
+; pump; omit chess/about dependencies and clock entries.
+PUBLIC _taboption_init, _taboption_key, _taboption_hide, _taboption_cursor, _ui_menu_counts
+PUBLIC _ui_menu_toggle
 EXTERN _spectrum_render_menu, _ui_menu_tabs, _ui_menu_labels
 EXTERN _net_poll, _app_tick, _ui_tick
-EXTERN _app_menu_unread, _app_menu_favorite, _app_menu_clear, _app_menu_open, _app_menu_forget
-EXTERN _app_menu_block, _app_menu_unblock
 EXTERN _app_menu_state_online, _app_menu_state_away, _app_menu_state_busy
-EXTERN _app_connect, _app_menu_disconnect
+EXTERN _app_menu_favorite, _app_menu_block, _app_menu_forget, _app_menu_clear, _app_menu_filter
 EXTERN _app_menu_theme1, _app_menu_theme2, _app_menu_theme3, _app_menu_theme4
+EXTERN _app_menu_config, _app_menu_about
+DEFC TABOPTION_WIDTH = 6
 DEFC taboption_cache = timer_roll_buffer + 5
+DEFC timer_roll_strip = taboption_cache + TABOPTION_WIDTH
 DEFC timer_roll_font = ikkle_packed
 DEFC NETCHESSZX_MENU_FILE_TEXT_COL = 0
 DEFC _spectrum_frame_wait = _frame_wait
@@ -1007,7 +1025,7 @@ _taboption_cursor:
     ld a, l
     call taboption_find_tab
     ret nc
-    ; Tabs start on even columns (text column 0, six per tab). Invert
+    ; Tabs start on even columns (text column 0, eight per tab). Invert
     ; x = 4*col .. 4*col + 4*len + 1: one pixel before the glyphs, two after.
     srl c
     srl b
@@ -1056,7 +1074,7 @@ _netchesszx_asm_menu_roll:
     ld a,(taboption_item_addr)
     call taboption_label_ptr
     ld de,taboption_cache
-    ld bc,5
+    ld bc,TABOPTION_WIDTH
     ldir
     pop bc
     ld a,c
@@ -1070,11 +1088,45 @@ _netchesszx_asm_menu_roll:
     ld a,0x42
     jp tr_start
 
-taboption_label_ptr:
+; T-25: binary labels show the action they will take. L = flags, bit 0 first; each
+; ui_menu_toggles entry is the label offset (id * 6), the off text and the on text.
+_ui_menu_toggle:
+    ld c,l
+    ld hl,ui_menu_toggles
+umt_entry:
+    ld a,(hl)
+    or a
+    ret z
+    inc hl
+    ld de,_ui_menu_labels
+    add a,e
+    ld e,a
+    adc a,d
+    sub e
+    ld d,a
+    push hl
+    rr c
+    jr nc,umt_copy
+    ld a,l
+    add a,TABOPTION_WIDTH
+    ld l,a
+    jr nc,umt_copy
+    inc h
+umt_copy:
+    push bc
+    ld bc,TABOPTION_WIDTH
+    ldir
+    pop bc
+    pop hl
+    ld de,2 * TABOPTION_WIDTH
+    add hl,de
+    jr umt_entry
+
+taboption_label_ptr:                ; HL = labels + 6 * A (A <= 42)
     ld e,a
     add a,a
-    add a,a
     add a,e
+    add a,a
     ld hl,taboption_menu
     inc hl
     inc hl
@@ -1332,6 +1384,7 @@ tft_eol:
     ret z
     ld a,b
     inc a
+    inc a                   ; two blank columns keep every tab on an even column
     add a,c
     ld c,a
     dec d
@@ -1376,7 +1429,7 @@ tr_keep_old:
     sbc a,a
     xor 0xf0
     ld (timer_roll_buffer+2),a
-    ld de,timer_roll_buffer+10
+    ld de,timer_roll_strip
     bit 6,(ix+0)
     jr nz,tr_pack_reverse
     ex af,af'
@@ -1422,7 +1475,7 @@ tr_unchanged:
 tr_paint:
     ld c,a
     ld b,0
-    ld hl,timer_roll_buffer+10
+    ld hl,timer_roll_strip
     add hl,bc
     ex de,hl
     ld hl,(timer_roll_buffer+3)
@@ -1490,15 +1543,28 @@ tr_blank_row:
     ret
 
 taboption_menu:
-    defb 4
+    defb 5
     defw _ui_menu_tabs
     defw _ui_menu_labels
-    defb 6, 3, 3, 4
-    defw _app_menu_unread, _app_menu_favorite, _app_menu_clear, _app_menu_open, _app_menu_forget
-    defw _app_menu_block
+_ui_menu_counts:                    ; options per tab; 0 = direct tab, one callback
+    defb 3, 5, 4, 0, 0
     defw _app_menu_state_online, _app_menu_state_away, _app_menu_state_busy
-    defw _app_connect, _app_menu_disconnect, _app_menu_unblock
+    defw _app_menu_favorite, _app_menu_block, _app_menu_forget, _app_menu_clear, _app_menu_filter
     defw _app_menu_theme1, _app_menu_theme2, _app_menu_theme3, _app_menu_theme4
+    defw _app_menu_config, _app_menu_about
+; Label ids: STATUS 0, ONLINE 1, AWAY 2, BUSY 3; USERS 4, ADDFAV 5, BLOCK 6, FORGET 7,
+; CLEAR 8, FAVS 9; THEME 10..14. Flag bits: 0 ONLINE|DISCNT, 1 ADDFAV|REMFAV,
+; 2 BLOCK|UNBLCK, 3 FAVS|ALL. Short labels are centred with spaces.
+ui_menu_toggles:
+    defb 1 * TABOPTION_WIDTH
+    defm "ONLINEDISCNT"
+    defb 5 * TABOPTION_WIDTH
+    defm "ADDFAVREMFAV"
+    defb 6 * TABOPTION_WIDTH
+    defm "BLOCK UNBLCK"
+    defb 9 * TABOPTION_WIDTH
+    defm " FAVS  ALL  "
+    defb 0
 
 ; SpecTalkZX e569156: original raw keyboard map and debounced/repeating input.
 PUBLIC _in_inkey, asm_in_inkey
@@ -1568,7 +1634,7 @@ ik_gotkey:
 
     bit 0, c
     jr nz, ik_nocaps
-    ; CAPS is pressed ? check if SYM also pressed
+    ; CAPS is pressed -> check if SYM also pressed
     bit 1, a
     jr z, ik_nokey         ; both shifts = ignore (no CTRL codes needed)
     ld e, 40
@@ -1660,7 +1726,7 @@ rk_ret_zero:
 rk_got_key:
     ld b, a             ; B = k
 
-    ; if (k == '0' && debounce_zero > 0) ? suppress
+    ; if (k == '0' && debounce_zero > 0) -> suppress
     cp '0'
     jr nz, rk_check_new
     ld hl, _debounce_zero
@@ -1671,12 +1737,12 @@ rk_got_key:
     jr rk_ret_zero
 
 rk_check_new:
-    ; if (k != last_k) ? new key
+    ; if (k != last_k) -> new key
     ld a, (_last_k)
     cp b
     jr z, rk_repeat
 
-    ; --- Case fold check: ignore Shift release (e.g. 'S' ? 's') ---
+    ; --- Case fold check: ignore Shift release (e.g. 'S' -> 's') ---
     ; If last_k and k differ only by bit 5, then validate folded letter.
     xor b
     cp 32
@@ -1687,7 +1753,7 @@ rk_check_new:
     jr c, rk_new_emit
     cp 'z'+1
     jr nc, rk_new_emit
-    ; Same letter, just shift change ? update but don't emit
+    ; Same letter, just shift change -> update but don't emit
     ld a, b
     ld (_last_k), a
     jr rk_ret_zero
@@ -1726,7 +1792,7 @@ rk_new_set_timer:
     ret
 
 rk_repeat:
-    ; k == last_k ? auto-repeat handling
+    ; k == last_k -> auto-repeat handling
 
     ; if (k == KEY_BACKSPACE) debounce_zero = 8
     ld a, b
@@ -1745,7 +1811,7 @@ rk_rep_timer:
     jr rk_ret_zero
 
 rk_rep_fire:
-    ; Timer expired ? emit based on key type
+    ; Timer expired -> emit based on key type
     ld a, b
     cp RK_KEY_BS
     jr nz, rk_rep_lr
@@ -1804,7 +1870,8 @@ taboption_focus_addr:
 _ui_menu_focus: defs 1
 taboption_item_addr:
 _ui_menu_item: defs 1
-timer_roll_buffer: defs 18
+timer_roll_buffer: defs 5 + TABOPTION_WIDTH + 8 ; header, label cache, two packed glyphs
+_chat_cache: defs CHAT_CACHE_ROWS * CHAT_CACHE_WIDTH ; ui.c chat rows as drawn
 
 _last_k: defs 1
 _repeat_timer: defs 1

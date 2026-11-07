@@ -18,6 +18,7 @@
 #define UI_CHAT 4
 #define UI_INPUT 8
 #define UI_ALL 16
+#define UI_THEME 32 /* colours only: a theme change keeps pixels and text caches */
 
 typedef struct {
     uint16_t id;
@@ -38,8 +39,15 @@ extern uint8_t draft_cursor[MAX_CONTACTS], dirty_row;
 #define TRUST_NONE 0
 #define TRUST_REQUEST 1
 #define TRUST_ACCEPTED 2
+/* Listed and selectable, never paired: its chat stays closed until USERS > UNBLCK. */
+#define TRUST_BLOCKED 3
 extern uint8_t trust[MAX_CONTACTS];
 extern char dirty_mark;
+/* USERS > FAVS: the lobby lists only favourites while set. */
+extern uint8_t favorites_only;
+uint8_t contact_listed(uint8_t slot) __z88dk_fastcall;
+/* USERS acts on `selected`: the open chat (selected == view), else a blocked row; >= MAX_CONTACTS
+   when nothing is selected. A selected request traps the keys, so the menu cannot reach it. */
 
 void app_init(void);
 void app_key(uint8_t key) __z88dk_fastcall;
@@ -62,8 +70,8 @@ void net_forget(uint8_t slot) __z88dk_fastcall;
 uint8_t net_set_state(uint8_t state) __z88dk_fastcall;
 uint8_t net_set_favorite(uint8_t slot, uint8_t value) __z88dk_callee;
 uint8_t net_is_favorite(const char *serial) __z88dk_fastcall;
-uint8_t net_block(uint8_t slot) __z88dk_fastcall;
-uint8_t net_unblock_all(void);
+uint8_t net_set_blocked(uint8_t slot, uint8_t value) __z88dk_callee;
+uint8_t net_is_blocked(const char *serial) __z88dk_fastcall;
 void net_connect(void);
 void net_close(void);
 void net_poll(void);
@@ -71,20 +79,23 @@ void net_poll(void);
 /* UI reads this model; no network or model mutation in render functions. */
 void ui_render(uint8_t flags) __z88dk_fastcall;
 void ui_chat_append(const char *line) __z88dk_fastcall;
-/* Resident taboption callbacks retain the shared UI controls. */
-void app_menu_unread(void);
-void app_menu_favorite(void);
-void app_menu_clear(void);
+void ui_chat_scroll(uint8_t older) __z88dk_fastcall;
+/* Resident taboption callbacks retain the shared UI controls. Binary options act on the
+   live state, which their label shows when the menu opens. */
+void app_menu_favorite(void); /* ADDFAV | REMFAV */
+void app_menu_block(void);    /* BLOCK | UNBLCK */
 void app_menu_forget(void);
-void app_menu_block(void);
-void app_menu_unblock(void);
-void app_menu_open(void);
-void app_menu_state_online(void);
+void app_menu_clear(void);
+void app_menu_filter(void);   /* FAVS | ALL */
+/* STATUS owns the connection: a state chosen offline connects with it. */
+void app_menu_state_online(void); /* ONLINE | DISCNT */
 void app_menu_state_away(void);
 void app_menu_state_busy(void);
-void app_menu_disconnect(void);
 void app_menu_theme1(void);
 void app_menu_theme2(void);
 void app_menu_theme3(void);
 void app_menu_theme4(void);
+void app_menu_config(void);
+void app_menu_about(void);
+void app_menu_open(void); /* LIVE: keys only since T-25 */
 #endif

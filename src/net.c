@@ -170,15 +170,8 @@ static uint8_t list_set(uint8_t l, uint8_t slot, uint8_t value)
 uint8_t net_is_favorite(const char *id) __z88dk_fastcall { return list_has(0, id); }
 uint8_t net_set_favorite(uint8_t slot, uint8_t value) __z88dk_callee { return list_set(0, slot, value); }
 /* Blocking matches the serial MATCH reports; MATCH does not authenticate it. */
-uint8_t net_block(uint8_t slot) __z88dk_fastcall { return list_set(1, slot, 1); }
-uint8_t net_unblock_all(void)
-{
-    if (!lists_ready[1]) return 0;
-    memset(blocked + 4, 0, MAX_CONTACTS * 17);
-    if (list_save(1)) return 1;
-    load_list(1);
-    return 0;
-}
+uint8_t net_is_blocked(const char *id) __z88dk_fastcall { return list_has(1, id); }
+uint8_t net_set_blocked(uint8_t slot, uint8_t value) __z88dk_callee { return list_set(1, slot, value); }
 void net_cancel_send(void) { outgoing = NO_PEER; message_wire = 0; }
 void net_forget(uint8_t slot) __z88dk_fastcall
 {
@@ -323,7 +316,8 @@ static void handle_reply(const MatchReply *reply)
     if (reply->type == MATCH_REPLY_PEERS) {
         notified = 0;
         for (i = 0; i < reply->count; i++) {
-            if (!strcmp(reply->peers[i].device, serial) || list_has(1, reply->peers[i].device)) continue;
+            /* Blocked devices stay listed so USERS > UNBLCK can reach them; their PAIR is dropped. */
+            if (!strcmp(reply->peers[i].device, serial)) continue;
             peer_name(reply->peers[i].name, &display, &state);
             slot = app_peer(reply->peers[i].device, display, 1);
             if (slot < MAX_CONTACTS) { listed[slot] = ticks; app_peer_state(slot, state, 1); }
@@ -361,7 +355,7 @@ static void udp_poll(void)
 {
     int16_t flags, size; uint8_t i, type; uint16_t id;
     flags = spxudp_poll(&udp);
-    if (flags < 0 || (flags & SPXN_POLLNVAL)) { net_close(); app_disconnect("UDP socket lost; use NET > CONN"); return; }
+    if (flags < 0 || (flags & SPXN_POLLNVAL)) { net_close(); app_disconnect("UDP socket lost; use STATUS > ONLINE"); return; }
     if (!(flags & SPXN_POLLIN)) return;
     size = spxudp_recvfrom(&udp, packet, sizeof packet - 1, &source);
     if (size < 0) return;

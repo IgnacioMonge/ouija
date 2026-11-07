@@ -14,15 +14,22 @@ extern void draw_badge(void);
 extern void draw_divider(uint16_t entries_first) __z88dk_fastcall;
 extern void draw_alto_stripes(void);
 extern void ikkle_draw(uint8_t y, uint8_t x, const char *s, uint8_t attr);
+#define IKKLE_LOW 0x80 /* ikkle_draw y flag: glyphs one scanline lower (3..6) */
 extern void ui_reset_cache(void);
 extern void frame_wait(void);
 extern uint8_t read_key(void);
-extern void scroll_main_zone(void);
+/* Chat panel and cache one row up (new row at the bottom), or down when older is set;
+   returns the entering chat row. */
+extern uint8_t scroll_main_zone(uint8_t older) __z88dk_fastcall;
 extern uint8_t ui_menu_visible, ui_menu_focus, ui_menu_item;
+extern const uint8_t ui_menu_counts[]; /* options per tab; 0 = direct tab */
 extern void taboption_init(void);
 extern void taboption_key(uint8_t key) __z88dk_fastcall;
 extern void taboption_hide(void);
 extern void taboption_cursor(uint8_t tab) __z88dk_fastcall;
+/* Rewrites the binary labels in RAM: bit 0 ONLINE|DISCNT, 1 ADDFAV|REMFAV, 2 BLOCK|UNBLCK,
+   3 FAVS|ALL. */
+extern void ui_menu_toggle(uint8_t flags) __z88dk_fastcall;
 extern char *sb_append(char *dst, const char *src, const char *limit) __z88dk_callee;
 
 void ui_init(void);

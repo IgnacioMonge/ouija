@@ -14,10 +14,17 @@
 
 uint8_t current_theme = 1, theme_attrs[20];
 uint8_t g_ps64_y, g_ps64_col, g_ps64_attr;
-static char chat_cache[CHAT_ROWS][CHAT_WIDTH + 2], input_cache[TEXT_MAX];
-static char name_cache[12], footer_cache[54], clock_cache[7], prompt_cache[2];
-static struct { char name[13]; uint8_t attr, state, envelope; } lobby_cache[MAX_CONTACTS];
-static uint8_t cached_count, cached_peer_state, cached_favorite, cached_scroll, cached_led;
+/* ui_render.asm: scroll_main_zone moves it. Each row: mark, text, then its first character,
+   which sets the mark colour (a theme change recolours without reading the history). */
+extern char chat_cache[CHAT_ROWS][CHAT_WIDTH + 3];
+static char input_cache[TEXT_MAX];
+static uint8_t input_end; /* one past the last drawn character or cursor; later ones are blank */
+static char footer_cache[54], clock_cache[7];
+/* Per lobby row; slot is the contact shown there (USERS > FAVS compacts the list). */
+static struct { char name[11]; uint8_t attr, state, heart, envelope, slot; } lobby_cache[MAX_CONTACTS];
+/* Theme-coloured cells redrawn after a theme change, which sets these to 255: never a
+   character or a state. */
+static struct { char name[12], prompt[2]; uint8_t count, peer_state, scroll, led; } tc;
 static uint8_t blink_ticks, blink_on;
 static char notif_buf[64];
 static uint8_t notif_slide_len, notif_slide_pos;
@@ -27,13 +34,18 @@ static const char ask_text[] = "Accept chat request? Y/N";
 static const uint8_t disc[] = {0,60,126,126,126,126,60,0};
 static const uint8_t away[] = {0,60,78,78,78,78,60,0};
 static const uint8_t offline[] = {0,60,66,66,66,66,60,0};
+static const uint8_t barred[] = {0,60,70,74,82,98,60,0}; /* blocked: a slashed ring */
+static const uint8_t *const shapes[] = {disc, away, disc, offline, 0, barred};
 static const uint8_t envelope[] = {0,126,66,102,90,66,126,0};
+static const uint8_t heart[] = {0,0,20,42,34,20,8,0}; /* favourite: the user's 5x5 outline */
 static const char history_missing[] = "  History unavailable";
-const char ui_menu_tabs[] = "CHAT \0STATE\0NET  \0THEME\0";
-const char ui_menu_labels[] = "CHAT NEW  FAV  CLEARLIVE FORGTBLOCK"
-                              "STATEAVAILAWAY BUSY "
-                              "NET  CONN DISC UNBLK"
-                              "THEMEONE  TWO  THREEHIGH ";
+/* T-25: five 6-character tabs, as in NetChessZX; CONFIG and ABOUT act directly.
+   Labels live in RAM: ui_menu_toggle() rewrites the binary options before each EDIT.
+   Four-letter labels are centred with a space on each side. */
+const char ui_menu_tabs[] = "STATUS\0USERS \0THEME \0CONFIG\0ABOUT \0";
+char ui_menu_labels[] = "STATUSONLINE AWAY  BUSY "
+                        "USERS ADDFAVBLOCK FORGETCLEAR  FAVS "
+                        "THEME SPCTNXTERMNLCOMNDRALTOX ";
 
 static uint8_t *bitmap(uint8_t row, uint8_t cell)
 {
@@ -60,25 +72,33 @@ static void nudge(uint8_t *p, uint8_t n)
     while (n--) { b = *p; *p++ = (uint8_t)((b >> 1) | carry); carry = (uint8_t)(b << 7); }
 }
 
-/* Moves n row-3 cells one scanline down, and one pixel right if asked. Callers redraw
-   each cell whole or leave its other nibble blank, so nothing moves twice. */
-static void lower(uint8_t first, uint8_t n, uint8_t right)
+/* Moves n row-3 cells one scanline down. Callers redraw each cell whole or leave its
+   other nibble blank, so nothing moves twice. */
+static void lower(uint8_t first, uint8_t n)
 {
     uint8_t scan, *p;
     for (scan = 7; scan; --scan) {
         p = bitmap(3, first) + ((uint16_t)scan << 8);
         memcpy(p, p - 256, n);
-        if (right) nudge(p, n);
     }
     memset(bitmap(3, first), 0, n);
 }
 
-/* Row-3 headers in the 64-column font, one scanline below the other text. */
-static void header(uint8_t col, const char *s, uint8_t attr, uint8_t right)
+/* The peer-name header in the 64-column font, one scanline below the other text. */
+static void header(uint8_t col, const char *s, uint8_t attr)
 {
     g_ps64_y = 3; g_ps64_col = col; g_ps64_attr = attr;
     while (*s) { print_str64_char(*s++); ++g_ps64_col; }
-    lower(col >> 1, (uint8_t)(((g_ps64_col + 1) >> 1) - (col >> 1)), right);
+    lower(col >> 1, (uint8_t)(((g_ps64_col + 1) >> 1) - (col >> 1)));
+}
+
+/* CONTACTS (n/8) or FAVOURITES (n/t) in Ikkle-4 one scanline low (IKKLE_LOW), white ink;
+   white paper (HIGH) keeps its own ink. */
+static uint8_t contacts_attr(void)
+{
+    uint8_t attr = theme_attrs[5];
+    if ((attr & 56u) == 56u) return attr;
+    return (attr & 56u) ? (attr & 0xF8u) | 7u : 0x47u;
 }
 
 /* Status bar: black ink unless the theme paper is black (theme 4). */
@@ -105,9 +125,10 @@ static uint8_t colour(uint8_t state, uint8_t paper)
     return (paper & 56u) ? ((paper & 0xF8u) | ink[state]) : (64u | ink[state]);
 }
 
+/* States 0..2 presence, 3 offline, 4 empty row, 5 blocked. */
 static void status_icon(uint8_t row, uint8_t cell, uint8_t state, uint8_t paper)
 {
-    icon(row, cell, state == 4 ? 0 : state == 3 ? offline : state == 1 ? away : disc, colour(state, paper));
+    icon(row, cell, shapes[state], colour(state, paper));
 }
 
 static uint8_t top_attr(void)
@@ -138,31 +159,43 @@ static void draw_banner(void)
     }
 }
 
-static void draw_tabs(void)
+/* Row 2 colours: the tab attributes and the hairline above the tabs. */
+static void tab_colours(void)
 {
-    char label[6];
-    uint8_t group, attr = top_attr();
-    clear_line(2, attr);
-    for (group = 0; group < 4; ++group) {
-        memcpy(label, ui_menu_tabs + group * 6, 5); label[5] = 0;
-        if (ui_menu_visible && group == ui_menu_focus)
-            memcpy(label, ui_menu_labels + ui_menu_item * 5, 5);
-        ikkle_draw(2, group * 6, label, attr);
-    }
-    if (ui_menu_visible) taboption_cursor(ui_menu_focus);
+    uint8_t attr = top_attr();
+    memset((void *)0x5840, attr, 32);
     /* SpecTalkZX switcher_close: keep the hairline outside the Ikkle glyphs. */
     memset((void *)0x4040, (attr & 7) == 7 ? 255 : 0, 32);
 }
 
+static void draw_tab(uint8_t group)
+{
+    ikkle_draw(2, group * 8, ui_menu_tabs + group * 7, top_attr());
+}
+
+/* Boot only, with the menu closed; afterwards the menu redraws one tab at a time. */
+static void draw_tabs(void)
+{
+    uint8_t group;
+    clear_line(2, 0);
+    for (group = 0; group < 5; ++group) draw_tab(group);
+}
+
 /* SpecTalkZX/NetChessZX notice line: row 20 under the chat; row 2 belongs to the menu. */
+static void notice_text(void)
+{
+    const char *s = notif_buf + notif_slide_len - notif_slide_pos;
+    uint8_t n = notif_timeout ? notif_slide_pos : 0;
+    if (ask_on) { s = ask_text; n = sizeof ask_text - 1; }
+    if (n) ikkle_draw(20, 64 - n, s, theme_attrs[3]);
+}
+
 static void draw_notice(void)
 {
     uint8_t scan, *p = bitmap(20, 11);
     for (scan = 0; scan < 8; ++scan, p += 256) memset(p, 0, 21);
     memset((void *)(0x5800u + 20 * 32 + 11), theme_attrs[5], 21);
-    if (ask_on) ikkle_draw(20, 64 - (sizeof ask_text - 1), ask_text, theme_attrs[3]);
-    else if (notif_timeout && notif_slide_pos)
-        ikkle_draw(20, 64 - notif_slide_pos, notif_buf + notif_slide_len - notif_slide_pos, theme_attrs[3]);
+    notice_text();
 }
 
 /* The selected contact's pending request keeps its question on the notice line. */
@@ -171,6 +204,8 @@ void ui_ask(uint8_t on) __z88dk_fastcall
     if (ask_on != on) { ask_on = on; draw_notice(); }
 }
 
+/* Moves swap the cursor. Opening only adds it: the focused tab still shows its name.
+   Closing removes it and puts the name back over the option the roll left there. */
 void spectrum_render_menu(uint8_t mark) __z88dk_fastcall
 {
     if (mark & 0x80u) {
@@ -178,12 +213,21 @@ void spectrum_render_menu(uint8_t mark) __z88dk_fastcall
         taboption_cursor(mark & 7u);
         return;
     }
-    draw_tabs();
+    taboption_cursor(ui_menu_focus);
+    if (!mark) draw_tab(ui_menu_focus);
 }
 
 uint8_t ui_menu_key(uint8_t key) __z88dk_fastcall
 {
-    if (key == 7) { taboption_key(0x90); return 1; }
+    uint8_t on;
+    if (key == 7) { /* binary labels follow the live state of the session and target */
+        on = (connected && !local_state) | favorites_only << 3;
+        if (selected < MAX_CONTACTS) {
+            if (contacts[selected].favorite) on |= 2;
+            if (trust[selected] == TRUST_BLOCKED) on |= 4;
+        }
+        ui_menu_toggle(on); taboption_key(0x90); return 1;
+    }
     if (!ui_menu_visible) return 0;
     if (key == 3 || key == 27) taboption_hide();
     else {
@@ -200,29 +244,25 @@ static void draw_context(void)
 {
     Contact *c = view < MAX_CONTACTS ? &contacts[view] : 0;
     uint8_t state = c ? (c->online ? c->state : 3) : 4;
-    uint8_t fav = c && c->favorite, scroll = c && c->scroll;
+    uint8_t scroll = c && c->scroll;
     uint8_t name_attr = (theme_attrs[5] & 56u) ? theme_attrs[5] : (theme_attrs[5] | 64u);
     char aligned[13];
     uint8_t len = c ? (uint8_t)strlen(c->name) : 0;
     if (len > 12) len = 12;
     memset(aligned, ' ', 12); aligned[12] = 0;
     if (len) memcpy(aligned + (12 - len), c->name, len);
-    if (state != cached_peer_state) {
+    if (state != tc.peer_state) {
         status_icon(3, 31, state, theme_attrs[5]);
-        lower(31, 1, 0); /* level with the peer name */
-        cached_peer_state = state;
+        lower(31, 1); /* level with the peer name */
+        tc.peer_state = state;
     }
-    if (memcmp(name_cache, aligned, 12) != 0) {
-        memcpy(name_cache, aligned, 12);
-        header(50, aligned, name_attr, 0);
+    if (memcmp(tc.name, aligned, 12) != 0) {
+        memcpy(tc.name, aligned, 12);
+        header(50, aligned, name_attr);
     }
-    if (fav != cached_favorite) {
-        ikkle_draw(3, 22, fav ? "*" : " ", theme_attrs[3]);
-        cached_favorite = fav;
-    }
-    if (scroll != cached_scroll) {
+    if (scroll != tc.scroll) {
         ikkle_draw(3, 24, scroll ? "^" : " ", theme_attrs[12]);
-        cached_scroll = scroll;
+        tc.scroll = scroll;
     }
 }
 
@@ -243,72 +283,117 @@ static void draw_status(void)
         clock[4] = '0' + clock_minute / 10; clock[5] = '0' + clock_minute % 10;
     }
     changed_text(21, 55, clock, 7, bar_attr(), clock_cache);
-    if (state != cached_led) {
+    if (state != tc.led) {
         status_icon(21, 31, state, theme_attrs[1]);
-        cached_led = state;
+        tc.led = state;
     }
 }
 
 /* Blinking envelope: 1 = unread (yellow), 2 = pairing request (red), 0 = hidden. */
 static uint8_t envelope_kind(uint8_t slot)
 {
-    if (!blink_on) return 0;
+    if (!blink_on || slot >= MAX_CONTACTS) return 0;
     return trust[slot] == TRUST_REQUEST ? 2 : contacts[slot].unread != 0;
 }
 
-static void draw_envelope(uint8_t slot)
+/* Cell 7 (heart) or 8 (envelope) of a lobby row: kind 0 blank, 1 yellow, 2 red.
+   A blank cell shows only paper, so its ink is irrelevant. */
+static void draw_mark(uint8_t index, uint8_t cell, uint8_t kind)
 {
-    uint8_t kind = envelope_kind(slot);
-    if (kind != lobby_cache[slot].envelope) {
-        uint8_t attr = lobby_cache[slot].attr;
-        icon(5 + slot, 8, kind ? envelope : 0, kind ? colour(kind, attr) : attr);
-        lobby_cache[slot].envelope = kind;
+    uint8_t *cached = &lobby_cache[index].heart + (cell - 7);
+    if (kind != *cached) {
+        *cached = kind;
+        icon(5 + index, cell, !kind ? 0 : cell == 7 ? heart : envelope, colour(kind, lobby_cache[index].attr));
     }
 }
 
+static void draw_envelope(uint8_t index)
+{
+    draw_mark(index, 8, envelope_kind(lobby_cache[index].slot));
+}
+
+/* Lobby row index shows contact slot, or a blank row when slot is MAX_CONTACTS.
+   Names keep 11 columns (3..13): cell 7 holds the favourite heart, cell 8 the envelope. */
+static void draw_row(uint8_t index, uint8_t slot)
+{
+    Contact *c = slot < MAX_CONTACTS ? &contacts[slot] : 0;
+    uint8_t row = 5 + index, state, attr;
+    if (lobby_cache[index].slot != slot) {
+        memset(&lobby_cache[index], 255, sizeof lobby_cache[index]);
+        lobby_cache[index].slot = slot;
+    }
+    attr = c && slot == selected ? theme_attrs[1] : theme_attrs[5];
+    state = !c ? 4 : trust[slot] == TRUST_BLOCKED ? 5 : c->online ? c->state : 3;
+    if (lobby_cache[index].attr != attr) {
+        /* Cells 0, 7 and 8 take their cached kinds (state, heart, envelope); a stale kind
+           (255) maps to paper and its cell is redrawn below. */
+        uint8_t *a = (uint8_t *)(0x5800u + (uint16_t)row * 32u), i;
+        memset(a, attr, 9);
+        for (i = 0; i < 3; ++i) a[i ? 6 + i : 0] = colour((&lobby_cache[index].state)[i], attr);
+        lobby_cache[index].attr = attr;
+    }
+    if (lobby_cache[index].state != state) {
+        status_icon(row, 0, state, attr); lobby_cache[index].state = state;
+    }
+    draw_mark(index, 7, c && c->favorite && !favorites_only ? 2 : 0); /* FAVS: no hearts */
+    changed_text(row, 3, c ? (const char *)c->name : "", 11, attr, lobby_cache[index].name);
+    draw_envelope(index);
+}
+
+/* File scope: SDCC fills initialised local statics from code_crt_init (extra code; zeros
+   where the CRT is skipped, as in tools/test_ui.py). */
+static char lobby_count[] = "(0/8)";
+
+/* Listed contacts fill the rows in slot order; the rest of the rows stay blank. */
 static void draw_lobby(void)
 {
-    uint8_t i, row, total = 0;
-    uint8_t state, attr;
-    char count[] = "(0/8)";
-    Contact *c;
-    for (i = 0; i < MAX_CONTACTS; ++i) {
-        c = &contacts[i]; if (c->id) ++total;
-        row = 5 + i;
-        attr = c->id && i == selected ? theme_attrs[1] : theme_attrs[5];
-        state = c->id ? (c->online ? c->state : 3) : 4;
-        if (lobby_cache[i].attr != attr) {
-            uint8_t *a = (uint8_t *)(0x5800u + (uint16_t)row * 32u);
-            memset(a, attr, 9); a[0] = colour(state, attr);
-            if (envelope_kind(i)) a[8] = colour(envelope_kind(i), attr);
-            lobby_cache[i].attr = attr;
-        }
-        if (lobby_cache[i].state != state) {
-            status_icon(row, 0, state, attr); lobby_cache[i].state = state;
-        }
-        changed_text(row, 3, c->id ? c->name : "", 13, attr, lobby_cache[i].name);
-        draw_envelope(i);
+    uint8_t index, slot = 0, total = 0, hidden = 0;
+    for (index = 0; index < MAX_CONTACTS; ++index) {
+        while (slot < MAX_CONTACTS && !contact_listed(slot)) hidden += contacts[slot++].id != 0;
+        draw_row(index, slot);
+        if (slot < MAX_CONTACTS) { ++total; ++slot; }
     }
-    if (total != cached_count) {
-        count[1] = '0' + total;
-        header(12, count, theme_attrs[3], 1);
-        cached_count = total;
+    /* USERS > FAVS: FAVOURITES (listed/contacts) replaces CONTACTS (listed/8). The walk
+       visits every slot, so listed plus hidden is every contact. */
+    lobby_count[1] = '0' + total;
+    lobby_count[3] = '8';
+    if (favorites_only) {
+        hidden += total;
+        lobby_count[3] = '0' + hidden;
+        total |= ++hidden << 4;
     }
+    if (total != tc.count) {
+        tc.count = total;
+        ikkle_draw(3 | IKKLE_LOW, 0, favorites_only ? "FAVOURITES" : "CONTACTS  ", contacts_attr());
+        ikkle_draw(3 | IKKLE_LOW, 12, lobby_count, contacts_attr());
+    }
+}
+
+/* Cell 11 colour of a chat row from its first character: > received, ? pending, + sent,
+   ! failed; any other row keeps the panel colour. */
+static uint8_t mark_attr(uint8_t kind) __z88dk_fastcall
+{
+    uint8_t attr = theme_attrs[5], ink;
+    if (kind == '>') ink = 5;
+    else if (kind == '?') ink = 6;
+    else if (kind == '!') ink = 2;
+    else if (kind == '+') ink = 4;
+    else return attr;
+    if (current_theme == 4) return attr;
+    return ((attr & 56u) ? (attr & 0xF8u) : 64u) | (current_theme == 2 ? 4u : ink);
 }
 
 static void draw_chat_row(uint8_t index, const char *line)
 {
     char mark[] = "  ";
-    uint8_t attr = theme_attrs[5], ink = 4;
+    uint8_t attr = mark_attr(line[0]);
     uint8_t *cell = (uint8_t *)(0x5800u + (uint16_t)(5 + index) * 32u + 11);
-    if (line[0] == '>') { mark[0] = '>'; ink = 5; }
+    if (line[0] == '>') mark[0] = '>';
     else if (line[0] == '?' || line[0] == '!' || line[0] == '+') {
         mark[0] = '<';
-        if (line[0] == '!') { mark[1] = '!'; ink = 2; }
-        else if (line[0] == '?') ink = 6;
+        if (line[0] == '!') mark[1] = '!';
     }
-    if (mark[0] != ' ' && current_theme != 4)
-        attr = ((attr & 56u) ? (attr & 0xF8u) : 64u) | (current_theme == 2 ? 4u : ink);
+    chat_cache[index][CHAT_WIDTH + 2] = line[0];
     changed_text(5 + index, 22, mark, 2, attr, chat_cache[index]);
     /* Pending and confirmed rows share the "< " glyphs; only the colour differs. */
     if (*cell != attr) *cell = attr;
@@ -316,7 +401,8 @@ static void draw_chat_row(uint8_t index, const char *line)
         changed_text(5 + index, 24, *line ? line + 2 : "", CHAT_WIDTH, theme_attrs[5], chat_cache[index] + 2);
 }
 
-static void draw_chat(void)
+/* Chat rows first..end-1; the history is read only for those rows. */
+static void draw_chat(uint8_t first, uint8_t end)
 {
     Contact *c = view < MAX_CONTACTS ? &contacts[view] : 0;
     uint8_t count = c && c->scroll <= c->history_count ? c->history_count - c->scroll : 0;
@@ -324,7 +410,7 @@ static void draw_chat(void)
     const char *line;
     char dirty[2];
     dirty[0] = dirty_mark; dirty[1] = 0;
-    for (i = 0; i < CHAT_ROWS; ++i) {
+    for (i = first; i < end; ++i) {
         if (start + i < count) {
             r = (c->history_head + start + i) % HISTORY_ROWS;
             if (dirty_row < HISTORY_ROWS) {
@@ -342,10 +428,13 @@ static void draw_input(void)
 {
     Contact *c = view < MAX_CONTACTS ? &contacts[view] : 0;
     uint8_t i, n = c ? c->draft_len : 0, cur = c ? draft_cursor[view] : 0;
-    uint8_t pos, ch, prev;
+    uint8_t pos, ch, prev, last = input_end;
     if (cur > n) cur = n;
-    changed_text(22, 0, c ? "> " : "", 2, theme_attrs[6], prompt_cache);
-    for (i = 0; i < TEXT_MAX; ++i) {
+    changed_text(22, 0, c ? "> " : "", 2, theme_attrs[6], tc.prompt);
+    /* Past both the old and the new end every position stays blank: the scan stops there. */
+    input_end = n < TEXT_MAX ? n + 1 : TEXT_MAX;
+    if (last < input_end) last = input_end;
+    for (i = 0; i < last; ++i) {
         ch = i < n ? (uint8_t)c->draft[i] : (c && i == cur ? '_' : ' ');
         if (c && i == cur && i < n) ch |= 0x80u;
         prev = (uint8_t)input_cache[i];
@@ -366,42 +455,56 @@ static void draw_input(void)
 
 void ui_render(uint8_t flags) __z88dk_fastcall
 {
-    uint8_t div_attr;
-    if (flags & UI_ALL) {
+    uint8_t i, *p;
+    const char *k;
+    if (flags & UI_ALL) { /* boot: blank rows 3..23, empty text caches */
         memset(chat_cache, 0, sizeof(chat_cache)); memset(input_cache, 0, sizeof(input_cache));
-        memset(name_cache, 0, sizeof(name_cache)); memset(footer_cache, 0, sizeof(footer_cache));
-        memset(clock_cache, 0, sizeof(clock_cache)); memset(prompt_cache, 0, sizeof(prompt_cache));
+        input_end = TEXT_MAX;
+        memset(footer_cache, 0, sizeof(footer_cache)); memset(clock_cache, 0, sizeof(clock_cache));
         memset(lobby_cache, 255, sizeof(lobby_cache));
-        cached_count = cached_peer_state = cached_favorite = cached_scroll = cached_led = 255;
-        clear_zone(3, 18, theme_attrs[5]);
-        clear_line(21, bar_attr());
-        clear_zone(22, 2, theme_attrs[7]);
-        header(0, "CONTACTS", theme_attrs[3], 1);
-        div_attr = current_theme == 4 ? theme_attrs[5] : theme_attrs[14];
+        clear_zone(3, 21, 0);
         memset((void *)0x4180, 255, 9);
         *(uint8_t *)0x418Au = 0x7Fu;
         memset((void *)0x418Bu, 255, 21);
-        memset((void *)0x5880, div_attr, 32);
+        draw_tabs();
+    }
+    /* UI_ALL implies UI_THEME. Test both: SDCC 4.5 dropped the store of flags |= UI_THEME. */
+    if (flags & (UI_ALL | UI_THEME)) {
+        /* Colours only: pixels and text caches stay; the banner and the hairline follow the
+           theme. Rows recoloured by their own routines lose their cached colour. */
+        for (p = &lobby_cache[0].attr, i = MAX_CONTACTS; i; --i, p += sizeof lobby_cache[0]) *p = 255;
+        memset(&tc, 255, sizeof tc);
+        memset((void *)0x5860, theme_attrs[5], 18 * 32);
+        memset((void *)0x5880, theme_attrs[14], 32); /* theme 4 stores its paper in byte 14 */
+        memset((void *)0x5AA0, bar_attr(), 32);
+        memset((void *)0x5AC0, theme_attrs[7], 64);
+        /* Chat marks (cell 11) from the kinds kept in the cache: no history reads. */
+        for (p = (uint8_t *)0x58ABu, k = chat_cache[0] + CHAT_WIDTH + 2, i = CHAT_ROWS; i;
+             --i, p += 32, k += CHAT_WIDTH + 3) *p = mark_attr(*k);
         draw_divider(0); /* MAX_CONTACTS <= LOBBY_ROWS: the track never needs a thumb */
-        draw_banner(); draw_tabs(); draw_notice(); flags |= UI_LOBBY | UI_CHAT | UI_INPUT | UI_STATUS;
+        draw_banner(); tab_colours(); notice_text();
+        flags |= UI_LOBBY | UI_INPUT | UI_STATUS;
     }
     if (flags & UI_LOBBY) draw_lobby();
     if (flags & (UI_LOBBY | UI_CHAT | UI_STATUS)) draw_context();
-    if (flags & UI_CHAT) draw_chat();
+    if (flags & (UI_CHAT | UI_ALL)) draw_chat(0, CHAT_ROWS);
     if (flags & UI_INPUT) draw_input();
     if (flags & UI_STATUS) draw_status();
 }
 
 void ui_chat_append(const char *line) __z88dk_fastcall
 {
-    Contact *c = &contacts[view];
-    if (c->history_count > CHAT_ROWS) {
-        scroll_main_zone();
-        memmove(chat_cache, chat_cache[1], (CHAT_ROWS - 1) * (CHAT_WIDTH + 2));
-        memset(chat_cache[CHAT_ROWS - 1], ' ', CHAT_WIDTH + 2);
-    }
-    draw_chat_row(c->history_count < CHAT_ROWS ? c->history_count - 1 : CHAT_ROWS - 1,
-                  line);
+    uint8_t n = contacts[view].history_count;
+    draw_chat_row(n > CHAT_ROWS ? scroll_main_zone(0) : n - 1, line);
+}
+
+/* One row of scroll (CS+3/CS+4) after scroll changed: the panel and its cache move and
+   only the entering row is read. */
+void ui_chat_scroll(uint8_t older) __z88dk_fastcall
+{
+    uint8_t row = scroll_main_zone(older);
+    draw_chat(row, row + 1);
+    draw_context();
 }
 
 void ui_init(void)
@@ -436,10 +539,13 @@ void ui_tick(void)
     }
     if (!notif_timeout) return;
     if (notif_slide_pos < notif_slide_len && notif_slide_pos < NOTICE_COLS) {
+        /* Characters keep their columns while the text slides in, so only a new text
+           clears the line; later steps draw over it. */
+        if (!notif_slide_pos) draw_notice();
         notif_slide_pos += 6;
         if (notif_slide_pos > notif_slide_len) notif_slide_pos = notif_slide_len;
         if (notif_slide_pos > NOTICE_COLS) notif_slide_pos = NOTICE_COLS;
-        draw_notice();
+        notice_text();
     }
     if (!--notif_timeout) { notif_buf[0] = 0; draw_notice(); }
 }
@@ -448,6 +554,6 @@ void ui_key(uint8_t key) __z88dk_fastcall
 {
     if (key >= '1' && key <= '4' && current_theme != key - '0') {
         current_theme = key - '0'; memcpy(theme_attrs, theme_raw + (current_theme - 1) * 25, 20);
-        zx_border(theme_attrs[19]); ui_render(UI_ALL);
+        zx_border(theme_attrs[19]); ui_render(UI_THEME);
     }
 }
