@@ -15,7 +15,7 @@ Cambios relevantes de OuijaZX. El proyecto todavía no tiene una versión public
 - Lector de teclado original de SpecTalkZX, con BREAK, cursores, borrado y repetición; barra inferior con identidad, conversación, conectados, reloj e indicador de conexión.
 - Selector y `taboption` de NetChessZX con las acciones fuera del historial y la entrada; dibujo incremental y pantalla inactiva en reposo.
 - Descubrimiento y emparejamiento mediante MATCH público de Spectranext, sin servidor OuijaZX: HTTPS para el lobby y enlaces UDP directos que se conservan al reanunciar presencia.
-- Acuses del destinatario vinculados a UUID, endpoint y secuencia, deduplicado y reintento acotado; el borrador se conserva sin confirmación.
+- Acuses del destinatario vinculados a UUID, endpoint y secuencia, deduplicado y reintento acotado. La línea de entrada se vacía al enviar; si no llega confirmación o el envío falla, el texto vuelve a ella salvo que ya se haya empezado otro borrador.
 - Historial temporal en XFS y favoritos locales mediante reemplazo atómico del SDK; reloj NTP.
 - Laboratorio con FuseX del backend Spectranext, API pública, dos peers sin eco y fixture STUN local reutilizada de NetChessZX.
 - Build TAP con SDK externo fijado, registro de memoria/hashes, pruebas HTTP, almacenamiento, cliente, transporte y binario Z80; atribución y licencia del código derivado.

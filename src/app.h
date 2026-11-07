@@ -49,6 +49,7 @@ void app_send_failed(const char *reason) __z88dk_fastcall;
 void app_time(uint8_t hour, uint8_t minute, uint8_t second) __z88dk_callee;
 void app_disconnect(const char *reason) __z88dk_fastcall;
 void app_connect(void);
+/* Retransmits from text, which must stay unchanged until ACK or net_cancel_send. */
 uint8_t net_send_message(uint8_t slot, uint16_t seq, const char *text) __z88dk_callee;
 void net_cancel_send(void);
 void net_forget(uint8_t slot) __z88dk_fastcall;

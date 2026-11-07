@@ -6,6 +6,8 @@ T-19: archivado restringido/transaccional, lectura completa de favoritos con blo
 
 OLVID borra historial lógico, borrador, recepción y enlace del contacto seleccionado; libera su ranura. Se bloquea mientras ese contacto espera ACK y conserva los demás chats. Mantiene el favorito persistido; un anuncio posterior puede reincorporar el contacto. No hay expulsión automática ni bloqueo permanente. La maqueta conserva sus24contactos ficticios y muestra «Solo en cliente».
 
+T-20 (rama `codex/send-clears-input`): enviar vacía la línea de entrada; sin ACK, fallo o desconexión, el texto vuelve si no hay otro borrador. Prueba real del 2026-11-07: cartucho y FuseX en la misma LAN no se entregan mensajes porque el router no hace hairpin UDP; repetir con un extremo en otra red. Detalle y medidas en el dossier.
+
 Favoritos: lectura corta se completa; error/EOF prematuro impide sobrescribir. Por decisión explícita, apertura fallida permite crear el archivo: el firmware no distingue ausencia de error EIO. Contenido completo inválido permite reparar. No confundir reemplazo atómico con persistencia física demostrada.
 
 Verificación y medidas finales T-19: véase la sección correspondiente del dossier y los manifiestos `build/lab/{build,ui-tests}.json`, `build/native/{build,ui-tests}.json`. Copias anteriores: `build/before-t19/lab` y `native`. Cada variante entrega TAP, CODE.bin, mapa, configuración y ambos manifiestos. La salida raíz final es nativa; reconstruir/archivar con `tools/build.py [--lab]`, `tools/test_ui.py`, `tools/archive.py <lab|native>`.
