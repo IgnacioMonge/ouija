@@ -8,11 +8,11 @@ Copyright (C) 2026 M. Ignacio Monge Garcia. El proyecto declara **GPL v2.0** en 
 
 | Destino | Fuente | Adaptación |
 |---|---|---|
-| `src/ui_render.asm` | `asm/spectalk_asm/{10_core_helpers,30_rendering,40_text_numeric_screen,80_ui_runtime}.asm` | Selección de rutinas de pantalla, banner, Ikkle-4 y espera de frame; sin parser IRC ni cargador de overlays. Fuente incrustada; scratch de glifos y caché de fila en BSS propia. El badge de dither se sustituyó en T-20 por `draw_badge` (ver más abajo). |
-| `src/ui.c` | `overlay/spectalk_ovl.c:banner_render_ovl`, `src/spectalk.c:print_str64`, `notify` y bucle de notificaciones | Banner residente con nombre OuijaZX y cuatro temas; en el tema1 dibuja el badge Spectranext de T-20. Avisos de 62 caracteres, combinación de dos avisos, entrada de seis caracteres por frame y caducidad de 250 frames. Sin filtrado de sintaxis IRC. |
+| `src/ui_render.asm` | `asm/spectalk_asm/{10_core_helpers,30_rendering,40_text_numeric_screen,80_ui_runtime}.asm` | Selección de rutinas de pantalla, banner, Ikkle-4 y espera de frame; sin parser IRC ni cargador de overlays. Fuente incrustada; scratch de glifos y caché de fila en BSS propia. El badge de dither se sustituyó en T-21 por `draw_badge` (ver más abajo). |
+| `src/ui.c` | `overlay/spectalk_ovl.c:banner_render_ovl`, `src/spectalk.c:print_str64`, `notify` y bucle de notificaciones | Banner residente con nombre OuijaZX y cuatro temas; en el tema1 dibuja el badge Spectranext de T-21. Avisos de 62 caracteres, combinación de dos avisos, entrada de seis caracteres por frame y caducidad de 250 frames. Sin filtrado de sintaxis IRC. |
 | `assets/themes.bin` | `src/SPECTALK.DAT`, bytes 298..397 | Cuatro registros originales de 25 bytes sin modificación. |
 
-El formato empaquetado de la fuente de 64 columnas (3 bytes por carácter, dos filas por byte) y su renderer siguen siendo los de SpecTalkZX; desde T-20 los glifos proceden de Bow Commander.
+El formato empaquetado de la fuente de 64 columnas (3 bytes por carácter, dos filas por byte) y su renderer siguen siendo los de SpecTalkZX; desde T-21 los glifos proceden de Bow Commander.
 
 La fuente **Ikkle-4**, de **Jack Oatley**, figura como dominio público en el bloque `IKKLE-4 FONT DATA` de la fuente original. Se conserva su tabla y atribución. El wordmark usa la fuente del propio programa; no se ha creado ni aprobado una mascota gráfica nueva.
 
