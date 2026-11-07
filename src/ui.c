@@ -366,7 +366,7 @@ static void draw_input(void)
 
 void ui_render(uint8_t flags) __z88dk_fastcall
 {
-    uint8_t row, scan, div_attr;
+    uint8_t div_attr;
     if (flags & UI_ALL) {
         memset(chat_cache, 0, sizeof(chat_cache)); memset(input_cache, 0, sizeof(input_cache));
         memset(name_cache, 0, sizeof(name_cache)); memset(footer_cache, 0, sizeof(footer_cache));
@@ -382,12 +382,7 @@ void ui_render(uint8_t flags) __z88dk_fastcall
         *(uint8_t *)0x418Au = 0x7Fu;
         memset((void *)0x418Bu, 255, 21);
         memset((void *)0x5880, div_attr, 32);
-        for (row = 3; row < 21; ++row) {
-            uint8_t *p = bitmap(row, 9);
-            for (scan = 0; scan < 8; ++scan, p += 256)
-                *p = (row == 3 && scan < 2) || (row == 20 && scan > 5) ? 0 : 8;
-            *(uint8_t *)(0x5800u + (uint16_t)row * 32u + 9) = div_attr;
-        }
+        draw_divider(0); /* MAX_CONTACTS <= LOBBY_ROWS: the track never needs a thumb */
         draw_banner(); draw_tabs(); draw_notice(); flags |= UI_LOBBY | UI_CHAT | UI_INPUT | UI_STATUS;
     }
     if (flags & UI_LOBBY) draw_lobby();

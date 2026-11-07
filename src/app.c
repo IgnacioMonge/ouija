@@ -394,7 +394,7 @@ void app_menu_clear(void)
         ui_render(UI_CHAT | UI_LOBBY);
     }
 }
-/* OLVID and BLOQU act on the open conversation once its send has settled. */
+/* FORGT and BLOCK act on the open conversation once its send has settled. */
 /* Forget one contact's slot, conversation, draft, reception and link. */
 static void drop(uint8_t slot)
 {
