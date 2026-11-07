@@ -183,7 +183,6 @@ static void contact(uint8_t slot)
 static void contacts_page(void)
 {
     uint8_t i;
-    char page[] = "0/0";
     for (i = 0; i < PAGE_ROWS; ++i) {
         if (mock_offset + i < MOCK_CONTACTS) contact(mock_offset + i);
         else rect(5 + i, 0, 9, 1, theme_attrs[5]);
@@ -192,9 +191,7 @@ static void contacts_page(void)
     /* NetManZX 95394d6, spectranext/ui.asm showScrollIndicators: only valid directions. */
     if (mock_offset + PAGE_ROWS < MOCK_CONTACTS) ikkle_draw(20, 0, "$", theme_attrs[9]);
     if (mock_offset) ikkle_draw(20, 16, "^", theme_attrs[9]);
-    page[0] = '1' + mock_offset / PAGE_ROWS;
-    page[2] = '0' + (MOCK_CONTACTS + PAGE_ROWS - 1) / PAGE_ROWS;
-    if (MOCK_CONTACTS > PAGE_ROWS) ikkle_draw(20, 7, page, theme_attrs[9]);
+    draw_divider(MOCK_CONTACTS | (uint16_t)mock_offset << 8);
 }
 
 static void footer(void)
@@ -266,7 +263,7 @@ static void input(void)
 
 static void redraw(void)
 {
-    uint8_t row, scan, div_attr;
+    uint8_t div_attr;
     memset(chat_cache, 0, sizeof(chat_cache)); memset(input_cache, 0, sizeof(input_cache));
     memset(name_cache, 0, sizeof(name_cache)); memset(footer_cache, 0, sizeof(footer_cache));
     cached_peer_state = cached_favorite = cached_scroll = cached_local_state = 255;
@@ -282,25 +279,26 @@ static void redraw(void)
     *(uint8_t *)0x418Au = 0x7Fu;
     memset((void *)0x418Bu, 255, 21);
     memset((void *)0x5880, div_attr, 32);
-    for (row = 3; row < 21; ++row) {
-        uint8_t *p = bitmap(row, 9);
-        for (scan = 0; scan < 8; ++scan, p += 256)
-            *p = (row == 3 && scan < 2) || (row == 20 && scan > 5) ? 0 : 8;
-        *(uint8_t *)(0x5800u + (uint16_t)row * 32u + 9) = div_attr;
-    }
     banner(); menu(); header(); contacts_page();
     chat(); input(); footer();
 }
 
-static void select_contact(uint8_t next)
+/* SPX Browser 1.4 cursor: the list scrolls one entry once the cursor leaves the window. */
+static uint8_t window_for(uint8_t next)
 {
-    uint8_t previous = mock_selected, next_offset = next / PAGE_ROWS * PAGE_ROWS;
-    uint8_t had_unread;
+    if (next < mock_offset) return next;
+    if (next >= mock_offset + PAGE_ROWS) return next - (PAGE_ROWS - 1);
+    return mock_offset;
+}
+
+static void select_contact(uint8_t next, uint8_t top)
+{
+    uint8_t previous = mock_selected, had_unread;
     if (next >= MOCK_CONTACTS || next == previous) return;
     prev_selected = previous;
     had_unread = unread[next];
     mock_selected = next; unread[next] = 0;
-    if (next_offset != mock_offset) { mock_offset = next_offset; contacts_page(); }
+    if (top != mock_offset) { mock_offset = top; contacts_page(); }
     else {
         contact_attributes(previous); contact_attributes(next);
         if (had_unread) icon(5 + next - mock_offset, 8, 0, colour(1, theme_attrs[1]));
@@ -308,17 +306,24 @@ static void select_contact(uint8_t next)
     header(); chat(); input(); footer();
 }
 
-/* NetManZX cursor/page boundary behavior, adapted to this 15-row C panel. */
 static void move_contact(uint8_t down)
 {
-    if (down) { if (mock_selected + 1 < MOCK_CONTACTS) select_contact(mock_selected + 1); }
-    else if (mock_selected) select_contact(mock_selected - 1);
+    uint8_t next = mock_selected + (down ? 1 : -1);  /* 255 above the first entry is rejected */
+    select_contact(next, window_for(next));
 }
 
+/* Page keys move cursor and window by a full panel, clamped to the list ends. */
 static void page(uint8_t down)
 {
-    if (down) { if (mock_offset + PAGE_ROWS < MOCK_CONTACTS) select_contact(mock_offset + PAGE_ROWS); }
-    else if (mock_offset) select_contact(mock_offset - PAGE_ROWS);
+    uint8_t next, top;
+    if (down) {
+        next = mock_selected + PAGE_ROWS < MOCK_CONTACTS ? mock_selected + PAGE_ROWS : MOCK_CONTACTS - 1;
+        top = mock_offset + PAGE_ROWS < MOCK_CONTACTS - PAGE_ROWS ? mock_offset + PAGE_ROWS : MOCK_CONTACTS - PAGE_ROWS;
+    } else {
+        next = mock_selected > PAGE_ROWS ? mock_selected - PAGE_ROWS : 0;
+        top = mock_offset > PAGE_ROWS ? mock_offset - PAGE_ROWS : 0;
+    }
+    select_contact(next, top);
 }
 
 static void theme(uint8_t number)
@@ -341,11 +346,12 @@ void app_menu_unread(void)
     uint8_t i, slot = (mock_selected + 1) % MOCK_CONTACTS;
     for (i = 0; i < MOCK_CONTACTS; ++i, slot = (slot + 1) % MOCK_CONTACTS) {
         if (unread[slot] && slot != mock_selected) {
-            select_contact(slot);
+            select_contact(slot, window_for(slot));
             return;
         }
     }
-    if (prev_selected < MOCK_CONTACTS && prev_selected != mock_selected) select_contact(prev_selected);
+    if (prev_selected < MOCK_CONTACTS && prev_selected != mock_selected)
+        select_contact(prev_selected, window_for(prev_selected));
 }
 
 void app_menu_open(void)

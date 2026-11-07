@@ -24,11 +24,17 @@ Origen: firmware Spectranext 1.3-f844ddb7 (`1.3-f844ddb7-spectranext.uf2`, SHA25
 
 `assets/font64.bin` toma los códigos 32..127, filas 1..6, nibble alto, empaquetados en el formato SpecTalkZX (288 bytes, SHA256 `16c1f9dc0a93a97d7aa117da4d735ea39b50c8d2b411c313f5e60c94ecf6e373`). Diferencias heredadas: `0`/`O`, `S`/`5` y `Z`/`2` son idénticos; `\`, `^`, `` ` `` y `~` se dibujan como ✓, ↑, £ y `"`; `|` pierde las filas 0 y 7 de su glifo original.
 
-Uso solicitado por el usuario propietario del workspace el 2026-11-07 («Vamos a usar esta fuente en OuijaZX»). No se ha localizado una declaración de licencia; no se infiere ninguna. Confirmar licencia o autorización de sus autores antes de redistribuir los binarios.
+Uso solicitado por el usuario propietario del workspace el 2026-11-07 («Vamos a usar esta fuente en OuijaZX»). Licencia: dominio público, según declaración del usuario de la misma fecha («Es de dominio publico»). Se conserva la atribución.
 
 ## Badge Spectranext
 
 `assets/badge-spectranext.scr`: SCREEN$ aportado por el usuario el 2026-11-07 (SHA256 `d5a5996b089d66da4e19c28dd64dac05eb3cf22c8f46436419306bcc965a350c`). Filas 13..14 (celdas 11..20 y 10..19) pasan a las filas 0..1 del banner, celdas 22..31 y 21..30. `draw_badge` guarda los dos bitmaps de celda y los diez atributos; `tools/test_ui.py` compara los píxeles dibujados con el archivo.
+
+## Barra de scroll del lobby: SPX Browser
+
+Referencia: firmware Spectranext beta `beta-1.4-5217bab9-SPECTRAN.EXT` (canal OTA beta, `https://ota.spectranext.net/ota-updates-beta`, SHA256 `5a8f5f415e7701220adda1213fb9c0d6f3aa78f33e8a31b478ba00f949b7e42e`), sistema de archivos embebido, `/sys/SPXBR128.TAP` (SHA256 `80643a54f83c960541de2701e26b4cd5331513796c02aadd385a56d9d0756e33`). Su `authors.txt` lo describe como «SPX Browser», navegador de dos paneles para Spectranext y esxDOS, sin autor ni licencia declarados. Rutinas analizadas: geometría en `SPX CORE` `$9BF8` (SHA256 del bloque `6871666e611e1d74bb432229193e5a6e4537a2f23143665aaf0af4d63738d745`) y dibujo en `SPX VIEW` `$CF79`, banco4 (`6505df28279c6247b9e481f17a7af225ca3569dc2076a7524afad422a572c411`).
+
+`draw_divider` en `src/ui_render.asm` reimplementa sólo el método: altura proporcional (pista·visibles/total), agarre de dos líneas vaciadas en `centro±1` y lista que se desplaza de una en una cuando el cursor sale de la ventana. Geometría, anchura (3px), color, tope de24px, posición lineal entre la primera y la última entrada y guía son propios de OuijaZX; no se copian bytes. Solicitado por el usuario el 2026-11-07 (T-22).
 
 ## Spectranext
 
@@ -61,6 +67,8 @@ Las adaptaciones están en `src/ui.c`, `src/ui_render.asm` y callbacks de `src/a
 La maqueta `specs/mockups/split-view.c` enlaza directamente `src/ui_render.asm`: fuente, teclado, Ikkle, badge y taboption ya atribuidos arriba. Conserva el banner de `src/ui.c` y los patrones LED/sobre de SpecTalkZX, con posiciones propias del panel dividido. GPL-2.0-only; no enlaza el SDK Spectranext ni incorpora código adicional de los orígenes. `build/mockup-build.json` fija los hashes usados.
 
 Paginación de la maqueta: comportamiento adaptado a C desde `NetManZX@95394d6c3eafc5d45709744c9078e6f13b57b4f4`, `src/spectranext/ui.asm:657` (indicadores) y `:944` (cursores y páginas). El origen identifica a Ignacio Monge Garcia y declara `License: MIT` en su pantalla About (`:1856`); archivo SHA256 `061500e89c7561c304ff09b50816b9612473364eeddf577d48bd7c95b88cb195`. Se inspeccionó limpio y queda intacto. Se conserva la lógica de offset/límites con18filas en vez de11; no se enlazan su ABI ASM, firmware, UART, buffers de escaneo ni dependencias Next. Las flechas se dibujan en celdas propias8×8 usando el renderer de OuijaZX.
+
+Desde T-22 el cursor de la maqueta desplaza la lista de una en una, como el SPX Browser (sección anterior), y las teclas de página mueven la ventana15filas; de NetManZX quedan las flechas sólo hacia contactos ocultos. Se retira el contador de páginas.
 
 Compilación: z88dk ya instalado, `+zx`, SDCC `sdcc_iy`. Pruebas: paquetes locales `z80` y Pillow; no se añaden al programa del Spectrum. `LICENSE` procede del texto oficial de GNU GPL v2, descargado de `https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt`.
 
