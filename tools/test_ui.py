@@ -477,12 +477,12 @@ def main():
 
     status = rows(machine, 21, 21)
     reads_before = machine.history_reads
-    measured("send", lambda: key(machine, 13), cells(5, 5, 11, 32))
+    measured("send", lambda: key(machine, 13), cells(5, 5, 11, 32) | cells(22, 22, 1, 6))
     assert machine.history_reads == reads_before, "append must use the row already in RAM"
     assert history(machine, 0) == [b"? Hola Ada"]
     expect_pixels(machine, text_reference("< Hola Ada", 88, 40))
     assert machine.memory[0x5800 + 5 * 32 + 11] == 0x46
-    assert cstring(contact(machine, 0, 19, 121)) == b"Hola Ada"
+    assert contact(machine, 0, 140) == b"\0" and cstring(contact(machine, 0, 19, 121)) == b""
     count_at = TABLE["_contacts"] + 161 + 141
     machine.history_rows[32] = b"+ Confirmado".ljust(64, b"\0"); machine.memory[count_at] = 1
     key(machine, 10); assert machine.memory[TABLE["_view"]] == 1
@@ -492,7 +492,7 @@ def main():
     del machine.history_rows[32]; machine.memory[count_at] = 0
     measured("stale ACK", lambda: (receipt(machine, 1, 1), receipt(machine, 0, 2)), set(), 0)
     reads_before = machine.history_reads
-    measured("ACK", lambda: receipt(machine, 0, 1), cells(5, 5, 11, 12) | cells(22, 22, 1, 6))
+    measured("ACK", lambda: receipt(machine, 0, 1), cells(5, 5, 11, 12))
     assert machine.history_reads == reads_before + 1, "ACK must only read the updated history row once"
     assert history(machine, 0) == [b"+ Hola Ada"] and contact(machine, 0, 140) == b"\0"
     expect_pixels(machine, text_reference("< Hola Ada", 88, 40))
@@ -513,7 +513,7 @@ def main():
     snapshot(machine, "ui-chat-unread")
     key(machine, 6); assert machine.memory[TABLE["_view"]] == 1 and contact(machine, 1, 18) == b"\0" and envelope(machine) == bytes(8)
     key(machine, 6); assert machine.memory[TABLE["_view"]] == 0
-    checks += ["consecutive incoming/outgoing messages without speaker-only rows", "ACK changes one marker in-place and clears only its draft", "background receive/presence, Fast-Reply TAB and per-contact blink never repaint active chat"]
+    checks += ["consecutive incoming/outgoing messages without speaker-only rows", "send clears the input line; ACK changes one marker in place", "background receive/presence, Fast-Reply TAB and per-contact blink never repaint active chat"]
 
     protected = {a: machine.memory[a] for a in cells(0, 23) - cells(5, 20, 11, 32)}
     for seq in range(2, 42): receive(machine, 0, seq, f"Mensaje {seq:02d} para scroll")
@@ -581,7 +581,7 @@ def main():
     measured("idle", lambda: [(call(machine, "_app_tick"), call(machine, "_ui_tick")) for _ in range(300)], set(), 0)
     measured("unchanged all regions", lambda: call(machine, "_ui_render", 15), set(), 0)
     snapshot(machine, "ui-shared-final")
-    checks += ["120-character input covers two 64-col rows and never reaches status bar", "letters/digits remain text", "failed send is marked and retains draft", "300 idle app/UI ticks produce zero video writes"]
+    checks += ["120-character input covers two 64-col rows and never reaches status bar", "letters/digits remain text", "failed send is marked and returns its text to the input", "300 idle app/UI ticks produce zero video writes"]
 
     tabs = {a: machine.memory[a] for a in cells(2, 2, 0, 12)}
     machine.set_memory_block(0x2400, b"X" * 300 + b"\0"); call(machine, "_ui_notify", 0x2400)

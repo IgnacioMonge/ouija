@@ -31,6 +31,7 @@ static Link links[MAX_CONTACTS];
 static uint16_t prev_id[MAX_CONTACTS];
 static uint8_t prev_session[MAX_CONTACTS][SESSION];
 static uint32_t session;
+static const char *message_text; /* caller keeps it until ACK or cancel */
 static const char hex_digits[] = "0123456789abcdef";
 static const char favorites_path[] = "/OUIJAZX.FAV";
 static const char favorites_magic[] = "OZF1";
@@ -204,7 +205,7 @@ uint8_t net_set_state(uint8_t state) __z88dk_fastcall
 uint8_t net_send_message(uint8_t slot, uint16_t id, const char *text) __z88dk_callee
 {
     if (!active || slot >= MAX_CONTACTS || outgoing != NO_PEER || !id || !text[0] || strlen(text) > TEXT_MAX) return 0;
-    outgoing = slot; message_id = id; message_sent = ticks - RETRY; message_wire = 0;
+    outgoing = slot; message_id = id; message_text = text; message_sent = ticks - RETRY; message_wire = 0;
     if (!links[slot].stage) due = 0;
     return 1;
 }
@@ -465,7 +466,7 @@ void net_poll(void)
             random_state ^= ((uint32_t)ticks << 16) ^ public_address.port;
             mix_entropy(links[outgoing].token); session = random_word() | 1;
         }
-        if (send_peer(outgoing, 'M', message_id, contacts[outgoing].draft)) message_wire = 1;
+        if (send_peer(outgoing, 'M', message_id, message_text)) message_wire = 1;
         message_sent = ticks;
     }
     if (phase == 1) {

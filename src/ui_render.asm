@@ -643,7 +643,7 @@ fill_chat_row:
 
 ; =============================================================================
 ; void draw_badge(void)
-; Spectranext stripe badge from assets/badge-spectranext.scr (T-20): ten cells
+; Spectranext stripe badge from assets/badge-spectranext.scr (T-21): ten cells
 ; alternate two bitmaps under fixed attributes; banner row 1 repeats row 0 one
 ; cell to the left. Row 0 uses cells 22..31, row 1 cells 21..30.
 ; Clobbers AF, BC, DE, HL.

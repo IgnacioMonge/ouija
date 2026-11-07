@@ -8,11 +8,11 @@ Copyright (C) 2026 M. Ignacio Monge Garcia. El proyecto declara **GPL v2.0** en 
 
 | Destino | Fuente | Adaptación |
 |---|---|---|
-| `src/ui_render.asm` | `asm/spectalk_asm/{10_core_helpers,30_rendering,40_text_numeric_screen,80_ui_runtime}.asm` | Selección de rutinas de pantalla, banner, Ikkle-4 y espera de frame; sin parser IRC ni cargador de overlays. Fuente incrustada; scratch de glifos y caché de fila en BSS propia. El badge de dither se sustituyó en T-20 por `draw_badge` (ver más abajo). |
-| `src/ui.c` | `overlay/spectalk_ovl.c:banner_render_ovl`, `src/spectalk.c:print_str64`, `notify` y bucle de notificaciones | Banner residente con nombre OuijaZX y cuatro temas; en el tema1 dibuja el badge Spectranext de T-20. Avisos de 62 caracteres, combinación de dos avisos, entrada de seis caracteres por frame y caducidad de 250 frames. Sin filtrado de sintaxis IRC. |
+| `src/ui_render.asm` | `asm/spectalk_asm/{10_core_helpers,30_rendering,40_text_numeric_screen,80_ui_runtime}.asm` | Selección de rutinas de pantalla, banner, Ikkle-4 y espera de frame; sin parser IRC ni cargador de overlays. Fuente incrustada; scratch de glifos y caché de fila en BSS propia. El badge de dither se sustituyó en T-21 por `draw_badge` (ver más abajo). |
+| `src/ui.c` | `overlay/spectalk_ovl.c:banner_render_ovl`, `src/spectalk.c:print_str64`, `notify` y bucle de notificaciones | Banner residente con nombre OuijaZX y cuatro temas; en el tema1 dibuja el badge Spectranext de T-21. Avisos de 62 caracteres, combinación de dos avisos, entrada de seis caracteres por frame y caducidad de 250 frames. Sin filtrado de sintaxis IRC. |
 | `assets/themes.bin` | `src/SPECTALK.DAT`, bytes 298..397 | Cuatro registros originales de 25 bytes sin modificación. |
 
-El formato empaquetado de la fuente de 64 columnas (3 bytes por carácter, dos filas por byte) y su renderer siguen siendo los de SpecTalkZX; desde T-20 los glifos proceden de Bow Commander.
+El formato empaquetado de la fuente de 64 columnas (3 bytes por carácter, dos filas por byte) y su renderer siguen siendo los de SpecTalkZX; desde T-21 los glifos proceden de Bow Commander.
 
 La fuente **Ikkle-4**, de **Jack Oatley**, figura como dominio público en el bloque `IKKLE-4 FONT DATA` de la fuente original. Se conserva su tabla y atribución. El wordmark usa la fuente del propio programa; no se ha creado ni aprobado una mascota gráfica nueva.
 
@@ -34,7 +34,7 @@ Uso solicitado por el usuario propietario del workspace el 2026-11-07 («Vamos a
 
 Referencia: firmware Spectranext beta `beta-1.4-5217bab9-SPECTRAN.EXT` (canal OTA beta, `https://ota.spectranext.net/ota-updates-beta`, SHA256 `5a8f5f415e7701220adda1213fb9c0d6f3aa78f33e8a31b478ba00f949b7e42e`), sistema de archivos embebido, `/sys/SPXBR128.TAP` (SHA256 `80643a54f83c960541de2701e26b4cd5331513796c02aadd385a56d9d0756e33`). Su `authors.txt` lo describe como «SPX Browser», navegador de dos paneles para Spectranext y esxDOS, sin autor ni licencia declarados. Rutinas analizadas: geometría en `SPX CORE` `$9BF8` (SHA256 del bloque `6871666e611e1d74bb432229193e5a6e4537a2f23143665aaf0af4d63738d745`) y dibujo en `SPX VIEW` `$CF79`, banco4 (`6505df28279c6247b9e481f17a7af225ca3569dc2076a7524afad422a572c411`).
 
-`draw_divider` en `src/ui_render.asm` reimplementa sólo el método: altura proporcional (pista·visibles/total), agarre de dos líneas vaciadas en `centro±1` y lista que se desplaza de una en una cuando el cursor sale de la ventana. Geometría, anchura (3px), color, tope de24px, posición lineal entre la primera y la última entrada y guía son propios de OuijaZX; no se copian bytes. Solicitado por el usuario el 2026-11-07 (T-21).
+`draw_divider` en `src/ui_render.asm` reimplementa sólo el método: altura proporcional (pista·visibles/total), agarre de dos líneas vaciadas en `centro±1` y lista que se desplaza de una en una cuando el cursor sale de la ventana. Geometría, anchura (3px), color, tope de24px, posición lineal entre la primera y la última entrada y guía son propios de OuijaZX; no se copian bytes. Solicitado por el usuario el 2026-11-07 (T-22).
 
 ## Spectranext
 
@@ -68,7 +68,7 @@ La maqueta `specs/mockups/split-view.c` enlaza directamente `src/ui_render.asm`:
 
 Paginación de la maqueta: comportamiento adaptado a C desde `NetManZX@95394d6c3eafc5d45709744c9078e6f13b57b4f4`, `src/spectranext/ui.asm:657` (indicadores) y `:944` (cursores y páginas). El origen identifica a Ignacio Monge Garcia y declara `License: MIT` en su pantalla About (`:1856`); archivo SHA256 `061500e89c7561c304ff09b50816b9612473364eeddf577d48bd7c95b88cb195`. Se inspeccionó limpio y queda intacto. Se conserva la lógica de offset/límites con18filas en vez de11; no se enlazan su ABI ASM, firmware, UART, buffers de escaneo ni dependencias Next. Las flechas se dibujan en celdas propias8×8 usando el renderer de OuijaZX.
 
-Desde T-21 el cursor de la maqueta desplaza la lista de una en una, como el SPX Browser (sección anterior), y las teclas de página mueven la ventana15filas; de NetManZX quedan las flechas sólo hacia contactos ocultos. Se retira el contador de páginas.
+Desde T-22 el cursor de la maqueta desplaza la lista de una en una, como el SPX Browser (sección anterior), y las teclas de página mueven la ventana15filas; de NetManZX quedan las flechas sólo hacia contactos ocultos. Se retira el contador de páginas.
 
 Compilación: z88dk ya instalado, `+zx`, SDCC `sdcc_iy`. Pruebas: paquetes locales `z80` y Pillow; no se añaden al programa del Spectrum. `LICENSE` procede del texto oficial de GNU GPL v2, descargado de `https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt`.
 

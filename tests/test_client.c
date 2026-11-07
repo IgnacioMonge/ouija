@@ -88,6 +88,17 @@ static void forget_contact(void) {
     assert(app_peer(ada, "Ada", 1) == 0 && view == 0 && !contacts[0].history_count);
 }
 
+static void send_restores_input(void) {
+    app_init(); ready();
+    type("uno"); app_key(13);
+    assert(!contacts[0].draft_len && !strcmp(sent, "uno"));
+    type("dos"); app_send_failed("x"); /* a newer draft is never overwritten */
+    assert(!strcmp(contacts[0].draft, "dos") && history_rows[0][0] == '!');
+    app_key(13); assert(!contacts[0].draft_len && !strcmp(sent, "dos"));
+    app_disconnect("Corte"); /* unknown outcome: the text returns for review */
+    assert(!strcmp(contacts[0].draft, "dos") && draft_cursor[0] == 3 && history_rows[1][0] == '?');
+}
+
 static void partial_receive(void) {
     unsigned fail_at, filled, i, n, old_sends;
     char text[TEXT_MAX + 1];
@@ -208,14 +219,15 @@ int main(void) {
     assert(contacts[1].state == 2 && !strcmp(contacts[1].draft, "Hola Bruno"));
     app_key(13);
     assert(sent_slot == 1 && sent_seq == 1 && !strcmp(sent, "Hola Bruno"));
-    assert(contacts[1].draft_len == 10 && history_rows[HISTORY_ROWS][0] == '?');
+    assert(!contacts[1].draft_len && !draft_cursor[1] && history_rows[HISTORY_ROWS][0] == '?');
     app_receipt(0, 1); app_receipt(1, 2);
-    assert(contacts[1].draft_len == 10 && history_rows[HISTORY_ROWS][0] == '?');
+    assert(!contacts[1].draft_len && history_rows[HISTORY_ROWS][0] == '?');
     n = contacts[1].history_count; old_sends = sends;
-    app_key(13); app_key('x');
-    assert(sends == old_sends && contacts[1].history_count == n && !strcmp(contacts[1].draft, "Hola Bruno"));
+    app_key('x'); app_key(13); /* typing continues; the second send waits for the ACK */
+    assert(sends == old_sends && contacts[1].history_count == n && !strcmp(contacts[1].draft, "x"));
     app_receipt(1, 1);
-    assert(history_rows[HISTORY_ROWS][0] == '+' && !contacts[1].draft_len);
+    assert(history_rows[HISTORY_ROWS][0] == '+' && !strcmp(contacts[1].draft, "x"));
+    app_key(12); assert(!contacts[1].draft_len);
     app_peer_state(0, 0, 0); app_peer_state(0, 0, 1);
     assert(app_receive(0, 1, "Nueva sesion"));
     assert(contacts[0].history_count == 2);
@@ -248,9 +260,10 @@ int main(void) {
     n = (contacts[1].history_head + contacts[1].history_count - 1) % HISTORY_ROWS;
     assert(history_rows[HISTORY_ROWS + n][0] == '!');
     send_failure = 0; app_key(13);
+    assert(!contacts[1].draft_len && !strcmp(sent, "conservar"));
     for (i = 0; i < 1499; i++) app_tick();
     assert(!cancels); app_tick(); assert(cancels == 1);
-    assert(!strcmp(contacts[1].draft, "conservar"));
+    assert(!strcmp(contacts[1].draft, "conservar") && draft_cursor[1] == 9);
     app_receipt(1, sent_seq); assert(!strcmp(contacts[1].draft, "conservar"));
     app_key(12); assert(!strcmp(contacts[1].draft, "conserva"));
     n = contacts[0].history_count; ready();
@@ -314,6 +327,7 @@ int main(void) {
     assert(closes && connects);
     partial_receive();
     forget_contact();
-    puts("PASS: P2P app events, forget/reuse eight contacts, drafts/receipts/timeouts, partial history/clear, favorites/state, clock and idle");
+    send_restores_input();
+    puts("PASS: P2P app events, forget/reuse eight contacts, drafts/receipts/timeouts, send clears/restores input, partial history/clear, favorites/state, clock and idle");
     return 0;
 }

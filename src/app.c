@@ -12,6 +12,8 @@ char dirty_mark;
 static uint16_t next_id, pending_id, pending_ticks;
 static uint8_t pending_contact, pending_row, last_unread, prev_view;
 static char row[64];
+/* Retransmission copy: the input line empties as soon as a send starts. */
+static char pending_text[TEXT_MAX + 1];
 uint8_t clock_valid, clock_hour, clock_minute;
 static uint8_t clock_second, clock_ticks;
 static struct { uint16_t seq; uint8_t offset, length; } receiving[MAX_CONTACTS];
@@ -45,11 +47,21 @@ static void delivery(char marker)
     }
 }
 
+/* A send ending without ACK returns its text unless a newer draft was started. */
+static void restore_pending(void)
+{
+    Contact *c = &contacts[pending_contact];
+    if (!pending_id || c->draft_len) return;
+    strcpy(c->draft, pending_text);
+    c->draft_len = draft_cursor[pending_contact] = (uint8_t)strlen(pending_text);
+    if (view == pending_contact) ui_render(UI_INPUT);
+}
+
 void app_disconnect(const char *reason) __z88dk_fastcall
 {
     uint8_t i;
     connected = 0;
-    if (pending_id) delivery('?');
+    if (pending_id) { delivery('?'); restore_pending(); }
     pending_id = 0;
     memset(receiving, 0, sizeof receiving);
     for (i = 0; i < MAX_CONTACTS; i++) contacts[i].online = 0;
@@ -208,15 +220,12 @@ void app_receipt(uint8_t slot, uint16_t seq) __z88dk_callee
     if (pending_id && slot == pending_contact && seq == pending_id) {
         delivery('+');
         pending_id = 0;
-        contacts[slot].draft[0] = 0;
-        contacts[slot].draft_len = draft_cursor[slot] = 0;
-        if (view == slot) ui_render(UI_INPUT);
     }
 }
 
 void app_send_failed(const char *reason) __z88dk_fastcall
 {
-    if (pending_id) delivery('!');
+    if (pending_id) { delivery('!'); restore_pending(); }
     pending_id = 0;
     if (reason) ui_notify(reason);
 }
@@ -246,7 +255,14 @@ static void send_draft(void)
     }
     pending_id = next_id;
     pending_ticks = 1500;
-    if (!net_send_message(view, next_id, c->draft)) app_send_failed("No se pudo enviar; borrador conservado");
+    strcpy(pending_text, c->draft);
+    if (!net_send_message(view, next_id, pending_text)) {
+        app_send_failed("No se pudo enviar; borrador conservado");
+        return;
+    }
+    c->draft[0] = 0;
+    c->draft_len = draft_cursor[view] = 0;
+    ui_render(UI_INPUT);
 }
 
 static void select_contact(uint8_t slot)
@@ -312,7 +328,6 @@ void app_key(uint8_t key) __z88dk_fastcall
     cur = draft_cursor[view];
     if (cur > len) cur = len;
     if (key == 13) { send_draft(); return; }
-    if (pending_id && pending_contact == view) return;
     if (key == 8) {
         if (!cur) return;
         --cur;
@@ -406,6 +421,7 @@ void app_tick(void)
 {
     if (pending_id && pending_ticks && !--pending_ticks) {
         delivery('?');
+        restore_pending();
         pending_id = 0;
         net_cancel_send();
         ui_notify("Sin ACK; revisa antes de reenviar");
