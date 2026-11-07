@@ -2,7 +2,7 @@
 
 Mensajería para el cartucho **Spectranext** en un Spectrum48K. Usa el MATCH público de Spectranext para descubrir y emparejar contactos; los mensajes viajan por UDP entre los dispositivos. Mantiene enlaces anteriores y vuelve a anunciarse tras cada pareja, para conservar lobby y conversaciones. **No requiere desplegar un servidor OuijaZX.**
 
-Una pantalla: contactos a la izquierda y conversación seleccionada a la derecha. Iconos de estado, sobres por contacto, entrada blanca sobre azul oscuro y dibujo incremental. Conserva banner, badge, cuatro temas, avisos Ikkle-4, teclado y `taboption` de SpecTalkZX/NetChessZX. Barra inferior con identidad, conversación, conectados, reloj e indicador. Ocho contactos, borrador de120caracteres e historial reciente de32filas por contacto.
+Una pantalla: contactos a la izquierda y conversación seleccionada a la derecha. Iconos de estado, sobres por contacto, entrada blanca sobre azul oscuro y dibujo incremental. Conserva banner, cuatro temas, avisos Ikkle-4, teclado y `taboption` de SpecTalkZX/NetChessZX; fuente de 64 columnas de Bow Commander y badge Spectranext. Barra inferior con identidad, conversación, conectados, reloj e indicador. Ocho contactos, borrador de120caracteres e historial reciente de32filas por contacto.
 
 ## Compilar para uso normal
 

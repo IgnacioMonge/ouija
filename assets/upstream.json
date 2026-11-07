@@ -21,12 +21,6 @@
       "sha256": "88c17dd74a3f20ba8a5d79e6b7e4af8566d63ec6d205336e194b6987cedd1963"
     },
     {
-      "path": "asm/spectalk_asm/40_text_numeric_screen.asm",
-      "begin": "; =============================================================================\n; void draw_badge_dither",
-      "end_exclusive": "; =============================================================================\n; OPTIMIZED C",
-      "sha256": "5da590c017ae92d35b59611953fd6c8800e42170b748e97b2119e05ec60bce67"
-    },
-    {
       "path": "asm/spectalk_asm/80_ui_runtime.asm",
       "begin": "; void print_big_str",
       "end_exclusive": "; char *sb_format_channel",
@@ -43,13 +37,6 @@
       "begin": "frame_wait_plain:",
       "end_exclusive": "; Resident UART targets",
       "sha256": "385273f095b23aa29ca52dfc711140d97d783ae42fda845cc805531cde781245"
-    },
-    {
-      "path": "src/SPECTALK.DAT",
-      "offset": 10,
-      "size": 288,
-      "output": "assets/font64.bin",
-      "sha256": "c1ea6dcc894d1dcae16c3fcb85c0a1f868bd5ecb35a929792ad41b210c7f35a7"
     },
     {
       "path": "src/SPECTALK.DAT",
@@ -214,5 +201,22 @@
       }
     ],
     "integration": "External fixed SDK; sdcc_iy ROM bridge, callee/fastcall ABI; persistent caller-owned UDP plus singleton HTTPS TCP; XFS history/favorites. No origin modifications."
+  },
+  "bowcmd_font": {
+    "source": "Spectranext firmware 1.3-f844ddb7 (1.3-f844ddb7-spectranext.uf2), embedded filesystem /sys/browser.tap: Bow Commander, Shrek / MB Maniax, 2026, https://shrek128.itch.io/bow-commander",
+    "uf2_sha256": "d61c634c8cf5b3f9ba7dcd70f5289a7e61f7dfd378018b2c2df2777c4a8b95b0",
+    "browser_tap_sha256": "72141c932823cc9601717285970265f4a4f171a301afca900d5ded9f575f9ace",
+    "glyphs": "TAP block bow1 (CODE 32768), offset 0x752, 224 glyphs 4x8 for codes 32..255, firmware image offset 0x2EC398",
+    "glyphs_sha256": "0b17825ed9326dc24cdc6d018c75edf0cc750b643d5689ecf9e28a3c8d955ae8",
+    "output": "assets/font64.bin",
+    "derivation": "codes 32..127, rows 1..6, high nibble; packed two rows per byte as the SpecTalkZX format",
+    "sha256": "16c1f9dc0a93a97d7aa117da4d735ea39b50c8d2b411c313f5e60c94ecf6e373",
+    "license": "not located; confirm before redistributing binaries"
+  },
+  "badge": {
+    "source": "SCREEN$ supplied by the user on 2026-11-07",
+    "output": "assets/badge-spectranext.scr",
+    "sha256": "d5a5996b089d66da4e19c28dd64dac05eb3cf22c8f46436419306bcc965a350c",
+    "mapping": "rows 13..14, cells 11..20 and 10..19 -> banner rows 0..1, cells 22..31 and 21..30; data in src/ui_render.asm draw_badge, checked by tools/test_ui.py"
   }
 }

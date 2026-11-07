@@ -6,12 +6,13 @@ Decisión posterior del usuario (2026-11-06), tras la auditoría Z80: «Sí, eli
 
 Fecha de inicio: 2026-11-04.
 Decisión T-19 (2026-11-06): aplicar el lote de hallazgos X-1..3, A-1..2, P-1 y C-1..7 aportado por el usuario; A-1 resuelto mediante «Añadir Olvidar contacto al menú». A-3 (un envío global) y P-2 (medidas físicas antes de optimizar selección/primera escritura) quedan como observaciones, sin cambios. Base `072305f`, rama de implementación `codex/ui-editor`. Original y disposición por hallazgo en [registro T-19](../work/external-audits/t19/registro.md).
-
 Decisión T-20 (2026-11-07): «lo del mensaje en la barra del user input debes arreglarlo». Al enviar se vacía la línea de entrada y el texto pasa a una copia de retransmisión de121B; si el envío falla, agota los30s sin ACK o se pierde la conexión, el texto vuelve a la línea salvo que ya haya otro borrador. Se puede escribir durante el envío pendiente; el siguiente sólo sale tras ese ACK (A-3 sin cambios). Rama `codex/send-clears-input` desde `063c087`. Medidas: laboratorio TAP36.396B, residente36.316B, final$EB9C, margen2.404B; nativa TAP36.076B, residente35.996B, final$EA5C, margen2.724B (+187B frente a T-19). Host PASS, CPU PASS34checks en ambos TAP, pila144B; HW PENDING.
 
 Prueba real 2026-11-07 (TAP nativo T-19 en cartucho, FuseX con STUN público y `ouijazx.v1` en la misma LAN): ambos se ven en el lobby, pero no hay entrega en ningún sentido. El router comparte una IP pública y no reenvía UDP hairpin (sonda STUN local: FAIL, puertos conservados, firewall local permitido). MATCH sólo intercambia la dirección pública, así que dos clientes detrás del mismo NAT sin hairpin no pueden enlazarse. Siguiente prueba: un extremo en otra red.
 
-Stage: verify (M2/T-19: correcciones, olvido de contactos y simplificación sobre T-18). Demand: Standard; workflow Heavy para dos implementadores acotados, integración y aceptación en el hilo principal.
+Decisión T-21 del usuario (2026-11-07): «Vamos a usar esta fuente en OuijaZX. Además, quiero que sustituyas el badge de la derecha por este». Sustituye la fuente de64columnas por la de Bow Commander extraída del firmware Spectranext1.3-f844ddb7 y el badge del banner por el SCREEN$ aportado (`assets/badge-spectranext.scr`). Rama `codex/spectranext-font-badge` sobre `063c087`. Licencia de la fuente sin localizar: pendiente antes de redistribuir. Commit `4f49119`, integrado en `main` sobre T-20 el2026-11-07 por indicación del usuario («Sí, fusiona»); se renumera de T-20 a T-21 porque T-20 ya estaba publicado.
+
+Stage: verify (M2/T-21: fuente de64columnas de Bow Commander y badge Spectranext sobre T-20). Demand: Standard; workflow Medium en el hilo principal.
 Canonical dossier: `specs/ouijazx.md`.
 Spec accepted: user para iniciar M1 y reutilizar la interfaz existente. Evidencia: «Empieza. PERO RECUERDA USAR LO QUE YA ESTÁ HECHO EN SPECTALZX Y SPECTRANEXT. --> NO EMPIECES DE CERO. Usa ya la interfaz común de todas mis aplicación (banner superior, logo, badge, sistema de notificación ikkle 4, etc....)», sesión del 2026-11-04. Los límites técnicos pendientes no se presentan como capacidades aceptadas.
 Auto-advance milestones: no.
@@ -58,7 +59,7 @@ Límites del prototipo medidos en build: ocho contactos, ocho borradores de 120 
 - El usuario destacó la identidad Spectranext y propuso un fantasma estilizado. El nombre elegido posteriormente prevalece sobre los nombres anteriores con «Spectra».
 - Dirección visual propuesta: fantasma geométrico, silueta reconocible a tamaño pequeño y posible forma de bocadillo. No existe un logo aprobado.
 - El subtítulo puede explicar el destino: «Mensajería para Spectranext».
-- Contrato visual obligatorio: reutilizar el banner superior, wordmark, badge, fuente de 64 columnas, cuatro temas y avisos Ikkle-4 de SpecTalkZX. No rediseñar la interfaz común. El wordmark ya dice `OUIJAZX`; la mascota fantasmal sigue pendiente y no condiciona este incremento.
+- Contrato visual obligatorio: reutilizar el banner superior, wordmark, cuatro temas y avisos Ikkle-4 de SpecTalkZX. Por decisión T-21, la fuente de64columnas es la de Bow Commander y el badge del tema1 es la franja Spectranext de `assets/badge-spectranext.scr`. No rediseñar la interfaz común sin decisión expresa. El wordmark ya dice `OUIJAZX`; la mascota fantasmal sigue pendiente y no condiciona este incremento.
 
 ### Propuesta de pantalla compartida
 
@@ -123,6 +124,22 @@ Host PASS: modelo,4configuraciones de red, HTTP/JSON, XFS y10pruebas de archivad
 
 Entregas verificadas: build/lab y build/native,6ficheros cada una; salida raíz **nativa**. Baseline T-18 en build/before-t19. TAP SHA256 lab `115c80ace2f9d9521aa3023fd51e805ce2f1b8aa1d888904f64f7ab35626f141`; nativo `8fcb306a7fd6f8a20e400bbec9b8ffa507915fb9c75ac02ed7369d9aa8428e74`; maqueta `996df96f6dda0dfe9ea83b2d4a81fede42631a78534fedb17a7230e9f0511cc1`. Manifiestos CPU, fuentes actuales, SDK y artefactos contrastados. **HW PENDING**: sin FuseX/escritorio, NAT público, peor pila ROM/IRQ/NMI ni persistencia física probados; CPU usa interceptores XFS y stubs de transporte/frame_wait. A-3 (un único envío global pendiente) permanece. No hay release estable. El2026-11-06 el usuario autorizó el commit de T-19, su integración en `main` y el push a `origin`.
 
+### Fuente y badge T-21 (vigentes)
+
+`assets/font64.bin` toma los códigos32..127, filas1..6, de la fuente 4×8 de Bow Commander (`/sys/browser.tap`, bloque `bow1`, desplazamiento `0x752`) en el formato empaquetado de SpecTalkZX: el renderer no cambia. `0`/`O`, `S`/`5` y `Z`/`2` comparten glifo y `\`, `^`, `` ` `` y `~` se dibujan como ✓, ↑, £ y `"`. Procedencia y hashes en [THIRD_PARTY.md](../THIRD_PARTY.md) y `assets/upstream.json`.
+
+`draw_badge` sustituye a `draw_badge_dither`: dos bitmaps de celda alternos y diez atributos fijos (rojo, amarillo, verde y cian sobre papel negro); fila0 en celdas22..31 y fila1 en21..30. Sólo el tema1 lo dibuja, como antes; los temas2..4 no cambian. `tools/test_ui.py` compara bitmap y atributos con las filas13..14 de `assets/badge-spectranext.scr`.
+
+| Variante T-21 sobre T-19 | TAP | Residente incluida BSS | BSS | Final | Margen hasta$F500 |
+|---|---:|---:|---:|---|---:|
+| Laboratorio | 36.132B | 36.052B | 6.160B | $EA94 | 2.668B |
+| Cartucho/nativa | 35.812B | 35.732B | 6.158B | $E954 | 2.988B |
+| Maqueta | 14.967B | 14.887B | 6.838B | $97E7 | 23.833B |
+
+−77B de residente frente a T-19 en cada TAP; BSS, pila reservada512B/ejercitada144B (maqueta121B) y cero overlays sin cambios. CPU PASS:34checks en cada variante y maqueta PASS. Host no repetido: no cambian modelo, red ni almacenamiento. TAP SHA256 lab `7ea3e00a087b5f2d6781060e689d0ac18d4bbf7e10f23a7d4827e2385b195ced`; nativo `56f2c5f0a86d7ecaef9c677b0f76d2f226b0943d30f6ba395cc7e8e440166310`; maqueta `26f657afbb19fde8cf27ebf2dda7748ddc05169eb311241684072ea6403cd3e6`. Builds del worktree de T-21 (`build/{lab,native}` con6ficheros cada uno; salida raíz nativa). **HW PENDING** y revisión en FuseX a cargo del usuario.
+
+Integración T-20+T-21 en `main` (2026-11-07): laboratorio TAP36.319B, residente36.239B, BSS6.283B, final$EB4F, margen2.481B; nativa TAP35.999B, residente35.919B, BSS6.281B, final$EA0F, margen2.801B. Host, CPU (34checks, pila144B) y maqueta PASS. TAP SHA256 lab `11ad6b419a4bdab78b5701e748be7578d27abde1a4fa9331a09954b4c8140b8f`; nativo `ad62b716852dfc158e9a323906253b64d545de9e81ed39ce23912fbe012429c1`. **HW PENDING**.
+
 
 ## SPEC REVISION M2 — infraestructura existente, sin servidor propio
 
@@ -150,6 +167,7 @@ Contrato: hasta ocho contactos; identificador del cartucho y nombre de MATCH com
 | T-18 FIX/CRAFT | src/net.c, src/app.c, src/ui.c, src/history.c, src/match_api.c, src/ui_render.asm, tests/tools, tools/archive.py, tools/match_peers.py, maqueta y documentación | Identidad de entrega por sesión de emisor, color del marcador, historial sin filas mezcladas, favoritos sin conexión, avisos fuera de las pestañas, conjuntos archivados verificados; retirar paginación inerte, validación repetida, `LEAVE` y duplicados | DONE host/CPU/build normal, laboratorio y maqueta; HW PENDING |
 | T-19 FIX/CRAFT | app/UI/net/parser/history, codec, archivo y pruebas/docs | Aplicar X-1..3, A-1..2, P-1 y C-1..7; OLVID por decisión expresa; A-3/P-2 excluidos | DONE host/CPU/build lab/native/maqueta; HW PENDING |
 | T-20 FIX | src/app.c, src/net.c, pruebas y docs | Vaciar la entrada al enviar; devolver el texto sin ACK o con fallo si no hay otro borrador; escribir durante el pendiente | DONE host/CPU/build lab/native; HW PENDING |
+| T-21 IMPL | assets/font64.bin, assets/badge-spectranext.scr, src/ui_render.asm, src/ui.c/h, specs/mockups/split-view.c, tools/test_ui.py, maqueta y documentación | Fuente de64columnas de Bow Commander y badge Spectranext del diseño aportado | DONE CPU/build lab/native/maqueta; licencia de la fuente y HW PENDING |
 
 Rollback: copia local del incremento anterior en build/before-match y cambios de esta rama; no borrar cuentas ni SQLite preexistentes. El servicio anterior queda fuera del arranque normal, no como dependencia oculta. La frontera antigua F500 no era un RX implantado: cualquier cambio de presupuesto se mide contra BSS, pila reservada y buffers reales, sin inventar memoria disponible.
 
@@ -174,7 +192,7 @@ La aprobación de M2 procede de la orden actual del usuario; no se rebaja presen
 
 ### Interfaz común
 
-Banner, badge, cuatro temas, fuente y notificaciones Ikkle-4 de SpecTalkZX. Pantalla compartida aprobada (Mockup 1, Shatranj Split-View Coherente): barra superior en fila2 (`top_attr()` con línea blanca superior en scanline0, pestañas `CHAT  ESTAD RED   TEMA` fijas a la izquierda sin texto informativo y aviso Ikkle deslizante a la derecha), cabeceras de sección en fila3 en `ikkle-4` (`CONTACTOS   (n/8)` e icono/nombre/favorito/scroll del par activo alineado a la derecha), reglas horizontales de1px en fila4 (`x=0..71` y `x=81..255`) y divisor vertical equidistante en celda9 (`x=76`, `y=26..165`), lista izquierda compacta en filas5..19 (`LOBBY_ROWS=15`, paginación en fila20 en `ikkle-4` cuando proceda), chat derecho de16filas en filas5..20 (`columnas22..63`), barra de estado SpecTalkZX a ancho completo en fila21 y editor de64columnas a ancho completo en filas22..23 (`theme_attrs[7]` con prompt `> ` en `theme_attrs[6]`). Selección mediante atributos del contacto sin colisión `BRIGHT`, iconos de estado y sobres individuales. El scroll de SpecTalkZX se limita a las21celdas físicas del chat (`filas5..20`). Cachés por carácter y estado e invalidación puntual `dirty_row`/`dirty_mark` evitan repintar o releer XFS en contenido idéntico; reconstrucción completa sólo en arranque/cambio real de tema.
+Banner, cuatro temas y notificaciones Ikkle-4 de SpecTalkZX; desde T-21, fuente de64columnas de Bow Commander y badge Spectranext en el tema1. Pantalla compartida aprobada (Mockup 1, Shatranj Split-View Coherente): barra superior en fila2 (`top_attr()` con línea blanca superior en scanline0, pestañas `CHAT  ESTAD RED   TEMA` fijas a la izquierda sin texto informativo y aviso Ikkle deslizante a la derecha), cabeceras de sección en fila3 en `ikkle-4` (`CONTACTOS   (n/8)` e icono/nombre/favorito/scroll del par activo alineado a la derecha), reglas horizontales de1px en fila4 (`x=0..71` y `x=81..255`) y divisor vertical equidistante en celda9 (`x=76`, `y=26..165`), lista izquierda compacta en filas5..19 (`LOBBY_ROWS=15`, paginación en fila20 en `ikkle-4` cuando proceda), chat derecho de16filas en filas5..20 (`columnas22..63`), barra de estado SpecTalkZX a ancho completo en fila21 y editor de64columnas a ancho completo en filas22..23 (`theme_attrs[7]` con prompt `> ` en `theme_attrs[6]`). Selección mediante atributos del contacto sin colisión `BRIGHT`, iconos de estado y sobres individuales. El scroll de SpecTalkZX se limita a las21celdas físicas del chat (`filas5..20`). Cachés por carácter y estado e invalidación puntual `dirty_row`/`dirty_mark` evitan repintar o releer XFS en contenido idéntico; reconstrucción completa sólo en arranque/cambio real de tema.
 
 Opciones en el `taboption` real de NetChessZX, grupos `CHAT / ESTAD / RED / TEMA` en fila2; EDIT (CapsShift+1) abre,5/8 cambia grupo con cursor parcial XOR,6/7 recorre y Enter ejecuta (`CHAT: NUEVO/FAVOR/BORRA/VIVO/OLVID`, `ESTAD: DISPO/AUSEN/OCUPA`, `RED: CONEC/DESCO`, `TEMA: UNO/DOS/TRES/ALTO`). Fuera del menú, CapsShift+6/7 cambia conversación, CapsShift+5/8 mueve el cursor del borrador con inserción/borrado intermedio, `CS+2` (`TAB`) salta al último no leído o alterna con la conversación anterior, `CS+3`/`SS+Q` y `CS+4`/`SS+W` recorren el historial arriba/abajo y `SS+I`/`SS+E` vuelve a `VIVO`; letras y números son texto. El menú bombea red entre las cuatro fases del roll. Cambiar de conversación conserva borrador, posición de cursor, historial, posición de lectura y avisos. La barra21 conserva identidad/contexto/conectados en0..53, reloj55..61 e indicador62..63; los sobres pasan a cada contacto. No muestra narraciones de envío/recepción ni texto de chat. Los acuses sólo modifican in-place el marcador de la fila afectada y el borrador correspondiente. Los peers de laboratorio no hacen eco.
 
@@ -210,7 +228,7 @@ Inspección del 2026-11-04. VERIFIED significa inspección de la fuente indicada
 | E8 | Ahorro de 4–6 KB y «85 % terminado» | UNVERIFIED | Estimaciones de Gemini sin build comparativo ni cobertura de producto |
 | E9 | Base visual de OuijaZX compilada y ejecutada en CPU Z80 | VERIFIED para este incremento; HW PENDING | `tools/build.py`, `tools/test_ui.py`, `build/build.json`, `build/ui-tests.json`; no acredita mensajería ni firmware |
 | E10 | El driver Spectranext dispone de TLS con hostname y puerto 443 | VERIFIED en fuente | `SpectraNext@766095a:driver/spxtls.{h,c}` y `docs/sockets.md`; MATCH público probado desde host y candidato FuseX; build final pendiente de verificación |
-| E11 | Banner, badge, cuatro temas y avisos Ikkle-4 proceden de SpecTalkZX | VERIFIED | `assets/upstream.json`, `src/ui_render.asm`, `src/ui.c`; píxeles y ABI comprobados en CPU |
+| E11 | Banner, cuatro temas y avisos Ikkle-4 proceden de SpecTalkZX; fuente de64columnas de Bow Commander (firmware Spectranext1.3-f844ddb7) y badge del SCREEN$ del usuario | VERIFIED; licencia de la fuente sin localizar | `assets/upstream.json`, `THIRD_PARTY.md`, `src/ui_render.asm`, `src/ui.c`; píxeles y ABI comprobados en CPU |
 
 Referencias fijadas:
 
@@ -253,7 +271,7 @@ Cobertura de la evaluación inicial de Gemini: revisión conceptual e inspecció
 | AC-P-02 | Conversar con B manteniendo presencia y enlaces de C | Recepción/presencia en segundo plano T-13 sin tocar chat activo; protocolo sin cambios | PASS host/CPU; FuseX integrado y HW PENDING |
 | AC-P-03 | Cambiar conversación sin mezclar historial, borrador ni avisos | Host y CPU T-13: selección inmediata, historial/scroll por contacto, ACK y reanudación XFS | PASS host/CPU; FuseX integrado y HW PENDING |
 | AC-P-04 | Identidad/favoritos tras reinicio; corte no inventa entrega | Serial del cartucho, pruebas XFS/reemplazo atómico/rollback y recibos UUID | PASS host; persistencia física pendiente |
-| AC-P-05 | Banner, badge, temas, Ikkle y taboption común | Maqueta aceptada; integración CPU con cuatro temas, línea blanca, Ikkle/menú y reposo sin escrituras | PASS CPU; revisión manual del cliente integrado pendiente |
+| AC-P-05 | Banner, badge, temas, Ikkle y taboption común | Maqueta aceptada; integración CPU con cuatro temas, línea blanca, Ikkle/menú, reposo sin escrituras y badge T-21 igual píxel a píxel a `assets/badge-spectranext.scr` | PASS CPU; revisión manual del cliente integrado pendiente |
 | AC-T-01 | Contrato explícito sin servidor propio | §4, fuentes y tooling; no AUTH/SQLite/servidor en arranque | IMPLEMENTED |
 | AC-T-02 | Entradas inválidas/repetidas y recibos de otro origen/sesión | Parsers HTTP/JSON, STUN, UDP y NTP; fallos XFS, bytes no imprimibles, caducidad, cambio de sesión y reutilización/cierre/reconexión HTTP | PASS host, incluido DNS nativo/laboratorio |
 | AC-T-03 | Memoria, ABI, I/O, correspondencia de fuentes/artefactos | T-19 normal/laboratorio con hashes, mapa y34checks CPU; pila144B en harness | PASS build/CPU; HW PENDING |

@@ -8,14 +8,27 @@ Copyright (C) 2026 M. Ignacio Monge Garcia. El proyecto declara **GPL v2.0** en 
 
 | Destino | Fuente | Adaptación |
 |---|---|---|
-| `src/ui_render.asm` | `asm/spectalk_asm/{10_core_helpers,30_rendering,40_text_numeric_screen,80_ui_runtime}.asm` | Selección de rutinas de pantalla, banner, badge, Ikkle-4 y espera de frame; sin parser IRC ni cargador de overlays. Fuente incrustada; scratch de glifos y caché de fila en BSS propia. |
-| `src/ui.c` | `overlay/spectalk_ovl.c:banner_render_ovl`, `src/spectalk.c:print_str64`, `notify` y bucle de notificaciones | Banner residente con nombre OuijaZX; mismo badge y cuatro temas. Avisos de 62 caracteres, combinación de dos avisos, entrada de seis caracteres por frame y caducidad de 250 frames. Sin filtrado de sintaxis IRC. |
-| `assets/font64.bin` | `src/SPECTALK.DAT`, bytes 10..297 | Fuente empaquetada original, 288 bytes sin modificación. |
+| `src/ui_render.asm` | `asm/spectalk_asm/{10_core_helpers,30_rendering,40_text_numeric_screen,80_ui_runtime}.asm` | Selección de rutinas de pantalla, banner, Ikkle-4 y espera de frame; sin parser IRC ni cargador de overlays. Fuente incrustada; scratch de glifos y caché de fila en BSS propia. El badge de dither se sustituyó en T-20 por `draw_badge` (ver más abajo). |
+| `src/ui.c` | `overlay/spectalk_ovl.c:banner_render_ovl`, `src/spectalk.c:print_str64`, `notify` y bucle de notificaciones | Banner residente con nombre OuijaZX y cuatro temas; en el tema1 dibuja el badge Spectranext de T-20. Avisos de 62 caracteres, combinación de dos avisos, entrada de seis caracteres por frame y caducidad de 250 frames. Sin filtrado de sintaxis IRC. |
 | `assets/themes.bin` | `src/SPECTALK.DAT`, bytes 298..397 | Cuatro registros originales de 25 bytes sin modificación. |
+
+El formato empaquetado de la fuente de 64 columnas (3 bytes por carácter, dos filas por byte) y su renderer siguen siendo los de SpecTalkZX; desde T-20 los glifos proceden de Bow Commander.
 
 La fuente **Ikkle-4**, de **Jack Oatley**, figura como dominio público en el bloque `IKKLE-4 FONT DATA` de la fuente original. Se conserva su tabla y atribución. El wordmark usa la fuente del propio programa; no se ha creado ni aprobado una mascota gráfica nueva.
 
 [assets/upstream.json](assets/upstream.json) fija la revisión, los segmentos y los SHA256 extraídos. Los hashes de los bloques ASM normalizan finales de línea y espacios finales; las adaptaciones de zonas y parámetros se documentan en la fuente. `tools/test_ui.py` ejecuta los píxeles producidos por el binario Z80.
+
+## Fuente de 64 columnas: Bow Commander
+
+Origen: firmware Spectranext 1.3-f844ddb7 (`1.3-f844ddb7-spectranext.uf2`, SHA256 `d61c634c8cf5b3f9ba7dcd70f5289a7e61f7dfd378018b2c2df2777c4a8b95b0`), sistema de archivos embebido, `/sys/browser.tap` (SHA256 `72141c932823cc9601717285970265f4a4f171a301afca900d5ded9f575f9ace`). Su `authors.txt` lo atribuye a **Bow Commander (ZX Spectrum 128k + EsxDos)**, Shrek / MB Maniax, 2026, <https://shrek128.itch.io/bow-commander>. Bloque `bow1` (CODE 32768), desplazamiento `0x752`: 224 glifos 4×8 para los códigos 32..255 (SHA256 `0b17825ed9326dc24cdc6d018c75edf0cc750b643d5689ecf9e28a3c8d955ae8`).
+
+`assets/font64.bin` toma los códigos 32..127, filas 1..6, nibble alto, empaquetados en el formato SpecTalkZX (288 bytes, SHA256 `16c1f9dc0a93a97d7aa117da4d735ea39b50c8d2b411c313f5e60c94ecf6e373`). Diferencias heredadas: `0`/`O`, `S`/`5` y `Z`/`2` son idénticos; `\`, `^`, `` ` `` y `~` se dibujan como ✓, ↑, £ y `"`; `|` pierde las filas 0 y 7 de su glifo original.
+
+Uso solicitado por el usuario propietario del workspace el 2026-11-07 («Vamos a usar esta fuente en OuijaZX»). No se ha localizado una declaración de licencia; no se infiere ninguna. Confirmar licencia o autorización de sus autores antes de redistribuir los binarios.
+
+## Badge Spectranext
+
+`assets/badge-spectranext.scr`: SCREEN$ aportado por el usuario el 2026-11-07 (SHA256 `d5a5996b089d66da4e19c28dd64dac05eb3cf22c8f46436419306bcc965a350c`). Filas 13..14 (celdas 11..20 y 10..19) pasan a las filas 0..1 del banner, celdas 22..31 y 21..30. `draw_badge` guarda los dos bitmaps de celda y los diez atributos; `tools/test_ui.py` compara los píxeles dibujados con el archivo.
 
 ## Spectranext
 

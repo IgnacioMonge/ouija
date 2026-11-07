@@ -12,6 +12,7 @@ BUILD = ROOT / "build"
 TABLE = symbols(BUILD / "OuijaZX.map")
 FONT = (ROOT / "assets/font64.bin").read_bytes()
 THEMES = (ROOT / "assets/themes.bin").read_bytes()
+BADGE = (ROOT / "assets/badge-spectranext.scr").read_bytes()
 
 
 def screen_address(x, y):
@@ -415,10 +416,14 @@ def main():
         assert all(machine.memory[a] == in_attr for a in cells(22, 23, 1, 32) if a >= 0x5800)
         measured(f"theme {theme} repeated", lambda: call(machine, "_ui_key", ord(str(theme))), set(), 0)
         if theme == 1:
-            for row in (0, 8):
-                for cell in range(27, 32):
+            # Design rows 13..14 (cells 11..20 / 10..19) land right-aligned in banner rows 0..1.
+            for row in (0, 1):
+                for i in range(10):
+                    cell, source = 22 - row + i, 11 - row + i
+                    assert machine.memory[0x5800 + row * 32 + cell] == BADGE[6144 + (13 + row) * 32 + source]
                     for scan in range(8):
-                        assert machine.memory[screen_address(cell * 8, row + scan)] == (1 << scan) - 1
+                        expected = BADGE[screen_address(source * 8, (13 + row) * 8 + scan) - 0x4000]
+                        assert machine.memory[screen_address(cell * 8, row * 8 + scan)] == expected, ("badge", row, cell)
         preserved = rows(machine, 3, 23)
         machine.set_memory_block(0x2000, b"Mensaje de Ada_lab\0")
         call(machine, "_ui_notify", 0x2000)
