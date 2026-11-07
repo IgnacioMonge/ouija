@@ -1,0 +1,36 @@
+event                           writes changed waste%     kT  xfs  top no-change regions
+type char at end                    16       6     62      8    0  pix  r22:2
+type 2nd char                       16       5     69      9    0  pix  r22:11
+cursor left                          8       1     88      6    0  pix  r22:7
+insert mid                          16      11     31      9    0  pix  r22:5
+delete mid                          16      11     31      9    0  pix  r22:5
+cursor right                         8       1     88      7    0  pix  r22:7
+send (Enter)                      2783    1627     42    126    0  pix  r11:59, pix  r12:59, pix  r17:57, pix  r18:57
+ACK                                  1       1      0     35    1
+receive in open chat              2863    1574     45    128    0  pix  r18:140, pix  r10:59, pix  r11:59, pix  r16:57
+scroll up 1                       2916    1578     46    130    1  pix  r18:140, pix  r19:85, pix  r11:59, pix  r10:59
+scroll up 1 again                 2911    1603     45    123    1  pix  r19:140, pix  r12:59, pix  r11:59, pix  r18:57
+scroll down 1                     2719    1603     41    108    1  pix  r11:59, pix  r12:59, pix  r17:57, pix  r18:57
+LIVE (SS+E)                       3740    1578     58    609   15  pix  r10:51, pix  r11:51, pix  r16:49, pix  r17:49
+select next contact               2377     981     59    457    0  pix  r06:48, pix  r08:48, pix  r10:48, pix  r12:48
+select back                       2377     981     59    537   15  pix  r06:48, pix  r08:48, pix  r10:48, pix  r12:48
+receive background                   9       7     22     86    0  pix  r06:2
+presence change bg                   9       1     89     79    0  pix  r07:8
+envelope blink 25 ticks            263      27     90     34    0  pix  r20:152, attr r20:17, pix  r06:2
+clock minute                         8       6     25     27    0  pix  r21:2
+notify + slide 8 ticks             631      58     91     88    0  pix  r20:121, attr r20:10
+notice expiry 250 ticks            279      72     74    171    0  pix  r20:111, pix  r06:8, attr r20:6, attr r06:1
+menu open (EDIT)                   120      24     80     46    0
+menu tab right                     240      48     80     90    0
+menu item down                      96      12     88     44    0
+menu close (BREAK)                  54      24     56      8    0  attr r02:3
+ADDFAV via menu                    183       6     97    133    0  pix  r02:24, attr r02:3, pix  r05:3
+FAVS via menu                     3480    1152     67    768    0  pix  r06:91, pix  r05:53, pix  r07:48, pix  r08:48
+ALL via menu                      3825    1192     69    893   15  pix  r20:136, pix  r06:91, pix  r05:53, pix  r07:48
+theme -> 2 (ui_key)               2757     863     69    310    0  pix  r00:184, pix  r01:176, pix  r03:100, attr r02:32
+theme -> 3 (ui_key)               2805     762     73    320    0  pix  r00:244, pix  r01:242, pix  r03:100, attr r02:32
+theme -> 4 (ui_key)               2215    1093     51    216    0  pix  r01:110, pix  r00:109, pix  r03:100, pix  r04:8
+theme -> 1 (ui_key)               2875    1150     60    314    0  pix  r03:100, pix  r01:82, pix  r00:80, pix  r04:8
+theme -> 2 via menu               4040     922     77    613    0  pix  r00:184, pix  r01:176, pix  r20:117, pix  r03:100
+same theme again                     0       0      0      0    0
+ui_render(UI_ALL) same theme     16836       0    100   1559   15  pix  r03:256, pix  r04:256, pix  r05:256, pix  r06:256

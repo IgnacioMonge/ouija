@@ -416,21 +416,20 @@ static void consent_and_block(void)
     assert(requests == 1 && links[0].stage == 1 && pair_slot == 0);
     net_cancel_send(); net_close();
 
-    /* Blocked serials persist, vanish from PEERS and never create a contact from PAIR. */
+    /* Blocked serials persist and stay listed from PEERS, but their PAIR never links or asks. */
     reset(); answer_stun(); peers_answer(id_b);
-    assert(contacts[0].id && !net_block(1));
-    atomic_failure = 1; assert(!net_block(0) && !list_has(1, id_b)); atomic_failure = 0;
-    assert(net_block(0) && list_has(1, id_b) && !memcmp(saved_blocked, "OZB1", 4));
+    assert(contacts[0].id && !net_set_blocked(1, 1));
+    atomic_failure = 1; assert(!net_set_blocked(0, 1) && !net_is_blocked(id_b)); atomic_failure = 0;
+    assert(net_set_blocked(0, 1) && net_is_blocked(id_b) && !memcmp(saved_blocked, "OZB1", 4));
     memset(contacts, 0, sizeof contacts); favorite_open = 1; load_list(1); favorite_open = 0;
     assert(lists_ready[1] && list_has(1, id_b) && !list_has(0, id_b));
-    next_api(); peers_answer(id_b); assert(!contacts[0].id);
+    next_api(); peers_answer(id_b); assert(contacts[0].id && !strcmp(contacts[0].serial, id_b));
     next_api(); strcpy(old, instance); pair_answer(id_b, uuid_b, &peer_b);
-    assert(!contacts[0].id && !requests && !links[0].stage && strcmp(instance, old));
-    /* A failed unblock reloads the file, which still holds the block. */
-    atomic_failure = favorite_open = 1; assert(!net_unblock_all() && list_has(1, id_b));
-    atomic_failure = favorite_open = 0;
-    assert(net_unblock_all() && !list_has(1, id_b));
-    next_api(); peers_answer(id_b); assert(contacts[0].id);
+    assert(!requests && !links[0].stage && pair_slot == NO_PEER && strcmp(instance, old));
+    /* A failed unblock keeps the block in RAM; UNBLCK lets the same device pair again. */
+    atomic_failure = 1; assert(!net_set_blocked(0, 0) && net_is_blocked(id_b)); atomic_failure = 0;
+    assert(net_set_blocked(0, 0) && !net_is_blocked(id_b));
+    next_api(); pair_answer(id_b, uuid_b, &peer_b); assert(links[0].stage == 1 && pair_slot == 0);
     net_close();
 }
 

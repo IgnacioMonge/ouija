@@ -28,7 +28,7 @@ Uso solicitado por el usuario propietario del workspace el 2026-11-07 («Vamos a
 
 ## Badge Spectranext
 
-`assets/badge-spectranext.scr`: SCREEN$ aportado por el usuario el 2026-11-07 (SHA256 `d5a5996b089d66da4e19c28dd64dac05eb3cf22c8f46436419306bcc965a350c`). Filas 13..14 (celdas 11..20 y 10..19) pasan a las filas 0..1 del banner, celdas 22..31 y 21..30. `draw_badge` guarda los dos bitmaps de celda y los diez atributos; `tools/test_ui.py` compara los píxeles dibujados con el archivo.
+`assets/badge-spectranext.scr`: SCREEN$ aportado por el usuario el 2026-11-07 (SHA256 `d5a5996b089d66da4e19c28dd64dac05eb3cf22c8f46436419306bcc965a350c`). Filas 13..14 (celdas 11..20 y 10..19) pasan a las filas 0..1 del banner, celdas 22..31 y 21..30; desde T-25, celdas 23..31 (sin la décima) y 22..31. `draw_badge` guarda los dos bitmaps de celda y los diez atributos; `tools/test_ui.py` compara los píxeles dibujados con el archivo.
 
 ## Barra de scroll del lobby: SPX Browser
 
@@ -53,14 +53,14 @@ Revisión del 2026-11-05: los 17 archivos fijados siguen sin declaración locali
 Origen: `C:/dev/NetChessZX`, revisión `66150ddd79244ec2b909ad75013b63ff0fb5de6b`, GPL v2 según README y LICENSE. Los archivos reutilizados coinciden con esa revisión; hay cambios ajenos en otras partes del checkout que OuijaZX no modifica.
 
 - `src/spectrum/overlay/match_picker.inc`: campos de ancho fijo, caché de filas y selección incremental del lobby; la pantalla compartida selecciona mediante atributos del panel izquierdo.
-- `asm/spectrum/taboption.asm` y `timer_roll.asm`: motor original de opciones y animación Ikkle, descriptor fijo `taboption_menu` CHAT/STATE/NET/THEME y callbacks OuijaZX (T-24 añade BLOCK y UNBLK). Se conservan recorridos y caché; desde T-23 las pestañas empiezan en la columna 0 y el cursor invierte un rectángulo alineado a la columna par de cada pestaña; los puntos de bombeo atienden la conexión del cliente entre fases.
+- `asm/spectrum/taboption.asm` y `timer_roll.asm`: motor original de opciones y animación Ikkle, descriptor fijo `taboption_menu` y callbacks OuijaZX; desde T-25, cinco pestañas (STATUS, USERS, THEME y las directas CONFIG y ABOUT) con etiquetas de 6 caracteres: producto por 6 en `taboption_label_ptr`, caché y tira de glifos de 6+8 bytes, pestañas cada 8 columnas, `_ui_menu_counts` exportado y `ui_menu_toggle`, propio de OuijaZX, que reescribe en RAM las etiquetas de las opciones binarias antes de abrir el menú. Se conservan recorridos y caché; desde T-23 las pestañas empiezan en la columna 0 y el cursor invierte un rectángulo alineado a la columna par de cada pestaña; los puntos de bombeo atienden la conexión del cliente entre fases.
 - Cursor de la barra derivado de `asm/ula/panel_draw.inc`. No se incorpora el motor de ajedrez ni MATCH como autenticación.
 
 Las adaptaciones están en `src/ui.c`, `src/ui_render.asm` y callbacks de `src/app.c`. El mapa verifica que los alias de estado apuntan a BSS; las pruebas ejecutan el menú enlazado, el despacho y la preservación del chat. `assets/upstream.json` conserva hashes de fuentes.
 
 ## Scroll y sesión
 
-`_scroll_main_zone` de SpecTalkZX se adapta al historial en filas4..19, columnas físicas11..31: copia por fila y scanline, incluidos cruces de tercios, atributos y limpieza de la última fila. No toca lista, banner, contexto ni entrada; conserva IX/IY/SP e IFF. La regla de ajuste de texto conserva corte por último espacio y corte duro para palabras largas, ahora a40caracteres. Framing y bombeo siguen el patrón del backend existente, con parser propio acotado; no se importa IRC.
+`_scroll_main_zone` de SpecTalkZX se adapta al chat en filas 5..19, columnas físicas 11..31: copia por fila y scanline, incluidos cruces de tercios, y atributos. Desde T-26 desplaza en ambos sentidos, mueve con el panel la caché de texto del chat y no limpia la fila que entra: su texto y su caché siguen coincidiendo y el código C sólo reescribe lo que cambia. No toca lista, banner, contexto ni entrada; conserva IX/IY/SP e IFF. La regla de ajuste de texto conserva corte por último espacio y corte duro para palabras largas, ahora a40caracteres. Framing y bombeo siguen el patrón del backend existente, con parser propio acotado; no se importa IRC.
 
 ## Herramientas
 

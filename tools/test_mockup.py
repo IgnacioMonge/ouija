@@ -50,7 +50,7 @@ def expect_text(machine, value, x, y, scale=1):
                     assert actual == (bits >> (3 - bit)) & 1, (value, px, py)
 
 
-def expect_ikkle(machine, message, col, row=2):
+def expect_ikkle(machine, message, col, row=2, scan=2):
     message = message.upper()
     x = col * 4
     font = TABLE["_ikkle_packed"]
@@ -59,7 +59,7 @@ def expect_ikkle(machine, message, col, row=2):
         packed = machine.memory[at:at + 2]
         for y, bits in enumerate(n for byte in packed for n in (byte >> 4, byte & 15)):
             for bit in range(4):
-                px, py = x + i * 4 + bit, row * 8 + 2 + y
+                px, py = x + i * 4 + bit, row * 8 + scan + y
                 actual = (machine.memory[pixel_address(px, py)] >> (7 - px % 8)) & 1
                 assert actual == ((bits >> (3 - bit)) & 1), (message, px, py)
 
@@ -95,11 +95,9 @@ def expect_separator(machine, hidden=False):
         colour = attr & 7 if byte & (128 >> (x % 8)) else (attr >> 3) & 7
         assert colour == 7, ("missing white banner hairline", x)
     if hidden:
-        expect_ikkle(machine, "CHAT ", 0, 2)
-        expect_ikkle(machine, "STATE", 6, 2)
-        expect_ikkle(machine, "NET  ", 12, 2)
-        expect_ikkle(machine, "THEME", 18, 2)
-        assert not any(machine.memory[pixel_address(x, y)] for x in range(100, 256) for y in range(18, 22))
+        for tab, name in enumerate(("STATUS", "USERS ", "THEME ", "CONFIG", "ABOUT ")):
+            expect_ikkle(machine, name, tab * 8, 2)
+        assert not any(machine.memory[pixel_address(x, y)] for x in range(188, 256) for y in range(18, 22))
 
 
 def snapshot(machine, name):
@@ -156,8 +154,9 @@ def main():
             break
     assert machine.memory[TABLE["_ui_menu_visible"]] == 0
     expect_text(machine, "OUI-JA!", 1, 0, 2)
-    expect_text(machine, "CONTACTS", 0, 24)
-    expect_text(machine, "(24)", 48, 24)
+    expect_ikkle(machine, "CONTACTS", 0, 3, scan=3)
+    expect_ikkle(machine, "(24)", 12, 3, scan=3)
+    assert machine.memory[0x5860] == machine.memory[0x5866] == 0x47, "CONTACTS (24): white ink"
     expect_text(machine, "     Ada_lab", 200, 24)
     expect_text(machine, "Ada_lab", 12, 40)
     expect_text(machine, "Bruno_lab", 12, 48)
@@ -217,12 +216,16 @@ def main():
     measured("same content", lambda: [call(machine, name) for name in ("_header", "_chat", "_input", "_footer")], set(), 0)
     measured("type", lambda: key(machine, "X"), cells((22,), 8, 9), 18)
     measured("delete", lambda: key(machine, 12), cells((22,), 8, 9), 18)
-    measured("favorite", lambda: call(machine, "_app_menu_favorite"), cells((3,), 11, 12), 9)
+    measured("favorite", lambda: call(machine, "_app_menu_favorite"), cells((5,), 7, 8), 9)
+    heart = bytes((0, 0, 20, 42, 34, 20, 8, 0))
+    assert bytes(machine.memory[pixel_address(56, 40 + y)] for y in range(8)) == heart, "heart on the row"
     call(machine, "_app_menu_favorite")
+    assert not any(machine.memory[pixel_address(56, 40 + y)] for y in range(8)), "heart cleared"
     measured("state", lambda: call(machine, "_app_menu_state_away"), cells((21,), 31, 32), 9)
-    measured("disconnect", lambda: call(machine, "_app_menu_disconnect"), cells((21,), 0, 32), 64)
-    measured("state while offline", lambda: call(machine, "_app_menu_state_busy"), set(), 0)
-    call(machine, "_app_menu_state_online"); call(machine, "_app_connect")
+    call(machine, "_app_menu_state_online")  # AWAY -> ONLINE; DISCNT only when online
+    measured("disconnect", lambda: call(machine, "_app_menu_state_online"), cells((21,), 0, 32), 64)
+    measured("state while offline connects", lambda: call(machine, "_app_menu_state_busy"), cells((21,), 0, 32), 64)
+    call(machine, "_app_menu_state_online")
 
     # Use the real keyboard decoder for Caps Shift plus the Spectrum cursor keys.
     for row, bit, expected in ((3, 4, 8), (4, 2, 9), (4, 4, 10), (4, 3, 11), (4, 0, 12), (3, 0, 7)):
@@ -336,8 +339,8 @@ def main():
     expect_separator(machine, hidden=True)
     for number in range(1, 5):
         key(machine, 7)
-        for _ in range(4):
-            if machine.memory[TABLE["_ui_menu_focus"]] == 3: break
+        for _ in range(6):
+            if machine.memory[TABLE["_ui_menu_focus"]] == 2: break
             key(machine, "8")
         for _ in range(number - 1): key(machine, "6")
         key(machine, 13)
@@ -351,11 +354,11 @@ def main():
         key(machine, 7); expect_separator(machine); key(machine, 3)
     checks += ["EDIT reveals shared taboption only on row 2; BREAK and selection hide it; four themes"]
     key(machine, 7)
-    for _ in range(4):
-        if machine.memory[TABLE["_ui_menu_focus"]] == 0: break
+    for _ in range(6):
+        if machine.memory[TABLE["_ui_menu_focus"]] == 1: break
         key(machine, "8")
-    for _ in range(4): key(machine, "6")
-    assert machine.memory[TABLE["_ui_menu_item"]] == 5, "CHAT FORGT is its fifth action"
+    for _ in range(2): key(machine, "6")
+    assert machine.memory[TABLE["_ui_menu_item"]] == 7, "USERS FORGET is its third action"
     selected = machine.memory[TABLE["_mock_selected"]]
     preserved = {a: machine.memory[a] for a in cells((*range(3, 20), 21, 22, 23))}
     measured("forget fixture notice", lambda: key(machine, 13), cells((2, 20)), 1024)
@@ -364,14 +367,14 @@ def main():
     assert all(machine.memory[a] == value for a, value in preserved.items())
     expect_ikkle(machine, "Client only", 53, 20)
     expect_separator(machine)
-    checks += ["CHAT FORGT explains the fixed fictional fixture without removing a contact or changing its panels"]
+    checks += ["USERS FORGET explains the fixed fictional fixture without removing a contact or changing its panels"]
     offset = machine.memory[TABLE["_mock_offset"]]
     for entries, first in ((15, 0), (16, 0), (16, 1), (25, 5), (200, 0), (200, 185), (255, 240)):
         call(machine, "_draw_divider", entries | first << 8)
         expect_divider(machine, entries, first)
     call(machine, "_draw_divider", 24 | offset << 8)
     expect_divider(machine, 24, offset)
-    checks += ["SPX-style lobby scrollbar on the divider: proportional white 3px thumb with grip, 8..24px, first entry at the top and last at the bottom of rows 5..19, hidden up to 15 entries; HIGH keeps its ink"]
+    checks += ["SPX-style lobby scrollbar on the divider: proportional white 3px thumb with grip, 8..24px, first entry at the top and last at the bottom of rows 5..19, hidden up to 15 entries; ALTOX keeps its ink"]
     checks += ["VRAM write bounds/counts: typing, deletion, selection, pages, send, favorite, state, menu and no-op actions; full redraw only on actual theme change"]
     assert bytes(machine.memory[0xF500:0xFD00]) == b"\xA7" * 2048
     touched = [i for i, b in enumerate(machine.memory[0xFD58:0xFF58]) if b != 0xA5]
