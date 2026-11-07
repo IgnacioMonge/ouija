@@ -1,4 +1,4 @@
-"""Open FuseX with real public MATCH and two UDP peers; local STUN fixture."""
+"""Open FuseX with real public MATCH and three UDP peers; local STUN fixture."""
 import json
 import os
 import socket
@@ -36,7 +36,8 @@ def main():
     try:
         for name, arguments in (
             ("stun", [sys.executable, str(ROOT.parent / "NetChessZX/tools/match_stun.py"), "127.0.0.1", str(report["stun_port"])]),
-            ("peers", [sys.executable, "tools/match_peers.py", "--service", report["service"], "--stun-port", str(report["stun_port"])]),
+            ("peers", [sys.executable, "tools/match_peers.py", "--service", report["service"], "--stun-port", str(report["stun_port"]),
+                       "--initiate", "1111111111111111"]),
         ):
             with (build / f"{name}.log").open("w") as log:
                 processes[name] = subprocess.Popen(arguments, cwd=ROOT, stdout=log,
@@ -54,7 +55,7 @@ def main():
         raise
     session = {name: process.pid for name, process in processes.items()}
     (build / "lab-session.json").write_text(json.dumps(session, indent=2) + "\n")
-    print("FuseX + public MATCH API + two UDP peers; local STUN fixture:", session)
+    print("FuseX + public MATCH API + three UDP peers; local STUN fixture:", session)
 
 
 if __name__ == "__main__":

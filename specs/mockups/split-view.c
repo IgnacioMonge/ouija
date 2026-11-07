@@ -25,11 +25,18 @@ static const uint8_t disc[] = {0,60,126,126,126,126,60,0};
 static const uint8_t away[] = {0,60,78,78,78,78,60,0};
 static const uint8_t offline[] = {0,60,66,66,66,66,60,0};
 static const uint8_t envelope[] = {0,126,66,102,90,66,126,0};
-const char ui_menu_tabs[] = "CHAT \0ESTAD\0RED  \0TEMA \0";
-const char ui_menu_labels[] = "CHAT NUEVOFAVORBORRAVIVO OLVID"
-                              "ESTADDISPOAUSENOCUPA"
-                              "RED  CONECDESCO"
-                              "TEMA UNO  DOS  TRES ALTO ";
+const char ui_menu_tabs[] = "CHAT \0STATE\0NET  \0THEME\0";
+const char ui_menu_labels[] = "CHAT NEW  FAV  CLEARLIVE FORGTBLOCK"
+                              "STATEAVAILAWAY BUSY "
+                              "NET  CONN DISC UNBLK"
+                              "THEMEONE  TWO  THREEHIGH ";
+
+/* One pixel right along n bytes of a scanline; the last byte's bit 0 must be blank. */
+static void nudge(uint8_t *p, uint8_t n)
+{
+    uint8_t b, carry = 0;
+    while (n--) { b = *p; *p++ = (uint8_t)((b >> 1) | carry); carry = (uint8_t)(b << 7); }
+}
 
 static uint8_t *bitmap(uint8_t row, uint8_t cell)
 {
@@ -92,10 +99,18 @@ static void status_icon(uint8_t row, uint8_t cell, uint8_t state, uint8_t paper)
     icon(row, cell, state == 3 ? offline : state == 1 ? away : disc, colour(state, paper));
 }
 
+/* Status bar: black ink unless the theme paper is black (theme 4). */
+static uint8_t bar_attr(void)
+{
+    uint8_t attr = theme_attrs[1];
+    return (attr & 56) ? attr & 0xF8 : attr;
+}
+
 static uint8_t top_attr(void)
 {
     uint8_t attr = theme_attrs[1];
-    if ((attr & 7) != 7 && (attr & 56) != 56) attr = (attr & 199) | 56;
+    /* White paper and black ink for tabs, notices and the menu cursor; theme 4 keeps white ink. */
+    if ((attr & 7) != 7) attr = (attr & 0xC0) | 56;
     return attr;
 }
 
@@ -103,15 +118,17 @@ static uint8_t top_attr(void)
 static void banner(void)
 {
     const uint8_t *t = theme_raw + (current_theme - 1) * 25;
-    uint8_t attr = theme_attrs[0], paper = (attr >> 3) & 7;
+    uint8_t attr = theme_attrs[0], paper = (attr >> 3) & 7, scan;
     if (current_theme == 4) {
         clear_line(0, attr); clear_line(1, attr);
         draw_alto_stripes();
-        print_big_str(0, (64 - 7) / 2, "OUIJAZX", attr);
+        print_big_str(0, (64 - 7) / 2, "OUI-JA!", attr);
     } else {
         clear_line(0, attr | 64); clear_line(1, attr & 191);
-        print_big_str(0, 0, "OUIJAZX - ", attr);
+        print_big_str(0, 0, "OUI-JA! - ", attr);
         print_big_str(0, 10, "SPECTRANEXT MESSENGER", attr);
+        /* One pixel in from the screen edge; the text ends in cell 15, whose right half is blank. */
+        for (scan = 0; scan < 16; ++scan) nudge(bitmap(scan >> 3, 0) + ((uint16_t)(scan & 7) << 8), 16);
         if (t[21] != 0x40) draw_badge();
         else print_big_str(0, paper ? 58 : 61, paper ? "_ [] X" : "<<<", attr);
     }
@@ -126,7 +143,7 @@ static void menu(void)
         memcpy(label, ui_menu_tabs + group * 6, 5); label[5] = 0;
         if (ui_menu_visible && group == ui_menu_focus)
             memcpy(label, ui_menu_labels + ui_menu_item * 5, 5);
-        ikkle_draw(2, 1 + group * 6, label, attr);
+        ikkle_draw(2, group * 6, label, attr);
     }
     if (ui_menu_visible) taboption_cursor(ui_menu_focus);
     /* SpecTalkZX switcher_close: restore the hairline after clearing the tabs. */
@@ -148,7 +165,7 @@ static void header(void)
     }
     if (memcmp(name_cache, aligned, 12) != 0) {
         memcpy(name_cache, aligned, 12);
-        ikkle_draw(3, 50, aligned, name_attr);
+        text(3, 50, aligned, name_attr);
     }
     if (fav != cached_favorite) {
         ikkle_draw(3, 22, fav ? "*" : " ", theme_attrs[3]);
@@ -200,7 +217,7 @@ static void footer(void)
     uint8_t state = connected ? local_state : 3;
     strcpy(line, "[Ignacio] [@"); strcat(line, names[mock_selected]);
     strcat(line, connected ? "] [22 ON]" : "] [OFF]");
-    changed_text(21, 0, line, 54, theme_attrs[1], footer_cache);
+    changed_text(21, 0, line, 54, bar_attr(), footer_cache);
     if (cached_local_state != state) {
         cached_local_state = state;
         status_icon(21, 31, state, theme_attrs[1]);
@@ -237,10 +254,10 @@ static void chat(void)
 {
     uint8_t row = 5;
     if (!cleared[mock_selected]) {
-        row = message(5, 1, mock_selected ? "Hola, Ignacio. Este es nuestro chat." : "Hola, Ignacio. Ya estoy aqui. El lobby sigue a la vista.");
-        row = message(row, 0, "Perfecto. Veo a Bruno conectado.");
-        row = message(row, 1, "Su sobre avisa si te escribe.");
-        row = message(row, 0, sent[mock_selected][0] ? sent[mock_selected] : "Si, ahora esta parpadeando.");
+        row = message(5, 1, mock_selected ? "Hi Ignacio. This is our chat." : "Hi Ignacio. I am here; the lobby stays in view.");
+        row = message(row, 0, "Great. I can see Bruno online.");
+        row = message(row, 1, "His envelope shows when he writes.");
+        row = message(row, 0, sent[mock_selected][0] ? sent[mock_selected] : "Yes, it is blinking now.");
     } else if (sent[mock_selected][0]) {
         row = message(5, 0, sent[mock_selected]);
     }
@@ -268,11 +285,11 @@ static void redraw(void)
     memset(name_cache, 0, sizeof(name_cache)); memset(footer_cache, 0, sizeof(footer_cache));
     cached_peer_state = cached_favorite = cached_scroll = cached_local_state = 255;
     clear_zone(3, 18, theme_attrs[5]);
-    clear_line(21, theme_attrs[1]);
+    clear_line(21, bar_attr());
     clear_zone(22, 2, theme_attrs[7]);
-    ikkle_draw(3, 0, "CONTACTOS", theme_attrs[3]);
-    ikkle_draw(3, 12, "(24)", current_theme == 4 ? theme_attrs[3] : theme_attrs[14]);
-    text(21, 55, "[12:34]", theme_attrs[1]);
+    text(3, 0, "CONTACTS", theme_attrs[3]);
+    text(3, 12, "(24)", theme_attrs[3]);
+    text(21, 55, "[12:34]", bar_attr());
     text(22, 0, "> ", theme_attrs[6]);
     div_attr = current_theme == 4 ? theme_attrs[5] : theme_attrs[14];
     memset((void *)0x4180, 255, 9);
@@ -337,7 +354,7 @@ static void theme(uint8_t number)
 
 void mock_init(void)
 {
-    strcpy(drafts[0], "De acuerdo, sigo aqui"); draft_len[0] = strlen(drafts[0]);
+    strcpy(drafts[0], "OK, still here"); draft_len[0] = strlen(drafts[0]);
     taboption_init(); theme(1);
 }
 
@@ -371,8 +388,10 @@ void app_menu_clear(void)
 
 void app_menu_forget(void)
 {
-    ikkle_draw(2, 25, "Solo en cliente", top_attr());
+    ikkle_draw(20, 53, "Client only", theme_attrs[3]); /* notice line, as in the client */
 }
+void app_menu_block(void) { app_menu_forget(); }
+void app_menu_unblock(void) { app_menu_forget(); }
 
 void mock_key(uint8_t key) __z88dk_fastcall
 {

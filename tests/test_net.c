@@ -6,6 +6,9 @@
 Contact contacts[MAX_CONTACTS];
 char self_name[13];
 uint8_t connected, local_state, selected, view;
+uint8_t trust[MAX_CONTACTS];
+static uint8_t default_trust = TRUST_ACCEPTED, request_slot;
+static unsigned requests;
 
 typedef struct { uint8_t bytes[192]; uint16_t size; struct spxudp_endpoint endpoint; } Datagram;
 static Datagram sent[512], inbound;
@@ -22,7 +25,7 @@ static uint16_t api_request;
 static int8_t api_result;
 static MatchReply api_answer;
 static int atomic_failure;
-static char saved_favorites[141];
+static char saved_favorites[141], saved_blocked[141], *reading;
 static int favorite_open, read_fault;
 static unsigned favorite_size = 141, read_fragment = 141, read_offset, read_calls, favorite_closes;
 static struct spxudp_endpoint peer_a = {{203, 0, 113, 10}, 31000, 0};
@@ -107,7 +110,8 @@ static int slot_failure;
 int16_t spxf_select_slot(uint8_t slot) { assert(!slot); return slot_failure ? -1 : 0; }
 int16_t spxf_open(const char *path, uint16_t flags, uint16_t mode)
 {
-    assert(!strcmp(path, "/OUIJAZX.FAV") && flags == SPXF_RDONLY && !mode);
+    assert((!strcmp(path, "/OUIJAZX.FAV") || !strcmp(path, "/OUIJAZX.BLK")) && flags == SPXF_RDONLY && !mode);
+    reading = path[9] == 'B' ? saved_blocked : saved_favorites;
     read_offset = read_calls = favorite_closes = 0;
     return favorite_open ? 4 : -1;
 }
@@ -118,15 +122,18 @@ int16_t spxf_read(uint8_t fd, void *data, uint16_t size)
     if (read_fault && read_offset >= read_fragment) return (int16_t)read_fault;
     if (n > read_fragment) n = read_fragment;
     if (n > size) n = size;
-    memcpy(data, saved_favorites + read_offset, n); read_offset += n;
+    memcpy(data, reading + read_offset, n); read_offset += n;
     return (int16_t)n;
 }
 int16_t spxf_close(uint8_t fd) { assert(fd == 4); ++favorite_closes; return 0; }
 int16_t spxf_replace_atomic(const char *target, const char *temp, const void *data, uint16_t size)
 {
-    assert(!strcmp(target, "/OUIJAZX.FAV") && !strcmp(temp, "/OUIJAZX.FTMP") && size == sizeof saved_favorites);
+    uint8_t blocked_file = !strcmp(target, "/OUIJAZX.BLK");
+    assert(blocked_file ? !strcmp(temp, "/OUIJAZX.BTMP")
+                        : !strcmp(target, "/OUIJAZX.FAV") && !strcmp(temp, "/OUIJAZX.FTMP"));
+    assert(size == sizeof saved_favorites);
     if (atomic_failure) return -1;
-    memcpy(saved_favorites, data, size); return 0;
+    memcpy(blocked_file ? saved_blocked : saved_favorites, data, size); return 0;
 }
 void app_disconnect(const char *reason) { (void)reason; connected = 0; }
 void app_ready(const char *display) { assert(!strcmp(display, expected_name)); connected = 1; ++ready_count; }
@@ -134,8 +141,11 @@ uint8_t app_peer(const char *id, const char *display, uint8_t online)
 {
     uint8_t i;
     for (i = 0; i < MAX_CONTACTS; ++i) if (!strcmp(contacts[i].serial, id)) break;
-    if (i == MAX_CONTACTS) for (i = 0; i < MAX_CONTACTS; ++i) if (!contacts[i].id) break;
-    if (i == MAX_CONTACTS) return i;
+    if (i == MAX_CONTACTS) {
+        for (i = 0; i < MAX_CONTACTS; ++i) if (!contacts[i].id) break;
+        if (i == MAX_CONTACTS) return i;
+        trust[i] = default_trust;
+    }
     contacts[i].id = i + 1;
     strcpy(contacts[i].serial, id);
     strncpy(contacts[i].name, display, 12); contacts[i].name[12] = 0;
@@ -144,6 +154,8 @@ uint8_t app_peer(const char *id, const char *display, uint8_t online)
 }
 void app_peer_state(uint8_t slot, uint8_t state, uint8_t online)
 { assert(slot < MAX_CONTACTS); contacts[slot].state = state; contacts[slot].online = online; }
+void app_request(uint8_t slot)
+{ assert(slot < MAX_CONTACTS); ++requests; request_slot = slot; trust[slot] = TRUST_REQUEST; }
 void app_reset_receive(uint8_t slot)
 { assert(slot < MAX_CONTACTS); ++receive_resets[slot]; }
 uint8_t app_receive(uint8_t slot, uint16_t seq, const char *text)
@@ -251,7 +263,8 @@ static void next_api(void)
 static void reset(void)
 {
     net_close();
-    memset(contacts, 0, sizeof contacts);
+    memset(contacts, 0, sizeof contacts); memset(trust, 0, sizeof trust);
+    default_trust = TRUST_ACCEPTED; requests = 0;
     memset(prev_id, 0, sizeof prev_id); memset(prev_session, 0, sizeof prev_session);
     memcpy(peer_session, "\1\2\3\4", SESSION);
     memset(receive_resets, 0, sizeof receive_resets);
@@ -326,23 +339,98 @@ static void favorite_reads(void)
     char original[141];
     reset(); app_peer(id_a, "Ada", 1);
     assert(net_set_favorite(0, 1)); memcpy(original, saved_favorites, sizeof original);
-    favorite_open = 1; read_fragment = 17; load_favorites();
+    favorite_open = 1; read_fragment = 17; load_list(0);
     assert(read_calls == 9 && favorite_closes == 1 && net_is_favorite(id_a));
-    read_fault = -1; load_favorites();
-    assert(!favorites_ready && favorite_closes == 1 && !net_set_favorite(0, 0));
+    read_fault = -1; load_list(0);
+    assert(!lists_ready[0] && favorite_closes == 1 && !net_set_favorite(0, 0));
     assert(!memcmp(original, saved_favorites, sizeof original));
-    read_fault = 142; load_favorites();
-    assert(!favorites_ready && favorite_closes == 1 && !net_set_favorite(0, 0));
+    read_fault = 142; load_list(0);
+    assert(!lists_ready[0] && favorite_closes == 1 && !net_set_favorite(0, 0));
     assert(!memcmp(original, saved_favorites, sizeof original));
-    read_fault = 0; favorite_size = 140; load_favorites();
-    assert(!favorites_ready && favorite_closes == 1 && !net_set_favorite(0, 0));
+    read_fault = 0; favorite_size = 140; load_list(0);
+    assert(!lists_ready[0] && favorite_closes == 1 && !net_set_favorite(0, 0));
     assert(!memcmp(original, saved_favorites, sizeof original));
-    favorite_size = 0; load_favorites();
-    assert(!favorites_ready && !net_set_favorite(0, 1));
-    favorite_size = 141; saved_favorites[0] = 'x'; load_favorites();
-    assert(favorites_ready && !net_is_favorite(id_a) && net_set_favorite(0, 1));
-    favorite_open = 0; load_favorites();
-    assert(favorites_ready && net_set_favorite(0, 1));
+    favorite_size = 0; load_list(0);
+    assert(!lists_ready[0] && !net_set_favorite(0, 1));
+    favorite_size = 141; saved_favorites[0] = 'x'; load_list(0);
+    assert(lists_ready[0] && !net_is_favorite(id_a) && net_set_favorite(0, 1));
+    favorite_open = 0; load_list(0);
+    assert(lists_ready[0] && net_set_favorite(0, 1));
+    net_close();
+}
+
+static void peers_answer(const char *id)
+{
+    memset(&api_answer, 0, sizeof api_answer);
+    api_answer.type = MATCH_REPLY_PEERS; api_answer.status = 200; api_answer.count = 1;
+    strcpy(api_answer.peers[0].device, id); strcpy(api_answer.peers[0].name, "1|Bruno");
+    answer_api();
+}
+
+static void consent_and_block(void)
+{
+    char old[33];
+    uint8_t state = 1, i;
+    /* An unaccepted initiator rings: MATCH repeats its PAIR and nothing links meanwhile. */
+    reset(); answer_stun(); default_trust = TRUST_NONE; strcpy(old, instance);
+    pair_answer(id_a, uuid_a, &peer_a);
+    assert(requests == 1 && request_slot == 0 && trust[0] == TRUST_REQUEST && contacts[0].id && connected);
+    assert(!links[0].stage && pair_slot == NO_PEER && ring_slot == 0 && !strcmp(instance, old));
+    next_api(); pair_answer(id_a, uuid_a, &peer_a);
+    assert(requests == 1 && ring_slot == 0 && !links[0].stage && !strcmp(instance, old));
+    /* Unanswered after RING replies, a new instance releases MATCH; a new attempt rings again. */
+    for (i = 2; i < RING; ++i) { next_api(); pair_answer(id_a, uuid_a, &peer_a); assert(ring_slot == 0); }
+    next_api(); pair_answer(id_a, uuid_a, &peer_a);
+    assert(requests == 1 && ring_slot == NO_PEER && strcmp(instance, old) && !request_id);
+    next_api(); pair_answer(id_a, uuid_b, &peer_a);
+    assert(requests == 2 && ring_slot == 0 && !links[0].stage);
+    /* ACEPT completes the same ringing PAIR on the next advertise. */
+    trust[0] = TRUST_ACCEPTED; next_api(); pair_answer(id_a, uuid_b, &peer_a);
+    assert(requests == 2 && links[0].stage == 1 && pair_slot == 0 && ring_slot == NO_PEER);
+    net_close();
+
+    /* The initiator gave up: its single 409 peer_cancelled ends the ring without a notice. */
+    reset(); answer_stun(); default_trust = TRUST_NONE; pair_answer(id_a, uuid_a, &peer_a);
+    strcpy(old, instance); notifications = 0; next_api();
+    memset(&api_answer, 0, sizeof api_answer); api_answer.type = MATCH_REPLY_ERROR; api_answer.status = 409;
+    answer_api(); assert(!notifications && ring_slot == NO_PEER && !strcmp(instance, old));
+    net_close();
+
+    /* Replying to a ringing request advertises instead of selecting, then sends on the link. */
+    reset(); answer_stun(); default_trust = TRUST_NONE; pair_answer(id_a, uuid_a, &peer_a);
+    trust[0] = TRUST_ACCEPTED; strcpy(contacts[0].draft, "hola");
+    assert(ring_slot == 0 && net_send_message(0, 1, contacts[0].draft));
+    next_api(); assert(action == ADVERTISE);
+    pair_answer(id_a, uuid_a, &peer_a); assert(links[0].stage == 1 && pair_slot == 0);
+    wire(&peer_a, token_a, 'H', 0, &state, 1); assert(count_type('M') == 1);
+    net_cancel_send(); net_close();
+
+    /* Our own SELECT completes; a stranger's PAIR in its place is still a request. */
+    reset(); answer_stun(); default_trust = TRUST_NONE; peers_answer(id_b);
+    strcpy(contacts[0].draft, "hola"); assert(net_send_message(0, 1, contacts[0].draft));
+    next_api(); assert(action == SELECT && select_slot == 0);
+    pair_answer(id_a, uuid_a, &peer_a);
+    assert(requests == 1 && request_slot == 1 && !links[1].stage && pair_slot == NO_PEER && ring_slot == 1);
+    next_api(); assert(action == SELECT && select_slot == 0);
+    pair_answer(id_b, uuid_b, &peer_b);
+    assert(requests == 1 && links[0].stage == 1 && pair_slot == 0);
+    net_cancel_send(); net_close();
+
+    /* Blocked serials persist, vanish from PEERS and never create a contact from PAIR. */
+    reset(); answer_stun(); peers_answer(id_b);
+    assert(contacts[0].id && !net_block(1));
+    atomic_failure = 1; assert(!net_block(0) && !list_has(1, id_b)); atomic_failure = 0;
+    assert(net_block(0) && list_has(1, id_b) && !memcmp(saved_blocked, "OZB1", 4));
+    memset(contacts, 0, sizeof contacts); favorite_open = 1; load_list(1); favorite_open = 0;
+    assert(lists_ready[1] && list_has(1, id_b) && !list_has(0, id_b));
+    next_api(); peers_answer(id_b); assert(!contacts[0].id);
+    next_api(); strcpy(old, instance); pair_answer(id_b, uuid_b, &peer_b);
+    assert(!contacts[0].id && !requests && !links[0].stage && strcmp(instance, old));
+    /* A failed unblock reloads the file, which still holds the block. */
+    atomic_failure = favorite_open = 1; assert(!net_unblock_all() && list_has(1, id_b));
+    atomic_failure = favorite_open = 0;
+    assert(net_unblock_all() && !list_has(1, id_b));
+    next_api(); peers_answer(id_b); assert(contacts[0].id);
     net_close();
 }
 
@@ -432,6 +520,21 @@ static void forget_during_http(void)
     assert(pair_slot == 1 && links[1].stage == 2);
     next_api();
     assert(action == COMPLETE && strstr(api_body, uuid_b) && strstr(api_body, "\"connected\":true"));
+    net_close();
+}
+
+/* A peer that completed first and re-registered makes MATCH refuse our COMPLETE: the link stays, quietly. */
+static void complete_refused(void)
+{
+    uint8_t state = 1; char old[65];
+    reset(); answer_stun(); pair_answer(id_a, uuid_a, &peer_a);
+    wire(&peer_a, token_a, 'H', 0, &state, 1); next_api();
+    assert(action == COMPLETE && pair_slot == 0);
+    strcpy(old, instance); notifications = 0;
+    memset(&api_answer, 0, sizeof api_answer); api_answer.type = MATCH_REPLY_ERROR; api_answer.status = 409;
+    answer_api();
+    assert(!notifications && pair_slot == NO_PEER && links[0].stage == 2 && strcmp(instance, old));
+    next_api(); assert(action == ADVERTISE && !strstr(api_body, "\"connected\":true"));
     net_close();
 }
 
@@ -550,9 +653,9 @@ int main(void)
     atomic_failure = 0;
     assert(net_set_favorite(0, 0) && !net_is_favorite(id_a));
     /* Unknown file state (slot 0 unavailable at load) never overwrites the file. */
-    slot_failure = 1; load_favorites(); slot_failure = 0;
+    slot_failure = 1; load_list(0); slot_failure = 0;
     assert(!net_set_favorite(0, 1) && !net_is_favorite(id_a));
-    load_favorites(); assert(net_set_favorite(0, 1) && net_set_favorite(0, 0));
+    load_list(0); assert(net_set_favorite(0, 1) && net_set_favorite(0, 0));
     net_close(); assert(udp_closes == 1);
 
     /* An interrupted HTTPS request retries exactly the same instance/id/body. */
@@ -603,7 +706,7 @@ int main(void)
         net_close();
         reset(); answer_stun_only();
         for (i = 0; i < 100; ++i) net_poll();
-        assert(!api_starts && notifications == 1 && strstr(notification, "DNS sin respuesta"));
+        assert(!api_starts && notifications == 1 && strstr(notification, "No DNS reply"));
         dns_sent = 0;
         for (i = 0; i < sent_count; ++i) if (sent[i].endpoint.port == 53) ++dns_sent;
         assert(dns_sent == 4 && udp.open && !udp_closes);
@@ -675,7 +778,7 @@ int main(void)
     /* 409 before any UDP send marks the send failed without a duplicate MATCH notification. */
     notifications = 0; notification[0] = 0;
     answer_api();
-    assert(failed_count == 1 && !strcmp(failed_reason, "Contacto ocupado; borrador conservado"));
+    assert(failed_count == 1 && !strcmp(failed_reason, "Contact busy; draft kept"));
     assert(!notifications && outgoing == NO_PEER);
     /* Once 'M' went on the wire, link expiry + SELECT 409 must not claim known failure (!). */
     next_api(); pair_answer(id_b, uuid_b, &peer_b);
@@ -705,8 +808,10 @@ int main(void)
     invalid_message_bytes();
     expiry_during_http();
     favorite_reads();
+    consent_and_block();
     session_pairing();
     forget_during_http();
+    complete_refused();
     puts("MATCH/STUN/UDP network boundary PASS");
     return 0;
 }

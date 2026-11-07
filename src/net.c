@@ -20,6 +20,7 @@
 #define SESSION 4 /* 'M' payload: sender session nonce, then text */
 #define RETRY 25u
 #define DEADLINE 1500u
+#define RING 8 /* advertise replies a request rings if its initiator never cancels */
 
 typedef struct {
     struct spxudp_endpoint endpoint;
@@ -33,19 +34,20 @@ static uint8_t prev_session[MAX_CONTACTS][SESSION];
 static uint32_t session;
 static const char *message_text; /* caller keeps it until ACK or cancel */
 static const char hex_digits[] = "0123456789abcdef";
-static const char favorites_path[] = "/OUIJAZX.FAV";
-static const char favorites_magic[] = "OZF1";
+#define LIST_BYTES 141u
+static const char *const list_files[] = {"/OUIJAZX.FAV", "/OUIJAZX.FTMP", "/OUIJAZX.BLK", "/OUIJAZX.BTMP"};
 static struct spxudp_socket udp;
 static struct spxudp_endpoint stun, public_address, source, ntp;
 static uint8_t packet[192], transaction[20];
 static char serial[17], name[13], instance[33], body[384], info[65];
-static char favorites[141];
-static uint8_t favorites_ready;
+static char favorites[LIST_BYTES], blocked[LIST_BYTES];
+static uint8_t lists_ready[2];
 static uint32_t random_state;
 static uint16_t ticks, request_id, due, started, message_id, message_sent;
 static uint16_t listed[MAX_CONTACTS];
 static uint8_t active, phase, action, retry, stun_attempts, pair_slot = NO_PEER;
-static uint8_t outgoing = NO_PEER, select_slot = NO_PEER, message_wire, notified;
+static uint8_t outgoing = NO_PEER, select_slot = NO_PEER, message_wire, notified, ring_slot = NO_PEER;
+static uint8_t ring;
 static uint8_t clock_request[48];
 static uint8_t ntp_available;
 static uint16_t clock_due;
@@ -103,61 +105,78 @@ static void fail(const char *message)
     phase = 0; due = 100;
 }
 
-static uint8_t favorite_checksum(void)
+static uint8_t list_checksum(const char *list)
 {
     uint8_t result = 0, i;
-    for (i = 0; i < 140; i++) result ^= favorites[i];
+    for (i = 0; i < 140; i++) result ^= list[i];
     return result;
 }
-static void load_favorites(void)
+/* List 0 = favourites, 1 = blocked devices: magic, eight NUL-terminated serials, XOR. */
+#define LIST(l) ((l) ? blocked : favorites)
+static void load_list(uint8_t l)
 {
-    int16_t fd, n; uint8_t i, done = 0;
-    memset(favorites, 0, sizeof favorites);
-    /* Without slot 0 the file state is unknown: refuse writes that would replace it. */
-    favorites_ready = spxf_select_slot(0) == SPXN_OK;
-    if (!favorites_ready) return;
-    fd = spxf_open(favorites_path, SPXF_RDONLY, 0);
-    if (fd < 0) return;
-    while (done < sizeof favorites) {
-        n = spxf_read((uint8_t)fd, favorites + done, sizeof favorites - done);
-        if (n <= 0 || n > (int16_t)(sizeof favorites - done)) {
-            favorites_ready = 0; break;
+    char *list = LIST(l), *entry;
+    int16_t fd, n; uint8_t i = 0, done = 0, ok;
+    memset(list, 0, LIST_BYTES);
+    /* Without slot 0 the file state is unknown: refuse writes that would replace it.
+       A missing file is an empty list; a failed read keeps the file read-only. */
+    ok = spxf_select_slot(0) == SPXN_OK;
+    fd = ok ? spxf_open(list_files[l << 1], SPXF_RDONLY, 0) : -1;
+    if (fd >= 0) {
+        while (done < LIST_BYTES) {
+            n = spxf_read((uint8_t)fd, list + done, LIST_BYTES - done);
+            if (n <= 0 || n > (int16_t)(LIST_BYTES - done)) { ok = 0; break; }
+            done += (uint8_t)n;
         }
-        done += (uint8_t)n;
+        spxf_close((uint8_t)fd);
+        /* Invalid contents may be repaired by the next write. */
+        if (ok && !memcmp(list, l ? "OZB1" : "OZF1", 4) && list_checksum(list) == (uint8_t)list[140])
+            for (entry = list + 4; i < MAX_CONTACTS && !entry[16] && (!entry[0] || valid_serial(entry)); ++i)
+                entry += 17;
+        if (i < MAX_CONTACTS) memset(list, 0, LIST_BYTES);
     }
-    spxf_close((uint8_t)fd);
-    if (!favorites_ready || memcmp(favorites, favorites_magic, 4) ||
-        favorite_checksum() != (uint8_t)favorites[140]) goto invalid;
-    for (i = 0; i < MAX_CONTACTS; i++) {
-        char *entry = favorites + 4 + i * 17;
-        if (entry[16] || (entry[0] && !valid_serial(entry))) goto invalid;
-    }
-    return;
-invalid:
-    memset(favorites, 0, sizeof favorites);
+    lists_ready[l] = ok;
 }
-uint8_t net_is_favorite(const char *id) __z88dk_fastcall
+static uint8_t list_has(uint8_t l, const char *id)
 {
-    uint8_t i;
-    for (i = 0; i < MAX_CONTACTS; i++)
-        if (!strcmp(favorites + 4 + i * 17, id)) return 1;
+    uint8_t i; const char *entry = LIST(l) + 4;
+    for (i = 0; i < MAX_CONTACTS; i++, entry += 17)
+        if (!strcmp(entry, id)) return 1;
     return 0;
 }
-uint8_t net_set_favorite(uint8_t slot, uint8_t value) __z88dk_callee
+/* Write the list atomically; the caller restores RAM if this fails. */
+static uint8_t list_save(uint8_t l)
 {
-    uint8_t i, at = NO_PEER; char old[17]; char *entry;
-    if (!favorites_ready || slot >= MAX_CONTACTS || !contacts[slot].serial[0]) return 0;
+    char *list = LIST(l);
+    memcpy(list, l ? "OZB1" : "OZF1", 4); list[140] = list_checksum(list);
+    return spxf_replace_atomic(list_files[l << 1], list_files[(l << 1) + 1], list, LIST_BYTES) == SPXN_OK;
+}
+static uint8_t list_set(uint8_t l, uint8_t slot, uint8_t value)
+{
+    uint8_t i, at = NO_PEER; char old[17]; char *list = LIST(l), *entry;
+    if (!lists_ready[l] || slot >= MAX_CONTACTS || !contacts[slot].serial[0]) return 0;
     for (i = 0; i < MAX_CONTACTS; i++) {
-        entry = favorites + 4 + i * 17;
+        entry = list + 4 + i * 17;
         if (!strcmp(entry, contacts[slot].serial)) { at = i; break; }
         if (!entry[0] && at == NO_PEER) at = i;
     }
     if (at == NO_PEER) return !value;
-    entry = favorites + 4 + at * 17; memcpy(old, entry, 17);
+    entry = list + 4 + at * 17; memcpy(old, entry, 17);
     if (value) strcpy(entry, contacts[slot].serial); else memset(entry, 0, 17);
-    memcpy(favorites, favorites_magic, 4); favorites[140] = favorite_checksum();
-    if (spxf_replace_atomic(favorites_path, "/OUIJAZX.FTMP", favorites, sizeof favorites) == SPXN_OK) return 1;
-    memcpy(entry, old, 17); favorites[140] = favorite_checksum();
+    if (list_save(l)) return 1;
+    memcpy(entry, old, 17); list[140] = list_checksum(list);
+    return 0;
+}
+uint8_t net_is_favorite(const char *id) __z88dk_fastcall { return list_has(0, id); }
+uint8_t net_set_favorite(uint8_t slot, uint8_t value) __z88dk_callee { return list_set(0, slot, value); }
+/* Blocking matches the serial MATCH reports; MATCH does not authenticate it. */
+uint8_t net_block(uint8_t slot) __z88dk_fastcall { return list_set(1, slot, 1); }
+uint8_t net_unblock_all(void)
+{
+    if (!lists_ready[1]) return 0;
+    memset(blocked + 4, 0, MAX_CONTACTS * 17);
+    if (list_save(1)) return 1;
+    load_list(1);
     return 0;
 }
 void net_cancel_send(void) { outgoing = NO_PEER; message_wire = 0; }
@@ -286,23 +305,25 @@ static void decode_token(const char *uuid, uint8_t *out)
 }
 static void handle_reply(const MatchReply *reply)
 {
-    uint8_t i, slot, state; const char *display;
-    phase = 0; due = 100;
+    uint8_t i, slot, state, held = ring_slot; const char *display;
+    phase = 0; due = 100; ring_slot = NO_PEER;
+    /* The UDP link is already up, so any COMPLETE reply ends the pairing alike. A peer that completed
+       first and re-registered makes MATCH answer 409 peer_cancelled (work/t24/match-complete.json). */
+    if (action == COMPLETE) { notified = 0; pair_slot = NO_PEER; new_instance(); due = 1; return; }
     if (reply->type == MATCH_REPLY_ERROR) {
-        if (reply->status == 409 || action == COMPLETE) {
-            pair_slot = NO_PEER; new_instance();
-        }
+        /* The initiator gave up: MATCH answers 409 peer_cancelled once, then lists again. */
+        if (held != NO_PEER && reply->status == 409) return;
+        if (reply->status == 409) { pair_slot = NO_PEER; new_instance(); }
         if (reply->status == 409 && action == SELECT && outgoing != NO_PEER &&
             outgoing == select_slot && !links[outgoing].stage && !message_wire) {
-            net_cancel_send(); app_send_failed("Contacto ocupado; borrador conservado"); return;
+            net_cancel_send(); app_send_failed("Contact busy; draft kept"); return;
         }
-        fail("MATCH no disponible; reintentando"); return;
+        fail("MATCH unavailable; retrying"); return;
     }
-    if (action == COMPLETE) { notified = 0; pair_slot = NO_PEER; new_instance(); due = 1; return; }
     if (reply->type == MATCH_REPLY_PEERS) {
         notified = 0;
         for (i = 0; i < reply->count; i++) {
-            if (!strcmp(reply->peers[i].device, serial)) continue;
+            if (!strcmp(reply->peers[i].device, serial) || list_has(1, reply->peers[i].device)) continue;
             peer_name(reply->peers[i].name, &display, &state);
             slot = app_peer(reply->peers[i].device, display, 1);
             if (slot < MAX_CONTACTS) { listed[slot] = ticks; app_peer_state(slot, state, 1); }
@@ -310,11 +331,22 @@ static void handle_reply(const MatchReply *reply)
         if (!connected) app_ready(name);
         if (outgoing != NO_PEER && !links[outgoing].stage) due = 1;
     } else if (reply->type == MATCH_REPLY_PAIR) {
-        if (!strcmp(reply->device, serial)) { new_instance(); fail("MATCH devolvio el propio dispositivo"); return; }
+        if (!strcmp(reply->device, serial)) { new_instance(); fail("MATCH returned this device"); return; }
+        /* An uncompleted PAIR stays at MATCH (others then get 409 peer_busy) and returns on
+           every advertise until this client re-registers; a new instance releases it. */
+        if (list_has(1, reply->device)) { new_instance(); return; }
         peer_name(reply->name, &display, &state);
         slot = app_peer(reply->device, display, 1);
         if (slot == MAX_CONTACTS) {
-            new_instance(); fail("No cabe otra conversacion"); return;
+            new_instance(); fail("No room for another chat"); return;
+        }
+        listed[slot] = ticks; app_peer_state(slot, state, 1);
+        if (!connected) app_ready(name);
+        if ((action != SELECT || slot != select_slot) && trust[slot] != TRUST_ACCEPTED) {
+            /* Hold the request: ACEPT or a reply within RING completes this same PAIR. */
+            if (strcmp(info, reply->connection)) { strcpy(info, reply->connection); ring = 0; app_request(slot); }
+            else if (++ring >= RING) { new_instance(); return; }
+            ring_slot = slot; return;
         }
         decode_token(reply->connection, links[slot].token);
         notified = 0;
@@ -323,15 +355,13 @@ static void handle_reply(const MatchReply *reply)
         links[slot].stage = 1;
         links[slot].seen = ticks; links[slot].sent = ticks - RETRY;
         pair_slot = slot; strcpy(info, reply->connection);
-        listed[slot] = ticks; app_peer_state(slot, state, 1);
-        if (!connected) app_ready(name);
     }
 }
 static void udp_poll(void)
 {
     int16_t flags, size; uint8_t i, type; uint16_t id;
     flags = spxudp_poll(&udp);
-    if (flags < 0 || (flags & SPXN_POLLNVAL)) { net_close(); app_disconnect("Socket UDP perdido; usa RED > CONEC"); return; }
+    if (flags < 0 || (flags & SPXN_POLLNVAL)) { net_close(); app_disconnect("UDP socket lost; use NET > CONN"); return; }
     if (!(flags & SPXN_POLLIN)) return;
     size = spxudp_recvfrom(&udp, packet, sizeof packet - 1, &source);
     if (size < 0) return;
@@ -404,9 +434,9 @@ void spxn_send_idle(void)
 void net_connect(void)
 {
     uint8_t i; uint16_t frame_seed = 1;
-    if (spxn_detect() != 1) { app_disconnect("No se detecta el cartucho Spectranext"); return; }
+    if (spxn_detect() != 1) { app_disconnect("Spectranext cartridge not found"); return; }
     if (spxinfo_string(SPXINFO_STRING_SERIAL, info, sizeof info) != SPXN_OK || !valid_serial(info)) {
-        app_disconnect("Firmware sin identidad MATCH"); return;
+        app_disconnect("Firmware has no MATCH identity"); return;
     }
     for (i = 0; i < 16; i++) serial[i] = hex_digits[hex_value(info[i])];
     serial[16] = 0;
@@ -421,17 +451,17 @@ void net_connect(void)
 #endif
     random_state = 0x4f5a3101UL ^ frame_seed;
     mix_entropy((const uint8_t *)serial);
-    load_favorites();
-    if (!history_init()) { app_disconnect("No se puede abrir el historial RAM XFS"); return; }
+    load_list(0); load_list(1);
+    if (!history_init()) { app_disconnect("Cannot open the XFS history"); return; }
     ntp_available = spxn_resolve("time.google.com", ntp.ip4be) == SPXN_OK;
     ntp.port = 123; ntp.local_port = 0; clock_due = 1;
     memset(clock_request, 0, sizeof clock_request); clock_request[0] = 0x23;
     for (i = 40; i < 48; i++) clock_request[i] = (uint8_t)random_word();
     if (spxn_resolve(OUIJA_STUN_HOST, stun.ip4be) != SPXN_OK || spxudp_open(&udp) != SPXN_OK) {
-        app_disconnect("No se puede iniciar STUN UDP"); return;
+        app_disconnect("Cannot start UDP STUN"); return;
     }
     stun.port = OUIJA_STUN_PORT; stun.local_port = 0;
-    active = 1; ticks = request_id = 0; pair_slot = outgoing = NO_PEER; session = 0;
+    active = 1; ticks = request_id = 0; pair_slot = outgoing = NO_PEER; session = 0; info[0] = 0;
     memset(links, 0, sizeof links); memset(listed, 0, sizeof listed);
     action = ADVERTISE; retry = notified = 0; start_stun();
 }
@@ -471,13 +501,13 @@ void net_poll(void)
     }
     if (phase == 1) {
         if (elapsed(started) >= RETRY) {
-            if (++stun_attempts > 4) { fail("STUN sin respuesta; reintentando"); return; }
+            if (++stun_attempts > 4) { fail("No STUN reply; retrying"); return; }
             spxudp_sendto(&udp, transaction, sizeof transaction, &stun); started = ticks;
         }
 #if OUIJA_LAB
     } else if (phase == 4) {
         if (elapsed(started) >= RETRY) {
-            if (++stun_attempts > 4) { fail("DNS sin respuesta; reintentando"); return; }
+            if (++stun_attempts > 4) { fail("No DNS reply; retrying"); return; }
             prime_dns();
         }
 #endif
@@ -490,14 +520,15 @@ void net_poll(void)
         if (!retry++) {
             if (match_api_start(body, instance, request_id) == 0) phase = 2;
             else started = ticks;
-        } else { pair_slot = NO_PEER; new_instance(); fail("MATCH sin respuesta; reintentando"); }
+        } else { pair_slot = NO_PEER; new_instance(); fail("No MATCH reply; retrying"); }
     } else if (due) --due;
     else {
         if (pair_slot != NO_PEER) {
             if (links[pair_slot].stage != 2) return;
             action = COMPLETE;
         } else {
-            action = outgoing != NO_PEER && !links[outgoing].stage ? SELECT : ADVERTISE;
+            /* Replying to a ringing request takes its PAIR from the next advertise. */
+            action = outgoing != NO_PEER && !links[outgoing].stage && outgoing != ring_slot ? SELECT : ADVERTISE;
             if (action == SELECT) select_slot = outgoing;
         }
         start_stun();

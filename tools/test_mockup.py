@@ -95,10 +95,10 @@ def expect_separator(machine, hidden=False):
         colour = attr & 7 if byte & (128 >> (x % 8)) else (attr >> 3) & 7
         assert colour == 7, ("missing white banner hairline", x)
     if hidden:
-        expect_ikkle(machine, "CHAT ", 1, 2)
-        expect_ikkle(machine, "ESTAD", 7, 2)
-        expect_ikkle(machine, "RED  ", 13, 2)
-        expect_ikkle(machine, "TEMA ", 19, 2)
+        expect_ikkle(machine, "CHAT ", 0, 2)
+        expect_ikkle(machine, "STATE", 6, 2)
+        expect_ikkle(machine, "NET  ", 12, 2)
+        expect_ikkle(machine, "THEME", 18, 2)
         assert not any(machine.memory[pixel_address(x, y)] for x in range(100, 256) for y in range(18, 22))
 
 
@@ -155,25 +155,25 @@ def main():
             assert machine.pc == TABLE["_frame_wait"]
             break
     assert machine.memory[TABLE["_ui_menu_visible"]] == 0
-    expect_text(machine, "OUIJAZX", 0, 0, 2)
-    expect_ikkle(machine, "CONTACTOS", 0, 3)
-    expect_ikkle(machine, "(24)", 12, 3)
-    expect_ikkle(machine, "     ADA_LAB", 50, 3)
+    expect_text(machine, "OUI-JA!", 1, 0, 2)
+    expect_text(machine, "CONTACTS", 0, 24)
+    expect_text(machine, "(24)", 48, 24)
+    expect_text(machine, "     Ada_lab", 200, 24)
     expect_text(machine, "Ada_lab", 12, 40)
     expect_text(machine, "Bruno_lab", 12, 48)
     expect_text(machine, "Pablo", 12, 96)
     expect_text(machine, "Gema", 12, 152)
     expect_text(machine, ">", 88, 40)
-    expect_text(machine, "Hola, Ignacio. Ya estoy aqui. El lobby", 96, 40)
-    expect_text(machine, "sigue a la vista.", 96, 48)
+    expect_text(machine, "Hi Ignacio. I am here; the lobby stays", 96, 40)
+    expect_text(machine, "in view.", 96, 48)
     expect_text(machine, "<", 88, 56)
-    expect_text(machine, "Perfecto. Veo a Bruno conectado.", 96, 56)
+    expect_text(machine, "Great. I can see Bruno online.", 96, 56)
     expect_text(machine, ">", 88, 64)
-    expect_text(machine, "Su sobre avisa si te escribe.", 96, 64)
+    expect_text(machine, "His envelope shows when he writes.", 96, 64)
     expect_text(machine, "<", 88, 72)
-    expect_text(machine, "Si, ahora esta parpadeando.", 96, 72)
+    expect_text(machine, "Yes, it is blinking now.", 96, 72)
     expect_text(machine, "> ", 0, 176)
-    expect_text(machine, "De acuerdo, sigo aqui_", 8, 176)
+    expect_text(machine, "OK, still here_", 8, 176)
     in_attr = machine.memory[TABLE["_theme_attrs"] + 7]
     assert all(machine.memory[a] == in_attr for a in cells(range(22, 24), 1, 32) if a >= 0x5800)
     expect_text(machine, "[12:34]", 220, 168)
@@ -215,8 +215,8 @@ def main():
     checks += ["25-frame envelope blink writes only visible unread cells"]
     measured("same theme", lambda: call(machine, "_app_menu_theme1"), set(), 0)
     measured("same content", lambda: [call(machine, name) for name in ("_header", "_chat", "_input", "_footer")], set(), 0)
-    measured("type", lambda: key(machine, "X"), cells((22,), 11, 13), 18)
-    measured("delete", lambda: key(machine, 12), cells((22,), 11, 13), 18)
+    measured("type", lambda: key(machine, "X"), cells((22,), 8, 9), 18)
+    measured("delete", lambda: key(machine, 12), cells((22,), 8, 9), 18)
     measured("favorite", lambda: call(machine, "_app_menu_favorite"), cells((3,), 11, 12), 9)
     call(machine, "_app_menu_favorite")
     measured("state", lambda: call(machine, "_app_menu_state_away"), cells((21,), 31, 32), 9)
@@ -289,7 +289,7 @@ def main():
              selection_attrs | cells((6,), 8, 9) | cells((3,), 10, 32) |
              cells(range(5, 21), 11, 32) | cells((21,), 0, 27) | cells(range(22, 24), 1, 32), 2000)
     key(machine, "B"); key(machine, 11)
-    initial_draft = b"De acuerdo, sigo aqui\0"
+    initial_draft = b"OK, still here\0"
     assert bytes(machine.memory[TABLE["_drafts"]:TABLE["_drafts"] + len(initial_draft)]) == initial_draft
     key(machine, 10)
     assert machine.memory[TABLE["_drafts"] + 121] == ord("B")
@@ -355,23 +355,23 @@ def main():
         if machine.memory[TABLE["_ui_menu_focus"]] == 0: break
         key(machine, "8")
     for _ in range(4): key(machine, "6")
-    assert machine.memory[TABLE["_ui_menu_item"]] == 5, "CHAT OLVID is its fifth action"
+    assert machine.memory[TABLE["_ui_menu_item"]] == 5, "CHAT FORGT is its fifth action"
     selected = machine.memory[TABLE["_mock_selected"]]
-    preserved = {a: machine.memory[a] for a in cells(range(3, 24))}
-    measured("forget fixture notice", lambda: key(machine, 13), cells((2,)), 1024)
+    preserved = {a: machine.memory[a] for a in cells((*range(3, 20), 21, 22, 23))}
+    measured("forget fixture notice", lambda: key(machine, 13), cells((2, 20)), 1024)
     assert machine.memory[TABLE["_ui_menu_visible"]] == 0
     assert machine.memory[TABLE["_mock_selected"]] == selected
     assert all(machine.memory[a] == value for a, value in preserved.items())
-    expect_ikkle(machine, "Solo en cliente", 25)
+    expect_ikkle(machine, "Client only", 53, 20)
     expect_separator(machine)
-    checks += ["CHAT OLVID explains the fixed fictional fixture without removing a contact or changing its panels"]
+    checks += ["CHAT FORGT explains the fixed fictional fixture without removing a contact or changing its panels"]
     offset = machine.memory[TABLE["_mock_offset"]]
     for entries, first in ((15, 0), (16, 0), (16, 1), (25, 5), (200, 0), (200, 185), (255, 240)):
         call(machine, "_draw_divider", entries | first << 8)
         expect_divider(machine, entries, first)
     call(machine, "_draw_divider", 24 | offset << 8)
     expect_divider(machine, 24, offset)
-    checks += ["SPX-style lobby scrollbar on the divider: proportional white 3px thumb with grip, 8..24px, first entry at the top and last at the bottom of rows 5..19, hidden up to 15 entries; Alto keeps its ink"]
+    checks += ["SPX-style lobby scrollbar on the divider: proportional white 3px thumb with grip, 8..24px, first entry at the top and last at the bottom of rows 5..19, hidden up to 15 entries; HIGH keeps its ink"]
     checks += ["VRAM write bounds/counts: typing, deletion, selection, pages, send, favorite, state, menu and no-op actions; full redraw only on actual theme change"]
     assert bytes(machine.memory[0xF500:0xFD00]) == b"\xA7" * 2048
     touched = [i for i, b in enumerate(machine.memory[0xFD58:0xFF58]) if b != 0xA5]

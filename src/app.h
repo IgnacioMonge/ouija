@@ -8,7 +8,7 @@
 #endif
 #define MAX_CONTACTS 8
 #define HISTORY_ROWS 32
-#define CHAT_ROWS 16
+#define CHAT_ROWS 15
 #define CHAT_WIDTH 40
 #define LOBBY_ROWS 15
 #define TEXT_MAX 120
@@ -34,6 +34,11 @@ extern char self_name[13];
 extern uint8_t connected, local_state, selected, view;
 extern uint8_t clock_valid, clock_hour, clock_minute;
 extern uint8_t draft_cursor[MAX_CONTACTS], dirty_row;
+/* Session consent per contact: only accepted contacts may complete a pairing they started. */
+#define TRUST_NONE 0
+#define TRUST_REQUEST 1
+#define TRUST_ACCEPTED 2
+extern uint8_t trust[MAX_CONTACTS];
 extern char dirty_mark;
 
 void app_init(void);
@@ -43,6 +48,7 @@ uint8_t app_peer(const char *serial, const char *name, uint8_t online) __z88dk_c
 void app_ready(const char *name) __z88dk_fastcall;
 void app_peer_state(uint8_t slot, uint8_t state, uint8_t online) __z88dk_callee;
 void app_reset_receive(uint8_t slot) __z88dk_fastcall;
+void app_request(uint8_t slot) __z88dk_fastcall;
 uint8_t app_receive(uint8_t slot, uint16_t seq, const char *text) __z88dk_callee;
 void app_receipt(uint8_t slot, uint16_t seq) __z88dk_callee;
 void app_send_failed(const char *reason) __z88dk_fastcall;
@@ -56,6 +62,8 @@ void net_forget(uint8_t slot) __z88dk_fastcall;
 uint8_t net_set_state(uint8_t state) __z88dk_fastcall;
 uint8_t net_set_favorite(uint8_t slot, uint8_t value) __z88dk_callee;
 uint8_t net_is_favorite(const char *serial) __z88dk_fastcall;
+uint8_t net_block(uint8_t slot) __z88dk_fastcall;
+uint8_t net_unblock_all(void);
 void net_connect(void);
 void net_close(void);
 void net_poll(void);
@@ -68,6 +76,8 @@ void app_menu_unread(void);
 void app_menu_favorite(void);
 void app_menu_clear(void);
 void app_menu_forget(void);
+void app_menu_block(void);
+void app_menu_unblock(void);
 void app_menu_open(void);
 void app_menu_state_online(void);
 void app_menu_state_away(void);
