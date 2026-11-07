@@ -1,4 +1,4 @@
-"""MATCH contract probe (T-23): what happens when the selected peer never completes a pairing.
+"""MATCH contract probe (T-24): what happens when the selected peer never completes a pairing.
 
 Synthetic identities in an exclusive test service; loopback STUN fixture; every client leaves at the end.
 """
@@ -80,7 +80,7 @@ finally:
             except Exception as error:  # noqa: BLE001
                 print("leave failed", cl.name, error)
     harness.close()
-out = Path(__file__).resolve().parents[1] / "work" / "t23" / "match-consent.json"
+out = Path(__file__).resolve().parents[1] / "work" / "t24" / "match-consent.json"
 out.parent.mkdir(parents=True, exist_ok=True)
 out.write_text(
     json.dumps(

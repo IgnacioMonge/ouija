@@ -308,7 +308,7 @@ static void handle_reply(const MatchReply *reply)
     uint8_t i, slot, state, held = ring_slot; const char *display;
     phase = 0; due = 100; ring_slot = NO_PEER;
     /* The UDP link is already up, so any COMPLETE reply ends the pairing alike. A peer that completed
-       first and re-registered makes MATCH answer 409 peer_cancelled (work/t23/match-complete.json). */
+       first and re-registered makes MATCH answer 409 peer_cancelled (work/t24/match-complete.json). */
     if (action == COMPLETE) { notified = 0; pair_slot = NO_PEER; new_instance(); due = 1; return; }
     if (reply->type == MATCH_REPLY_ERROR) {
         /* The initiator gave up: MATCH answers 409 peer_cancelled once, then lists again. */
