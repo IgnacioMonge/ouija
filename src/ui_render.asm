@@ -2,7 +2,7 @@
 ; Rendering instructions retained; font/theme data now embedded and scratch is BSS.
 SECTION code_user
 PUBLIC _clear_line, _clear_zone, _print_str64_char, _print_big_str
-PUBLIC _ikkle_draw, _draw_badge_dither, _frame_wait
+PUBLIC _ikkle_draw, _draw_badge, _frame_wait
 PUBLIC _ui_reset_cache
 PUBLIC _scroll_main_zone
 EXTERN _g_ps64_y, _g_ps64_col, _g_ps64_attr, _current_theme, _theme_attrs
@@ -642,51 +642,52 @@ fill_chat_row:
     ret
 
 ; =============================================================================
-; void draw_badge_dither(uint8_t count) __z88dk_fastcall
-; Dibuja patr?n de tri?ngulos en AMBAS filas del banner (0 y 1).
-; count en L = n?mero de celdas (5 fijo)
-; phys_x = 32 - count (autom?tico)
+; void draw_badge(void)
+; Spectranext stripe badge from assets/badge-spectranext.scr (T-20): ten cells
+; alternate two bitmaps under fixed attributes; banner row 1 repeats row 0 one
+; cell to the left. Row 0 uses cells 22..31, row 1 cells 21..30.
+; Clobbers AF, BC, DE, HL.
 ; =============================================================================
-_draw_badge_dither:
-    ld a, 32
-    sub l
-    ld c, a                 ; C = phys_x (preservado entre filas)
-    ld b, l                 ; B = count
-    push bc                 ; guardar count + phys_x para fila 1
-
-    ; --- Fila 0: base 0x4000 ---
-    ld hl, 0x4000
-    ld e, c
-    ld d, 0
-    add hl, de
-    call dbd_row
-
-    ; --- Fila 1: base 0x4020 ---
-    pop bc                  ; restaurar count (B) + phys_x (C)
-    ld hl, 0x4020
-    add hl, de              ; DE sigue siendo phys_x
-    ; fall through
-
-dbd_row:
-    ; Dibuja dither en B celdas a partir de HL
-    ; P4: pattern computed in-place via scf/rla instead of lookup table
-    ; Generates: 00, 01, 03, 07, 0F, 1F, 3F, 7F (triangle ramp)
-dbd_cell_loop:
+_draw_badge:
+    ld hl, 0x4016
+    call badge_row
+    ld hl, 0x4035
+badge_row:
+    ld de, badge_attrs
+    ld b, 10
+badge_cell:
     push bc
     push hl
-    xor a                   ; A = 0x00 (first scanline value)
+    ld a, (de)
+    inc de
+    push de
+    ld h, 0x58              ; banner rows 0..1: attribute low byte = bitmap low byte
+    ld (hl), a
+    ld h, 0x40
+    ld de, badge_bitmap
+    bit 0, b                ; B = 10, 8, ... selects the first bitmap
+    jr z, badge_scan_start
+    ld de, badge_bitmap + 8
+badge_scan_start:
     ld b, 8
-dbd_scanline:
-    ld (hl), a              ; write current value
-    inc h                   ; next scanline
-    scf                     ; carry = 1
-    rla                     ; rotate left through carry: 0?1?3?7?F?1F?3F?7F
-    djnz dbd_scanline
+badge_scan:
+    ld a, (de)
+    ld (hl), a
+    inc de
+    inc h
+    djnz badge_scan
+    pop de
     pop hl
-    inc hl
+    inc l
     pop bc
-    djnz dbd_cell_loop
+    djnz badge_cell
     ret
+
+badge_bitmap:
+    defb 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFD, 0xFE, 0xF5
+    defb 0x05, 0x2B, 0x17, 0xAF, 0x5F, 0xBF, 0x7F, 0xFF
+badge_attrs:
+    defb 0x50, 0x42, 0x72, 0x56, 0x66, 0x74, 0x6C, 0x65, 0x45, 0x68
 
 ; void print_big_str(uint8_t y, uint8_t col, const char *s, uint8_t attr) __z88dk_callee
 ; Sets g_ps64_y, g_ps64_col, g_ps64_attr, then loops calling draw_big_char per char.

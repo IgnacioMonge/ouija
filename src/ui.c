@@ -84,7 +84,7 @@ static uint8_t top_attr(void)
 static void draw_banner(void)
 {
     const uint8_t *t = theme_raw + (current_theme - 1) * 25;
-    uint8_t attr = theme_attrs[0], paper = (attr >> 3) & 7, i;
+    uint8_t attr = theme_attrs[0], paper = (attr >> 3) & 7;
     if (current_theme == 4) {
         clear_line(0, attr); clear_line(1, attr);
         draw_alto_stripes();
@@ -93,13 +93,8 @@ static void draw_banner(void)
         clear_line(0, attr | 64); clear_line(1, attr & 191);
         print_big_str(0, 0, "OUIJAZX - ", attr);
         print_big_str(0, 10, "SPECTRANEXT MESSENGER", attr);
-        if (t[21] != 0x40) {
-            uint8_t *attrs = (uint8_t *)0x581C;
-            *(attrs - 1) = 64 | (paper << 3) | paper;
-            for (i = 0; i < 4; ++i) attrs[i] = attrs[31 + i] = (t[21 + i] & 127) | 64;
-            attrs[35] = 64 | ((t[24] & 7) << 3) | ((t[20] >> 3) & 7);
-            draw_badge_dither(5);
-        } else print_big_str(0, paper ? 58 : 61, paper ? "_ [] X" : "<<<", attr);
+        if (t[21] != 0x40) draw_badge();
+        else print_big_str(0, paper ? 58 : 61, paper ? "_ [] X" : "<<<", attr);
     }
 }
 
