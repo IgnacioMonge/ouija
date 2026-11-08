@@ -185,6 +185,7 @@ def status_clock_addresses():
 def expect_ikkle(machine, message, col=None, row=2, inverse=False, scan=2):
     message = message.upper()
     x = (64 - len(message)) * 4 if col is None else col * 4
+    x += row == 2  # T-27: taboption text sits one pixel right of its cells
     font = TABLE["_ikkle_packed"]
     expected = {}
     for i, char in enumerate(message):
@@ -468,7 +469,8 @@ def main():
         call(machine, "_ui_notify", 0x2000)
         measured("notification", lambda: [call(machine, "_ui_tick") for _ in range(8)], cells(20, 20, 11, 32), 700)
         expect_ikkle(machine, "Message from Ada_lab", row=20); expect_separator(machine)
-        measured("menu open", lambda: key(machine, 7), cells(2, 2), 150)
+        # T-27: a glyph in an odd column now also writes bit 7 of the next byte while it rolls.
+        measured("menu open", lambda: key(machine, 7), cells(2, 2), 180)
         assert machine.memory[TABLE["_ui_menu_visible"]] == 1
         expect_separator(machine); expect_ikkle(machine, "Message from Ada_lab", row=20)
         measured("menu close", lambda: key(machine, 3), cells(2, 2), 80)
@@ -512,6 +514,8 @@ def main():
     preserved = rows(machine, 3, 23)
     measured("open menu", lambda: menu_open(machine, 0), cells(2, 2))
     expect_ikkle(machine, "DISCNT", 0, 2, inverse=True)  # connected and online: STATUS offers DISCNT
+    # The cursor keeps two blank pixels on each side of the shifted glyphs: x = 0..26.
+    expect_pixels(machine, {(x, y): int(x <= 26) for x in range(32) for y in (17, 22)})
     key(machine, "6"); expect_ikkle(machine, " AWAY ", 0, 2, inverse=True)  # four letters, centred
     key(machine, "8"); expect_ikkle(machine, "STATUS", 0, 2); expect_ikkle(machine, "ADDFAV", 8, 2, inverse=True)
     key(machine, "6"); expect_ikkle(machine, "BLOCK ", 8, 2, inverse=True)

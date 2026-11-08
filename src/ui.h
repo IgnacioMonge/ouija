@@ -27,6 +27,8 @@ extern void taboption_init(void);
 extern void taboption_key(uint8_t key) __z88dk_fastcall;
 extern void taboption_hide(void);
 extern void taboption_cursor(uint8_t tab) __z88dk_fastcall;
+/* T-27: one pixel right for the tab name just drawn on row 2 (the rolled options match). */
+extern void tab_shift(uint8_t tab) __z88dk_fastcall;
 /* Rewrites the binary labels in RAM: bit 0 ONLINE|DISCNT, 1 ADDFAV|REMFAV, 2 BLOCK|UNBLCK,
    3 FAVS|ALL. */
 extern void ui_menu_toggle(uint8_t flags) __z88dk_fastcall;

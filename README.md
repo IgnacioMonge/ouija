@@ -18,22 +18,21 @@ El nombre es opcional: se toma del MATCH del cartucho. El serial del cartucho id
 
 `--service NOMBRE` separa un grupo compatible; `--utc-offset MINUTOS` configura el desfase del reloj NTP (predeterminado: desfase local al compilar). Historial temporal en XFS del cartucho, con caché en el Spectrum; slot0 debe ser XFS local. Favoritos guardados localmente con el helper atómico del SDK. Borradores en RAM. No hay buzón offline.
 
-## Laboratorio de un PC
+El cliente reutiliza HTTPS entre respuestas HTTP/1.1 delimitadas, evitando abrir TLS en cada consulta del lobby. Cierra ante HTTP/1.0, cierre remoto, framing sin longitud, error o datos sobrantes; conserva la identidad de los reintentos. Drena la respuesta antes de cerrar para evitar la pérdida de bytes en CLOSE_WAIT. CONNECT/SEND del SDK siguen siendo bloqueantes, incluida la conexión inicial y las reconexiones.
 
-El MATCH público requiere conectividad UDP entre los extremos. En una misma máquina se utiliza una fixture STUN local, como en los ensayos de NetChessZX; la API de descubrimiento sigue siendo la pública y la fixture no transporta mensajes.
+## Probar en FuseX
+
+Se prueba el mismo `build/OuijaZX.tap` que va al cartucho. FuseX `1.10.0-fusex-0.8` resuelve los nombres del controlador Spectranext sin rellenar su caché SNI, y el HTTPS a MATCH falla en el emulador. Se corrige en el emulador, no en el cliente: `tools/build_fusex.py` aplica `tools/fusex/*.patch` a esa etiqueta y compila con MSYS2 UCRT64 (`C:\msys64`).
 
 ```powershell
-& 'C:/Program Files/Python311/python.exe' tools/build.py --lab --name Ignacio --service ouijazx.lab.20261104
-& 'C:/Program Files/Python311/python.exe' tools/run_lab.py
+& 'C:/Program Files/Python311/python.exe' tools/build_fusex.py
 ```
 
-Abre FuseX 0.8 del backend Spectranext, la fixture STUN existente de NetChessZX y tres clientes UDP de control. Ada_lab y Bruno_lab sólo responden cuando les escribes. Carla_lab te escribe primero, espera 30 s y lo repite mientras no la aceptes, para probar las solicitudes. Los clientes confirman recepción y envían un saludo inicial; no hacen eco. Los PID quedan en `build/lab-session.json`. Cerrar FuseX no detiene los procesos Python de laboratorio; deben cerrarse antes de repetir. El arranque exige FuseX0.8 por su identidad MATCH; puede instalarse con el helper existente `NetChessZX/tools/fusex_ctl.py install`.
-
-El build de laboratorio incorpora consulta DNS UDP previa para la caché SNI de FuseX0.8. El cliente reutiliza HTTPS entre respuestas HTTP/1.1 delimitadas, evitando abrir TLS en cada consulta del lobby. Cierra ante HTTP/1.0, cierre remoto, framing sin longitud, error o datos sobrantes; conserva la identidad de los reintentos. Drena la respuesta antes de cerrar para evitar la pérdida de bytes en CLOSE_WAIT. CONNECT/SEND del SDK siguen siendo bloqueantes, incluida la conexión inicial y las reconexiones.
+Resultado: `build/fusex/1.10.0-fusex-0.8-sni/fuse.exe`. Esta compilación no usa libxml2, zlib ni libpng: guarda `fuse.cfg` en INI y no hace capturas PNG. MATCH sólo intercambia direcciones públicas: dos extremos detrás del mismo NAT sólo se enlazan si el router reenvía UDP hairpin (el de la prueba del 2026-11-07 no lo hace).
 
 ## Manejo
 
-La distribución aprobada ya está integrada en el cliente. Entregas locales: `build/lab/OuijaZX.tap` para el laboratorio FuseX existente y `build/native/OuijaZX.tap` para cartucho con STUN público. `build/OuijaZX.tap` conserva la variante nativa. Cada directorio contiene TAP, `CODE.bin`, mapa, configuración, `build.json` y `ui-tests.json`; un nuevo build sobrescribe la salida raíz. Para archivar una variante: `tools/build.py [--lab]`, `tools/test_ui.py` y `tools/archive.py <lab|native>`, que rechaza conjuntos incompletos o con hashes distintos. La [maqueta previa sin red](specs/mockups/OuijaZX-Mockup.tap) queda como referencia de diseño.
+La distribución aprobada ya está integrada en el cliente. Entrega local: `build/OuijaZX.tap`, para cartucho y FuseX; un nuevo build la sobrescribe. `tools/build.py`, `tools/test_ui.py` y `tools/archive.py native` guardan en `build/native` TAP, `CODE.bin`, mapa, configuración, `build.json` y `ui-tests.json`; el archivo rechaza conjuntos incompletos o con hashes distintos. La [maqueta previa sin red](specs/mockups/OuijaZX-Mockup.tap) queda como referencia de diseño.
 
 - **EDIT (Caps Shift+1):** abre/cierra `taboption`. **5/8:** grupo; **6/7:** opción; **Enter:** ejecutar.
 - **Caps Shift+6/7:** cambia de contacto y muestra su chat al instante; los ocho contactos caben en una página. **Caps Shift+5/8:** mueve el cursor del borrador. **Caps Shift+2 (TAB):** salta al último contacto con mensajes sin leer o vuelve al anterior. **Caps Shift+3/4** o **Symbol Shift+Q/W:** historial arriba/abajo; **Symbol Shift+I/E:** vuelve al final.
@@ -55,7 +54,7 @@ La distribución aprobada ya está integrada en el cliente. Entregas locales: `b
 git diff --check
 ```
 
-HTTP/JSON y XFS tienen pruebas propias en `tests/test_match_api.c` y `tests/test_history.c`. `build/build.json` vincula fuentes, SDK y artefactos; `build/ui-tests.json` registra35comprobaciones CPU, límites de escrituras en vídeo y142B de pila ejercitada. Ambas variantes compilan y pasan esas pruebas. La nueva integración no se ha abierto ni automatizado en FuseX: el usuario controla el escritorio y las pruebas interactivas. `build/match-current-fusex-tests.json` y `build/match-probe.json` son evidencia histórica de la red anterior, no validación del nuevo TAP ni de NAT real.
+HTTP/JSON y XFS tienen pruebas propias en `tests/test_match_api.c` y `tests/test_history.c`. `build/build.json` vincula fuentes, SDK y artefactos; `build/ui-tests.json` registra 40 comprobaciones CPU, límites de escrituras en vídeo y 139 B de pila ejercitada. La nueva integración no se ha abierto ni automatizado en FuseX: el usuario controla el escritorio y las pruebas interactivas. `build/match-current-fusex-tests.json` y `build/match-probe.json` son evidencia histórica de la red anterior, no validación del nuevo TAP ni de NAT real.
 
 MATCH aporta encaminamiento, no identidades autenticadas ni cifrado del tráfico P2P; un bloqueo no frena a quien falsifique su identificador. La ruta directa exige UDP accesible y no tiene relay de respaldo. **HW PENDING:** validación física, NAT público y peor caso de pila con ROM pendientes.
 

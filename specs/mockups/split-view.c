@@ -146,6 +146,7 @@ static void menu(void)
         if (ui_menu_visible && group == ui_menu_focus && ui_menu_counts[group])
             memcpy(label, ui_menu_labels + ui_menu_item * 6, 6);
         ikkle_draw(2, group * 8, label, attr);
+        tab_shift(group);
     }
     if (ui_menu_visible) taboption_cursor(ui_menu_focus);
     /* SpecTalkZX switcher_close: restore the hairline after clearing the tabs. */

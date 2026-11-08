@@ -1,6 +1,6 @@
-"""Archive the current build as one complete, hash-checked variant set.
+"""Archive the current build as one complete, hash-checked set in build/native.
 
-Order: tools/build.py [--lab] -> tools/test_ui.py -> tools/archive.py <lab|native>.
+Order: tools/build.py -> tools/test_ui.py -> tools/archive.py native.
 """
 
 import hashlib
@@ -24,8 +24,8 @@ FILES = (
 
 
 def archive(variant):
-    if variant not in ("lab", "native"):
-        raise SystemExit("usage: archive.py <lab|native>")
+    if variant != "native":
+        raise SystemExit("usage: archive.py native")
     out = BUILD / variant
     if out.resolve().parent != BUILD.resolve():
         raise SystemExit("archive destination must be directly inside build")
@@ -81,7 +81,7 @@ def archive(variant):
 
 def main():
     if len(sys.argv) != 2:
-        raise SystemExit("usage: archive.py <lab|native>")
+        raise SystemExit("usage: archive.py native")
     archive(sys.argv[1])
 
 

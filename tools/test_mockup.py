@@ -52,7 +52,7 @@ def expect_text(machine, value, x, y, scale=1):
 
 def expect_ikkle(machine, message, col, row=2, scan=2):
     message = message.upper()
-    x = col * 4
+    x = col * 4 + (row == 2)  # T-27: taboption text sits one pixel right of its cells
     font = TABLE["_ikkle_packed"]
     for i, char in enumerate(message):
         at = font + (ord(char) - 32) * 2

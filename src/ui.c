@@ -171,6 +171,7 @@ static void tab_colours(void)
 static void draw_tab(uint8_t group)
 {
     ikkle_draw(2, group * 8, ui_menu_tabs + group * 7, top_attr());
+    tab_shift(group);
 }
 
 /* Boot only, with the menu closed; afterwards the menu redraws one tab at a time. */

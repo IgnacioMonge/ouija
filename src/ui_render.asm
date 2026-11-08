@@ -996,6 +996,7 @@ smz_cache_down:
 ; each EDIT), tabs every eight columns, row-2 renderer, cooperative Ouija network
 ; pump; omit chess/about dependencies and clock entries.
 PUBLIC _taboption_init, _taboption_key, _taboption_hide, _taboption_cursor, _ui_menu_counts
+PUBLIC _tab_shift
 PUBLIC _ui_menu_toggle
 EXTERN _spectrum_render_menu, _ui_menu_tabs, _ui_menu_labels
 EXTERN _net_poll, _app_tick, _ui_tick
@@ -1026,12 +1027,13 @@ _taboption_cursor:
     call taboption_find_tab
     ret nc
     ; Tabs start on even columns (text column 0, eight per tab). Invert
-    ; x = 4*col .. 4*col + 4*len + 1: one pixel before the glyphs, two after.
+    ; x = 4*col .. 4*col + 4*len + 2: T-27 draws the glyphs one pixel right of their
+    ; cells, so two blank pixels before them and two after.
     srl c
     srl b
     sbc a, a
-    and 0x3c
-    or 0xc0
+    and 0x1e
+    or 0xe0
     ld e, a
     set 6, c
     ld h, 0x41
@@ -1052,6 +1054,32 @@ dmc_mid_loop:
     ld a, h
     cp 0x47
     jr nz, dmc_scan_loop
+    ret
+
+; T-27: moves a tab name drawn by ikkle_draw (row 2, scanlines 2..5, bytes 4*L..+2)
+; one pixel right; the last glyph's edge pixel becomes bit 7 of the blank gap byte.
+_tab_shift:
+    ld a, l
+    add a, a
+    add a, a
+    or 0x40
+    ld l, a
+    ld h, 0x42
+    ld b, 4
+ts_scan:
+    ld e, l
+    srl (hl)
+    inc l
+    rr (hl)
+    inc l
+    rr (hl)
+    inc l
+    sbc a, a
+    and 0x80
+    ld (hl), a
+    ld l, e
+    inc h
+    djnz ts_scan
     ret
 
 _taboption_hide:
@@ -1424,10 +1452,10 @@ tr_keep_old:
     or 0x40
     or l
     ld (timer_roll_buffer+3),a
-    xor a
-    srl c
-    sbc a,a
-    xor 0xf0
+    srl c                   ; T-27: glyphs one pixel right, so the mask is 0x78 for a
+    sbc a,a                 ; left nibble, 0x07 plus bit 7 of the next byte for a
+    and 0x7f                ; right one
+    xor 0x78
     ld (timer_roll_buffer+2),a
     ld de,timer_roll_strip
     bit 6,(ix+0)
@@ -1471,7 +1499,8 @@ tr_unchanged:
     pop ix
     ret
 
-; A=q (1..4). Source is strip+q; mask at +2, dest at +3.
+; A=q (1..4). Source is strip+q; mask at +2, dest at +3. Each row rotates one pixel
+; right; a right-nibble glyph (mask bit 0) ends in bit 7 of the next byte.
 tr_paint:
     ld c,a
     ld b,0
@@ -1484,14 +1513,26 @@ tr_paint:
     ld b,4
 tr_paint_row:
     ld a,(de)
+    rrca
     bit 5,(ix+0)
     jr z,tr_paint_merge
-    xor c
+    cpl                     ; the masks keep only the glyph's pixels
 tr_paint_merge:
+    push af
     xor (hl)
     and c
     xor (hl)
     ld (hl),a
+    pop af
+    bit 0,c
+    jr z,tr_paint_next
+    inc l
+    xor (hl)
+    and 0x80
+    xor (hl)
+    ld (hl),a
+    dec l
+tr_paint_next:
     inc de
     inc h
     djnz tr_paint_row

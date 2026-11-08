@@ -1,0 +1,21 @@
+diff --git a/peripherals/nic/spectranext_controller.c b/peripherals/nic/spectranext_controller.c
+index acf428a..6d24d7a 100644
+--- a/peripherals/nic/spectranext_controller.c
++++ b/peripherals/nic/spectranext_controller.c
+@@ -18,6 +18,7 @@
+
+ #include "engines/engine.h"
+ #include "controller_job.h"
++#include "dns_resolver.h"
+ #include "match.h"
+
+ #include "libspectrum.h"
+@@ -387,6 +388,8 @@ static void execute_request(void *argument)
+             }
+
+             request->workspace.dns.io.out.ipv4 = ipv4_host;
++            /* Feed the TLS SNI cache, as UDP DNS answers do (dns_processor.c). */
++            dns_response_hostname_identified(host, ntohl(ipv4_host));
+             spectranext_state.ipv4_host = ipv4_host;
+             spectranext_set_status(request, SPECTRANEXT_STATUS_SUCCESS);
+             break;

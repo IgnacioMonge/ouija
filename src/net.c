@@ -51,20 +51,6 @@ static uint8_t ring;
 static uint8_t clock_request[48];
 static uint8_t ntp_available;
 static uint16_t clock_due;
-/* FuseX 0.8 DNS offload omits its SNI cache; UDP DNS populates it. */
-#if OUIJA_LAB
-static const struct spxudp_endpoint dns = {{8,8,8,8},53,0};
-static const uint8_t dns_question[] = "\x05match\x0bspectranext\x03net\x00\x00\x01\x00\x01";
-static uint8_t dns_id[2];
-static void prime_dns(void)
-{
-    memset(packet, 0, 12);
-    memcpy(packet, dns_id, 2); packet[2] = 1; packet[5] = 1;
-    memcpy(packet + 12, dns_question, sizeof dns_question - 1);
-    spxudp_sendto(&udp, packet, 12 + sizeof dns_question - 1, &dns);
-    phase = 4; started = ticks;
-}
-#endif
 
 static uint16_t elapsed(uint16_t then) { return (uint16_t)(ticks - then); }
 static uint32_t random_word(void)
@@ -374,25 +360,9 @@ static void udp_poll(void)
         return;
     }
     if (same_endpoint(&source, &stun)) {
-        if (phase == 1 && parse_stun(size)) {
-#if OUIJA_LAB
-            dns_id[0] = transaction[8]; dns_id[1] = transaction[9];
-            prime_dns();
-#else
-            issue_request();
-#endif
-        }
+        if (phase == 1 && parse_stun(size)) issue_request();
         return;
     }
-#if OUIJA_LAB
-    if (same_endpoint(&source, &dns)) {
-        if (phase == 4 && size >= (int16_t)(12 + sizeof dns_question - 1 + 16) &&
-            !memcmp(packet, dns_id, 2) && (packet[2] & 0x80) && !(packet[2] & 0x7a) && !(packet[3] & 15) &&
-            !packet[4] && packet[5] == 1 && (packet[6] || packet[7]) &&
-            !memcmp(packet + 12, dns_question, sizeof dns_question - 1)) issue_request();
-        return;
-    }
-#endif
     if (size < HEADER || memcmp(packet, "OZ1", 3)) return;
     for (i = 0; i < MAX_CONTACTS; i++)
         if (links[i].stage && same_endpoint(&source, &links[i].endpoint) && !memcmp(packet + 4, links[i].token, 16)) break;
@@ -498,13 +468,6 @@ void net_poll(void)
             if (++stun_attempts > 4) { fail("No STUN reply; retrying"); return; }
             spxudp_sendto(&udp, transaction, sizeof transaction, &stun); started = ticks;
         }
-#if OUIJA_LAB
-    } else if (phase == 4) {
-        if (elapsed(started) >= RETRY) {
-            if (++stun_attempts > 4) { fail("No DNS reply; retrying"); return; }
-            prime_dns();
-        }
-#endif
     } else if (phase == 2) {
         int8_t result = match_api_poll();
         if (result > 0) handle_reply(match_api_reply());

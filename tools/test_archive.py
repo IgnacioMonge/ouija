@@ -59,7 +59,7 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual({p.name: p.read_bytes() for p in path.iterdir()}, self.previous)
 
     def test_rejects_variants(self):
-        for variant in ("..", ".", "", "other", "native/..", "../native", str(self.root)):
+        for variant in ("lab", "..", ".", "", "other", "native/..", "../native", str(self.root)):
             with self.subTest(variant=variant), self.assertRaises(SystemExit):
                 archive.archive(variant)
             self.assert_previous()
@@ -73,11 +73,10 @@ class ArchiveTests(unittest.TestCase):
         self.assert_previous()
 
     def test_success(self):
-        for variant in ("native", "lab"):
-            out = archive.archive(variant)
-            self.assertEqual(out, self.build / variant)
-            self.assertEqual({p.name: p.read_bytes() for p in out.iterdir()},
-                             {Path(name).name: (self.build / name).read_bytes() for name in archive.FILES})
+        out = archive.archive("native")
+        self.assertEqual(out, self.out)
+        self.assertEqual({p.name: p.read_bytes() for p in out.iterdir()},
+                         {Path(name).name: (self.build / name).read_bytes() for name in archive.FILES})
         self.assertFalse(list(self.build.glob(".*-*")))
 
     def test_cpu_manifest_must_certify_build(self):

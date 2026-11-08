@@ -199,38 +199,10 @@ static void stun_response(uint8_t *out)
     out[26] = (uint8_t)((mapped_port ^ 0x2112u) >> 8); out[27] = (uint8_t)(mapped_port ^ 0x2112u);
     for (i = 0; i < 4; ++i) out[28 + i] = ((const uint8_t[]){198,51,100,7})[i] ^ transaction[4 + i];
 }
-static void answer_stun_only(void)
+static void answer_stun(void)
 {
     uint8_t response[32];
     stun_response(response); queue(response, sizeof response, &stun); net_poll();
-}
-#if OUIJA_LAB
-static unsigned dns_response(uint8_t *out)
-{
-    static const uint8_t answer[] = {0xc0,12,0,1,0,1,0,0,0,60,0,4,52,222,132,62};
-    unsigned i = sent_count;
-    while (i && sent[i - 1].endpoint.port != 53) --i;
-    assert(i && sent[i - 1].size == 39 && !memcmp(sent[i - 1].endpoint.ip4be, "\10\10\10\10", 4));
-    memcpy(out, sent[i - 1].bytes, 39);
-    assert(out[2] == 1 && !out[3] && !out[4] && out[5] == 1);
-    assert(!memcmp(out + 12, "\5match\13spectranext\3net\0\0\1\0\1", 27));
-    out[2] = 0x81; out[3] = 0x80; out[7] = 1;
-    memcpy(out + 39, answer, sizeof answer);
-    return 39 + sizeof answer;
-}
-static void answer_dns(void)
-{
-    uint8_t response[64];
-    unsigned n = dns_response(response);
-    queue(response, n, &dns); net_poll();
-}
-#endif
-static void answer_stun(void)
-{
-    answer_stun_only();
-#if OUIJA_LAB
-    answer_dns();
-#endif
 }
 static void answer_api(void)
 { api_result = 1; net_poll(); }
@@ -681,37 +653,6 @@ int main(void)
         net_close();
         match_name_failure = 0; expected_name = "Cart__!__123";
     }
-
-#if OUIJA_LAB
-    /* Emulated TLS SNI priming only advances on the expected DNS response. */
-    {
-        uint8_t good[64], bad[64];
-        unsigned size, attempt, dns_sent;
-        static const uint8_t flag_byte[] = {2,2,2,3,4,5,7,12};
-        static const uint8_t flag_xor[] = {0x80,0x08,0x02,0x01,0x01,0x01,0x01,0x01};
-        reset(); answer_stun_only(); size = dns_response(good);
-        assert(!api_starts);
-        queue(good, size, &wrong); net_poll(); assert(!api_starts);
-        wrong = dns; wrong.port = 54;
-        queue(good, size, &wrong); net_poll(); assert(!api_starts);
-        memcpy(bad, good, size); bad[0] ^= 1;
-        queue(bad, size, &dns); net_poll(); assert(!api_starts);
-        queue(good, size - 1, &dns); net_poll(); assert(!api_starts);
-        for (attempt = 0; attempt < sizeof flag_byte; ++attempt) {
-            memcpy(bad, good, size); bad[flag_byte[attempt]] ^= flag_xor[attempt];
-            queue(bad, size, &dns); net_poll(); assert(!api_starts);
-        }
-        queue(good, size, &dns); net_poll(); assert(api_starts == 1);
-        net_close();
-        reset(); answer_stun_only();
-        for (i = 0; i < 100; ++i) net_poll();
-        assert(!api_starts && notifications == 1 && strstr(notification, "No DNS reply"));
-        dns_sent = 0;
-        for (i = 0; i < sent_count; ++i) if (sent[i].endpoint.port == 53) ++dns_sent;
-        assert(dns_sent == 4 && udp.open && !udp_closes);
-        net_close();
-    }
-#endif
 
     /* Re-pairing the same endpoint changes the session nonce. Old ACKs lose. */
     reset(); answer_stun(); pair_answer(id_a, uuid_a, &peer_a);
