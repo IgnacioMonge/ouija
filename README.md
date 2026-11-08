@@ -22,7 +22,7 @@ El cliente reutiliza HTTPS entre respuestas HTTP/1.1 delimitadas, evitando abrir
 
 ## Probar en FuseX
 
-Se prueba el mismo `build/OuijaZX.tap` que va al cartucho. FuseX `1.10.0-fusex-0.8` resuelve los nombres del controlador Spectranext sin rellenar su caché SNI, y el HTTPS a MATCH falla en el emulador. Se corrige en el emulador, no en el cliente: `tools/build_fusex.py` aplica `tools/fusex/*.patch` a esa etiqueta y compila con MSYS2 UCRT64 (`C:\msys64`).
+Se prueba el mismo `build/OuijaZX.tap` que va al cartucho. FuseX `1.10.0-fusex-0.8` resuelve los nombres del controlador Spectranext sin rellenar su caché SNI, y el HTTPS a MATCH falla en el emulador. Se corrige en el emulador, no en el cliente: `tools/build_fusex.py` aplica `tools/fusex/*.patch` a esa etiqueta y compila con MSYS2 UCRT64 (`C:\msys64`). Además instala en sus `roms/` la parte Z80 del firmware `1.4-5217bab9`, en lugar de la `1.2-f844ddb7` de esa versión; necesita que `tools/firmware_ref.py` de SpectraNext la haya desempaquetado. `--roms-only` no recompila.
 
 ```powershell
 & 'C:/Program Files/Python311/python.exe' tools/build_fusex.py
