@@ -75,17 +75,13 @@ static uint8_t add_row(uint8_t slot, const char *text)
 {
     Contact *c = &contacts[slot];
     uint8_t at;
-    if (c->history_count == HISTORY_ROWS) {
-        at = c->history_head;
-    } else {
-        at = (c->history_head + c->history_count) % HISTORY_ROWS;
-    }
+    at = (c->history_head + c->history_count) & (HISTORY_ROWS - 1); /* a full ring: its head */
     if (!history_write(slot * HISTORY_ROWS + at, text)) {
         ui_notify("Could not save history");
         return HISTORY_ROWS;
     }
     if (c->history_count == HISTORY_ROWS) {
-        c->history_head = (c->history_head + 1) % HISTORY_ROWS;
+        c->history_head = (c->history_head + 1) & (HISTORY_ROWS - 1);
         if (pending_id && slot == pending_contact && at == pending_row) pending_row = HISTORY_ROWS;
     } else {
         c->history_count++;
@@ -166,14 +162,12 @@ uint8_t app_peer(const char *serial, const char *name, uint8_t online) __z88dk_c
         strcpy(c->serial, serial);
         c->favorite = net_is_favorite(serial) != 0;
         trust[slot] = net_is_blocked(serial) ? TRUST_BLOCKED : c->favorite ? TRUST_ACCEPTED : TRUST_NONE;
+        /* The cursor waits on the first contact; an open menu keeps its target. */
+        if (selected >= MAX_CONTACTS && !ui_menu_visible && contact_listed(slot)) selected = slot;
     } else if (!strcmp(c->name, row) && c->online == online) return slot;
     strcpy(c->name, row);
     c->online = online;
-    /* An open menu keeps its target (its labels describe it); a blocked row never opens. */
-    if (view == VIEW_LOBBY && !ui_menu_visible && trust[slot] != TRUST_BLOCKED && contact_listed(slot)) {
-        selected = view = slot;
-        ui_render(UI_LOBBY | UI_STATUS | UI_CHAT | UI_INPUT);
-    } else ui_render(UI_LOBBY | UI_STATUS);
+    ui_render(UI_LOBBY | UI_STATUS);
     return slot;
 }
 
@@ -191,13 +185,25 @@ void app_peer_state(uint8_t slot, uint8_t state, uint8_t online) __z88dk_callee
 
 /* A pairing this client did not start, from a contact not yet accepted. */
 /* A requester's chat never opens: its row is selected and Y/N answer on the notice line. */
-static void drop(uint8_t slot);
 static uint8_t asking(void) { return selected < MAX_CONTACTS && trust[selected] == TRUST_REQUEST; }
+
+/* At the newest row with nothing unread: the envelope goes. */
+static void mark_read(uint8_t slot)
+{
+    contacts[slot].scroll = contacts[slot].unread = 0;
+    if (last_unread == slot) last_unread = VIEW_LOBBY;
+}
+
+static void close_chat(void)
+{
+    view = VIEW_LOBBY;
+    ui_render(UI_STATUS | UI_CHAT | UI_INPUT);
+}
 
 void app_request(uint8_t slot) __z88dk_fastcall
 {
     trust[slot] = TRUST_REQUEST;
-    if (view == slot) { view = VIEW_LOBBY; ui_render(UI_STATUS | UI_CHAT | UI_INPUT); }
+    if (view == slot) close_chat();
     strcpy(row, "Chat request from "); strcat(row, contacts[slot].name);
     ui_notify(row); ui_ask(asking());
 }
@@ -261,13 +267,12 @@ static void send_draft(void)
     Contact *c = &contacts[view];
     uint8_t offset = 0;
     if (!c->draft_len) return;
-    trust[view] = TRUST_ACCEPTED; /* writing to someone accepts their pairing */
     if (!connected || !c->online) { ui_notify("Contact offline; draft kept"); return; }
     if (pending_id) { ui_notify("Wait for the previous ACK"); return; }
     if (receiving[view].seq) { ui_notify("Partial receive; wait or reconnect"); return; }
     if (++next_id == 0) { net_close(); app_disconnect("Reconnect to renew the session"); return; }
     pending_contact = view;
-    pending_row = (c->history_head + c->history_count) % HISTORY_ROWS;
+    pending_row = (c->history_head + c->history_count) & (HISTORY_ROWS - 1);
     if (!message(view, c->draft, &offset, '?')) {
         if (offset) { pending_id = next_id; delivery('!'); pending_id = 0; }
         return;
@@ -284,17 +289,46 @@ static void send_draft(void)
     ui_render(UI_INPUT);
 }
 
+/* The cursor only points; a requester's row asks on the notice line. */
+static void point(uint8_t slot)
+{
+    selected = slot;
+    ui_render(UI_LOBBY);
+    ui_ask(asking());
+}
+
 static void select_contact(uint8_t slot)
 {
-    if (slot >= MAX_CONTACTS || !contacts[slot].id || view == slot) return;
-    if (trust[slot] == TRUST_REQUEST) { selected = slot; ui_render(UI_LOBBY); ui_ask(1); return; }
     prev_view = view;
     view = selected = slot;
-    /* A blocked row is selected with its chat closed, like a request. */
-    if (trust[slot] == TRUST_BLOCKED) { view = VIEW_LOBBY; ui_notify(blocked_notice); }
     if (!contacts[slot].scroll) contacts[slot].unread = 0;
     if (last_unread == slot && !contacts[slot].unread) last_unread = VIEW_LOBBY;
     ui_render(UI_LOBBY | UI_STATUS | UI_CHAT | UI_INPUT); ui_ask(0);
+}
+
+/* ENTER on a row. A request carries no message: an accepted contact's chat opens at once and
+   its link comes up behind it; anyone else's chat opens when they accept. */
+static void activate(uint8_t slot)
+{
+    uint8_t t = trust[slot];
+    point(slot);
+    if (t == TRUST_BLOCKED) ui_notify(blocked_notice);
+    else if (t == TRUST_ACCEPTED) { select_contact(slot); net_request(slot); }
+    else if (t == TRUST_NONE) ui_notify(net_request(slot) ? "Chat request sent" : "Chat request not sent");
+}
+
+void app_answer(uint8_t slot, const char *text) __z88dk_callee
+{
+    strcpy(row, contacts[slot].name); strcat(row, text);
+    ui_notify(row);
+}
+
+void app_linked(uint8_t slot) __z88dk_fastcall
+{
+    if (trust[slot] != TRUST_NONE) return;
+    trust[slot] = TRUST_ACCEPTED;
+    app_answer(slot, " accepted your request");
+    if (selected == slot) select_contact(slot);
 }
 
 uint8_t contact_listed(uint8_t slot) __z88dk_fastcall
@@ -309,30 +343,36 @@ static void move_contact(uint8_t down)
     for (;;) {
         slot += down ? 1 : 255;
         if (slot >= MAX_CONTACTS) return;
-        if (contact_listed(slot)) { select_contact(slot); return; }
+        if (contact_listed(slot)) { point(slot); return; }
     }
 }
 
-/* Opens the first listed chat, or leaves the lobby without a selection. */
-static void select_first(void)
+/* After the list changes: a chat no longer listed closes, and a cursor whose row left returns
+   to the open chat or the first listed row. */
+static void settle(void)
 {
     uint8_t i;
-    view = selected = VIEW_LOBBY;
-    for (i = 0; i < MAX_CONTACTS; ++i)
-        if (trust[i] != TRUST_BLOCKED && contact_listed(i)) { select_contact(i); return; }
-    ui_render(UI_LOBBY | UI_STATUS | UI_CHAT | UI_INPUT); ui_ask(0);
+    if (view < MAX_CONTACTS && !contact_listed(view)) close_chat();
+    i = selected;
+    if (i >= MAX_CONTACTS || !contact_listed(i)) {
+        i = view;
+        if (i >= MAX_CONTACTS) for (i = 0; i < MAX_CONTACTS && !contact_listed(i); ++i);
+        if (i >= MAX_CONTACTS) i = VIEW_LOBBY;
+    }
+    point(i);
+    ui_render(UI_STATUS);
 }
 
 static void fast_reply(void)
 {
     uint8_t i, slot = last_unread < MAX_CONTACTS ? last_unread : 0;
-    for (i = 0; i < MAX_CONTACTS; ++i, slot = (slot + 1) % MAX_CONTACTS) {
+    for (i = 0; i < MAX_CONTACTS; ++i, slot = (slot + 1) & (MAX_CONTACTS - 1)) {
         if (contact_listed(slot) && contacts[slot].unread && slot != view) {
-            select_contact(slot);
+            activate(slot);
             return;
         }
     }
-    if (prev_view < MAX_CONTACTS && contact_listed(prev_view)) select_contact(prev_view);
+    if (prev_view < MAX_CONTACTS && contact_listed(prev_view)) activate(prev_view);
 }
 
 static void scroll_chat(uint8_t down)
@@ -345,11 +385,7 @@ static void scroll_chat(uint8_t down)
     if (down) { if (!c->scroll) return; --c->scroll; }
     else { if (c->scroll >= limit) return; ++c->scroll; }
     ui_chat_scroll(!down);
-    if (!c->scroll) { /* back at the newest row: the unread envelope goes */
-        c->unread = 0;
-        if (last_unread == view) last_unread = VIEW_LOBBY;
-        ui_render(UI_LOBBY);
-    }
+    if (!c->scroll) { mark_read(view); ui_render(UI_LOBBY); }
 }
 
 void app_key(uint8_t key) __z88dk_fastcall
@@ -359,9 +395,10 @@ void app_key(uint8_t key) __z88dk_fastcall
     if (asking()) { /* only Y, N and BREAK answer a selected request */
         if ((key | 32) == 'y') { trust[selected] = TRUST_ACCEPTED; select_contact(selected); ui_notify("Accepted"); }
         else if ((key | 32) == 'n') {
-            drop(selected); selected = view;
-            ui_render(UI_LOBBY | UI_STATUS); ui_ask(asking()); ui_notify("Request rejected");
-        } else if (key == 3 && view < MAX_CONTACTS) { selected = view; ui_render(UI_LOBBY); ui_ask(0); }
+            trust[selected] = TRUST_NONE;
+            net_reject(selected);
+            ui_ask(0); ui_notify("Request rejected");
+        } else if (key == 3) point(view);
         return;
     }
     if (ui_menu_key(key)) return;
@@ -370,7 +407,9 @@ void app_key(uint8_t key) __z88dk_fastcall
     if (key == 128 || key == 131) { scroll_chat(0); return; }
     if (key == 129 || key == 132) { scroll_chat(1); return; }
     if (key == 130 || key == 133) { app_menu_open(); return; }
+    if (key == 13 && selected != view) { activate(selected); return; }
     if (view >= MAX_CONTACTS) return;
+    if (selected != view) point(view); /* typing goes to the open chat: so does the cursor */
     c = &contacts[view];
     len = c->draft_len;
     cur = draft_cursor[view];
@@ -398,11 +437,7 @@ void app_key(uint8_t key) __z88dk_fastcall
 
 void app_menu_open(void)
 {
-    if (view < MAX_CONTACTS) {
-        contacts[view].scroll = contacts[view].unread = 0;
-        if (last_unread == view) last_unread = VIEW_LOBBY;
-        ui_render(UI_CHAT | UI_LOBBY);
-    }
+    if (view < MAX_CONTACTS) { mark_read(view); ui_render(UI_CHAT | UI_LOBBY); }
 }
 void app_menu_clear(void)
 {
@@ -411,9 +446,9 @@ void app_menu_clear(void)
     if (slot >= MAX_CONTACTS) return;
     c = &contacts[slot];
     if (pending_id && pending_contact == slot) pending_row = HISTORY_ROWS;
-    c->history_count = c->history_head = c->scroll = c->unread = 0;
+    c->history_count = c->history_head = 0;
     app_reset_receive(slot);
-    if (last_unread == slot) last_unread = VIEW_LOBBY;
+    mark_read(slot);
     ui_render(UI_CHAT | UI_LOBBY);
 }
 /* Forget one contact's slot, conversation, draft, reception and link. */
@@ -423,7 +458,7 @@ static void drop(uint8_t slot)
     memset(&contacts[slot], 0, sizeof contacts[slot]);
     memset(&receiving[slot], 0, sizeof receiving[slot]);
     draft_cursor[slot] = trust[slot] = 0;
-    if (last_unread == slot) last_unread = VIEW_LOBBY;
+    mark_read(slot);
     if (prev_view == slot) prev_view = VIEW_LOBBY;
 }
 /* FORGET and BLOCK wait until the target's send settles; MAX_CONTACTS when they cannot act. */
@@ -437,19 +472,23 @@ void app_menu_forget(void)
     uint8_t slot = settled_target();
     if (slot >= MAX_CONTACTS) return;
     drop(slot);
-    select_first();
+    settle();
 }
-/* BLOCK keeps the row and its history but drops the link and closes the chat; UNBLCK reopens it. */
+/* BLOCK keeps the row and its history but drops the link and closes its chat. */
 void app_menu_block(void)
 {
     uint8_t slot = settled_target(), on;
     if (slot >= MAX_CONTACTS) return;
     on = trust[slot] != TRUST_BLOCKED;
     if (!net_set_blocked(slot, on)) { ui_notify(blocks_unsaved); return; }
-    /* Blocking acts on the open chat (selected == view): LIVE clears its scroll and unread. */
-    if (on) { app_menu_open(); net_forget(slot); app_reset_receive(slot); view = VIEW_LOBBY; }
     trust[slot] = on ? TRUST_BLOCKED : contacts[slot].favorite ? TRUST_ACCEPTED : TRUST_NONE;
-    select_contact(slot);
+    if (on) {
+        net_forget(slot); app_reset_receive(slot);
+        mark_read(slot);
+        if (view == slot) close_chat();
+        ui_notify(blocked_notice);
+    }
+    ui_render(UI_LOBBY);
 }
 void app_menu_theme1(void) { ui_key('1'); }
 void app_menu_theme2(void) { ui_key('2'); }
@@ -486,15 +525,13 @@ void app_menu_favorite(void)
     if (!net_set_favorite(slot, on)) return;
     c->favorite = on;
     if (on && trust[slot] != TRUST_BLOCKED) trust[slot] = TRUST_ACCEPTED;
-    if (!contact_listed(slot)) select_first(); /* removed while only favourites show */
-    else ui_render(UI_LOBBY | UI_STATUS);
+    settle(); /* it may leave the list while only favourites show */
 }
 void app_menu_filter(void)
 {
     favorites_only ^= 1;
     ui_notify(favorites_only ? "Favourites only" : "All contacts");
-    if (selected < MAX_CONTACTS && contact_listed(selected)) ui_render(UI_LOBBY | UI_STATUS);
-    else select_first();
+    settle();
 }
 void app_menu_config(void) { ui_notify("Settings are not available yet"); }
 void app_menu_about(void) { ui_notify("OUI-JA! by M. Ignacio Monge - GPL-2.0"); }

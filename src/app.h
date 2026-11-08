@@ -8,6 +8,9 @@
 #endif
 #define MAX_CONTACTS 8
 #define HISTORY_ROWS 32
+#if (MAX_CONTACTS & (MAX_CONTACTS - 1)) || (HISTORY_ROWS & (HISTORY_ROWS - 1))
+#error "ring indexes wrap with a mask"
+#endif
 #define CHAT_ROWS 15
 #define CHAT_WIDTH 40
 #define LOBBY_ROWS 15
@@ -35,6 +38,7 @@ extern char self_name[13];
 extern uint8_t connected, local_state, selected, view;
 extern uint8_t clock_valid, clock_hour, clock_minute;
 extern uint8_t draft_cursor[MAX_CONTACTS], dirty_row;
+/* The cursor (selected) only points at a row; ENTER activates it. view is the open chat. */
 /* Session consent per contact: only accepted contacts may complete a pairing they started. */
 #define TRUST_NONE 0
 #define TRUST_REQUEST 1
@@ -46,8 +50,8 @@ extern char dirty_mark;
 /* USERS > FAVS: the lobby lists only favourites while set. */
 extern uint8_t favorites_only;
 uint8_t contact_listed(uint8_t slot) __z88dk_fastcall;
-/* USERS acts on `selected`: the open chat (selected == view), else a blocked row; >= MAX_CONTACTS
-   when nothing is selected. A selected request traps the keys, so the menu cannot reach it. */
+/* USERS acts on `selected`, the row under the cursor; >= MAX_CONTACTS when nothing is selected.
+   A selected request traps the keys, so the menu cannot reach it. */
 
 void app_init(void);
 void app_key(uint8_t key) __z88dk_fastcall;
@@ -57,6 +61,10 @@ void app_ready(const char *name) __z88dk_fastcall;
 void app_peer_state(uint8_t slot, uint8_t state, uint8_t online) __z88dk_callee;
 void app_reset_receive(uint8_t slot) __z88dk_fastcall;
 void app_request(uint8_t slot) __z88dk_fastcall;
+/* A link came up: a contact not yet accepted has accepted this client's request. */
+void app_linked(uint8_t slot) __z88dk_fastcall;
+/* "<name><text>" on the notice line: what became of this client's request. */
+void app_answer(uint8_t slot, const char *text) __z88dk_callee;
 uint8_t app_receive(uint8_t slot, uint16_t seq, const char *text) __z88dk_callee;
 void app_receipt(uint8_t slot, uint16_t seq) __z88dk_callee;
 void app_send_failed(const char *reason) __z88dk_fastcall;
@@ -66,6 +74,10 @@ void app_connect(void);
 /* Retransmits from text, which must stay unchanged until ACK or net_cancel_send. */
 uint8_t net_send_message(uint8_t slot, uint16_t seq, const char *text) __z88dk_callee;
 void net_cancel_send(void);
+/* Pair without a message; 0 when the contact is offline or another request is under way. */
+uint8_t net_request(uint8_t slot) __z88dk_fastcall;
+/* Tells a ringing requester no and releases its PAIR. */
+void net_reject(uint8_t slot) __z88dk_fastcall;
 void net_forget(uint8_t slot) __z88dk_fastcall;
 uint8_t net_set_state(uint8_t state) __z88dk_fastcall;
 uint8_t net_set_favorite(uint8_t slot, uint8_t value) __z88dk_callee;
