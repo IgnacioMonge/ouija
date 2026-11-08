@@ -1,494 +1,625 @@
-/* Bounded foreground MATCH HTTPS client; GPL-2.0-only. */
+/* Public Spectranext MATCH HTTPS API; GPL-2.0-only.
+   HTTP is one byte machine; the body is buffered, then walked by a recursive JSON
+   validator. Every failure goes through bad(): a sticky flag plus a cursor parked on a
+   NUL, so the walk unwinds by itself and needs no check after each step. */
 #include "match_api.h"
 #include "codec.h"
 #include "spxtls.h"
 #include "spxn_stream.h"
 #include <string.h>
 
-static MatchReply reply;
-static char body[MATCH_API_BODY_MAX], line[128];
-static uint8_t rx[64];
-static uint16_t used, line_used, remaining, header_bytes, polls;
-static uint8_t state, cr, have_length, chunked, have_status;
-static uint8_t stream_open, close_after_reply;
-static const char *pos, *end;
-static const char connection[] = "connection";
+/* x.framing is the state that follows the headers (0: raw until close); a raw run
+   that ends moves to x.framing + 1. */
+enum { ST_CLOSED, ST_READY, ST_STATUS, ST_HEADER, ST_CHUNK_SIZE, ST_CHUNK_END, ST_RAW, ST_DONE };
 
-enum { CLOSED, HEADERS, FIXED, UNTIL_CLOSE, CHUNK_SIZE, CHUNK_DATA,
-       CHUNK_CR, CHUNK_LF, TRAILERS, READY, FAILED };
+/* Index in names[] is the key's bit in `seen`: root keys in the low byte, peer keys in
+   the high byte. The PEERS and ERROR bits equal their MATCH_REPLY_* values. */
+enum { K_PEERS, K_CONNECTION, K_ERROR, K_INITIATOR, K_PEER, K_LENGTH, K_ENCODING, K_UNUSED,
+       K_DEVICE, K_NAME, K_ADDRESS, K_IP, K_PORT };
+#define KEYS(first, count) (uint16_t)((first) | (uint16_t)(count) << 8)
+#define PAIR_KEYS 0x1Au
+#define ADDRESS_KEYS 0x18u
+
+static const char names[] =
+    "peers\0connection\0error\0initiator\0peer\0content-length\0transfer-encoding\0\1\0"
+    "device\0name\0address\0ip\0port\0";
+static const char host[] = "match.spectranext.net";
+static const uint8_t device_runs[] = {16, 0}, uuid_runs[] = {8, 4, 4, 4, 12, 0};
+
+/* Everything start() clears in one memset. */
+static struct {
+    MatchReply reply;
+    uint16_t control, idle;
+    uint8_t failed, framing, cr, length;
+} x;
+
+static char line[128], rx[64], body[MATCH_API_BODY_MAX + 1u];
+static const char *p;
+static char *w;
+static uint16_t num, seen, allowed;
+static uint8_t state, stream, keep, over, nest;
+
+static void value(void);
+static void object(void);
+static void array(void);
+
+static void bad(void)
+{
+    x.failed = 1;
+    p = "";
+}
 
 void match_api_close(void)
 {
-    if (stream_open) spxn_close();
-    stream_open = 0;
-    state = CLOSED;
+    if (stream) {
+        stream = 0;
+        spxn_close();
+    }
+    state = ST_CLOSED;
 }
 
 static int8_t fail(void)
 {
-    spxn_close();
-    stream_open = 0;
-    state = FAILED;
-    reply.type = MATCH_REPLY_ERROR;
+    match_api_close();
+    x.reply.type = MATCH_REPLY_ERROR;
     return -1;
+}
+
+const MatchReply *match_api_reply(void)
+{
+    return &x.reply;
 }
 
 static void ws(void)
 {
-    while (pos < end && (*pos == ' ' || *pos == '\r' || *pos == '\n' || *pos == '\t')) ++pos;
+    const char *s = p;
+    while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r') ++s;
+    p = s;
 }
 
-static uint8_t take(char c)
+static uint8_t skip(uint8_t c) SPXN_FASTCALL
 {
-    ws();
-    if (pos == end || *pos != c) return 0;
-    ++pos;
+    if ((uint8_t)*p != c) return 0;
+    ++p;
     return 1;
 }
 
-/* Decode while consuming the whole string, including incompatible long/UTF-8 values. */
-static int16_t string(char *out, uint8_t cap)
+static void check(uint8_t ok) SPXN_FASTCALL
 {
-    uint16_t n = 0, value;
-    uint8_t c, i, bad = 0;
-    uint8_t h;
-    if (!take('"')) return -1;
-    while (pos < end) {
-        c = (uint8_t)*pos++;
-        if (c == '"') {
-            if (cap) out[bad ? 0 : n < cap ? n : cap - 1u] = 0;
-            return bad ? -2 : (int16_t)n;
+    if (!ok) bad();
+}
+
+static void must(uint8_t c) SPXN_FASTCALL
+{
+    check(skip(c));
+}
+
+static uint8_t eat(uint8_t c) SPXN_FASTCALL
+{
+    ws();
+    return skip(c);
+}
+
+static void expect(uint8_t c) SPXN_FASTCALL
+{
+    ws();
+    must(c);
+}
+
+static void end_or(uint8_t c) SPXN_FASTCALL
+{
+    if (*p && (uint8_t)*p != c) bad();
+}
+
+static void word(const char *s) SPXN_FASTCALL
+{
+    while (*s) must((uint8_t)*s++);
+}
+
+/* Decimal run at p into num; over records a value above 65535. */
+static void digits(void)
+{
+    uint8_t d = (uint8_t)*p - '0';
+    if (d > 9) {
+        bad();
+        return;
+    }
+    do {
+        if (num > 6553u || (num = num * 10u + d) < d) over = 1;
+        d = (uint8_t)*++p - '0';
+    } while (d <= 9);
+}
+
+/* JSON integer rule: no leading zeros. */
+static void integer(void)
+{
+    num = 0;
+    over = 0;
+    if (!skip('0')) digits();
+}
+
+static uint16_t bounded(uint16_t max) SPXN_FASTCALL
+{
+    integer();
+    if (over || num > max) bad();
+    return num;
+}
+
+static void number(void)
+{
+    skip('-');
+    integer();
+    if (skip('.')) digits();
+    if ((*p | 32) == 'e') {
+        ++p;
+        if (!skip('+')) skip('-');
+        digits();
+    }
+}
+
+static uint8_t hex_digit(void)
+{
+    uint8_t h = hex_value((uint8_t)*p);
+    if (h > 15) return 0;
+    ++p;
+    num = (num << 4) | h;
+    return 1;
+}
+
+static uint8_t next(void)
+{
+    return (uint8_t)*p++;
+}
+
+/* Four hex digits; anything above 0xFF becomes 0, which is out of range as well. */
+static uint8_t unicode(void)
+{
+    uint8_t i;
+    num = 0;
+    for (i = 4; i; --i) check(hex_digit());
+    return (uint8_t)(num >> 8) ? 0 : (uint8_t)num;
+}
+
+/* Decodes one JSON string into line. A character outside 32..126 poisons line[0] and
+   fills the length, so the value matches no key or identifier and fails the name limit. */
+static void string(void)
+{
+    uint8_t c, n = 0;
+    expect('"');
+    for (;;) {
+        c = next();
+        if (c == '"') break;
+        if (c < 32) {
+            bad();
+            break;
         }
-        if (c < 32) return -1;
         if (c == '\\') {
-            if (pos == end) return -1;
-            c = (uint8_t)*pos++;
+            c = next();
             if (c == 'u') {
-                value = 0;
-                for (i = 0; i < 4; ++i) {
-                    if (pos == end || (h = hex_value((uint8_t)*pos++)) == 255) return -1;
-                    value = (uint16_t)((value << 4) | (uint8_t)h);
-                }
-                if (value < 32 || value > 126) bad = 1;
-                c = (uint8_t)value;
+                c = unicode();
             } else if (c == 'b' || c == 'f' || c == 'n' || c == 'r' || c == 't') {
-                bad = 1;
-            } else if (c != '"' && c != '\\' && c != '/') return -1;
-        } else if (c > 126) bad = 1;
-        if (!bad && cap && n < cap - 1u) out[n] = (char)c;
-        ++n;
-    }
-    return -1;
-}
-
-static uint8_t literal(const char *s)
-{
-    uint8_t n = (uint8_t)strlen(s);
-    ws();
-    if ((uint16_t)(end - pos) < n || memcmp(pos, s, n)) return 0;
-    pos += n;
-    return 1;
-}
-
-static uint8_t number(void)
-{
-    ws();
-    if (pos < end && *pos == '-') ++pos;
-    if (pos == end) return 0;
-    if (*pos == '0') ++pos;
-    else {
-        if (*pos < '1' || *pos > '9') return 0;
-        do { ++pos; } while (pos < end && *pos >= '0' && *pos <= '9');
-    }
-    if (pos < end && *pos == '.') {
-        ++pos;
-        if (pos == end || *pos < '0' || *pos > '9') return 0;
-        do { ++pos; } while (pos < end && *pos >= '0' && *pos <= '9');
-    }
-    if (pos < end && (*pos == 'e' || *pos == 'E')) {
-        ++pos;
-        if (pos < end && (*pos == '+' || *pos == '-')) ++pos;
-        if (pos == end || *pos < '0' || *pos > '9') return 0;
-        do { ++pos; } while (pos < end && *pos >= '0' && *pos <= '9');
-    }
-    return 1;
-}
-
-static uint8_t skip(uint8_t depth)
-{
-    char close;
-    if (depth == 8) return 0;
-    ws();
-    if (pos == end) return 0;
-    if (*pos == '"') return string(0, 0) != -1;
-    if (*pos != '{' && *pos != '[')
-        return literal("true") || literal("false") || literal("null") || number();
-    close = *pos++ == '{' ? '}' : ']';
-    if (take(close)) return 1;
-    do {
-        if (close == '}' && (string(0, 0) == -1 || !take(':'))) return 0;
-        if (!skip((uint8_t)(depth + 1u))) return 0;
-        if (take(close)) return 1;
-    } while (take(','));
-    return 0;
-}
-
-static uint8_t id(const char *s)
-{
-    uint8_t i;
-    for (i = 0; i < 16; ++i)
-        if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f'))) return 0;
-    return s[16] == 0;
-}
-
-static uint8_t uuid(const char *s)
-{
-    uint8_t i;
-    for (i = 0; i < 36; ++i) {
-        if (i == 8 || i == 13 || i == 18 || i == 23) {
-            if (s[i] != '-') return 0;
-        } else if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f'))) return 0;
-    }
-    return s[36] == 0;
-}
-
-static uint8_t ip(char *s)
-{
-    uint8_t i, digits;
-    uint16_t n;
-    for (i = 0; i < 4; ++i) {
-        n = digits = 0;
-        while (*s >= '0' && *s <= '9') {
-            if (++digits > 3) return 0;
-            n = (uint16_t)(n * 10u + (uint8_t)(*s++ - '0'));
-        }
-        if (!digits || n > 255 || (i < 3 ? *s++ != '.' : *s != 0)) return 0;
-        reply.address.ip4be[i] = (uint8_t)n;
-    }
-    return 1;
-}
-
-static uint8_t address(void)
-{
-    char key[16], value[16];
-    uint8_t fields = 0, bit;
-    uint16_t port;
-    if (!take('{') || take('}')) return 0;
-    do {
-        if (string(key, sizeof key) < 0 || !take(':')) return 0;
-        bit = !strcmp(key, "ip") ? 1 : !strcmp(key, "port") ? 2 : 0;
-        if (bit && (fields & bit)) return 0;
-        fields |= bit;
-        if (bit == 1) {
-            port = (uint16_t)string(value, sizeof value);
-            if (port >= sizeof value || !ip(value)) return 0;
-        } else if (bit == 2) {
-            ws();
-            port = 0;
-            if (pos == end || *pos < '1' || *pos > '9') return 0;
-            do {
-                if (port > 6553u || (port == 6553u && *pos > '5')) return 0;
-                port = (uint16_t)(port * 10u + (uint8_t)(*pos++ - '0'));
-            } while (pos < end && *pos >= '0' && *pos <= '9');
-            reply.address.port = port;
-        } else if (!skip(0)) return 0;
-        if (take('}')) return fields == 3;
-    } while (take(','));
-    return 0;
-}
-
-static uint8_t peer(MatchPeer *out, uint8_t pair)
-{
-    char key[20];
-    uint8_t fields = 0, bit;
-    int16_t device_len = 0, name_len = 0;
-    memset(out, 0, sizeof *out);
-    if (!take('{') || take('}')) return 0;
-    do {
-        if (string(key, sizeof key) < 0 || !take(':')) return 0;
-        bit = !strcmp(key, "device") ? 1 : !strcmp(key, "name") ? 2 :
-              pair && !strcmp(key, "address") ? 8 : 0;
-        if (bit && (fields & bit)) return 0;
-        fields |= bit;
-        if (bit == 1) {
-            device_len = string(out->device, sizeof out->device);
-            if (device_len == -1) return 0;
-        } else if (bit == 2) {
-            name_len = string(out->name, sizeof out->name);
-            if (name_len == -1) return 0;
-        } else if (bit == 8) {
-            if (!address()) return 0;
-        } else if (!skip(0)) return 0;
-        if (take('}')) {
-            if (!(fields & 1) || (pair && !(fields & 8))) return 0;
-            if (device_len != 16 || !id(out->device) || name_len < 0 || name_len > 23) {
-                out->device[0] = 0;
-                return !pair;
+                c = 0;
+            } else if (c != '"' && c != '\\' && c != '/') {
+                bad();
+                break;
             }
-            if (!out->name[0]) strcpy(out->name, out->device);
-            return 1;
         }
-    } while (take(','));
-    return 0;
+        if ((uint8_t)(c - 32) > 94) {
+            line[0] = 1;
+            n = 127;
+        }
+        if (n < 127) line[n++] = (char)c;
+    }
+    line[n] = 0;
+    x.length = n;
 }
 
-static uint8_t peers(void)
+static uint8_t lookup(void)
 {
-    MatchPeer item;
-    if (!take('[')) return 0;
-    if (take(']')) return 1;
+    const char *k = names;
+    uint8_t id = 0;
     do {
-        if (!peer(&item, 0)) return 0;
-        if (item.device[0] && reply.count < MATCH_API_PEERS_MAX)
-            reply.peers[reply.count++] = item;
-        if (take(']')) return 1;
-    } while (take(','));
-    return 0;
+        if (!strcmp(k, line)) break;
+        while (*k++) {}
+        ++id;
+    } while (*k);
+    return id;
 }
 
-static uint8_t json(void)
+/* True when line is runs of lowercase hex, joined by dashes, of exactly these lengths.
+   x.length is free here and is cheaper than a local as the run counter. */
+static uint8_t hexid(const uint8_t *r) SPXN_FASTCALL
 {
-    char key[16];
-    MatchPeer item;
-    uint8_t fields = 0, bit;
-    pos = body;
-    end = body + used;
-    if (!take('{')) return 0;
-    if (!take('}')) do {
-        if (string(key, sizeof key) < 0 || !take(':')) return 0;
-        bit = !strcmp(key, "peers") ? 1 : !strcmp(key, connection) ? 2 :
-              !strcmp(key, "initiator") ? 4 : !strcmp(key, "peer") ? 8 :
-              !strcmp(key, "error") ? 16 : 0;
-        if (bit && (fields & bit)) return 0;
-        fields |= bit;
-        if (bit == 1) { if (!peers()) return 0; }
-        else if (bit == 2) {
-            if (string(reply.connection, sizeof reply.connection) != 36 || !uuid(reply.connection)) return 0;
-        } else if (bit == 4) {
-            if (!skip(0)) return 0;
-        } else if (bit == 8) {
-            if (!peer(&item, 1)) return 0;
-            strcpy(reply.device, item.device);
-            strcpy(reply.name, item.name);
-        } else if (bit == 16) {
-            if (string(0, 0) == -1) return 0;
-        } else if (!skip(0)) return 0;
-        if (take('}')) break;
-        if (!take(',')) return 0;
-    } while (1);
-    ws();
-    if (pos != end) return 0;
-    if (fields == 1) reply.type = MATCH_REPLY_PEERS;
-    else if (fields == 14) reply.type = MATCH_REPLY_PAIR;
-    else if (fields == 16) reply.type = MATCH_REPLY_ERROR;
-    else if (fields == 0) reply.type = MATCH_REPLY_EMPTY;
-    else return 0;
-    return 1;
-}
-
-static int8_t finish(void)
-{
-    if (reply.status < 200 || reply.status >= 300) {
-        reply.type = MATCH_REPLY_ERROR;
-    } else if (used ? !json() : reply.status != 204) return fail();
-    else if (!used) reply.type = MATCH_REPLY_EMPTY;
-    if (close_after_reply) match_api_close();
-    state = READY;
-    return 1;
-}
-
-static uint8_t lower(uint8_t c)
-{
-    return c >= 'A' && c <= 'Z' ? (uint8_t)(c + 32) : c;
-}
-
-static uint8_t equal(const char *a, const char *b)
-{
-    while (*a && lower((uint8_t)*a) == (uint8_t)*b) { ++a; ++b; }
-    return !*a && !*b;
-}
-
-static uint8_t decimal(const char *s, uint16_t *out)
-{
-    uint16_t n = 0;
-    if (!*s) return 0;
-    while (*s >= '0' && *s <= '9') {
-        if (n > 153u || (n == 153u && *s > '6')) return 0;
-        n = (uint16_t)(n * 10u + (uint8_t)(*s++ - '0'));
+    const char *s = line;
+    uint8_t c;
+    x.length = *r;
+    for (;;) {
+        do {
+            c = (uint8_t)*s++;
+            if ((uint8_t)(c - '0') > 9 && (uint8_t)(c - 'a') > 5) return 0;
+        } while (--x.length);
+        x.length = *++r;
+        if (!x.length) return !*s;
+        if (*s++ != '-') return 0;
     }
-    if (*s) return 0;
-    *out = n;
-    return 1;
 }
 
-static uint8_t header(void)
+static void keep_line(char *dst) SPXN_FASTCALL
 {
-    char *value, *tail;
-    if (!have_status) {
-        if (line_used < 12 || (memcmp(line, "HTTP/1.1 ", 9) && memcmp(line, "HTTP/1.0 ", 9)) ||
-            line[9] < '2' || line[9] > '5' || line[10] < '0' || line[10] > '9' ||
-            line[11] < '0' || line[11] > '9' || (line[12] && line[12] != ' ')) return 0;
-        reply.status = (uint16_t)((line[9] - '0') * 100u + (line[10] - '0') * 10u + line[11] - '0');
-        if (line[7] == '0') close_after_reply = 1;
-        have_status = 1;
-        return 1;
-    }
-    if (!line_used) {
-        if (have_length && chunked) return 0;
-        if (reply.status == 204) {
-            if (chunked || (have_length && remaining)) return 0;
-            state = FIXED;
-            remaining = 0;
-        } else state = chunked ? CHUNK_SIZE : have_length ? FIXED : UNTIL_CLOSE;
-        if (state == UNTIL_CLOSE) close_after_reply = 1;
-        return 1;
-    }
-    value = strchr(line, ':');
-    if (!value || value == line || *line == ' ' || *line == '\t') return 0;
-    *value++ = 0;
-    while (*value == ' ' || *value == '\t') ++value;
-    tail = value + strlen(value);
-    while (tail > value && (tail[-1] == ' ' || tail[-1] == '\t')) *--tail = 0;
-    if (equal(line, "content-length")) {
-        if (have_length || !decimal(value, &remaining)) return 0;
-        have_length = 1;
-    } else if (equal(line, "transfer-encoding")) {
-        if (chunked || !equal(value, "chunked")) return 0;
-        chunked = 1;
-    } else if (equal(line, connection) && !equal(value, "keep-alive")) {
-        close_after_reply = 1;
-    }
-    return 1;
+    strcpy(dst, line);
 }
 
-static uint8_t line_byte(uint8_t c)
+/* One peer object into reply.device/name; returns zero when it is not usable.
+   A rejected name leaves the marker 1 in name[0]: no accepted character is below 32. */
+static char row(void)
 {
-    uint16_t n;
-    uint8_t i;
-    uint8_t h;
-    if (c == '\n') {
-        if (!cr) return 0;
-        cr = 0;
-        line[line_used] = 0;
-        if (state == HEADERS) {
-            if (!header()) return 0;
-        } else if (state == TRAILERS) {
-            if (!line_used) state = READY;
-            else if (!strchr(line, ':')) return 0;
-        } else {
-            n = 0;
-            if (!line_used) return 0;
-            for (i = 0; i < line_used && line[i] != ';'; ++i) {
-                if ((h = hex_value((uint8_t)line[i])) == 255 || n > 96u) return 0;
-                n = (uint16_t)(n * 16u + (uint8_t)h);
-                if (n > MATCH_API_BODY_MAX - used) return 0;
-            }
-            if (!i) return 0;
-            remaining = n;
-            state = n ? CHUNK_DATA : TRAILERS;
-        }
-        line_used = 0;
-        return 1;
+    seen &= 0x00FFu;
+    x.reply.device[0] = x.reply.name[0] = 0;
+    object();
+    check((uint8_t)(seen >> 8) & 1u);
+    if (x.reply.name[0] == 1) x.reply.device[0] = 0;
+    else if (!x.reply.name[0]) strcpy(x.reply.name, x.reply.device);
+    return x.reply.device[0];
+}
+
+static void ip(void)
+{
+    static const char *json;
+    json = p;
+    p = line;
+    for (x.length = 0; x.length < 4; ++x.length) {
+        if (x.length) must('.');
+        x.reply.address.ip4be[x.length] = (uint8_t)bounded(255u);
     }
-    if (cr) return 0;
-    if (c == '\r') { cr = 1; return 1; }
-    if (c < 32 && c != '\t') return 0;
-    if (c > 126 || line_used == sizeof line - 1u) return 0;
-    line[line_used++] = (char)c;
-    return 1;
+    end_or(0);
+    p = json;
 }
 
-static uint8_t byte(uint8_t c)
+static void known(uint8_t id) SPXN_FASTCALL
 {
-    if (state == HEADERS || state == CHUNK_SIZE || state == TRAILERS) {
-        if (++header_bytes > 8192u) return 0;
-        return line_byte(c);
+    uint16_t bit = 1u << id;
+    if (seen & bit) {
+        bad();
+        return;
     }
-    if (state == CHUNK_CR) { if (c != '\r') return 0; state = CHUNK_LF; return 1; }
-    if (state == CHUNK_LF) { if (c != '\n') return 0; state = CHUNK_SIZE; return 1; }
-    return 0;
+    seen |= bit;
+    switch (id) {
+    case K_PEERS:
+        allowed = KEYS(K_DEVICE, 2);
+        array();
+        break;
+    case K_CONNECTION:
+        string();
+        if (hexid(uuid_runs)) keep_line(x.reply.connection);
+        else bad();
+        break;
+    case K_PEER:
+        allowed = KEYS(K_DEVICE, 3);
+        check(row());
+        break;
+    case K_DEVICE:
+        string();
+        if (hexid(device_runs)) keep_line(x.reply.device);
+        break;
+    case K_NAME:
+        string();
+        if (x.length > 23) x.reply.name[0] = 1;
+        else keep_line(x.reply.name);
+        break;
+    case K_ADDRESS:
+        allowed = KEYS(K_IP, 2);
+        object();
+        break;
+    case K_IP:
+        string();
+        ip();
+        break;
+    case K_INITIATOR:
+        value();
+        break;
+    default: /* K_ERROR */
+        string();
+        break;
+    case K_PORT:
+        ws();
+        x.reply.address.port = bounded(65535u);
+        if (!x.reply.address.port) bad();
+    }
 }
 
-static char *append_str(char *dst, const char *src)
+static void member(void)
 {
-    while ((*dst = *src++)) ++dst;
-    return dst;
+    uint8_t id;
+    uint16_t outer;
+    string();
+    if (!nest && line[0] == 1) bad();
+    expect(':');
+    id = lookup();
+    outer = allowed;
+    if (nest || (uint8_t)(id - (uint8_t)outer) >= (uint8_t)(outer >> 8)) {
+        value();
+        return;
+    }
+    known(id);
+    allowed = outer;
 }
 
-int8_t match_api_start(const char *text, const char *instance, uint16_t request)
+static void object(void)
 {
-    uint16_t n, hdr_len;
-    int16_t flags;
+    expect('{');
+    if (eat('}')) return;
+    do member();
+    while (eat(','));
+    expect('}');
+}
+
+static void array(void)
+{
+    expect('[');
+    if (eat(']')) return;
+    do {
+        if (nest) value();
+        else if (row() && x.reply.count < MATCH_API_PEERS_MAX)
+            memcpy(&x.reply.peers[x.reply.count++], x.reply.device, sizeof(MatchPeer));
+    } while (eat(','));
+    expect(']');
+}
+
+static void value(void)
+{
     const char *s;
-    char *p;
-    if (state != READY) match_api_close();
-    else if (stream_open) {
-        flags = spxn_poll();
-        if (flags < 0 || (flags & (SPXN_POLLHUP | SPXN_POLLNVAL | SPXN_POLLIN))) match_api_close();
+    uint8_t c;
+    ws();
+    if (nest == 8) {
+        bad();
+        return;
     }
-    memset(&reply, 0, sizeof reply);
-    used = line_used = remaining = header_bytes = polls = 0;
-    cr = have_length = chunked = have_status = close_after_reply = 0;
-    if (!text || !instance || !instance[0]) return fail();
-    for (s = instance, n = 0; *s; ++s)
-        if (++n > 64 || !((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') ||
-                          (*s >= '0' && *s <= '9') || *s == '-' || *s == '_'))
-            return fail();
-    for (s = text, n = 0; *s; ++s) if (++n > MATCH_API_BODY_MAX) return fail();
-    state = HEADERS;
-    if (!stream_open) {
-        if (spxtls_connect("match.spectranext.net") != SPXN_OK) return fail();
-        stream_open = 1;
+    c = (uint8_t)*p;
+    if ((c | 32) == '{') {
+        ++nest;
+        if (c == '{') object();
+        else array();
+        --nest;
+        return;
     }
-    p = append_str(body, "POST /match HTTP/1.1\r\nHost: match.spectranext.net\r\n"
-                         "Content-Type: application/json\r\nConnection: keep-alive\r\nX-Match-Instance: ");
-    p = append_str(p, instance);
-    p = append_str(p, "\r\nX-Match-Request: ");
-    p = decimal_digits(p, request);
-    p = append_str(p, "\r\nContent-Length: ");
-    p = decimal_digits(p, n);
-    p = append_str(p, "\r\n\r\n");
-    hdr_len = (uint16_t)(p - body);
-    if (hdr_len + n <= sizeof body) { memcpy(p, text, n); hdr_len += n; n = 0; }
-    if (spxn_send_all(body, hdr_len, 50) != SPXN_OK ||
-        (n && spxn_send_all(text, n, 50) != SPXN_OK)) return fail();
-    return 0;
+    if (c == '"') {
+        string();
+        return;
+    }
+    if (c == 't') s = "true";
+    else if (c == 'f') s = "false";
+    else if (c == 'n') s = "null";
+    else {
+        number();
+        return;
+    }
+    word(s);
+}
+
+static void parse(void)
+{
+    uint8_t t;
+    *w = 0;
+    p = body;
+    seen = 0;
+    allowed = KEYS(K_PEERS, 5);
+    object();
+    ws();
+    if (p != w) bad();
+    t = (uint8_t)seen;
+    if (!t) t = MATCH_REPLY_EMPTY;
+    else if (t == PAIR_KEYS) t = ((uint8_t)(seen >> 8) & ADDRESS_KEYS) == ADDRESS_KEYS ? MATCH_REPLY_PAIR : 0;
+    else if (t != MATCH_REPLY_PEERS && t != MATCH_REPLY_ERROR) t = 0;
+    x.reply.type = t;
+    check(t);
+}
+
+static void frame(uint8_t f) SPXN_FASTCALL
+{
+    if (x.framing) bad();
+    x.framing = f;
+}
+
+static void header(void)
+{
+    uint8_t id;
+    char *v = strchr(line, ':');
+    if (!v || v == line || *line == ' ' || *line == '\t') goto failed;
+    *v = 0;
+    p = v + 1;
+    ws();
+    id = lookup();
+    if (id == K_CONNECTION) {
+        if (strcmp(p, "keep-alive")) keep = 0;
+        return;
+    }
+    if (id == K_LENGTH) {
+        frame(ST_RAW);
+        num = 0;
+        over = 0;
+        digits();
+        if (over || num > MATCH_API_BODY_MAX) bad();
+        if (!num) x.framing = ST_DONE;
+    } else if (id == K_ENCODING) {
+        frame(ST_CHUNK_SIZE);
+        word("chunked");
+    } else {
+        return;
+    }
+    ws();
+    end_or(0);
+    return;
+failed:
+    bad();
+}
+
+static void line_done(void)
+{
+    p = line;
+    switch (state) {
+    case ST_STATUS:
+        keep = line[7] & 1;
+        line[7] |= 1;
+        word("HTTP/1.1 ");
+        x.reply.status = bounded(599u);
+        if (num < 200u) bad();
+        end_or(' ');
+        if (line[9] != '2') x.reply.type = MATCH_REPLY_ERROR;
+        state = ST_HEADER;
+        break;
+    case ST_HEADER:
+        if (line[0]) {
+            header();
+        } else {
+            if (x.reply.status == 204u) {
+                if (x.framing && x.framing != ST_DONE) bad();
+                x.reply.type = MATCH_REPLY_EMPTY;
+                x.framing = ST_DONE;
+            }
+            /* Raw until close: num starts at 65536, so the run never ends by count. */
+            if (x.framing) {
+                state = x.framing;
+            } else {
+                num = 0;
+                state = ST_RAW;
+            }
+        }
+        break;
+    case ST_CHUNK_SIZE:
+        num = 0;
+        check(hex_digit());
+        while (hex_digit()) {
+            if (num > MATCH_API_BODY_MAX) bad();
+        }
+        end_or(';');
+        if (num) {
+            state = ST_RAW;
+        } else { /* Trailers are header lines; their end completes the response. */
+            x.framing = ST_DONE;
+            state = ST_HEADER;
+        }
+        break;
+    default: /* ST_CHUNK_END */
+        if (line[0]) bad();
+        state = ST_CHUNK_SIZE;
+    }
+    x.length = 0;
+}
+
+static void feed(uint8_t c) SPXN_FASTCALL
+{
+    if (state == ST_DONE) goto failed;
+    if (state == ST_RAW) {
+        if (w == body + MATCH_API_BODY_MAX) goto failed;
+        *w++ = (char)c;
+        if (!--num) state = x.framing + 1;
+        return;
+    }
+    if (x.cr) {
+        if (c != '\n') bad();
+        x.cr = 0;
+        line_done();
+    } else {
+        if (c == '\r') {
+            x.cr = 1;
+            c = 0;
+        } else {
+            if (x.length == 127 || ((uint8_t)(c - 32) > 94 && c != '\t')) goto failed;
+            if (state != ST_STATUS && (uint8_t)(c - 'A') < 26) c += 32;
+        }
+        line[x.length++] = (char)c;
+    }
+    /* Counts down from 65536: the high byte drops below 0xE0 on byte 8193. */
+    --x.control;
+    if ((uint8_t)(x.control >> 8) >= 0xE0u) return;
+failed:
+    bad();
 }
 
 int8_t match_api_poll(void)
 {
-    int16_t flags, count;
-    uint8_t i;
-    if (state == READY) return 1;
-    if (state == CLOSED || state == FAILED) return -1;
-    if (++polls > 1500u) return fail();
-    flags = spxn_poll();
-    if (flags < 0 || (flags & SPXN_POLLNVAL)) return fail();
-    if (flags & SPXN_POLLHUP) close_after_reply = 1;
-    if (flags & SPXN_POLLIN) {
-        count = spxn_recv(rx, sizeof rx);
-        if (count < 0 || count > (int16_t)sizeof rx) return fail();
-        if (count) polls = 0;
-        for (i = 0; i < count; ) {
-            if (state == FIXED || state == CHUNK_DATA || state == UNTIL_CLOSE) {
-                uint16_t span = (uint16_t)count - i;
-                if (state != UNTIL_CLOSE && span > remaining) span = remaining;
-                if (span > MATCH_API_BODY_MAX - used) return fail();
-                memcpy(body + used, rx + i, span);
-                used += span;
-                i = (uint8_t)(i + span);
-                if (state != UNTIL_CLOSE && !(remaining -= span))
-                    state = state == FIXED ? READY : CHUNK_CR;
-            } else if (!byte(rx[i++])) return fail();
-            if (state == READY || (state == FIXED && !remaining)) {
-                if (i != (uint8_t)count) return fail();
-                return finish();
-            }
-        }
-        if (count) return 0; /* Drain POLLIN before observing a simultaneous HUP. */
+    static uint8_t flags, left;
+    static const char *q;
+    int16_t n;
+
+    if (state < ST_STATUS) return (int8_t)(state + state - 1);
+    flags = (uint8_t)spxn_poll(); /* left is 0 here: the loop below always drains it. */
+    /* Bit 7 is POLLNVAL and is also set in every negative SPXN_* code. */
+    if (flags & SPXN_POLLNVAL) {
+        bad();
+    } else if (flags & SPXN_POLLIN) {
+        n = spxn_recv(rx, sizeof rx);
+        if (n < 0) bad();
+        else left = (uint8_t)n;
+    } else if (flags & SPXN_POLLHUP) {
+        if (state == ST_RAW && !x.framing) state = ST_DONE;
+        else bad();
     }
-    if (flags & SPXN_POLLHUP) return state == UNTIL_CLOSE ? finish() : fail();
-    return 0;
+    if (left) x.idle = 0;
+    else if (++x.idle > 1500u) bad();
+    for (q = rx; left; --left) feed((uint8_t)*q++);
+    if (state == ST_DONE) {
+        if (!x.reply.type) parse();
+        if (!x.failed) {
+            if (!keep || (flags & SPXN_POLLHUP)) match_api_close();
+            state = ST_READY;
+            return 1;
+        }
+    }
+    if (!x.failed) return 0;
+    return fail();
 }
 
-const MatchReply *match_api_reply(void) { return &reply; }
+static void put(const char *s) SPXN_FASTCALL
+{
+    while (*s) *w++ = *s++;
+}
+
+static void put_decimal(uint16_t v) SPXN_FASTCALL
+{
+    w = decimal_digits(w, v);
+}
+
+int8_t match_api_start(const char *json, const char *instance, uint16_t request)
+{
+    const char *s;
+    uint16_t n;
+    uint8_t c, i;
+
+    if (stream && (state != ST_READY || spxn_poll())) match_api_close();
+    memset(&x, 0, sizeof x);
+    if (!json || (n = (uint16_t)strlen(json)) > MATCH_API_BODY_MAX) goto failed;
+    s = instance;
+    i = 0;
+    while ((c = (uint8_t)*s++) != 0) {
+        if (i++ == 64 || !((uint8_t)((c | 32) - 'a') < 26 || (uint8_t)(c - '0') < 10 || c == '-' || c == '_'))
+            goto failed;
+    }
+    if (!i) goto failed;
+    w = body;
+    put("POST /match HTTP/1.1\r\nHost: ");
+    put(host);
+    put("\r\nContent-Type: application/json\r\nConnection: keep-alive\r\nX-Match-Instance: ");
+    put(instance);
+    put("\r\nX-Match-Request: ");
+    put_decimal(request);
+    put("\r\nContent-Length: ");
+    put_decimal(n);
+    put("\r\n\r\n");
+    if (!stream) {
+        if (spxtls_connect(host) < 0) goto failed;
+        stream = 1;
+    }
+    /* One TLS record when it fits: the request and its body arrive together. */
+    if ((uint16_t)(w - body) + n <= sizeof body) {
+        memcpy(w, json, n);
+        w += n;
+        n = 0;
+    }
+    if (spxn_send_all(body, (uint16_t)(w - body), 50) || (n && spxn_send_all(json, n, 50))) goto failed;
+    w = body;
+    state = ST_STATUS;
+    return 0;
+failed:
+    return fail();
+}

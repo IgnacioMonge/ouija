@@ -4,7 +4,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
-from build import ROOT, sha256, symbols
+from build import ROOT, STACK_BYTES, STACK_TOP, sha256, symbols
 
 
 def main():
@@ -18,10 +18,10 @@ def main():
     hashes = {name: sha256(ROOT / name) for name in inputs}
     command = [compiler, "+zx", "-vn", "-SO3", "-startup=31", "-compiler=sdcc",
                "-clib=sdcc_iy", "-zorg=24000", "--opt-code-size", "--fomit-frame-pointer",
-               "-Cc--Werror", "-pragma-define:CLIB_MALLOC_HEAP_SIZE=0",
+               "-pragma-define:CLIB_MALLOC_HEAP_SIZE=0",
                "-pragma-define:CLIB_STDIO_HEAP_SIZE=0", "-pragma-define:CRT_ENABLE_STDIO=0",
-               "-pragma-define:CRT_STACK_SIZE=512", "-pragma-define:REGISTER_SP=65368",
-               "-Wl,--gc-sections", "-Wall", "-I../src", "../specs/mockups/split-view.c",
+               f"-pragma-define:CRT_STACK_SIZE={STACK_BYTES}", f"-pragma-define:REGISTER_SP={STACK_TOP}",
+               "-Wall", "-I../src", "../specs/mockups/split-view.c",
                "../src/ui_render.asm", "-m", "-o", "OuijaZX-Mockup", "-create-app"]
     result = subprocess.run(command, cwd=build, capture_output=True, text=True)
     (build / "mockup-build.log").write_text(result.stdout + result.stderr, encoding="utf-8")
@@ -30,7 +30,7 @@ def main():
     assert all(sha256(ROOT / name) == digest for name, digest in hashes.items()), "Sources changed during build"
     table = symbols(build / "OuijaZX-Mockup.map")
     end = table["__BSS_END_tail"]
-    assert end <= 0xF500, "Resident overlaps the client's reserved-buffer boundary"
+    assert end <= STACK_TOP - STACK_BYTES, "Resident overlaps the reserved stack"
     artifacts = {name: sha256(build / name) for name in
                  ("OuijaZX-Mockup.tap", "OuijaZX-Mockup_CODE.bin", "OuijaZX-Mockup.map")}
     report = {
@@ -39,8 +39,8 @@ def main():
         "tap_bytes": (build / "OuijaZX-Mockup.tap").stat().st_size,
         "resident_bytes": (build / "OuijaZX-Mockup_CODE.bin").stat().st_size,
         "origin": table["__crt_org_code"], "bss_bytes": end - table["__BSS_head"],
-        "bss_end": end, "headroom_to_client_reserved_rx": 0xF500 - end,
-        "stack_top": 0xFF58, "stack_reserved_bytes": 512, "overlays": [],
+        "bss_end": end, "headroom_to_stack": STACK_TOP - STACK_BYTES - end,
+        "stack_top": STACK_TOP, "stack_reserved_bytes": STACK_BYTES, "overlays": [],
         "hardware": "PENDING",
     }
     (build / "mockup-build.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

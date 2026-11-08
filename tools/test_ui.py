@@ -1,5 +1,6 @@
 """Exercise the linked Z80 UI, not a host redraw. Requires installed z80 and Pillow."""
 import json
+import re
 import struct
 from pathlib import Path
 
@@ -352,23 +353,10 @@ def scroll_test():
             assert bytes(machine.memory[cache_at:cache_at + 15 * 43]) == b"".join(moved), "chat cache did not follow the panel"
 
 
-def main():
-    report = json.loads((BUILD / "build.json").read_text())
-    for name, digest in report["source_sha256"].items():
-        assert sha256(ROOT / name) == digest, ("stale source", name)
-    for name, digest in report["artifact_sha256"].items():
-        assert sha256(BUILD / name) == digest, ("stale artifact", name)
-    assert TABLE["_self_name"] - TABLE["_contacts"] == 8 * 161, "Contact ABI changed"
-    for part in ("visible", "focus", "item"):
-        assert TABLE[f"taboption_{part}_addr"] == TABLE[f"_ui_menu_{part}"]
-    assert TABLE["taboption_cache"] == TABLE["timer_roll_buffer"] + 5
-    assert TABLE["timer_roll_font"] == TABLE["ikkle_packed"]
-    assert TABLE["_spectrum_frame_wait"] == TABLE["_frame_wait"] == TABLE["frame_wait_plain"]
-    boot(); scroll_test()
+def stubbed_client():
+    """The linked client with XFS intercepted and the network stubbed in emulator RAM."""
     machine = z80.Z80Machine()
     machine.set_memory_block(TABLE["__crt_org_code"], (BUILD / "OuijaZX_CODE.bin").read_bytes())
-    machine.set_memory_block(0xFD58, b"\xA5" * 512)
-    machine.set_memory_block(0xF500, b"\xA7" * 2048)
     machine.set_breakpoint(0x1003)
     machine.history_rows = {}
     machine.history_reads = machine.history_writes = machine.history_fail_at = 0
@@ -383,6 +371,155 @@ def main():
         machine.set_memory_block(TABLE[symbol], b"\xC9")
     machine.set_memory_block(TABLE["_net_poll"], b"\x21\x00\x21\x34\xC9")
     machine.set_memory_block(TABLE["_net_connect"], b"\x21\x01\x21\x34\xC9")
+    return machine
+
+
+def draft_cursor_test():
+    """SDCC 4.5 lost the store of the cursor bit (draw_input): read the pixels, not the model."""
+    machine = stubbed_client()
+    call(machine, "_app_init"); ready(machine); peer(machine, 0, "Ada_lab", favorite=1); key(machine, 13)
+    key(machine, "a"); key(machine, "b")
+    scanline, cache = screen_address(0, 183), TABLE["_input_cache"]
+
+    def expect(pressed, under, drawn):
+        key(machine, pressed)
+        assert bytes(machine.memory[scanline + 1:scanline + 3]) == bytes(under), (pressed, under)
+        assert bytes(machine.memory[cache:cache + 4]) == bytes(drawn), (pressed, drawn)
+
+    expect(8, (0x0E, 0), (0x61, 0xE2, 0x20, 0x20))  # LEFT: under b, odd column
+    expect(8, (0xE0, 0), (0xE1, 0x62, 0x20, 0x20))  # LEFT: under a, even column
+    expect(9, (0x0E, 0), (0x61, 0xE2, 0x20, 0x20))
+    expect("x", (0, 0xE0), (0x61, 0x78, 0xE2, 0x20))  # insertion moves it with the text
+    expect(9, (0, 0), (0x61, 0x78, 0x62, 0x5F))  # at the end the cursor is the _ glyph
+
+
+def history_wrap_test():
+    """SDCC 4.5 cleared the high byte of next = key + 1: row 255 must leave no valid position."""
+    text = (BUILD / "OuijaZX.map").read_text()
+
+    def local(name):
+        return int(re.search(rf"^{name}\s*=\s*\$([0-9A-Fa-f]+)\s*;\s*addr,\s*\w+,\s*,\s*history_c,", text, re.M)[1], 16)
+
+    machine = z80.Z80Machine()
+    machine.set_memory_block(TABLE["__crt_org_code"], (BUILD / "OuijaZX_CODE.bin").read_bytes())
+    machine.set_breakpoint(0x1003)
+    # spxf_read callee (fd, buffer, size): pop de; inc sp; pop bc; pop hl; push de; ret returns size.
+    machine.set_memory_block(TABLE["_spxf_read"], bytes.fromhex("d133c1e1d5c9"))
+    machine.memory[local("_active")] = 1
+    machine.set_memory_block(local("_allocated"), (256).to_bytes(2, "little"))
+    machine.set_memory_block(local("_next"), (255).to_bytes(2, "little"))
+    call(machine, "_history_read", 255)
+    assert bytes(machine.memory[local("_next"):local("_next") + 2]) == b"\xFF\xFF", "row 255 left a valid next"
+
+
+def match_api_test():
+    """The parser as linked: SDCC's code, recursion and stack, over a stubbed driver."""
+    machine = z80.Z80Machine()
+    machine.set_memory_block(TABLE["__crt_org_code"], (BUILD / "OuijaZX_CODE.bin").read_bytes())
+    machine.set_breakpoint(0x1003)
+    machine.set_memory_block(0x2000, b"{}\0safe\0")
+    wire = {"data": b"", "at": 0}
+
+    def word(at):
+        return machine.memory[at] | machine.memory[at + 1] << 8
+
+    def text(at, size=64):
+        return bytes(machine.memory[at:at + size]).split(b"\0")[0]
+
+    def poll():
+        machine.hl = 4 if wire["at"] < len(wire["data"]) else 0  # SPXN_POLLIN
+
+    def recv():
+        chunk = wire["data"][wire["at"]:wire["at"] + min(64, word(machine.sp + 4))]
+        machine.set_memory_block(word(machine.sp + 2), chunk)
+        wire["at"] += len(chunk)
+        machine.hl = len(chunk)
+
+    def succeed():
+        machine.hl = 0
+
+    stubs = {TABLE["_spxn_poll"]: (poll, 2), TABLE["_spxn_recv"]: (recv, 6), TABLE["_spxn_close"]: (succeed, 2),
+             TABLE["_spxtls_connect"]: (succeed, 2), TABLE["_spxn_send_all"]: (succeed, 8)}
+    for address in stubs:
+        machine.set_breakpoint(address)
+
+    def run(name, stack_args=b""):
+        machine.set_memory_block(0x1000, b"\xcd" + TABLE[name].to_bytes(2, "little"))
+        machine.pc, machine.sp = 0x1000, 0xFF58 - len(stack_args)
+        if stack_args:
+            machine.set_memory_block(machine.sp, stack_args)
+        machine.ix, machine.iy = 0x1234, 0x5678
+        machine.ticks_to_stop = 5_000_000
+        while True:
+            events = machine.run()
+            assert not events & machine._TICKS_LIMIT_HIT, (name, hex(machine.pc))
+            if events & machine._BREAKPOINT_HIT:
+                if machine.pc == 0x1003:
+                    break
+                action, drop = stubs[machine.pc]
+                target = word(machine.sp)
+                action()
+                machine.sp += drop
+                machine.pc = target
+        assert (machine.ix, machine.iy) == (0x1234, 0x5678), name
+        return machine.l
+
+    def http(body, status=b"200 OK"):
+        run("_match_api_close")
+        wire["data"], wire["at"] = b"HTTP/1.1 %s\r\nContent-Length: %d\r\n\r\n%s" % (status, len(body), body), 0
+        assert run("_match_api_start", struct.pack("<HHH", 0x2000, 0x2003, 42)) == 0
+        for _ in range(100):
+            result = run("_match_api_poll")
+            if result:
+                run("_match_api_reply")
+                return result, machine.hl
+        raise AssertionError("no reply")
+
+    machine.set_memory_block(0xFD58, b"\xA5" * 512)
+    connection = b"12345678-abcd-4567-8910-123456789abc"
+    pair = (b'{"connection":"%s","initiator":"0123456789abcdef","peer":{"device":"fedcba9876543210",'
+            b'"name":"0|Ada_lab","address":{%%s"ip":"192.0.2.42","port":65535}}}' % connection)
+    result, reply = http(pair % b"")
+    assert result == 1 and word(reply) == 200 and machine.memory[reply + 2] == 2
+    assert text(reply + 332) == b"fedcba9876543210" and text(reply + 349) == b"0|Ada_lab" and text(reply + 373) == connection
+    assert list(machine.memory[reply + 410:reply + 414]) == [192, 0, 2, 42] and word(reply + 414) == 65535
+    rows = b",".join(b'{"device":"0123456789abcde%x","name":"User_%d"}' % (i, i) for i in range(9))
+    result, reply = http(b'{"peers":[%s]}' % rows)
+    assert result == 1 and machine.memory[reply + 2] == 1 and machine.memory[reply + 3] == 8
+    for i in range(8):
+        assert text(reply + 4 + 41 * i) == b"0123456789abcde%x" % i and text(reply + 21 + 41 * i) == b"User_%d" % i
+    result, reply = http(b'{"error":"peer_busy"}', b"409 Conflict")
+    assert result == 1 and word(reply) == 409 and machine.memory[reply + 2] == 4
+    # 255 is -1: the whole response fails, whatever came before the error.
+    for body in (b'{"peers":[],}', b'{"peers":[{}]}', pair % b'"x":' + b"[" * 8 + b"0" + b"]" * 8 + b","):
+        assert http(body)[0] == 255, body
+    deepest = pair % (b'"x":' + b'{"a":' * 7 + b"0" + b"}" * 7 + b",")  # objects take the most stack
+    result, reply = http(deepest)
+    assert result == 1 and machine.memory[reply + 2] == 2
+    touched = [i for i, byte in enumerate(machine.memory[0xFD58:0xFF58]) if byte != 0xA5]
+    stack = 512 - min(touched)
+    assert stack < 256, ("parser stack", stack)
+    return stack
+
+
+def main():
+    report = json.loads((BUILD / "build.json").read_text())
+    for name, digest in report["source_sha256"].items():
+        assert sha256(ROOT / name) == digest, ("stale source", name)
+    for name, digest in report["artifact_sha256"].items():
+        assert sha256(BUILD / name) == digest, ("stale artifact", name)
+    assert TABLE["_self_name"] - TABLE["_contacts"] == 8 * 161, "Contact ABI changed"
+    for part in ("visible", "focus", "item"):
+        assert TABLE[f"taboption_{part}_addr"] == TABLE[f"_ui_menu_{part}"]
+    assert TABLE["taboption_cache"] == TABLE["timer_roll_buffer"] + 5
+    assert TABLE["timer_roll_font"] == TABLE["ikkle_packed"]
+    assert TABLE["_spectrum_frame_wait"] == TABLE["_frame_wait"] == TABLE["frame_wait_plain"]
+    boot(); scroll_test(); draft_cursor_test(); history_wrap_test()
+    parser_stack = match_api_test()
+    machine = stubbed_client()
+    machine.set_memory_block(0xFD58, b"\xA5" * 512)
+    free = TABLE["__BSS_END_tail"]
+    machine.set_memory_block(free, b"\xA7" * (0xFD58 - free))
     writes, write_counts = [], {}
 
     def record_write(address, value):
@@ -445,6 +582,8 @@ def main():
         measured(str(args), lambda: clock(machine, *args), set(), 0)
     snapshot(machine, "ui-shared-lobby")
     checks = ["real CRT/main boot without cartridge", "unchanged Contact and taboption ABI", *keyboard_checks,
+              "draft cursor underline follows the cursor on both column parities", "history row 255 leaves no valid next position",
+              "linked MATCH parser: PAIR, nine-row PEERS capped at eight, HTTP 409, malformed bodies and seven levels of unknown JSON",
               "the cursor waits on the first peer and only ENTER opens its chat; simultaneous compact list and chat", "native banner, hairline, 64-col full-width input and cursor",
               "clock bounds, invalid samples and second-only zero writes", "bounded CPU scroll up and down across all Spectrum thirds with IFF 0/1; the chat cache follows"]
 
@@ -755,19 +894,19 @@ def main():
     expect_ikkle(machine, "Request rejected", row=20)
     assert not any(machine.memory[a] for a in cells(20, 20, 11, 24) if a < 0x5800), "the old notice left a trace"
     checks += ["a selected request keeps its chat closed and asks Y/N on the notice line; other keys do nothing", "N keeps the row and its notice reads whole"]
-    assert bytes(machine.memory[0xF500:0xFD00]) == b"\xA7" * 2048
+    assert bytes(machine.memory[free:0xFD58]) == b"\xA7" * (0xFD58 - free), "write between BSS and the stack"
     touched = [i for i, byte in enumerate(machine.memory[0xFD58:0xFF58]) if byte != 0xA5]
     stack = 512 - min(touched) if touched else 0
     assert stack < 512
     result = {"result": "PASS", "checks": checks, "themes": 4,
               "abi": "SP/IX/IY/IFF preserved on direct app/UI calls; scroll checked with IFF 0/1",
-              "stack_exercised_bytes": stack, "video_idle_write_count": write_counts["idle"], "vram_write_counts": write_counts,
+              "stack_exercised_bytes": stack, "match_api_stack_bytes": parser_stack, "video_idle_write_count": write_counts["idle"], "vram_write_counts": write_counts,
               "artifact_sha256": report["artifact_sha256"], "source_sha256": report["source_sha256"],
               "test_sha256": sha256(Path(__file__)),
               "coverage": "real linked app/UI and separate CRT boot; XFS read/write intercepted; net functions and frame_wait stubbed only in emulator RAM",
               "hardware": "PENDING", "fusex": "NOT RUN; desktop and interactive tests owned by user"}
     (BUILD / "ui-tests.json").write_text(json.dumps(result, indent=2) + "\n")
-    print(f"PASS: shared app/UI, {len(checks)} checks, bounded VRAM, stack {stack} B; HW PENDING")
+    print(f"PASS: shared app/UI, {len(checks)} checks, bounded VRAM, stack {stack} B, parser stack {parser_stack} B; HW PENDING")
 
 
 if __name__ == "__main__":

@@ -224,7 +224,7 @@ uint8_t ui_menu_key(uint8_t key) __z88dk_fastcall
     if (key == 7) { /* binary labels follow the live state of the session and target */
         on = (connected && !local_state) | favorites_only << 3;
         if (selected < MAX_CONTACTS) {
-            if (contacts[selected].favorite) on |= 2;
+            if (contact_at(selected)->favorite) on |= 2;
             if (trust[selected] == TRUST_BLOCKED) on |= 4;
         }
         ui_menu_toggle(on); taboption_key(0x90); return 1;
@@ -243,7 +243,7 @@ uint8_t ui_menu_key(uint8_t key) __z88dk_fastcall
 
 static void draw_context(void)
 {
-    Contact *c = view < MAX_CONTACTS ? &contacts[view] : 0;
+    Contact *c = view < MAX_CONTACTS ? contact_at(view) : 0;
     uint8_t state = c ? (c->online ? c->state : 3) : 4;
     uint8_t scroll = c && c->scroll;
     uint8_t name_attr = (theme_attrs[5] & 56u) ? theme_attrs[5] : (theme_attrs[5] | 64u);
@@ -272,12 +272,12 @@ static void draw_status(void)
     char line[55], clock[] = "[--:--]", users[] = " [0 ON]";
     char *p = line;
     uint8_t i, online = 0, state = connected ? local_state : 3;
-    for (i = 0; i < MAX_CONTACTS; ++i) if (contacts[i].id && contacts[i].online) ++online;
+    for (i = 0; i < MAX_CONTACTS; ++i) if (contact_at(i)->id && contact_at(i)->online) ++online;
     *p++ = '['; p = sb_append(p, self_name, line + 13);
     *p++ = ']'; *p++ = ' '; *p++ = '['; *p++ = '@';
-    p = sb_append(p, view < MAX_CONTACTS ? contacts[view].name : "--", line + 31);
+    p = sb_append(p, view < MAX_CONTACTS ? (const char *)contact_at(view)->name : "--", line + 31);
     *p++ = ']'; users[2] = '0' + online;
-    p = sb_append(p, connected ? users : " [OFF]", line + 54); *p = 0;
+    p = sb_append(p, connected ? (const char *)users : " [OFF]", line + 54); *p = 0;
     changed_text(21, 0, line, 54, bar_attr(), footer_cache);
     if (clock_valid) {
         clock[1] = '0' + clock_hour / 10; clock[2] = '0' + clock_hour % 10;
@@ -294,7 +294,7 @@ static void draw_status(void)
 static uint8_t envelope_kind(uint8_t slot)
 {
     if (!blink_on || slot >= MAX_CONTACTS) return 0;
-    return trust[slot] == TRUST_REQUEST ? 2 : contacts[slot].unread != 0;
+    return trust[slot] == TRUST_REQUEST ? 2 : contact_at(slot)->unread != 0;
 }
 
 /* Cell 7 (heart) or 8 (envelope) of a lobby row: kind 0 blank, 1 yellow, 2 red.
@@ -317,7 +317,7 @@ static void draw_envelope(uint8_t index)
    Names keep 11 columns (3..13): cell 7 holds the favourite heart, cell 8 the envelope. */
 static void draw_row(uint8_t index, uint8_t slot)
 {
-    Contact *c = slot < MAX_CONTACTS ? &contacts[slot] : 0;
+    Contact *c = slot < MAX_CONTACTS ? contact_at(slot) : 0;
     uint8_t row = 5 + index, state, attr;
     if (lobby_cache[index].slot != slot) {
         memset(&lobby_cache[index], 255, sizeof lobby_cache[index]);
@@ -350,7 +350,7 @@ static void draw_lobby(void)
 {
     uint8_t index, slot = 0, total = 0, hidden = 0;
     for (index = 0; index < MAX_CONTACTS; ++index) {
-        while (slot < MAX_CONTACTS && !contact_listed(slot)) hidden += contacts[slot++].id != 0;
+        while (slot < MAX_CONTACTS && !contact_listed(slot)) hidden += contact_at(slot++)->id != 0;
         draw_row(index, slot);
         if (slot < MAX_CONTACTS) { ++total; ++slot; }
     }
@@ -405,7 +405,7 @@ static void draw_chat_row(uint8_t index, const char *line)
 /* Chat rows first..end-1; the history is read only for those rows. */
 static void draw_chat(uint8_t first, uint8_t end)
 {
-    Contact *c = view < MAX_CONTACTS ? &contacts[view] : 0;
+    Contact *c = view < MAX_CONTACTS ? contact_at(view) : 0;
     uint8_t count = c && c->scroll <= c->history_count ? c->history_count - c->scroll : 0;
     uint8_t start = count > CHAT_ROWS ? count - CHAT_ROWS : 0, i, r;
     const char *line;
@@ -427,7 +427,7 @@ static void draw_chat(uint8_t first, uint8_t end)
 
 static void draw_input(void)
 {
-    Contact *c = view < MAX_CONTACTS ? &contacts[view] : 0;
+    Contact *c = view < MAX_CONTACTS ? contact_at(view) : 0;
     uint8_t i, n = c ? c->draft_len : 0, cur = c ? draft_cursor[view] : 0;
     uint8_t pos, ch, prev, last = input_end;
     if (cur > n) cur = n;
@@ -436,8 +436,9 @@ static void draw_input(void)
     input_end = n < TEXT_MAX ? n + 1 : TEXT_MAX;
     if (last < input_end) last = input_end;
     for (i = 0; i < last; ++i) {
-        ch = i < n ? (uint8_t)c->draft[i] : (c && i == cur ? '_' : ' ');
-        if (c && i == cur && i < n) ch |= 0x80u;
+        /* One expression: SDCC 4.5 dropped the store of a following ch |= 0x80u. */
+        if (i >= n) ch = c && i == cur ? '_' : ' ';
+        else ch = (uint8_t)c->draft[i] | (i == cur ? 0x80u : 0u);
         prev = (uint8_t)input_cache[i];
         if (prev != ch) {
             pos = i + 2;
@@ -482,7 +483,7 @@ void ui_render(uint8_t flags) __z88dk_fastcall
         /* Chat marks (cell 11) from the kinds kept in the cache: no history reads. */
         for (p = (uint8_t *)0x58ABu, k = chat_cache[0] + CHAT_WIDTH + 2, i = CHAT_ROWS; i;
              --i, p += 32, k += CHAT_WIDTH + 3) *p = mark_attr(*k);
-        draw_divider(0); /* MAX_CONTACTS <= LOBBY_ROWS: the track never needs a thumb */
+        draw_divider();
         draw_banner(); tab_colours(); notice_text();
         flags |= UI_LOBBY | UI_INPUT | UI_STATUS;
     }
@@ -495,7 +496,7 @@ void ui_render(uint8_t flags) __z88dk_fastcall
 
 void ui_chat_append(const char *line) __z88dk_fastcall
 {
-    uint8_t n = contacts[view].history_count;
+    uint8_t n = contact_at(view)->history_count;
     draw_chat_row(n > CHAT_ROWS ? scroll_main_zone(0) : n - 1, line);
 }
 

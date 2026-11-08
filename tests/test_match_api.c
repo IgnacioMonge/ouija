@@ -134,6 +134,30 @@ static void persistent(void)
     assert(closes == 2);
 }
 
+/* Malformed framing and keys fail whole; what the walk ignores may be any JSON. */
+static void strictness(void)
+{
+    static const char any_initiator[] =
+        "{\"connection\":\"12345678-abcd-4567-8910-123456789abc\",\"initiator\":[1,{\"a\":null}],"
+        "\"peer\":{\"device\":\"fedcba9876543210\",\"address\":{\"ip\":\"192.0.2.42\",\"port\":1}}}";
+    reset(); assert(receive_http("HTTP/1.1 204 OK\r\nContent-Length: 2\r\n\r\n") == -1);
+    reset(); assert(receive_http("HTTP/1.1 204 OK\r\nTransfer-Encoding: chunked\r\n\r\n") == -1);
+    reset(); assert(receive_http("HTTP/1.1 204 OK\r\nContent-Length: 0\r\n\r\n") == 1);
+    reset(); assert(receive_http("HTTP/1.1 200 OK\r\n: x\r\nContent-Length: 2\r\n\r\n{}") == -1);
+    reset(); assert(receive_http("HTTP/1.1 200 OK\r\n Content-Length: 2\r\n\r\n{}") == -1);
+    reset(); assert(receive_http("HTTP/1.1 200 OK\r\n\tContent-Length: 2\r\n\r\n{}") == -1);
+    reset(); assert(receive_http("HTTP/1.1 200 OK\r\nContent-Length: 02\r\n\r\n{}") == 1);
+    invalid("{\"peers\":[{}]}");
+    invalid("{\"peers\":[{\"name\":\"no device\"}]}");
+    invalid("{\"caf\\u00e9\":1}");
+    invalid("{\"peers\":[],\"a\\nb\":1}");
+    invalid("{\"peers\":[{\"device\":\"0123456789abcdef\",\"\\u00e9\":1}]}");
+    assert(response(200, "{\"unknown\":{\"caf\\u00e9\":1}}", 1) == 1); /* below the known keys: skipped */
+    assert(response(200, "{\"unknown\":[[[[[[[0]]]]]]]}", 1) == 1);
+    invalid("{\"unknown\":[[[[[[[[0]]]]]]]]}");
+    assert(response(200, any_initiator, 1) == 1 && match_api_reply()->type == MATCH_REPLY_PAIR);
+}
+
 static void codec_tests(void)
 {
     static const uint16_t values[] = {0, 1, 9, 10, 99, 100, 999, 1000, 9999, 10000, 65535};
@@ -315,7 +339,7 @@ int main(void)
     length = (unsigned)strlen(incoming);
     assert(run() == -1);
 
-    /* A full-capacity body validates without writing a 1537th byte. */
+    /* A full-capacity body validates; the walk's closing NUL takes byte 1537 of the buffer. */
     strcpy(json, "{}");
     memset(json + 2, ' ', MATCH_API_BODY_MAX - 2u);
     json[MATCH_API_BODY_MAX] = 0;
@@ -341,6 +365,7 @@ int main(void)
     assert(match_api_start("{}", "unsafe\r\nInjected", 1) == -1);
     assert(match_api_start(0, "safe", 1) == -1);
     persistent();
+    strictness();
     puts("MATCH HTTP/JSON scripted driver PASS");
     return 0;
 }
