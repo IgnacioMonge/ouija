@@ -6,6 +6,7 @@
 #include "codec.h"
 #include "history.h"
 #include "spxn.h"
+#include "spxn_rom.h"
 #include "spxn_stream.h"
 #include "spxudp.h"
 #include "spxinfo.h"
@@ -105,8 +106,9 @@ static void load_list(uint8_t l)
     int16_t fd, n; uint8_t i = 0, done = 0, ok;
     memset(list, 0, LIST_BYTES);
     /* Without slot 0 the file state is unknown: refuse writes that would replace it.
-       A missing file is an empty list; a failed read keeps the file read-only. */
+       Only ENOENT is an empty list; any other failed open or read keeps the file read-only. */
     ok = spxf_select_slot(0) == SPXN_OK;
+    spxn_rom_error_clear();
     fd = ok ? spxf_open(list_files[l << 1], SPXF_RDONLY, 0) : -1;
     if (fd >= 0) {
         while (done < LIST_BYTES) {
@@ -120,7 +122,7 @@ static void load_list(uint8_t l)
             for (entry = list + 4; i < MAX_CONTACTS && !entry[16] && (!entry[0] || valid_serial(entry)); ++i)
                 entry += 17;
         if (i < MAX_CONTACTS) memset(list, 0, LIST_BYTES);
-    }
+    } else if (spxn_rom_error() != ROM_ERR_ENOENT) ok = 0;
     lists_ready[l] = ok;
 }
 static uint8_t list_has(uint8_t l, const char *id)

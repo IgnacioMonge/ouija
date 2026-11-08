@@ -27,6 +27,7 @@ Cambios relevantes de OuijaZX. El proyecto todavía no tiene una versión public
 
 ### Changed
 
+- Driver SpectraNext en `cb8506a` (API 0.13.0, firmware de referencia `1.4-5217bab9`): los bridges restauran IX/IY antes de reactivar interrupciones, `spxn_send` envía como máximo 1 KiB y las lecturas de tamaño cero ya no llaman a la ROM, que copiaría 64 KiB. El build omite `spxn_status` y `spxn_accept`, que el cliente no usa. `tools/build.py --stun` admite hasta 63 caracteres, el límite de `spxn_resolve`. Residente +206 B.
 - El texto del taboption (pestañas y opciones) queda un píxel más a la derecha, y el cursor deja dos píxeles a cada lado.
 - Cambiar de contacto lee el historial con casi la mitad de llamadas XFS: las filas consecutivas de una página ya no repiten el seek (16 llamadas en vez de 30 para 15 filas).
 - Repintado incremental: cambiar de tema sólo recolorea y ya no lee el historial (16.160 → 2.757 escrituras en VRAM y 1.531 → 310 kT; antes borraba y redibujaba la pantalla); el scroll de una fila (`CS+3`/`CS+4`) desplaza el panel y lee de XFS sólo la fila que entra (15 → 1 lecturas, 612 → 130 kT); abrir y cerrar el menú sólo tocan el cursor y la pestaña enfocada; el aviso se desliza sin borrar la fila en cada paso; la barra de estado se redibuja al cambiar el minuto, no cada segundo; y una tecla sólo recorre la línea de entrada hasta el final del texto (76 → 8 kT con un borrador corto). Las pruebas CPU comparan cada caso con un redibujado completo.
@@ -52,7 +53,7 @@ Cambios relevantes de OuijaZX. El proyecto todavía no tiene una versión public
 
 - Completar un emparejamiento que el otro extremo ya completó y renovó (MATCH responde `409 peer_cancelled` al `COMPLETE`) ya no muestra «MATCH unavailable; retrying»: el enlace directo ya está activo.
 - `tools/archive.py` sólo acepta `native`, verifica el destino dentro de `build/` y prepara/verifica el conjunto temporal antes de sustituirlo mediante renombrado; los fallos conservan el conjunto anterior (en una ruta de recuperación indicada si también falla rollback).
-- La carga de favoritos completa las lecturas cortas; error, EOF prematuro o longitud imposible bloquean sobrescrituras. Una apertura fallida permite crear el primer archivo y un contenido completo inválido permite repararlo, según la limitación del firmware para distinguir archivo ausente de fallo de apertura.
+- La carga de favoritos y bloqueados completa las lecturas cortas; error, EOF prematuro o longitud imposible bloquean sobrescrituras. Sólo una apertura con `ENOENT` permite crear el primer archivo: cualquier otro fallo de apertura deja la lista de sólo lectura hasta la siguiente conexión, sin sobrescribir datos existentes. Un contenido completo inválido permite repararlo. Residente +17 B; margen 121 B.
 - La sesión del emisor se genera al transmitir el primer `M` con el UUID real del enlace, también si se envía desde el lobby; los reintentos mantienen la sesión.
 - CLEAR reinicia una recepción parcial para que el reintento guarde el mensaje completo.
 - En `src/app.c` (`app_key`), pre-decrementar `cur` antes de `memmove` en `Delete` (`key == 12`) evita el defecto de generación de código de SDCC (`--opt-code-size`) que truncaba el byte alto `H` al evaluar `(c->draft + cur) - 1`.

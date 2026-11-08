@@ -107,13 +107,19 @@ const MatchReply *match_api_reply(void) { return &api_answer; }
 void match_api_close(void) { ++api_closes; }
 uint8_t history_init(void) { return 1; }
 static int slot_failure;
+/* As in the ROM bridge, the error byte only changes on a carry; open_errno 0 is a refusal before the ROM. */
+static uint8_t rom_error, open_errno = ROM_ERR_ENOENT;
+uint8_t spxn_rom_error(void) { return rom_error; }
+void spxn_rom_error_clear(void) { rom_error = 0; }
 int16_t spxf_select_slot(uint8_t slot) { assert(!slot); return slot_failure ? -1 : 0; }
 int16_t spxf_open(const char *path, uint16_t flags, uint16_t mode)
 {
     assert((!strcmp(path, "/OUIJAZX.FAV") || !strcmp(path, "/OUIJAZX.BLK")) && flags == SPXF_RDONLY && !mode);
     reading = path[9] == 'B' ? saved_blocked : saved_favorites;
     read_offset = read_calls = favorite_closes = 0;
-    return favorite_open ? 4 : -1;
+    if (favorite_open) return 4;
+    if (open_errno) rom_error = open_errno;
+    return -1;
 }
 int16_t spxf_read(uint8_t fd, void *data, uint16_t size)
 {
@@ -328,6 +334,18 @@ static void favorite_reads(void)
     assert(lists_ready[0] && !net_is_favorite(id_a) && net_set_favorite(0, 1));
     favorite_open = 0; load_list(0);
     assert(lists_ready[0] && net_set_favorite(0, 1));
+    /* Only ENOENT may replace the file: EIO and a stale ENOENT stay read-only. */
+    memcpy(original, saved_favorites, sizeof original);
+    open_errno = ROM_ERR_EIO; load_list(0);
+    assert(!lists_ready[0] && !net_set_favorite(0, 0));
+    assert(!memcmp(original, saved_favorites, sizeof original));
+    rom_error = ROM_ERR_ENOENT; open_errno = 0; load_list(0);
+    assert(!lists_ready[0] && !net_set_favorite(0, 0));
+    assert(!memcmp(original, saved_favorites, sizeof original));
+    open_errno = ROM_ERR_EIO; load_list(1);
+    assert(!lists_ready[1] && !net_set_blocked(0, 1));
+    open_errno = ROM_ERR_ENOENT; load_list(0); load_list(1);
+    assert(lists_ready[0] && lists_ready[1] && net_set_favorite(0, 1));
     net_close();
 }
 

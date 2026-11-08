@@ -14,7 +14,7 @@ Windows, Python3, z88dk en PATH y checkout hermano SpectraNext en la revisión f
 & 'C:/Program Files/Python311/python.exe' tools/build.py --name Ignacio
 ```
 
-El nombre es opcional: se toma del MATCH del cartucho. El serial del cartucho identifica al dispositivo. Servicio predeterminado `ouijazx.v1`, API `https://match.spectranext.net/match` y STUN público `stun.l.google.com:19302`. Se exige firmware con identidad MATCH. No hay cuentas ni tokens compilados.
+El nombre es opcional: se toma del MATCH del cartucho. El serial del cartucho identifica al dispositivo. Servicio predeterminado `ouijazx.v1`, API `https://match.spectranext.net/match` y STUN público `stun.l.google.com:19302`. Se exige firmware con identidad MATCH; referencia: `1.4-5217bab9`. No hay cuentas ni tokens compilados.
 
 `--service NOMBRE` separa un grupo compatible; `--utc-offset MINUTOS` configura el desfase del reloj NTP (predeterminado: desfase local al compilar). Historial temporal en XFS del cartucho, con caché en el Spectrum; slot0 debe ser XFS local. Favoritos guardados localmente con el helper atómico del SDK. Borradores en RAM. No hay buzón offline.
 

@@ -38,15 +38,17 @@ Referencia: firmware Spectranext beta `beta-1.4-5217bab9-SPECTRAN.EXT` (canal OT
 
 ## Spectranext
 
-Autoridad externa: `C:/dev/SpectraNext`, revisión `766095a71b72f19ec0efd5635c3d150d6b6bdb83`, API 0.12.0. Se puede indicar otro checkout de esa revisión con `tools/build.py --spectranext RUTA`.
+Autoridad externa: `C:/dev/SpectraNext`, revisión `cb8506a7f84ead5d888353c607c9bbc6107db9b0`, API 0.13.0, firmware de referencia `1.4-5217bab9`. Se puede indicar otro checkout de esa revisión con `tools/build.py --spectranext RUTA`.
 
-Se enlazan `driver/spxn.c` y `driver/spxn_rom.asm`; se incluyen `spxn.h`, `spxn_internal.h` y `spxn_rom.h`. El build comprueba revisión y ausencia de modificaciones en esos archivos, los prepara en `build/sdk` y compila allí para mantener intacta la autoridad. Se añaden `spxresolve`, `spxtls`, `spxn_stream`, `spxudp`, `spxinfo`, `spxf` y `spxf_replace.asm`: resolución, TLS/SNI, envíos parciales, UDP de estado propio, identidad y archivos XFS. API MATCH pública por HTTPS también en laboratorio; no hay fallback a HTTP.
+Se enlazan `driver/spxn.c` y `driver/spxn_rom.asm`; se incluyen `spxn.h`, `spxn_internal.h` y `spxn_rom.h`. El build comprueba revisión y ausencia de modificaciones en esos archivos, los prepara en `build/sdk` y compila allí para mantener intacta la autoridad. Se añaden `spxresolve`, `spxtls`, `spxn_stream`, `spxudp`, `spxinfo`, `spxf` y `spxf_replace.asm`: resolución, TLS/SNI, envíos parciales, UDP de estado propio, identidad y archivos XFS. Se compilan con `SPXN_OMIT_STATUS` y `SPXN_OMIT_ACCEPT`: el cliente no usa `spxn_status` ni `spxn_accept`. API MATCH pública por HTTPS; no hay fallback a HTTP.
 
 `src/match_api.c` implementa el framing HTTP/JSON acotado sobre esos drivers; `src/net.c` utiliza la API pública ya existente, sin copiar el controlador MATCH ni crear otro servicio. El socket UDP propio conserva las conversaciones durante el reanuncio. `src/history.c` usa XFS temporal para evitar reservar 16KB de historial en el Spectrum; favoritos usan el reemplazo atómico del SDK. Slot0 debe corresponder a XFS local. No se atribuyen autenticación de identidad, cifrado P2P ni RAM física al servicio o a esa selección de slot.
 
 No se ha localizado una declaración de licencia en README, docs ni driver de esa revisión. La reutilización local fue solicitada expresamente por el usuario propietario del workspace; no se asigna a esos archivos una licencia inferida. Confirmar su licencia antes de redistribuir los binarios enlazados. No se versiona una copia del SDK.
 
 Revisión del 2026-11-05: los 17 archivos fijados siguen sin declaración localizada y los metadatos del repositorio de origen no identifican una licencia. Cierre pendiente: obtener una licencia o autorización de redistribución aplicable a esa revisión y registrar su procedencia; no trasladar automáticamente la GPL del cliente al SDK.
+
+Revisión del 2026-11-08 en `cb8506a`: los 17 archivos fijados siguen sin declaración. En todo el repositorio sólo `CHANGELOG.md:44` y `docs/firmware-image.md:43` mencionan una licencia, y se refieren al firmware del fabricante. El cierre pendiente no cambia.
 
 ## NetChessZX / Shatranj
 
