@@ -188,6 +188,17 @@ void net_close(void)
     app_request_gone(ring_slot); ring_slot = NO_PEER; /* no session, no PAIR ringing */
 }
 
+/* The controller reads the destination when its worker sends, not when SENDTO returns:
+   a new destination waits a frame, or the datagram before it would go there too.
+   shortcut: compares pointers; a slot's endpoint only changes in handle_reply, with no send to
+   it later in that poll; compare the bytes if that order moves. */
+static const struct spxudp_endpoint *udp_to;
+static int16_t udp_send(const void *data, uint16_t size, const struct spxudp_endpoint *to)
+{
+    if (to != udp_to) { frame_wait(); udp_to = to; }
+    return spxudp_sendto(&udp, data, size, to);
+}
+
 static uint8_t send_peer(uint8_t slot, uint8_t type, uint16_t id, const char *text)
 {
     uint16_t size = 0;
@@ -201,7 +212,7 @@ static uint8_t send_peer(uint8_t slot, uint8_t type, uint16_t id, const char *te
         size += SESSION;
     }
     else if (type != 'A') packet[HEADER + size++] = local_state;
-    return spxudp_sendto(&udp, packet, HEADER + size, &link_at(slot)->endpoint) == (int16_t)(HEADER + size);
+    return udp_send(packet, HEADER + size, &link_at(slot)->endpoint) == (int16_t)(HEADER + size);
 }
 uint8_t net_set_state(uint8_t state) __z88dk_fastcall
 {
@@ -253,7 +264,7 @@ static void start_stun(void)
         if (!(i & 3)) value = random_word();
         transaction[i] = value; value >>= 8;
     }
-    spxudp_sendto(&udp, transaction, sizeof transaction, &stun);
+    udp_send(transaction, sizeof transaction, &stun);
     phase = 1; started = ticks; stun_attempts = 1;
 }
 static void add(const char *text) __z88dk_fastcall { strcat(body, text); }
@@ -490,7 +501,7 @@ void net_poll(void)
     if (!active) return;
     ++ticks; udp_poll(); if (!active) return;
     if (ntp_available && !--clock_due) {
-        spxudp_sendto(&udp, clock_request, sizeof clock_request, &ntp); clock_due = 6000;
+        udp_send(clock_request, sizeof clock_request, &ntp); clock_due = 6000;
     }
     for (i = 0; i < MAX_CONTACTS; i++) {
         Link *link = link_at(i);
@@ -516,7 +527,7 @@ void net_poll(void)
     if (phase == 1) {
         if (elapsed(started) >= RETRY) {
             if (++stun_attempts > 4) { fail("No STUN reply; retrying"); return; }
-            spxudp_sendto(&udp, transaction, sizeof transaction, &stun); started = ticks;
+            udp_send(transaction, sizeof transaction, &stun); started = ticks;
         }
     } else if (phase == 2) {
         int8_t result = match_api_poll();

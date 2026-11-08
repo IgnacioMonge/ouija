@@ -2,18 +2,29 @@
 
 The official release resolves names for the Spectranext controller without filling
 its TLS SNI cache, so HTTPS to MATCH fails in the emulator although the cartridge
-works. The fix belongs to the emulator, not to OUI-JA!. Output:
-build/fusex/1.10.0-fusex-0.8-sni/fuse.exe.
+works. It also ships firmware 1.2-f844ddb7, so its roms/ get the Z80 side of 1.4-5217bab9,
+which SpectraNext's tools/firmware_ref.py unpacks. These fixes belong to the emulator, not
+to OUI-JA!. Output: build/fusex/1.10.0-fusex-0.8-sni/fuse.exe. --roms-only keeps fuse.exe.
 """
 
+import argparse
+import hashlib
+import json
 import os
 import shutil
+import struct
 import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "1.10.0-fusex-0.8"
 COMMIT = "8af56cc309c3376e2acaa9bbbe4a08a89e165ae9"
+FIRMWARE = "1.4-5217bab9"
+FIRMWARE_SHA256 = {
+    "spectranet.rom": "28b8635603a9f6424e00cbf6ab04d594160915a8089f14b14a05c461300ad918",
+    "spxcontroller.bin": "9cefc599ae59070559b28f1ab2c35c6248500f53a5a06d3d5cc020e98120b0e7",
+    "spxromfs.bin": "71ca87fb4d89c7393c2761907216104dd975d13e9faea9c403f40b46b5921023",
+}
 REPOSITORY = "https://github.com/speccytools/fusex.git"
 SUBMODULES = ("3rdparty/libspectrum", "3rdparty/mbedtls", "3rdparty/libssh2")
 PATCHES = sorted((ROOT / "tools" / "fusex").glob("*.patch"))
@@ -27,7 +38,44 @@ def run(command, cwd=ROOT):
     subprocess.run([str(part) for part in command], cwd=cwd, check=True)
 
 
-def main():
+def romfs_image(firmware):
+    """FuseX's SNRF image, from the table and files that firmware_ref.py unpacked."""
+    rows = json.loads((firmware / "manifest.json").read_text(encoding="utf-8"))["romfs"]
+    table, data = b"", b""
+    for row in rows:
+        table += (
+            row["dir"].encode().ljust(0x80, b"\0")
+            + row["name"].encode().ljust(0x40, b"\0")
+            + struct.pack("<4I", row["type"], row["offset"], row["size"], row["mtime"])
+        )
+        if row["type"] == 1:
+            data += (
+                firmware / "romfs" / row["dir"].lstrip("/") / row["name"]
+            ).read_bytes()
+    header = struct.pack(
+        "<4sHHIII", b"SNRF", 1, 0xD0, len(rows), 20 + len(table), len(data)
+    )
+    return header + table + data
+
+
+def install_firmware(spectranext):
+    firmware = spectranext / "build" / "firmware" / FIRMWARE
+    if not firmware.is_dir():
+        raise SystemExit(f"{firmware} is missing: unpack it with tools/firmware_ref.py")
+    images = {
+        "spectranet.rom": (firmware / "z80/flash.bin").read_bytes(),
+        "spxcontroller.bin": (firmware / "z80/controller_page48.bin").read_bytes(),
+        "spxromfs.bin": romfs_image(firmware),
+    }
+    for name, image in images.items():
+        if hashlib.sha256(image).hexdigest() != FIRMWARE_SHA256[name]:
+            raise SystemExit(f"{name} from {firmware} is not firmware {FIRMWARE}")
+    for name, image in images.items():
+        (INSTALL / "roms" / name).write_bytes(image)
+    print(f"FuseX ROMs: firmware {FIRMWARE}")
+
+
+def build():
     if not SOURCE.is_dir():
         # LF checkout: build_win32.sh runs under MSYS2 bash.
         run(
@@ -94,6 +142,18 @@ def main():
     shutil.rmtree(INSTALL, ignore_errors=True)
     shutil.copytree(built[0].parent, INSTALL)
     print(f"FuseX {VERSION} + {len(PATCHES)} patch(es): {INSTALL / 'fuse.exe'}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--spectranext", type=Path, default=ROOT.parent / "SpectraNext")
+    parser.add_argument(
+        "--roms-only", action="store_true", help="keep the built fuse.exe"
+    )
+    args = parser.parse_args()
+    if not args.roms_only:
+        build()
+    install_firmware(args.spectranext)
 
 
 if __name__ == "__main__":

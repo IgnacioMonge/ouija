@@ -12,7 +12,7 @@ static unsigned requests;
 
 typedef struct { uint8_t bytes[192]; uint16_t size; struct spxudp_endpoint endpoint; } Datagram;
 static Datagram sent[512], inbound;
-static unsigned sent_count, udp_opens, udp_closes, api_starts, api_closes;
+static unsigned sent_count, udp_opens, udp_closes, api_starts, api_closes, frames, sent_frame;
 static unsigned ready_count, received_count, receive_calls, receipt_count, failed_count, times;
 static unsigned notifications, mapped_port = 54321;
 static unsigned receive_resets[MAX_CONTACTS];
@@ -76,6 +76,9 @@ int16_t spxudp_sendto(struct spxudp_socket *socket, const void *data, uint16_t s
 {
     assert(socket == &udp && socket->open && socket->fd == 3);
     assert(size <= sizeof sent[0].bytes && sent_count < 512);
+    /* The controller reads the destination late: every flow here keeps a frame before a new one. */
+    assert(!sent_count || frames != sent_frame || same_endpoint(endpoint, &sent[sent_count - 1].endpoint));
+    sent_frame = frames;
     memcpy(sent[sent_count].bytes, data, size);
     sent[sent_count].size = size;
     sent[sent_count++].endpoint = *endpoint;
@@ -189,7 +192,7 @@ void app_time(uint8_t h, uint8_t m, uint8_t s)
 void ui_notify(const char *s)
 { ++notifications; strncpy(notification, s, sizeof notification - 1); notification[sizeof notification - 1] = 0; }
 void ui_tick(void) {}
-void frame_wait(void) {}
+void frame_wait(void) { ++frames; }
 
 static void queue(const void *data, unsigned size, const struct spxudp_endpoint *endpoint)
 {
@@ -656,6 +659,21 @@ static void request_outcomes(void)
 }
 
 /* A peer that completed first and re-registered makes MATCH refuse our COMPLETE: the link stays, quietly. */
+/* Two contacts: each 'P' reaches its own endpoint, with a frame between them. */
+static void state_broadcast(void)
+{
+    unsigned n, before;
+    reset(); answer_stun();
+    links[0].stage = links[1].stage = 2;
+    links[0].endpoint = peer_a; links[1].endpoint = peer_b;
+    memcpy(links[0].token, token_a, 16); memcpy(links[1].token, token_b, 16);
+    n = sent_count; before = frames;
+    assert(net_set_state(1) && sent_count == n + 2 && frames > before);
+    assert(!memcmp(sent[n].bytes + 4, token_a, 16) && same_endpoint(&sent[n].endpoint, &peer_a));
+    assert(!memcmp(sent[n + 1].bytes + 4, token_b, 16) && same_endpoint(&sent[n + 1].endpoint, &peer_b));
+    net_close();
+}
+
 static void complete_refused(void)
 {
     uint8_t state = 1; char old[65];
@@ -913,6 +931,7 @@ int main(void)
     session_pairing();
     forget_during_http();
     complete_refused();
+    state_broadcast();
     chat_request();
     request_outcomes();
     puts("MATCH/STUN/UDP network boundary PASS");
