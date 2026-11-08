@@ -13,6 +13,15 @@ SDK_REVISION = "cb8506a7f84ead5d888353c607c9bbc6107db9b0"
 SDK_FILES = ("spxn.c", "spxn.h", "spxn_internal.h", "spxn_rom.h", "spxn_rom.asm",
              "spxresolve.c", "spxtls.c", "spxtls.h", "spxn_stream.c", "spxn_stream.h",
              "spxudp.c", "spxudp.h", "spxinfo.c", "spxinfo.h", "spxf.c", "spxf.h", "spxf_replace.asm")
+# Never called by the client. z88dk links whole objects, so the staged copy drops them.
+SDK_UNUSED = {
+    "spxf.c": ("spxf_open_count", "spxf_open_raw", "spxf_close_all", "spxf_unlink", "spxf_mkdir",
+               "spxf_rmdir", "spxf_rename", "spxf_commit", "path_ixcall", "prime_mount", "path_bad",
+               "spxf_opendir", "spxf_readdir", "spxf_closedir"),
+    "spxn.c": ("spxn_connect", "spxn_internal_adopt_stream", "spxn_internal_stream_fd",
+               "spxn_listen", "spxn_accept_single"),
+}
+STACK_TOP, STACK_BYTES = 0xFF58, 512
 
 
 def symbols(path):
@@ -22,6 +31,21 @@ def symbols(path):
 
 def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def drop_functions(source, names):
+    """Cut whole function definitions from C source; a missing name stops the build."""
+    text = source.decode("latin-1")
+    for name in names:
+        head = re.search(rf"^(?:static )?[\w ]+?\b{name}\([^;{{]*\)[^;{{]*\{{", text, re.M)
+        if not head:
+            raise SystemExit(f"SDK function {name} not found at {SDK_REVISION}")
+        end, depth = head.end(), 1
+        while depth:
+            depth += {"{": 1, "}": -1}.get(text[end], 0)
+            end += 1
+        text = text[:head.start()] + text[end:]
+    return text.encode("latin-1")
 
 
 def main():
@@ -61,14 +85,15 @@ def main():
     staged_sdk.mkdir(parents=True, exist_ok=True)
     for name in SDK_FILES:
         blob = subprocess.check_output(["git", "-C", str(sdk), "show", f"{SDK_REVISION}:driver/{name}"])
-        (staged_sdk / name).write_bytes(blob)
+        (staged_sdk / name).write_bytes(drop_functions(blob, SDK_UNUSED.get(name, ())))
     command = [compiler, "+zx", "-vn", "-SO3", "-startup=31", "-compiler=sdcc",
                "-clib=sdcc_iy", "-zorg=24000", "--opt-code-size", "--fomit-frame-pointer",
-               "-Cc--Werror", "-pragma-define:CLIB_MALLOC_HEAP_SIZE=0",
+               "-pragma-define:CLIB_MALLOC_HEAP_SIZE=0",
                "-pragma-define:CLIB_STDIO_HEAP_SIZE=0", "-pragma-define:CRT_ENABLE_STDIO=0",
-               "-pragma-define:CRT_STACK_SIZE=512", "-pragma-define:REGISTER_SP=65368",
-               "-Wl,--gc-sections", "-Wall", "-Isdk", "-Iconfig", "../src/main.c", "../src/ui.c",
-               "../src/app.c", "../src/net.c", "../src/match_api.c", "../src/codec.c", "../src/history.c",
+               f"-pragma-define:CRT_STACK_SIZE={STACK_BYTES}", f"-pragma-define:REGISTER_SP={STACK_TOP}",
+               # The first 8.7 KB load in contended RAM: the network and half the parser, not the UI.
+               "-Wall", "-Isdk", "-Iconfig", "../src/main.c", "../src/net.c", "../src/match_api.c",
+               "../src/ui.c", "../src/app.c", "../src/codec.c", "../src/history.c",
                "../src/ui_render.asm", "sdk/spxn.c", "sdk/spxn_rom.asm",
                "sdk/spxresolve.c", "sdk/spxtls.c", "sdk/spxn_stream.c", "sdk/spxudp.c",
                "sdk/spxinfo.c", "sdk/spxf.c", "sdk/spxf_replace.asm", "-DSPXINFO_STRING_ONLY",
@@ -77,17 +102,17 @@ def main():
                ROOT / "assets/themes.bin", Path(__file__).resolve()]
     source_hashes = {p.relative_to(ROOT).as_posix(): sha256(p) for p in sources}
     result = subprocess.run(command, cwd=build, capture_output=True, text=True)
-    (build / "build.log").write_text(result.stdout + result.stderr, encoding="utf-8")
-    if result.returncode:
-        raise SystemExit(result.stdout + result.stderr)
+    log = result.stdout + result.stderr
+    (build / "build.log").write_text(log, encoding="utf-8")
+    if result.returncode or "warning" in log.lower():
+        raise SystemExit(log)
     if any(sha256(ROOT / name) != digest for name, digest in source_hashes.items()):
         raise SystemExit("Sources changed during compilation; rebuild the final tree")
     table = symbols(build / "OuijaZX.map")
     end = table["__BSS_END_tail"]
-    if end > 0xF500:
-        raise SystemExit(f"Resident/BSS overlaps reserved RX area: {end:#06x}")
-    sources = [*sorted((ROOT / "src").glob("*")), ROOT / "assets/font64.bin",
-               ROOT / "assets/themes.bin", Path(__file__).resolve()]
+    floor = STACK_TOP - STACK_BYTES
+    if end > floor:
+        raise SystemExit(f"Resident/BSS overlaps the reserved stack: {end:#06x}")
     version = subprocess.run([compiler, "-v"], capture_output=True, text=True)
     report = {
         "target": "Classic ZX Spectrum 48K / Spectranext cartridge",
@@ -99,14 +124,14 @@ def main():
         "compiler_version": next(line for line in version.stderr.splitlines() if line.startswith("zcc - ")),
         "command": command,
         "source_sha256": source_hashes,
+        "sdk_dropped": SDK_UNUSED,
         "sdk_sha256": {name: sha256(staged_sdk / name) for name in SDK_FILES},
         "tap_bytes": (build / "OuijaZX.tap").stat().st_size,
         "resident_bytes": (build / "OuijaZX_CODE.bin").stat().st_size,
         "origin": table["__crt_org_code"], "bss_end": end,
         "bss_bytes": end - table["__BSS_head"],
-        "headroom_to_reserved_rx": 0xF500 - end,
-        "reserved_rx_base": 0xF500,
-        "stack_top": 0xFF58, "stack_reserved_bytes": 512,
+        "headroom_to_stack": floor - end,
+        "stack_top": STACK_TOP, "stack_reserved_bytes": STACK_BYTES,
         "stack_high_water": "NOT MEASURED", "overlays": [],
         "hardware": "PENDING",
     }
@@ -114,7 +139,7 @@ def main():
                                  ("OuijaZX.tap", "OuijaZX_CODE.bin", "OuijaZX.map")}
     (build / "build.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(f"TAP {report['tap_bytes']} B; resident {report['resident_bytes']} B; "
-          f"BSS end ${end:04X}; headroom to $F500 {0xF500 - end} B; stack 512 B; overlays 0")
+          f"BSS end ${end:04X}; headroom to stack {floor - end} B; stack {STACK_BYTES} B; overlays 0")
 
 
 if __name__ == "__main__":

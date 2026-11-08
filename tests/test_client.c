@@ -210,6 +210,14 @@ static void chat_requests(void) {
     app_key(3); assert(!asked && selected == VIEW_LOBBY && trust[0] == TRUST_REQUEST);
     app_key(10); assert(asked && selected == 0);
     app_key('n'); assert(!asked && selected == 0 && contacts[0].id && trust[0] == TRUST_NONE);
+    /* The requester gave up: its row stops asking. No ring, or an answered one, changes nothing. */
+    app_request(0); assert(asked);
+    n = notices; app_request_gone(255); assert(asked && notices == n);
+    app_request_gone(0);
+    assert(!asked && trust[0] == TRUST_NONE && selected == 0 && !strcmp(last_notice, "Ada's request expired"));
+    n = notices; app_request_gone(0); assert(notices == n);
+    app_request(0); app_key('y'); n = notices; app_request_gone(0);
+    assert(trust[0] == TRUST_ACCEPTED && view == 0 && notices == n);
 }
 
 static void partial_receive(void) {
@@ -385,7 +393,8 @@ int main(void) {
     assert(contacts[1].scroll == HISTORY_ROWS - CHAT_ROWS && chat_renders == previous + 1);
     app_menu_favorite();
     assert(favorites == 1 && favorite_slot == 1 && favorite_value == 1 && contacts[1].favorite);
-    favorite_failure = 1; app_menu_favorite(); assert(contacts[1].favorite); favorite_failure = 0;
+    favorite_failure = 1; app_menu_favorite();
+    assert(contacts[1].favorite && !strcmp(last_notice, "Favourites not saved")); favorite_failure = 0;
     connected = 0; app_menu_favorite();
     assert(favorites == 3 && !favorite_value && !contacts[1].favorite);
     app_menu_favorite(); assert(favorites == 4 && contacts[1].favorite); connected = 1;

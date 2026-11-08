@@ -18,24 +18,14 @@ def pixel_address(x, y):
     return 0x4000 + ((y & 192) << 5) + ((y & 7) << 8) + ((y & 56) << 2) + x // 8
 
 
-def expect_divider(machine, entries, first):
-    """Cell 9 track at x=76 plus the lobby thumb once entries exceed 15 rows (first <= entries - 15)."""
-    lines = {y: 8 if 26 <= y <= 165 else 0 for y in range(24, 168)}
-    top = end = 255
-    if entries > 15:
-        length = min(24, max(8, 120 * 15 // entries))
-        top = 40 + (120 - length) * first // (entries - 15)
-        end, centre = top + length, top + length // 2
-        for y in range(top, end):
-            lines[y] = 0x14 if abs(y - centre) == 1 else 0x1C
-    for y, value in lines.items():
-        assert machine.memory[pixel_address(72, y)] == value, ("divider", entries, first, y)
+def expect_divider(machine):
+    """The vertical rule at x=76, y=26..165, in the divider colour."""
+    for y in range(24, 168):
+        assert machine.memory[pixel_address(72, y)] == (8 if 26 <= y <= 165 else 0), ("divider", y)
     attrs = machine.memory[TABLE["_theme_attrs"]:TABLE["_theme_attrs"] + 20]
     base = attrs[5] if machine.memory[TABLE["_current_theme"]] == 4 else attrs[14]
-    thumb = base if base & 0x38 == 0x38 else base | 7
     for row in range(3, 21):
-        covered = row * 8 + 7 >= top and row * 8 < end
-        assert machine.memory[0x5800 + row * 32 + 9] == (thumb if covered else base), ("divider attr", entries, first, row)
+        assert machine.memory[0x5800 + row * 32 + 9] == base, ("divider attr", row)
 
 
 def expect_text(machine, value, x, y, scale=1):
@@ -141,7 +131,8 @@ def main():
     machine = z80.Z80Machine()
     machine.set_memory_block(report["origin"], code)
     machine.set_memory_block(0xFD58, b"\xA5" * 512)
-    machine.set_memory_block(0xF500, b"\xA7" * 2048)
+    free = TABLE["__BSS_END_tail"]
+    machine.set_memory_block(free, b"\xA7" * (0xFD58 - free))
     machine.set_input_callback(lambda port: 0xFF)
     machine.pc, machine.sp = report["origin"], 0xFF58
     machine.set_breakpoint(TABLE["_frame_wait"])
@@ -179,7 +170,7 @@ def main():
     expect_separator(machine, hidden=True)
     expect_ikkle(machine, "$", 0, 20)
     assert machine.memory[0x4188] == 0xFF and machine.memory[0x4189] == 0x08 and machine.memory[0x418A] == 0x7F
-    expect_divider(machine, 24, 0)
+    expect_divider(machine)
     snapshot(machine, "mockup-native")
     checks += ["real CRT/main boot; native font, consecutive wrapped messages, white banner hairline, full-width 64-col input and cursor"]
 
@@ -247,7 +238,7 @@ def main():
              cells(range(5, 21), 0, 9) | cells((3,), 10, 32) | cells(range(3, 21), 9, 10) |
              cells(range(5, 21), 11, 32) | cells((21,), 0, 27) | cells(range(22, 24), 1, 32), 4000)
     assert (machine.memory[TABLE["_mock_selected"]], machine.memory[TABLE["_mock_offset"]]) == (15, 9)
-    expect_divider(machine, 24, 9)
+    expect_divider(machine)
     expect_text(machine, "Berta", 12, 40); expect_text(machine, "Hugo", 12, 88); expect_text(machine, "Sara", 12, 152)
     expect_ikkle(machine, "^", 16, 20)
     assert not any(machine.memory[a] for a in cells((20,), 0, 1) if a < 0x5800), "down arrow at list end"
@@ -257,7 +248,7 @@ def main():
     assert set(writes) == cells((14, 19), 8, 9), "unread marker above the window leaked into screen"
     key(machine, 8)
     assert (machine.memory[TABLE["_mock_selected"]], machine.memory[TABLE["_mock_offset"]]) == (0, 0)
-    expect_divider(machine, 24, 0)
+    expect_divider(machine)
     assert any(machine.memory[a] for a in cells((20,), 0, 1) if a < 0x5800), "missing down arrow"
     assert not any(machine.memory[a] for a in cells((20,), 8, 9) if a < 0x5800), "up arrow at list start"
     for slot in range(1, 15):
@@ -267,13 +258,13 @@ def main():
              cells(range(5, 21), 0, 9) | cells((3,), 10, 32) | cells(range(3, 21), 9, 10) |
              cells(range(5, 21), 11, 32) | cells((21,), 0, 27) | cells(range(22, 24), 1, 32), 4000)
     assert (machine.memory[TABLE["_mock_selected"]], machine.memory[TABLE["_mock_offset"]]) == (15, 1)
-    expect_divider(machine, 24, 1)
+    expect_divider(machine)
     expect_text(machine, "Bruno_lab", 12, 40); expect_text(machine, "Hugo", 12, 152)
     expect_ikkle(machine, "^", 16, 20)
     for slot in range(16, 24):
         key(machine, 10)
         assert (machine.memory[TABLE["_mock_selected"]], machine.memory[TABLE["_mock_offset"]]) == (slot, slot - 14)
-        expect_divider(machine, 24, slot - 14)
+        expect_divider(machine)
     key(machine, 10); key(machine, 9)
     assert (machine.memory[TABLE["_mock_selected"]], machine.memory[TABLE["_mock_offset"]]) == (23, 9)
     for slot in range(22, 8, -1):
@@ -281,7 +272,7 @@ def main():
         assert (machine.memory[TABLE["_mock_selected"]], machine.memory[TABLE["_mock_offset"]]) == (slot, 9)
     key(machine, 11)
     assert (machine.memory[TABLE["_mock_selected"]], machine.memory[TABLE["_mock_offset"]]) == (8, 8)
-    expect_divider(machine, 24, 8)
+    expect_divider(machine)
     key(machine, 8)
     assert (machine.memory[TABLE["_mock_selected"]], machine.memory[TABLE["_mock_offset"]]) == (0, 0)
     expect_separator(machine, hidden=True)
@@ -347,7 +338,7 @@ def main():
         assert machine.memory[TABLE["_current_theme"]] == number
         assert machine.memory[TABLE["_ui_menu_visible"]] == 0
         expect_separator(machine, hidden=True)
-        expect_divider(machine, 24, machine.memory[TABLE["_mock_offset"]])
+        expect_divider(machine)
         in_attr = machine.memory[TABLE["_theme_attrs"] + 7]
         assert all(machine.memory[a] == in_attr for a in cells(range(22, 24), 1, 32) if a >= 0x5800)
         measured(f"theme {number} repeated", lambda: call(machine, f"_app_menu_theme{number}"), set(), 0)
@@ -368,15 +359,8 @@ def main():
     expect_ikkle(machine, "Client only", 53, 20)
     expect_separator(machine)
     checks += ["USERS FORGET explains the fixed fictional fixture without removing a contact or changing its panels"]
-    offset = machine.memory[TABLE["_mock_offset"]]
-    for entries, first in ((15, 0), (16, 0), (16, 1), (25, 5), (200, 0), (200, 185), (255, 240)):
-        call(machine, "_draw_divider", entries | first << 8)
-        expect_divider(machine, entries, first)
-    call(machine, "_draw_divider", 24 | offset << 8)
-    expect_divider(machine, 24, offset)
-    checks += ["SPX-style lobby scrollbar on the divider: proportional white 3px thumb with grip, 8..24px, first entry at the top and last at the bottom of rows 5..19, hidden up to 15 entries; ALTOX keeps its ink"]
     checks += ["VRAM write bounds/counts: typing, deletion, selection, pages, send, favorite, state, menu and no-op actions; full redraw only on actual theme change"]
-    assert bytes(machine.memory[0xF500:0xFD00]) == b"\xA7" * 2048
+    assert bytes(machine.memory[free:0xFD58]) == b"\xA7" * (0xFD58 - free), "write between BSS and the stack"
     touched = [i for i, b in enumerate(machine.memory[0xFD58:0xFF58]) if b != 0xA5]
     stack = 512 - min(touched) if touched else 0
     assert stack < 512

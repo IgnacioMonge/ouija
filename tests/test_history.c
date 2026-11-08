@@ -108,6 +108,9 @@ int main(void)
     assert(seeks == 1 && reads == 15);
     assert(!strcmp(history_read(32), "boundary two") && seeks == 2 && reads == 16);
     assert(history_write(33, "page edit") && !strcmp(history_read(33), "page edit"));
+    /* Nothing follows the last row: the next read seeks, whichever it is. */
+    assert(history_read(255)); old = seeks;
+    assert(!strcmp(history_read(0), "first slot") && seeks == old + 1);
 
     limit = 3;
     assert(history_write(77, "short I/O completes the entire row"));

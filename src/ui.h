@@ -11,7 +11,7 @@ extern void clear_zone(uint8_t y, uint8_t count, uint8_t attr) __z88dk_callee;
 extern void print_str64_char(uint8_t c) __z88dk_fastcall;
 extern void print_big_str(uint8_t y, uint8_t x, const char *s, uint8_t attr) __z88dk_callee;
 extern void draw_badge(void);
-extern void draw_divider(uint16_t entries_first) __z88dk_fastcall;
+extern void draw_divider(void);
 extern void draw_alto_stripes(void);
 extern void ikkle_draw(uint8_t y, uint8_t x, const char *s, uint8_t attr);
 #define IKKLE_LOW 0x80 /* ikkle_draw y flag: glyphs one scanline lower (3..6) */

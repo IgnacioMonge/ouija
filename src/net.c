@@ -29,6 +29,7 @@ typedef struct {
     uint16_t seen, sent;
 } Link;
 static Link links[MAX_CONTACTS];
+static Link *link_at(uint8_t i) __z88dk_fastcall { return links + i; } /* as contact_at in app.c */
 /* Last delivery per contact; kept across re-pairs and our reconnects. */
 static uint16_t prev_id[MAX_CONTACTS];
 static uint8_t prev_session[MAX_CONTACTS][SESSION];
@@ -90,8 +91,9 @@ static uint8_t same_endpoint(const struct spxudp_endpoint *a, const struct spxud
 }
 static void fail(const char *message)
 {
-    wanted = NO_PEER; /* a chat request does not outlive the failure */
-    if (!notified) { ui_notify(message); notified = 1; }
+    /* A chat request does not outlive the failure, and it is always told. */
+    if (!notified || wanted != NO_PEER) { ui_notify(message); notified = 1; }
+    wanted = NO_PEER;
     phase = 0; due = 100;
 }
 
@@ -167,13 +169,15 @@ void net_cancel_send(void) { outgoing = NO_PEER; message_wire = 0; }
 void net_forget(uint8_t slot) __z88dk_fastcall
 {
     if (slot >= MAX_CONTACTS) return;
-    memset(&links[slot], 0, sizeof links[slot]); prev_id[slot] = 0;
+    memset(link_at(slot), 0, sizeof(Link)); prev_id[slot] = 0;
     listed[slot] = ticks; /* a row that stays (N, BLOCK) is not offline */
     memset(prev_session[slot], 0, SESSION);
     if (pair_slot == slot) pair_slot = NO_PEER;
     if (wanted == slot) wanted = NO_PEER;
     /* A pending discovery reply may name this contact before the slot is reused. */
-    match_api_close(); phase = due = 0; select_slot = NO_PEER; new_instance();
+    match_api_close(); phase = due = 0; select_slot = NO_PEER;
+    if (ring_slot == slot) ring_slot = NO_PEER;
+    if (ring_slot == NO_PEER) new_instance(); /* a new instance would release another contact's ringing PAIR */
     action = ADVERTISE;
 }
 void net_close(void)
@@ -181,14 +185,15 @@ void net_close(void)
     match_api_close(); spxudp_close(&udp);
     active = phase = 0; pair_slot = NO_PEER;
     net_cancel_send(); memset(links, 0, sizeof links);
+    app_request_gone(ring_slot); ring_slot = NO_PEER; /* no session, no PAIR ringing */
 }
 
 static uint8_t send_peer(uint8_t slot, uint8_t type, uint16_t id, const char *text)
 {
     uint16_t size = 0;
-    if (slot >= MAX_CONTACTS || !links[slot].stage) return 0;
+    if (slot >= MAX_CONTACTS || !link_at(slot)->stage) return 0;
     memcpy(packet, "OZ1", 3); packet[3] = type;
-    memcpy(packet + 4, links[slot].token, 16);
+    memcpy(packet + 4, link_at(slot)->token, 16);
     packet[20] = id; packet[21] = id >> 8;
     if (text) {
         size = strlen(text); if (size > TEXT_MAX) return 0;
@@ -196,7 +201,7 @@ static uint8_t send_peer(uint8_t slot, uint8_t type, uint16_t id, const char *te
         size += SESSION;
     }
     else if (type != 'A') packet[HEADER + size++] = local_state;
-    return spxudp_sendto(&udp, packet, HEADER + size, &links[slot].endpoint) == (int16_t)(HEADER + size);
+    return spxudp_sendto(&udp, packet, HEADER + size, &link_at(slot)->endpoint) == (int16_t)(HEADER + size);
 }
 uint8_t net_set_state(uint8_t state) __z88dk_fastcall
 {
@@ -204,14 +209,14 @@ uint8_t net_set_state(uint8_t state) __z88dk_fastcall
     if (state > 2) return 0;
     /* The model applies the state before this broadcast returns. */
     local_state = state;
-    for (i = 0; i < MAX_CONTACTS; i++) if (links[i].stage == 2) send_peer(i, 'P', 0, 0);
+    for (i = 0; i < MAX_CONTACTS; i++) if (link_at(i)->stage == 2) send_peer(i, 'P', 0, 0);
     due = 0; return 1;
 }
 uint8_t net_send_message(uint8_t slot, uint16_t id, const char *text) __z88dk_callee
 {
     if (!active || slot >= MAX_CONTACTS || outgoing != NO_PEER || !id || !text[0] || strlen(text) > TEXT_MAX) return 0;
     outgoing = slot; message_id = id; message_text = text; message_sent = ticks - RETRY; message_wire = 0;
-    if (!links[slot].stage) due = 0;
+    if (!link_at(slot)->stage) due = 0;
     return 1;
 }
 
@@ -296,7 +301,7 @@ static void decode_token(const char *uuid, uint8_t *out)
 /* The pairing with this contact is over without a link; a new instance releases MATCH. */
 static void end_pair(uint8_t slot)
 {
-    links[slot].stage = 0;
+    link_at(slot)->stage = 0;
     if (pair_slot == slot) {
         pair_slot = NO_PEER;
         /* An in-flight HTTP request keeps its exact retry identity. */
@@ -309,19 +314,22 @@ static void handle_reply(const MatchReply *reply)
     uint8_t i, slot, state, held = ring_slot, asked = action == SELECT && wanted == select_slot;
     const char *display; Link *link;
     phase = 0; due = 100; ring_slot = NO_PEER;
-    if (asked) wanted = NO_PEER;
     /* The UDP link is already up, so any COMPLETE reply ends the pairing alike. A peer that completed
        first and re-registered makes MATCH answer 409 peer_cancelled (work/t24/match-complete.json). */
     if (action == COMPLETE) { notified = 0; pair_slot = NO_PEER; new_instance(); due = 1; return; }
+    /* A PAIR settles ENTER's SELECT or, when it names someone else, leaves it standing. */
+    if (asked && reply->type != MATCH_REPLY_PAIR) { wanted = NO_PEER; app_answer(select_slot, " is not available"); }
     if (reply->type == MATCH_REPLY_ERROR) {
+        /* A refused SELECT or a failing MATCH says nothing about the PAIR that rings. */
+        if (action == SELECT || reply->status != 409) ring_slot = held;
         /* The initiator gave up: MATCH answers 409 peer_cancelled once, then lists again. */
         if (held != NO_PEER && reply->status == 409) return;
         if (reply->status == 409) { pair_slot = NO_PEER; new_instance(); }
         if (reply->status == 409 && action == SELECT && outgoing != NO_PEER &&
-            outgoing == select_slot && !links[outgoing].stage && !message_wire) {
+            outgoing == select_slot && !link_at(outgoing)->stage && !message_wire) {
             net_cancel_send(); app_send_failed("Contact busy; draft kept"); return;
         }
-        if (asked) { app_answer(select_slot, " is not available"); return; }
+        if (asked) return;
         fail("MATCH unavailable; retrying"); return;
     }
     if (reply->type == MATCH_REPLY_PEERS) {
@@ -334,7 +342,7 @@ static void handle_reply(const MatchReply *reply)
             if (slot < MAX_CONTACTS) { listed[slot] = ticks; app_peer_state(slot, state, 1); }
         }
         if (!connected) app_ready(name);
-        if (wanted != NO_PEER || (outgoing != NO_PEER && !links[outgoing].stage)) due = 1;
+        if (wanted != NO_PEER || (outgoing != NO_PEER && !link_at(outgoing)->stage)) due = 1;
     } else if (reply->type == MATCH_REPLY_PAIR) {
         if (!strcmp(reply->device, serial)) { new_instance(); fail("MATCH returned this device"); return; }
         /* An uncompleted PAIR stays at MATCH (others then get 409 peer_busy) and returns on
@@ -347,10 +355,11 @@ static void handle_reply(const MatchReply *reply)
         }
         listed[slot] = ticks; app_peer_state(slot, state, 1);
         if (!connected) app_ready(name);
-        link = &links[slot];
+        link = link_at(slot);
         decode_token(reply->connection, link->token);
         link->endpoint = reply->address;
-        if ((action != SELECT || slot != select_slot) && trust[slot] != TRUST_ACCEPTED) {
+        /* Two crossed ENTERs: this PAIR is the one this client asked for, whoever opened it. */
+        if ((action != SELECT || slot != select_slot) && wanted != slot && trust[slot] != TRUST_ACCEPTED) {
             /* Hold the request: ACEPT or a reply within RING completes this same PAIR. */
             if (strcmp(info, reply->connection)) { strcpy(info, reply->connection); ring = 0; app_request(slot); }
             else if (++ring >= RING) { new_instance(); return; }
@@ -390,9 +399,9 @@ static void udp_poll(void)
     }
     if (size < HEADER || memcmp(packet, "OZ1", 3)) return;
     for (i = 0; i < MAX_CONTACTS; i++)
-        if (links[i].stage && same_endpoint(&source, &links[i].endpoint) && !memcmp(packet + 4, links[i].token, 16)) break;
+        if (link_at(i)->stage && same_endpoint(&source, &link_at(i)->endpoint) && !memcmp(packet + 4, link_at(i)->token, 16)) break;
     if (i == MAX_CONTACTS) return;
-    link = &links[i];
+    link = link_at(i);
     type = packet[3]; id = packet[20] | ((uint16_t)packet[21] << 8);
     if ((type == 'H' || type == 'R' || type == 'K' || type == 'P') && size == HEADER + 1 && packet[HEADER] <= 2) {
         link->seen = ticks; link->stage = 2;
@@ -423,14 +432,14 @@ static void udp_poll(void)
 uint8_t net_request(uint8_t slot) __z88dk_fastcall
 {
     if (!active || !contacts[slot].online || (wanted != NO_PEER && wanted != slot)) return 0;
-    if (!links[slot].stage) { wanted = slot; due = 0; }
+    if (!link_at(slot)->stage) { wanted = slot; due = 0; }
     return 1;
 }
 void net_reject(uint8_t slot) __z88dk_fastcall
 {
     uint8_t i;
     /* The requester is calling this address: it hears the answer through its own hole. */
-    links[slot].stage = 1;
+    link_at(slot)->stage = 1;
     for (i = 0; i < 3; ++i) send_peer(slot, 'X', 0, 0);
     net_forget(slot);
 }
@@ -484,7 +493,7 @@ void net_poll(void)
         spxudp_sendto(&udp, clock_request, sizeof clock_request, &ntp); clock_due = 6000;
     }
     for (i = 0; i < MAX_CONTACTS; i++) {
-        Link *link = &links[i];
+        Link *link = link_at(i);
         if (link->stage) {
             if (elapsed(link->seen) >= DEADLINE) {
                 if (link->stage == 1) app_answer(i, " did not answer");
@@ -495,11 +504,11 @@ void net_poll(void)
         } else if (contacts[i].id && contacts[i].online && elapsed(listed[i]) >= 3000)
             app_peer_state(i, contacts[i].state, 0);
     }
-    if (outgoing != NO_PEER && links[outgoing].stage == 2 && elapsed(message_sent) >= RETRY) {
+    if (outgoing != NO_PEER && link_at(outgoing)->stage == 2 && elapsed(message_sent) >= RETRY) {
         if (!session) {
             /* First transmission has the real pairing token; retries keep this session. */
             random_state ^= ((uint32_t)ticks << 16) ^ public_address.port;
-            mix_entropy(links[outgoing].token); session = random_word() | 1;
+            mix_entropy(link_at(outgoing)->token); session = random_word() | 1;
         }
         if (send_peer(outgoing, 'M', message_id, message_text)) message_wire = 1;
         message_sent = ticks;
@@ -511,7 +520,11 @@ void net_poll(void)
         }
     } else if (phase == 2) {
         int8_t result = match_api_poll();
-        if (result > 0) handle_reply(match_api_reply());
+        if (result > 0) {
+            i = ring_slot;
+            handle_reply(match_api_reply());
+            if (ring_slot != i) app_request_gone(i); /* this reply ended that ring */
+        }
         else if (result < 0) { phase = 3; started = ticks; }
     } else if (phase == 3) {
         if (elapsed(started) < 50) return;
@@ -522,12 +535,12 @@ void net_poll(void)
     } else if (due) --due;
     else {
         if (pair_slot != NO_PEER) {
-            if (links[pair_slot].stage != 2) return;
+            if (link_at(pair_slot)->stage != 2) return;
             action = COMPLETE;
         } else {
             /* Replying to a ringing request takes its PAIR from the next advertise. */
             i = wanted != NO_PEER ? wanted : outgoing;
-            action = i != NO_PEER && !links[i].stage && i != ring_slot ? SELECT : ADVERTISE;
+            action = i != NO_PEER && !link_at(i)->stage && i != ring_slot ? SELECT : ADVERTISE;
             if (action == SELECT) select_slot = i;
         }
         start_stun();

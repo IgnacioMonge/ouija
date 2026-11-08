@@ -224,7 +224,7 @@ static void contacts_page(void)
     /* NetManZX 95394d6, spectranext/ui.asm showScrollIndicators: only valid directions. */
     if (mock_offset + PAGE_ROWS < MOCK_CONTACTS) ikkle_draw(20, 0, "$", theme_attrs[9]);
     if (mock_offset) ikkle_draw(20, 16, "^", theme_attrs[9]);
-    draw_divider(MOCK_CONTACTS | (uint16_t)mock_offset << 8);
+    draw_divider();
 }
 
 static void footer(void)

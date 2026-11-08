@@ -162,6 +162,9 @@ void app_peer_state(uint8_t slot, uint8_t state, uint8_t online)
 { assert(slot < MAX_CONTACTS); contacts[slot].state = state; contacts[slot].online = online; }
 void app_request(uint8_t slot)
 { assert(slot < MAX_CONTACTS); ++requests; request_slot = slot; trust[slot] = TRUST_REQUEST; }
+static unsigned gones;
+void app_request_gone(uint8_t slot)
+{ if (slot < MAX_CONTACTS && trust[slot] == TRUST_REQUEST) { ++gones; trust[slot] = TRUST_NONE; } }
 static unsigned linked, answers;
 static uint8_t linked_slot;
 static char answer_text[32];
@@ -248,7 +251,7 @@ static void reset(void)
 {
     net_close();
     memset(contacts, 0, sizeof contacts); memset(trust, 0, sizeof trust);
-    default_trust = TRUST_ACCEPTED; requests = linked = answers = 0; answer_text[0] = 0;
+    default_trust = TRUST_ACCEPTED; requests = linked = answers = gones = 0; answer_text[0] = 0;
     memset(prev_id, 0, sizeof prev_id); memset(prev_session, 0, sizeof prev_session);
     memcpy(peer_session, "\1\2\3\4", SESSION);
     memset(receive_resets, 0, sizeof receive_resets);
@@ -377,7 +380,7 @@ static void consent_and_block(void)
     /* Unanswered after RING replies, a new instance releases MATCH; a new attempt rings again. */
     for (i = 2; i < RING; ++i) { next_api(); pair_answer(id_a, uuid_a, &peer_a); assert(ring_slot == 0); }
     next_api(); pair_answer(id_a, uuid_a, &peer_a);
-    assert(requests == 1 && ring_slot == NO_PEER && strcmp(instance, old) && !request_id);
+    assert(requests == 1 && ring_slot == NO_PEER && strcmp(instance, old) && !request_id && gones == 1);
     next_api(); pair_answer(id_a, uuid_b, &peer_a);
     assert(requests == 2 && ring_slot == 0 && !links[0].stage);
     /* ACEPT completes the same ringing PAIR on the next advertise. */
@@ -385,11 +388,11 @@ static void consent_and_block(void)
     assert(requests == 2 && links[0].stage == 1 && pair_slot == 0 && ring_slot == NO_PEER);
     net_close();
 
-    /* The initiator gave up: its single 409 peer_cancelled ends the ring without a notice. */
+    /* The initiator gave up: its single 409 peer_cancelled ends the ring, and the row stops asking. */
     reset(); answer_stun(); default_trust = TRUST_NONE; pair_answer(id_a, uuid_a, &peer_a);
     strcpy(old, instance); notifications = 0; next_api();
     memset(&api_answer, 0, sizeof api_answer); api_answer.type = MATCH_REPLY_ERROR; api_answer.status = 409;
-    answer_api(); assert(!notifications && ring_slot == NO_PEER && !strcmp(instance, old));
+    answer_api(); assert(!notifications && ring_slot == NO_PEER && !strcmp(instance, old) && gones == 1);
     net_close();
 
     /* Replying to a ringing request advertises instead of selecting, then sends on the link. */
@@ -587,6 +590,68 @@ static void chat_request(void)
     contacts[1].online = 0; net_forget(0); assert(wanted == NO_PEER && !net_request(1));
     contacts[1].online = 1; assert(net_request(1) && wanted == 1);
     fail("x"); assert(wanted == NO_PEER);
+    net_close();
+}
+
+static void error_answer(uint16_t status)
+{
+    memset(&api_answer, 0, sizeof api_answer);
+    api_answer.type = MATCH_REPLY_ERROR; api_answer.status = status; answer_api();
+}
+
+/* ENTER always learns what became of its request, and only the end of a PAIR ends its ring. */
+static void request_outcomes(void)
+{
+    char old[33];
+    /* A list or a failing MATCH instead of a PAIR: told once, not retried. */
+    reset(); answer_stun(); peers_answer(id_a); assert(net_request(0)); next_api();
+    peers_answer(id_a); assert(wanted == NO_PEER && answers == 1 && !notifications);
+    net_close();
+    reset(); answer_stun(); peers_answer(id_a); assert(net_request(0)); next_api();
+    error_answer(503); assert(wanted == NO_PEER && answers == 1 && !notifications);
+    net_close();
+    /* A failure already told stays quiet, unless a request falls with it. */
+    reset(); notified = 1; fail("first"); assert(!notifications);
+    wanted = 0; fail("second"); assert(notifications == 1 && !strcmp(notification, "second") && wanted == NO_PEER);
+    net_close();
+
+    /* Crossed ENTERs: the peer's PAIR is the one asked for, not a request to answer. */
+    reset(); answer_stun(); default_trust = TRUST_NONE; peers_answer(id_a); next_api();
+    assert(action == ADVERTISE && net_request(0));
+    pair_answer(id_a, uuid_a, &peer_a);
+    assert(!requests && links[0].stage == 1 && pair_slot == 0 && wanted == NO_PEER);
+    net_close();
+
+    /* Another contact rings: MATCH returns that PAIR to our SELECT, which stands and retries;
+       a refusal is told and the ring goes on. */
+    reset(); answer_stun(); default_trust = TRUST_NONE; peers_answer(id_a); next_api();
+    pair_answer(id_b, uuid_b, &peer_b); assert(requests == 1 && ring_slot == 1);
+    assert(net_request(0)); next_api(); assert(action == SELECT && select_slot == 0);
+    pair_answer(id_b, uuid_b, &peer_b);
+    assert(wanted == 0 && !answers && ring_slot == 1 && requests == 1 && !gones);
+    next_api(); assert(action == SELECT); error_answer(409);
+    assert(wanted == NO_PEER && answers == 1 && ring_slot == 1 && !gones && trust[1] == TRUST_REQUEST);
+    net_close(); assert(ring_slot == NO_PEER && gones == 1 && trust[1] == TRUST_NONE); /* no session, no ring */
+
+    /* A failing MATCH says nothing about the ring; a plain list means the PAIR is gone. */
+    reset(); answer_stun(); default_trust = TRUST_NONE; pair_answer(id_a, uuid_a, &peer_a);
+    next_api(); error_answer(503);
+    assert(ring_slot == 0 && !gones && trust[0] == TRUST_REQUEST && notifications == 1);
+    next_api(); peers_answer(id_b);
+    assert(ring_slot == NO_PEER && gones == 1 && trust[0] == TRUST_NONE);
+    /* A new attempt asks again. */
+    next_api(); pair_answer(id_a, uuid_b, &peer_a); assert(requests == 2 && ring_slot == 0);
+    /* Accepted in time: the ring ends in a link and nothing expires. */
+    trust[0] = TRUST_ACCEPTED; next_api(); pair_answer(id_a, uuid_b, &peer_a);
+    assert(links[0].stage == 1 && gones == 1);
+    net_close();
+
+    /* FORGET or BLOCK of another contact leaves the ring and its instance alone. */
+    reset(); answer_stun(); default_trust = TRUST_NONE; peers_answer(id_a); next_api();
+    pair_answer(id_b, uuid_b, &peer_b); strcpy(old, instance);
+    net_forget(0); assert(ring_slot == 1 && !strcmp(instance, old));
+    next_api(); pair_answer(id_b, uuid_b, &peer_b); assert(ring_slot == 1 && requests == 1);
+    net_forget(1); assert(ring_slot == NO_PEER && strcmp(instance, old) && !gones);
     net_close();
 }
 
@@ -849,6 +914,7 @@ int main(void)
     forget_during_http();
     complete_refused();
     chat_request();
+    request_outcomes();
     puts("MATCH/STUN/UDP network boundary PASS");
     return 0;
 }

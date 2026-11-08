@@ -68,7 +68,8 @@ const char *history_read(uint16_t key) SPXN_FASTCALL
     }
     /* Consecutive rows continue from the last read without a seek. */
     if (key != next && !seek_row(key)) return 0;
-    next = key + 1;
+    /* Not key + 1 alone: SDCC 4.5 cleared its high byte, so row 255 left next at 0. */
+    next = key < 255u ? key + 1u : NO_ROW;
     while (done < 64u) {
         n = spxf_read(handle, read_row + done, (uint16_t)(64u - done));
         if (n <= 0 || n > (int16_t)(64u - done)) {

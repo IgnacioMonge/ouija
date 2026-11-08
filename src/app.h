@@ -34,6 +34,7 @@ typedef struct {
 } Contact;
 
 extern Contact contacts[MAX_CONTACTS];
+Contact *contact_at(uint8_t slot) __z88dk_fastcall;
 extern char self_name[13];
 extern uint8_t connected, local_state, selected, view;
 extern uint8_t clock_valid, clock_hour, clock_minute;
@@ -61,6 +62,8 @@ void app_ready(const char *name) __z88dk_fastcall;
 void app_peer_state(uint8_t slot, uint8_t state, uint8_t online) __z88dk_callee;
 void app_reset_receive(uint8_t slot) __z88dk_fastcall;
 void app_request(uint8_t slot) __z88dk_fastcall;
+/* The ringing PAIR ended with no answer: a row still asking stops. Any other slot is ignored. */
+void app_request_gone(uint8_t slot) __z88dk_fastcall;
 /* A link came up: a contact not yet accepted has accepted this client's request. */
 void app_linked(uint8_t slot) __z88dk_fastcall;
 /* "<name><text>" on the notice line: what became of this client's request. */

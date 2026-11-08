@@ -200,7 +200,7 @@
         "sha256": "3743a738319f8abbed0f4e52a557f017c8ff845ec85f4808533025e74f251d4a"
       }
     ],
-    "integration": "External fixed SDK; sdcc_iy ROM bridge, callee/fastcall ABI; persistent caller-owned UDP plus singleton HTTPS TCP; XFS history/favorites. No origin modifications."
+    "integration": "External fixed SDK; sdcc_iy ROM bridge, callee/fastcall ABI; persistent caller-owned UDP plus singleton HTTPS TCP; XFS history/favorites. No origin modifications; the staged copy omits functions the client never calls (SDK_UNUSED in tools/build.py)."
   },
   "bowcmd_font": {
     "source": "Spectranext firmware 1.3-f844ddb7 (1.3-f844ddb7-spectranext.uf2), embedded filesystem /sys/browser.tap: Bow Commander, Shrek / MB Maniax, 2026, https://shrek128.itch.io/bow-commander",
@@ -224,8 +224,8 @@
     "firmware_sha256": "5a8f5f415e7701220adda1213fb9c0d6f3aa78f33e8a31b478ba00f949b7e42e",
     "tap_sha256": "80643a54f83c960541de2701e26b4cd5331513796c02aadd385a56d9d0756e33",
     "routines": "SPX CORE $9BF8 geometry (block sha256 6871666e611e1d74bb432229193e5a6e4537a2f23143665aaf0af4d63738d745); SPX VIEW bank 4 $CF79 drawing (block sha256 6505df28279c6247b9e481f17a7af225ca3569dc2076a7524afad422a572c411)",
-    "output": "src/ui_render.asm draw_divider",
-    "derivation": "method only, reimplemented: proportional thumb height (8..24px, cap by user decision), linear position from first to last entry, grip lines at centre +-1, one-entry cursor scrolling; no bytes copied",
+    "output": "specs/mockups/split-view.c",
+    "derivation": "method only, reimplemented: one-entry cursor scrolling; no bytes copied. The thumb derived from the same routines left in T-31.",
     "license": "not declared in authors.txt"
   }
 }
