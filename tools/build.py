@@ -9,7 +9,7 @@ import subprocess
 from datetime import datetime
 
 ROOT = Path(__file__).resolve().parents[1]
-SDK_REVISION = "766095a71b72f19ec0efd5635c3d150d6b6bdb83"
+SDK_REVISION = "cb8506a7f84ead5d888353c607c9bbc6107db9b0"
 SDK_FILES = ("spxn.c", "spxn.h", "spxn_internal.h", "spxn_rom.h", "spxn_rom.asm",
              "spxresolve.c", "spxtls.c", "spxtls.h", "spxn_stream.c", "spxn_stream.h",
              "spxudp.c", "spxudp.h", "spxinfo.c", "spxinfo.h", "spxf.c", "spxf.h", "spxf_replace.asm")
@@ -27,10 +27,9 @@ def sha256(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--spectranext", type=Path, default=ROOT.parent / "SpectraNext")
-    parser.add_argument("--lab", action="store_true", help="local STUN fixture, real public MATCH API")
     parser.add_argument("--name", default="", help="display name; default cartridge MATCH name")
     parser.add_argument("--service", default="ouijazx.v1")
-    parser.add_argument("--stun", help="STUN host; default stun.l.google.com, or loopback with --lab")
+    parser.add_argument("--stun", default="stun.l.google.com", help="STUN host")
     parser.add_argument("--stun-port", type=int, default=19302)
     parser.add_argument("--utc-offset", type=int,
                         default=int(datetime.now().astimezone().utcoffset().total_seconds() // 60))
@@ -39,8 +38,7 @@ def main():
         parser.error("name must contain at most 12 letters, digits or underscores")
     if not re.fullmatch(r"[a-z0-9._-]{1,32}", args.service):
         parser.error("service must be 1..32 lowercase letters, digits, dots, underscores or hyphens")
-    args.stun = args.stun or ("127.0.0.1" if args.lab else "stun.l.google.com")
-    if not re.fullmatch(r"[A-Za-z0-9.-]{1,253}", args.stun) or not 1 <= args.stun_port <= 65535:
+    if not re.fullmatch(r"[A-Za-z0-9.-]{1,63}", args.stun) or not 1 <= args.stun_port <= 65535:
         parser.error("invalid STUN endpoint")
     if not -720 <= args.utc_offset <= 840:
         parser.error("UTC offset must be -720..840 minutes")
@@ -58,7 +56,7 @@ def main():
     (config / "client_config.h").write_text(
         f'#define OUIJA_NAME "{args.name}"\n#define OUIJA_SERVICE "{args.service}"\n'
         f'#define OUIJA_STUN_HOST "{args.stun}"\n#define OUIJA_STUN_PORT {args.stun_port}\n'
-        f'#define OUIJA_UTC_OFFSET {args.utc_offset}\n#define OUIJA_LAB {int(args.lab)}\n', encoding="ascii")
+        f'#define OUIJA_UTC_OFFSET {args.utc_offset}\n', encoding="ascii")
     staged_sdk = build / "sdk"
     staged_sdk.mkdir(parents=True, exist_ok=True)
     for name in SDK_FILES:
@@ -74,7 +72,7 @@ def main():
                "../src/ui_render.asm", "sdk/spxn.c", "sdk/spxn_rom.asm",
                "sdk/spxresolve.c", "sdk/spxtls.c", "sdk/spxn_stream.c", "sdk/spxudp.c",
                "sdk/spxinfo.c", "sdk/spxf.c", "sdk/spxf_replace.asm", "-DSPXINFO_STRING_ONLY",
-               "-m", "-o", "OuijaZX", "-create-app"]
+               "-DSPXN_OMIT_STATUS", "-DSPXN_OMIT_ACCEPT", "-m", "-o", "OuijaZX", "-create-app"]
     sources = [*sorted((ROOT / "src").glob("*")), ROOT / "assets/font64.bin",
                ROOT / "assets/themes.bin", Path(__file__).resolve()]
     source_hashes = {p.relative_to(ROOT).as_posix(): sha256(p) for p in sources}
@@ -96,7 +94,7 @@ def main():
         "sdk_revision": revision,
         "transport": "public MATCH HTTPS + persistent peer UDP",
         "service": args.service, "stun_host": args.stun, "stun_port": args.stun_port,
-        "name": args.name, "lab_fixture": args.lab, "utc_offset_minutes": args.utc_offset,
+        "name": args.name, "utc_offset_minutes": args.utc_offset,
         "config_sha256": sha256(config / "client_config.h"),
         "compiler_version": next(line for line in version.stderr.splitlines() if line.startswith("zcc - ")),
         "command": command,

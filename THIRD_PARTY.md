@@ -38,9 +38,9 @@ Referencia: firmware Spectranext beta `beta-1.4-5217bab9-SPECTRAN.EXT` (canal OT
 
 ## Spectranext
 
-Autoridad externa: `C:/dev/SpectraNext`, revisión `766095a71b72f19ec0efd5635c3d150d6b6bdb83`, API 0.12.0. Se puede indicar otro checkout de esa revisión con `tools/build.py --spectranext RUTA`.
+Autoridad externa: `C:/dev/SpectraNext`, revisión `cb8506a7f84ead5d888353c607c9bbc6107db9b0`, API 0.13.0, firmware de referencia `1.4-5217bab9`. Se puede indicar otro checkout de esa revisión con `tools/build.py --spectranext RUTA`.
 
-Se enlazan `driver/spxn.c` y `driver/spxn_rom.asm`; se incluyen `spxn.h`, `spxn_internal.h` y `spxn_rom.h`. El build comprueba revisión y ausencia de modificaciones en esos archivos, los prepara en `build/sdk` y compila allí para mantener intacta la autoridad. Se añaden `spxresolve`, `spxtls`, `spxn_stream`, `spxudp`, `spxinfo`, `spxf` y `spxf_replace.asm`: resolución, TLS/SNI, envíos parciales, UDP de estado propio, identidad y archivos XFS. API MATCH pública por HTTPS también en laboratorio; no hay fallback a HTTP.
+Se enlazan `driver/spxn.c` y `driver/spxn_rom.asm`; se incluyen `spxn.h`, `spxn_internal.h` y `spxn_rom.h`. El build comprueba revisión y ausencia de modificaciones en esos archivos, los prepara en `build/sdk` y compila allí para mantener intacta la autoridad. Se añaden `spxresolve`, `spxtls`, `spxn_stream`, `spxudp`, `spxinfo`, `spxf` y `spxf_replace.asm`: resolución, TLS/SNI, envíos parciales, UDP de estado propio, identidad y archivos XFS. Se compilan con `SPXN_OMIT_STATUS` y `SPXN_OMIT_ACCEPT`: el cliente no usa `spxn_status` ni `spxn_accept`. API MATCH pública por HTTPS; no hay fallback a HTTP.
 
 `src/match_api.c` implementa el framing HTTP/JSON acotado sobre esos drivers; `src/net.c` utiliza la API pública ya existente, sin copiar el controlador MATCH ni crear otro servicio. El socket UDP propio conserva las conversaciones durante el reanuncio. `src/history.c` usa XFS temporal para evitar reservar 16KB de historial en el Spectrum; favoritos usan el reemplazo atómico del SDK. Slot0 debe corresponder a XFS local. No se atribuyen autenticación de identidad, cifrado P2P ni RAM física al servicio o a esa selección de slot.
 
@@ -48,12 +48,14 @@ No se ha localizado una declaración de licencia en README, docs ni driver de es
 
 Revisión del 2026-11-05: los 17 archivos fijados siguen sin declaración localizada y los metadatos del repositorio de origen no identifican una licencia. Cierre pendiente: obtener una licencia o autorización de redistribución aplicable a esa revisión y registrar su procedencia; no trasladar automáticamente la GPL del cliente al SDK.
 
+Revisión del 2026-11-08 en `cb8506a`: los 17 archivos fijados siguen sin declaración. En todo el repositorio sólo `CHANGELOG.md:44` y `docs/firmware-image.md:43` mencionan una licencia, y se refieren al firmware del fabricante. El cierre pendiente no cambia.
+
 ## NetChessZX / Shatranj
 
 Origen: `C:/dev/NetChessZX`, revisión `66150ddd79244ec2b909ad75013b63ff0fb5de6b`, GPL v2 según README y LICENSE. Los archivos reutilizados coinciden con esa revisión; hay cambios ajenos en otras partes del checkout que OuijaZX no modifica.
 
 - `src/spectrum/overlay/match_picker.inc`: campos de ancho fijo, caché de filas y selección incremental del lobby; la pantalla compartida selecciona mediante atributos del panel izquierdo.
-- `asm/spectrum/taboption.asm` y `timer_roll.asm`: motor original de opciones y animación Ikkle, descriptor fijo `taboption_menu` y callbacks OuijaZX; desde T-25, cinco pestañas (STATUS, USERS, THEME y las directas CONFIG y ABOUT) con etiquetas de 6 caracteres: producto por 6 en `taboption_label_ptr`, caché y tira de glifos de 6+8 bytes, pestañas cada 8 columnas, `_ui_menu_counts` exportado y `ui_menu_toggle`, propio de OuijaZX, que reescribe en RAM las etiquetas de las opciones binarias antes de abrir el menú. Se conservan recorridos y caché; desde T-23 las pestañas empiezan en la columna 0 y el cursor invierte un rectángulo alineado a la columna par de cada pestaña; los puntos de bombeo atienden la conexión del cliente entre fases.
+- `asm/spectrum/taboption.asm` y `timer_roll.asm`: motor original de opciones y animación Ikkle, descriptor fijo `taboption_menu` y callbacks OuijaZX; desde T-25, cinco pestañas (STATUS, USERS, THEME y las directas CONFIG y ABOUT) con etiquetas de 6 caracteres: producto por 6 en `taboption_label_ptr`, caché y tira de glifos de 6+8 bytes, pestañas cada 8 columnas, `_ui_menu_counts` exportado y `ui_menu_toggle`, propio de OuijaZX, que reescribe en RAM las etiquetas de las opciones binarias antes de abrir el menú. Se conservan recorridos y caché; desde T-23 las pestañas empiezan en la columna 0 y el cursor invierte un rectángulo alineado a la columna par de cada pestaña; los puntos de bombeo atienden la conexión del cliente entre fases. Desde T-27 el texto queda un píxel a la derecha de sus celdas: `tr_paint` rota cada fila y una celda impar termina en el bit 7 del byte siguiente, `tab_shift` (propio de OuijaZX) desplaza igual los nombres y el cursor invierte x = 4·col..4·col+4·len+2.
 - Cursor de la barra derivado de `asm/ula/panel_draw.inc`. No se incorpora el motor de ajedrez ni MATCH como autenticación.
 
 Las adaptaciones están en `src/ui.c`, `src/ui_render.asm` y callbacks de `src/app.c`. El mapa verifica que los alias de estado apuntan a BSS; las pruebas ejecutan el menú enlazado, el despacho y la preservación del chat. `assets/upstream.json` conserva hashes de fuentes.
@@ -72,7 +74,9 @@ Desde T-22 el cursor de la maqueta desplaza la lista de una en una, como el SPX 
 
 Compilación: z88dk ya instalado, `+zx`, SDCC `sdcc_iy`. Pruebas: paquetes locales `z80` y Pillow; no se añaden al programa del Spectrum. `LICENSE` procede del texto oficial de GNU GPL v2, descargado de `https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt`.
 
-`tools/run_lab.py` importa las funciones existentes de `SpectraNext/tools/dev.py` para preparar el perfil y abrir FuseX. Ensayos anteriores usaron `NetChessZX/tools/fusex_ctl.py` y `computer-use`. En T-13 se ejecutan únicamente pruebas host/CPU; el usuario controla el escritorio y FuseX. Estos módulos externos no se copian ni modifican.
+## FuseX
+
+Origen: `https://github.com/speccytools/fusex`, etiqueta `1.10.0-fusex-0.8`, commit `8af56cc309c3376e2acaa9bbbe4a08a89e165ae9`, GNU GPL v2 (`COPYING`). OuijaZX no incorpora su código: `tools/fusex/fusex-1.10-spectranext-dns-sni-cache.patch` modifica `peripherals/nic/spectranext_controller.c` para que `SPECTRANEXT_CMD_DNS_GETHOSTBYNAME` registre el nombre en la caché SNI con `dns_response_hostname_identified`, la función que ya usa `dns_processor.c`. `tools/build_fusex.py` clona esa etiqueta con los submódulos `libspectrum`, `mbedtls` y `libssh2`, aplica el parche y ejecuta su `build_win32.sh`; el resultado queda en `build/`, fuera del repositorio. El usuario controla el escritorio y las pruebas en FuseX.
 
 Teclado: lector compacto `_in_inkey` y tabla de 120 bytes de `80_ui_runtime.asm`, más `_read_key` de `70_input_lookup.asm` de SpecTalkZX. Sustituyen el lector genérico y la repetición casera; conservan BREAK, cursores, Delete, supresión del cambio de mayúscula al soltar Shift y debounce del 0 tras Delete. Tres bytes de estado propios; pruebas con puertos de teclado emulados.
 

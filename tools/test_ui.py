@@ -185,6 +185,7 @@ def status_clock_addresses():
 def expect_ikkle(machine, message, col=None, row=2, inverse=False, scan=2):
     message = message.upper()
     x = (64 - len(message)) * 4 if col is None else col * 4
+    x += row == 2  # T-27: taboption text sits one pixel right of its cells
     font = TABLE["_ikkle_packed"]
     expected = {}
     for i, char in enumerate(message):
@@ -377,7 +378,8 @@ def main():
     machine.set_memory_block(TABLE["_net_set_favorite"], b"\xC1\xD1\xC5\x2E\x01\xC9")
     machine.set_memory_block(TABLE["_net_set_blocked"], b"\xC1\xD1\xC5\x2E\x01\xC9")
     machine.set_memory_block(TABLE["_net_set_state"], b"\x2E\x01\xC9")
-    for symbol in ("_net_cancel_send", "_net_close", "_net_forget", "_frame_wait"):
+    machine.set_memory_block(TABLE["_net_request"], b"\x2E\x01\xC9")
+    for symbol in ("_net_cancel_send", "_net_close", "_net_forget", "_net_reject", "_frame_wait"):
         machine.set_memory_block(TABLE[symbol], b"\xC9")
     machine.set_memory_block(TABLE["_net_poll"], b"\x21\x00\x21\x34\xC9")
     machine.set_memory_block(TABLE["_net_connect"], b"\x21\x01\x21\x34\xC9")
@@ -413,7 +415,11 @@ def main():
     assert machine.memory[TABLE["_view"]] == 255
     measured("no contacts", lambda: (key(machine, 10), key(machine, 11), key(machine, 13)), set(), 0)
     ready(machine); peer(machine, 0, "Ada_lab", favorite=1); peer(machine, 1, "Ben_lab", state=1)
-    assert machine.memory[TABLE["_view"]] == machine.memory[TABLE["_selected"]] == 0
+    # The cursor waits on the first row; only ENTER opens a chat, and only then the input appears.
+    assert machine.memory[TABLE["_view"]] == 255 and machine.memory[TABLE["_selected"]] == 0
+    expect_pixels(machine, text_reference("[Ignacio] [@--] [2 ON]", 0, 168))
+    assert not any(machine.memory[a] for a in cells(22, 22, 0, 1) if a < 0x5800), "no chat, no prompt"
+    key(machine, 13); assert machine.memory[TABLE["_view"]] == machine.memory[TABLE["_selected"]] == 0
     expect_ikkle(machine, "CONTACTS", 0, 3, scan=3)
     expect_ikkle(machine, "(2/8)", 12, 3, scan=3)
     assert machine.memory[0x5860] == machine.memory[0x5866] == 0x47, "CONTACTS (n/8): white ink"
@@ -439,7 +445,7 @@ def main():
         measured(str(args), lambda: clock(machine, *args), set(), 0)
     snapshot(machine, "ui-shared-lobby")
     checks = ["real CRT/main boot without cartridge", "unchanged Contact and taboption ABI", *keyboard_checks,
-              "first peer opens automatically; simultaneous compact list and chat", "native banner, hairline, 64-col full-width input and cursor",
+              "the cursor waits on the first peer and only ENTER opens its chat; simultaneous compact list and chat", "native banner, hairline, 64-col full-width input and cursor",
               "clock bounds, invalid samples and second-only zero writes", "bounded CPU scroll up and down across all Spectrum thirds with IFF 0/1; the chat cache follows"]
 
     for theme in range(1, 5):
@@ -468,7 +474,8 @@ def main():
         call(machine, "_ui_notify", 0x2000)
         measured("notification", lambda: [call(machine, "_ui_tick") for _ in range(8)], cells(20, 20, 11, 32), 700)
         expect_ikkle(machine, "Message from Ada_lab", row=20); expect_separator(machine)
-        measured("menu open", lambda: key(machine, 7), cells(2, 2), 150)
+        # T-27: a glyph in an odd column now also writes bit 7 of the next byte while it rolls.
+        measured("menu open", lambda: key(machine, 7), cells(2, 2), 180)
         assert machine.memory[TABLE["_ui_menu_visible"]] == 1
         expect_separator(machine); expect_ikkle(machine, "Message from Ada_lab", row=20)
         measured("menu close", lambda: key(machine, 3), cells(2, 2), 80)
@@ -499,19 +506,30 @@ def main():
     assert cstring(contact(machine, 0, 19, 121)) == b"Hi Ada", cstring(contact(machine, 0, 19, 121))
     before = rows(machine, 5, 19)
     selection_attrs = {a for a in cells(5, 6, 0, 9) if a >= 0x5800}
-    measured("select peer", lambda: key(machine, 10), selection_attrs | cells(3, 3, 10, 32) |
+    measured("point at peer", lambda: key(machine, 10), selection_attrs)
+    assert machine.memory[TABLE["_view"]] == 0 and machine.memory[TABLE["_selected"]] == 1
+    measured("request", lambda: key(machine, 13), set(), 0)  # no message: nothing reaches the chat
+    assert machine.memory[TABLE["_view"]] == 0 and not history(machine, 1)
+    for _ in range(8): call(machine, "_ui_tick")
+    expect_ikkle(machine, "Chat request sent", row=20)
+    measured("peer accepts", lambda: call(machine, "_app_linked", 1), cells(3, 3, 10, 32) |
              cells(5, 19, 11, 32) | cells(21, 21, 0, 27) | cells(22, 23, 0, 32))
-    assert machine.memory[TABLE["_view"]] == 1
+    assert machine.memory[TABLE["_view"]] == 1 and machine.memory[TABLE["_trust"] + 1] == 2
     assert rows(machine, 5, 19)[:15 * 256] == before[:15 * 256], "selection rewrote contact glyphs"
     for char in "Draft to Ben": key(machine, char)
-    key(machine, 11)
+    key(machine, 11); assert machine.memory[TABLE["_view"]] == 1 and machine.memory[TABLE["_selected"]] == 0
+    key(machine, "!"); assert machine.memory[TABLE["_selected"]] == 1 and cstring(contact(machine, 1, 19, 121)) == b"Draft to Ben!"  # typing returns the cursor
+    key(machine, 12); key(machine, 11); key(machine, 13)
     assert cstring(contact(machine, 0, 19, 121)) == b"Hi Ada"
     assert cstring(contact(machine, 1, 19, 121)) == b"Draft to Ben"
     expect_pixels(machine, text_reference("Hi Ada_", 8, 176))
+    for _ in range(250): call(machine, "_ui_tick")  # the acceptance notice expires
     pumps = machine.memory[0x2100]
     preserved = rows(machine, 3, 23)
     measured("open menu", lambda: menu_open(machine, 0), cells(2, 2))
     expect_ikkle(machine, "DISCNT", 0, 2, inverse=True)  # connected and online: STATUS offers DISCNT
+    # The cursor keeps two blank pixels on each side of the shifted glyphs: x = 0..26.
+    expect_pixels(machine, {(x, y): int(x <= 26) for x in range(32) for y in (17, 22)})
     key(machine, "6"); expect_ikkle(machine, " AWAY ", 0, 2, inverse=True)  # four letters, centred
     key(machine, "8"); expect_ikkle(machine, "STATUS", 0, 2); expect_ikkle(machine, "ADDFAV", 8, 2, inverse=True)
     key(machine, "6"); expect_ikkle(machine, "BLOCK ", 8, 2, inverse=True)
@@ -545,8 +563,8 @@ def main():
     expect_pixels(machine, text_reference("Ben_lab", 12, 48)); expect_heart(machine, 5, 1)
     expect_ikkle(machine, "CONTACTS  ", 0, 3, scan=3); expect_ikkle(machine, "(2/8)", 12, 3, scan=3)
     menu_choose(machine, 1, 0); expect_heart(machine, 5, 0)
-    # BLOCK keeps Ben's row, marked with a slashed ring, and closes its chat; UNBLCK reopens it.
-    key(machine, 10); assert machine.memory[TABLE["_view"]] == 1
+    # BLOCK keeps Ben's row, marked with a slashed ring, and closes its chat; UNBLCK leaves it closed.
+    key(machine, 10); key(machine, 13); assert machine.memory[TABLE["_view"]] == 1
     menu_choose(machine, 1, 1)
     assert machine.memory[TABLE["_view"]] == 255 and machine.memory[TABLE["_selected"]] == 1
     assert machine.memory[TABLE["_trust"] + 1] == 3
@@ -555,11 +573,11 @@ def main():
     for _ in range(8): call(machine, "_ui_tick")
     expect_ikkle(machine, "Blocked (USERS > UNBLCK)", row=20)
     menu_open(machine, 1); key(machine, "6"); expect_ikkle(machine, "UNBLCK", 8, 2, inverse=True); key(machine, 13)
-    assert machine.memory[TABLE["_view"]] == 1 and machine.memory[TABLE["_trust"] + 1] == 0
+    assert machine.memory[TABLE["_view"]] == 255 and machine.memory[TABLE["_selected"]] == 1 and machine.memory[TABLE["_trust"] + 1] == 0
     assert cstring(contact(machine, 1, 19, 121)) == b"Draft to Ben"
-    key(machine, 11); assert machine.memory[TABLE["_view"]] == 0
+    key(machine, 11); key(machine, 13); assert machine.memory[TABLE["_view"]] == 0
     for _ in range(258): call(machine, "_ui_tick")
-    checks += ["typing/deletion touch two glyphs; cursor mid-line insert/delete; favorite/state bounded", "immediate selection, no wrapping, per-peer drafts", "menu animation pumps network and stays in row 2", "five 6-character tabs every 8 columns; CONFIG/ABOUT act directly; binary labels follow the live state; four-letter labels centred", "USERS ADDFAV/FAVS/ALL/REMFAV: heart in cell 7, FAVOURITES (listed/contacts) title, favourites-only compact list, header one scanline low", "USERS BLOCK keeps a marked row with its chat closed; UNBLCK reopens it"]
+    checks += ["typing/deletion touch two glyphs; cursor mid-line insert/delete; favorite/state bounded", "the cursor only points: ENTER requests with no message, the link opens the chat and typing returns the cursor; per-peer drafts", "menu animation pumps network and stays in row 2", "five 6-character tabs every 8 columns; CONFIG/ABOUT act directly; binary labels follow the live state; four-letter labels centred", "USERS ADDFAV/FAVS/ALL/REMFAV: heart in cell 7, FAVOURITES (listed/contacts) title, favourites-only compact list, header one scanline low", "USERS BLOCK keeps a marked row with its chat closed; UNBLCK leaves it closed"]
 
     status = rows(machine, 21, 21)
     reads_before = machine.history_reads
@@ -572,9 +590,9 @@ def main():
     assert contact(machine, 0, 140) == b"\0" and cstring(contact(machine, 0, 19, 121)) == b""
     count_at = TABLE["_contacts"] + 161 + 141
     machine.history_rows[32] = b"+ Confirmado".ljust(64, b"\0"); machine.memory[count_at] = 1
-    key(machine, 10); assert machine.memory[TABLE["_view"]] == 1
+    key(machine, 10); key(machine, 13); call(machine, "_app_linked", 1); assert machine.memory[TABLE["_view"]] == 1
     assert machine.memory[0x5800 + 5 * 32 + 11] == 0x44, "confirmed marker kept the pending colour"
-    key(machine, 11); assert machine.memory[TABLE["_view"]] == 0
+    key(machine, 11); key(machine, 13); assert machine.memory[TABLE["_view"]] == 0
     assert machine.memory[0x5800 + 5 * 32 + 11] == 0x46, "pending marker kept the confirmed colour"
     del machine.history_rows[32]; machine.memory[count_at] = 0
     measured("stale ACK", lambda: (receipt(machine, 1, 1), receipt(machine, 0, 2)), set(), 0)
@@ -619,7 +637,7 @@ def main():
     receive(machine, 0, 42, "Arrives while reading")
     assert contact(machine, 0, 143) == b"\x02" and contact(machine, 0, 18) == b"\x01"
     assert all(machine.memory[a] == b for a, b in scrollback.items())
-    key(machine, 10); key(machine, 11)
+    key(machine, 10); key(machine, 13); key(machine, 11); key(machine, 13)
     assert contact(machine, 0, 143) == b"\x02" and contact(machine, 0, 18) == b"\x01"
     reads_before = machine.history_reads
     measured("scroll newer", lambda: key(machine, 129), chat_scroll, 3200)
@@ -682,13 +700,13 @@ def main():
     tabs = {a: machine.memory[a] for a in cells(2, 2) | cells(20, 20, 0, 11)}
     machine.set_memory_block(0x2400, b"X" * 300 + b"\0"); call(machine, "_ui_notify", 0x2400)
     start = TABLE["_notif_buf"]
-    assert bytes(machine.memory[start:start + 63]) == b"X" * 62 + b"\0"
+    assert bytes(machine.memory[start:start + 43]) == b"X" * 42 + b"\0"
     for _ in range(12): call(machine, "_ui_tick")
     assert all(machine.memory[a] == b for a, b in tabs.items()), "notice left the chat side of row 20"
     for _ in range(250): call(machine, "_ui_tick")
     for value in (b"one", b"two", b"three"):
         machine.set_memory_block(0x2000, value + b"\0"); call(machine, "_ui_notify", 0x2000)
-    assert cstring(bytes(machine.memory[start:start + 63])) == b"two -\x01three"
+    assert cstring(bytes(machine.memory[start:start + 43])) == b"three"  # one text at a time, whole
     menu_choose(machine, 0, 1); assert machine.memory[TABLE["_local_state"]] == 1
     menu_choose(machine, 0, 2); assert machine.memory[TABLE["_local_state"]] == 2
     menu_choose(machine, 0, 0); assert machine.memory[TABLE["_local_state"]] == 0  # ONLINE from BUSY
@@ -696,7 +714,7 @@ def main():
     menu_choose(machine, 0, 0); assert machine.memory[TABLE["_connected"]] == 0  # DISCNT
     menu_choose(machine, 0, 0)  # ONLINE reconnects
     assert machine.memory[0x2101] == 1 and machine.memory[TABLE["_connected"]] == 0
-    checks += ["notification length bound, queue and tab-safe area", "marker colour follows contact switch", "menu reconnect callback preserves shared screen"]
+    checks += ["notification length bound, a new notice replaces the old and tab-safe area", "marker colour follows contact switch", "menu reconnect callback preserves shared screen"]
     machine.set_memory_block(0x2000, b"Ignacio\0"); call(machine, "_app_ready", 0x2000)
     call(machine, "_app_peer_state", stack_args=bytes((0, 0, 1)))
     key(machine, 13)
@@ -712,9 +730,9 @@ def main():
     assert history(machine, 0) == [b"> " + b"z" * 40, b"  " + b"z" * 40, b"  " + b"z" * 40]
     menu_choose(machine, 1, 2)
     assert contact(machine, 0, 0, 161) == bytes(161) and machine.memory[TABLE["_draft_cursor"]] == 0
-    assert machine.memory[TABLE["_view"]] == 1
+    assert machine.memory[TABLE["_view"]] == 255 and machine.memory[TABLE["_selected"]] == 1  # its chat closes; the cursor takes the first row
     menu_choose(machine, 1, 2)
-    assert machine.memory[TABLE["_view"]] == 255
+    assert machine.memory[TABLE["_view"]] == machine.memory[TABLE["_selected"]] == 255
     expect_ikkle(machine, "(0/8)", 12, 3, scan=3)
     assert all(byte == 0 for byte in machine.memory[TABLE["_contacts"]:TABLE["_contacts"] + 8 * 161])
     checks += ["live appends read zero history rows; ACK still reads one", "CLEAR resets partial reception before retry", "FORGET blocks pending ACK, clears slots and returns to empty lobby"]
@@ -726,7 +744,17 @@ def main():
     assert rows(machine, 3, 23) == unanswered, "only Y, N and BREAK answer a selected request"
     key(machine, "y")
     assert machine.memory[TABLE["_trust"]] == 2 and machine.memory[TABLE["_view"]] == 0
-    checks += ["a selected request keeps its chat closed and asks Y/N on the notice line; other keys do nothing"]
+    # N: its row stays under the cursor and the notice replaces the request's, whole.
+    peer(machine, 1, "Dan_lab"); call(machine, "_app_request", 1)
+    for _ in range(8): call(machine, "_ui_tick")
+    expect_ikkle(machine, "Chat request from Dan_lab", row=20)
+    key(machine, 10); key(machine, "n")
+    assert machine.memory[TABLE["_trust"] + 1] == 0 and machine.memory[TABLE["_selected"]] == 1 and machine.memory[TABLE["_view"]] == 0
+    expect_pixels(machine, text_reference("Dan_lab", 12, 48))
+    for _ in range(8): call(machine, "_ui_tick")
+    expect_ikkle(machine, "Request rejected", row=20)
+    assert not any(machine.memory[a] for a in cells(20, 20, 11, 24) if a < 0x5800), "the old notice left a trace"
+    checks += ["a selected request keeps its chat closed and asks Y/N on the notice line; other keys do nothing", "N keeps the row and its notice reads whole"]
     assert bytes(machine.memory[0xF500:0xFD00]) == b"\xA7" * 2048
     touched = [i for i, byte in enumerate(machine.memory[0xFD58:0xFF58]) if byte != 0xA5]
     stack = 512 - min(touched) if touched else 0

@@ -26,7 +26,7 @@ static struct { char name[11]; uint8_t attr, state, heart, envelope, slot; } lob
    character or a state. */
 static struct { char name[12], prompt[2]; uint8_t count, peer_state, scroll, led; } tc;
 static uint8_t blink_ticks, blink_on;
-static char notif_buf[64];
+static char notif_buf[NOTICE_COLS + 1];
 static uint8_t notif_slide_len, notif_slide_pos;
 static uint16_t notif_timeout;
 static uint8_t ask_on;
@@ -171,6 +171,7 @@ static void tab_colours(void)
 static void draw_tab(uint8_t group)
 {
     ikkle_draw(2, group * 8, ui_menu_tabs + group * 7, top_attr());
+    tab_shift(group);
 }
 
 /* Boot only, with the menu closed; afterwards the menu redraws one tab at a time. */
@@ -412,7 +413,7 @@ static void draw_chat(uint8_t first, uint8_t end)
     dirty[0] = dirty_mark; dirty[1] = 0;
     for (i = first; i < end; ++i) {
         if (start + i < count) {
-            r = (c->history_head + start + i) % HISTORY_ROWS;
+            r = (c->history_head + start + i) & (HISTORY_ROWS - 1);
             if (dirty_row < HISTORY_ROWS) {
                 if (r == dirty_row) draw_chat_row(i, dirty);
                 continue;
@@ -514,20 +515,12 @@ void ui_init(void)
     memcpy(theme_attrs, theme_raw, 20); taboption_init(); ui_reset_cache(); zx_border(theme_attrs[19]);
 }
 
-/* SpecTalkZX notification queue. */
+/* A new notice replaces the old one: the line shows one text, whole. */
 void ui_notify(const char *message) __z88dk_fastcall
 {
-    char *d = notif_buf, *end = notif_buf + 62;
-    if (notif_timeout && notif_buf[0]) {
-        char *sep;
-        if (!strcmp(notif_buf, message)) return;
-        sep = strchr(notif_buf, 1);
-        if (sep) { char *s = sep + 1; while (*s) *d++ = *s++; }
-        else d += strlen(notif_buf);
-        if (d + 3 < end) { *d++ = ' '; *d++ = '-'; *d++ = 1; }
-    }
-    while (*message && d < end) *d++ = *message++;
-    *d = 0; notif_slide_len = strlen(notif_buf); notif_slide_pos = 0; notif_timeout = 250;
+    if (!strcmp(notif_buf, message)) return;
+    strncpy(notif_buf, message, NOTICE_COLS);
+    notif_slide_len = strlen(notif_buf); notif_slide_pos = 0; notif_timeout = 250;
 }
 
 void ui_tick(void)
@@ -538,13 +531,12 @@ void ui_tick(void)
         for (i = 0; i < MAX_CONTACTS; ++i) draw_envelope(i);
     }
     if (!notif_timeout) return;
-    if (notif_slide_pos < notif_slide_len && notif_slide_pos < NOTICE_COLS) {
+    if (notif_slide_pos < notif_slide_len) {
         /* Characters keep their columns while the text slides in, so only a new text
            clears the line; later steps draw over it. */
         if (!notif_slide_pos) draw_notice();
         notif_slide_pos += 6;
         if (notif_slide_pos > notif_slide_len) notif_slide_pos = notif_slide_len;
-        if (notif_slide_pos > NOTICE_COLS) notif_slide_pos = NOTICE_COLS;
         notice_text();
     }
     if (!--notif_timeout) { notif_buf[0] = 0; draw_notice(); }

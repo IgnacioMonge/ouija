@@ -6,7 +6,10 @@
 #include <string.h>
 
 static uint8_t active, handle;
-static uint16_t allocated;
+/* T-27: next is the record at the file position, NO_ROW when unknown. Each XFS call
+   costs far more than its 64 bytes, and a chat page reads consecutive rows. */
+#define NO_ROW 0xFFFFu
+static uint16_t allocated, next;
 static char read_row[64], write_row[64];
 
 #ifdef OUIJA_HOST
@@ -24,6 +27,7 @@ static uint8_t seek_row(uint16_t key)
     uint16_t offset;
     if (!active || key > 255u) return 0;
     offset = (uint16_t)(key << 6);
+    next = NO_ROW; /* known again once a read completes */
     return spxf_seek(handle, (int32_t)offset, SPXF_SEEK_SET, &position) == SPXN_OK &&
            position == offset;
 }
@@ -49,7 +53,7 @@ uint8_t history_init(void)
     if (fd < 0) return 0;
     handle = (uint8_t)fd;
     active = 1;
-    allocated = 0;
+    allocated = next = 0;
     return 1;
 }
 
@@ -62,10 +66,15 @@ const char *history_read(uint16_t key) SPXN_FASTCALL
         read_row[0] = 0;
         return read_row;
     }
-    if (!seek_row(key)) return 0;
+    /* Consecutive rows continue from the last read without a seek. */
+    if (key != next && !seek_row(key)) return 0;
+    next = key + 1;
     while (done < 64u) {
         n = spxf_read(handle, read_row + done, (uint16_t)(64u - done));
-        if (n <= 0 || n > (int16_t)(64u - done)) return 0;
+        if (n <= 0 || n > (int16_t)(64u - done)) {
+            next = NO_ROW;
+            return 0;
+        }
         done = (uint8_t)(done + n);
     }
     for (i = 0; i < 64u; ++i) {

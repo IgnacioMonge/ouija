@@ -107,13 +107,19 @@ const MatchReply *match_api_reply(void) { return &api_answer; }
 void match_api_close(void) { ++api_closes; }
 uint8_t history_init(void) { return 1; }
 static int slot_failure;
+/* As in the ROM bridge, the error byte only changes on a carry; open_errno 0 is a refusal before the ROM. */
+static uint8_t rom_error, open_errno = ROM_ERR_ENOENT;
+uint8_t spxn_rom_error(void) { return rom_error; }
+void spxn_rom_error_clear(void) { rom_error = 0; }
 int16_t spxf_select_slot(uint8_t slot) { assert(!slot); return slot_failure ? -1 : 0; }
 int16_t spxf_open(const char *path, uint16_t flags, uint16_t mode)
 {
     assert((!strcmp(path, "/OUIJAZX.FAV") || !strcmp(path, "/OUIJAZX.BLK")) && flags == SPXF_RDONLY && !mode);
     reading = path[9] == 'B' ? saved_blocked : saved_favorites;
     read_offset = read_calls = favorite_closes = 0;
-    return favorite_open ? 4 : -1;
+    if (favorite_open) return 4;
+    if (open_errno) rom_error = open_errno;
+    return -1;
 }
 int16_t spxf_read(uint8_t fd, void *data, uint16_t size)
 {
@@ -156,6 +162,12 @@ void app_peer_state(uint8_t slot, uint8_t state, uint8_t online)
 { assert(slot < MAX_CONTACTS); contacts[slot].state = state; contacts[slot].online = online; }
 void app_request(uint8_t slot)
 { assert(slot < MAX_CONTACTS); ++requests; request_slot = slot; trust[slot] = TRUST_REQUEST; }
+static unsigned linked, answers;
+static uint8_t linked_slot;
+static char answer_text[32];
+void app_linked(uint8_t slot) { assert(slot < MAX_CONTACTS); ++linked; linked_slot = slot; }
+void app_answer(uint8_t slot, const char *text)
+{ assert(slot < MAX_CONTACTS); ++answers; strncpy(answer_text, text, sizeof answer_text - 1); }
 void app_reset_receive(uint8_t slot)
 { assert(slot < MAX_CONTACTS); ++receive_resets[slot]; }
 uint8_t app_receive(uint8_t slot, uint16_t seq, const char *text)
@@ -199,38 +211,10 @@ static void stun_response(uint8_t *out)
     out[26] = (uint8_t)((mapped_port ^ 0x2112u) >> 8); out[27] = (uint8_t)(mapped_port ^ 0x2112u);
     for (i = 0; i < 4; ++i) out[28 + i] = ((const uint8_t[]){198,51,100,7})[i] ^ transaction[4 + i];
 }
-static void answer_stun_only(void)
+static void answer_stun(void)
 {
     uint8_t response[32];
     stun_response(response); queue(response, sizeof response, &stun); net_poll();
-}
-#if OUIJA_LAB
-static unsigned dns_response(uint8_t *out)
-{
-    static const uint8_t answer[] = {0xc0,12,0,1,0,1,0,0,0,60,0,4,52,222,132,62};
-    unsigned i = sent_count;
-    while (i && sent[i - 1].endpoint.port != 53) --i;
-    assert(i && sent[i - 1].size == 39 && !memcmp(sent[i - 1].endpoint.ip4be, "\10\10\10\10", 4));
-    memcpy(out, sent[i - 1].bytes, 39);
-    assert(out[2] == 1 && !out[3] && !out[4] && out[5] == 1);
-    assert(!memcmp(out + 12, "\5match\13spectranext\3net\0\0\1\0\1", 27));
-    out[2] = 0x81; out[3] = 0x80; out[7] = 1;
-    memcpy(out + 39, answer, sizeof answer);
-    return 39 + sizeof answer;
-}
-static void answer_dns(void)
-{
-    uint8_t response[64];
-    unsigned n = dns_response(response);
-    queue(response, n, &dns); net_poll();
-}
-#endif
-static void answer_stun(void)
-{
-    answer_stun_only();
-#if OUIJA_LAB
-    answer_dns();
-#endif
 }
 static void answer_api(void)
 { api_result = 1; net_poll(); }
@@ -264,7 +248,7 @@ static void reset(void)
 {
     net_close();
     memset(contacts, 0, sizeof contacts); memset(trust, 0, sizeof trust);
-    default_trust = TRUST_ACCEPTED; requests = 0;
+    default_trust = TRUST_ACCEPTED; requests = linked = answers = 0; answer_text[0] = 0;
     memset(prev_id, 0, sizeof prev_id); memset(prev_session, 0, sizeof prev_session);
     memcpy(peer_session, "\1\2\3\4", SESSION);
     memset(receive_resets, 0, sizeof receive_resets);
@@ -356,6 +340,18 @@ static void favorite_reads(void)
     assert(lists_ready[0] && !net_is_favorite(id_a) && net_set_favorite(0, 1));
     favorite_open = 0; load_list(0);
     assert(lists_ready[0] && net_set_favorite(0, 1));
+    /* Only ENOENT may replace the file: EIO and a stale ENOENT stay read-only. */
+    memcpy(original, saved_favorites, sizeof original);
+    open_errno = ROM_ERR_EIO; load_list(0);
+    assert(!lists_ready[0] && !net_set_favorite(0, 0));
+    assert(!memcmp(original, saved_favorites, sizeof original));
+    rom_error = ROM_ERR_ENOENT; open_errno = 0; load_list(0);
+    assert(!lists_ready[0] && !net_set_favorite(0, 0));
+    assert(!memcmp(original, saved_favorites, sizeof original));
+    open_errno = ROM_ERR_EIO; load_list(1);
+    assert(!lists_ready[1] && !net_set_blocked(0, 1));
+    open_errno = ROM_ERR_ENOENT; load_list(0); load_list(1);
+    assert(lists_ready[0] && lists_ready[1] && net_set_favorite(0, 1));
     net_close();
 }
 
@@ -496,9 +492,9 @@ static void forget_during_http(void)
         links[1].stage = 2; links[1].seen = links[1].sent = ticks;
         links[1].endpoint = peer_b; memcpy(links[1].token, token_b, 16);
         other = links[1]; prev_id[0] = 9; prev_id[1] = 7;
-        memset(prev_session[0], 1, SESSION); listed[0] = ticks;
-        net_forget(0); memset(&contacts[0], 0, sizeof contacts[0]);
-        assert(!links[0].stage && !listed[0] && !prev_id[0] && !prev_session[0][0]);
+        memset(prev_session[0], 1, SESSION); listed[0] = (uint16_t)(ticks - 3000u);
+        net_forget(0); assert(listed[0] == ticks); memset(&contacts[0], 0, sizeof contacts[0]);
+        assert(!links[0].stage && !prev_id[0] && !prev_session[0][0]);
         assert(!memcmp(&links[1], &other, sizeof other) && prev_id[1] == 7 && udp.open);
         assert(pair_slot == NO_PEER && select_slot == NO_PEER && !phase);
         /* A stale successful PAIR cannot recreate the forgotten contact. */
@@ -519,6 +515,78 @@ static void forget_during_http(void)
     assert(pair_slot == 1 && links[1].stage == 2);
     next_api();
     assert(action == COMPLETE && strstr(api_body, uuid_b) && strstr(api_body, "\"connected\":true"));
+    net_close();
+}
+
+/* ENTER pairs with no message, and what became of the request reaches the requester. */
+static void chat_request(void)
+{
+    char old[33];
+    uint8_t state = 1;
+    unsigned n;
+    /* The request selects like a send, but no message follows the link. */
+    reset(); answer_stun(); peers_answer(id_a);
+    assert(net_request(0) && wanted == 0 && !due);
+    next_api(); assert(action == SELECT && select_slot == 0 && strstr(api_body, "\"connect_to\":\"1111"));
+    pair_answer(id_a, uuid_a, &peer_a);
+    assert(links[0].stage == 1 && pair_slot == 0 && wanted == NO_PEER && !linked && !answers);
+    wire(&peer_a, token_a, 'H', 0, &state, 1);
+    assert(links[0].stage == 2 && linked == 1 && linked_slot == 0 && !count_type('M') && outgoing == NO_PEER);
+    assert(net_request(0) && wanted == NO_PEER); /* already linked: nothing to ask */
+    wire(&peer_a, token_a, 'X', 0, 0, 0); assert(links[0].stage == 2 && !answers); /* a live link ignores 'X' */
+    /* Its expiry is silent: the request was answered long ago. */
+    ticks = (uint16_t)(links[0].seen + DEADLINE - 1u); net_poll();
+    assert(!links[0].stage && !answers);
+    net_close(); assert(!net_request(0)); /* no session */
+
+    /* A rejection ends the wait at once and releases MATCH. Repeats and forgeries do nothing. */
+    reset(); answer_stun(); peers_answer(id_a); assert(net_request(0)); next_api();
+    pair_answer(id_a, uuid_a, &peer_a); strcpy(old, instance);
+    wire(&peer_a, token_b, 'X', 0, 0, 0); assert(links[0].stage == 1 && !answers);
+    wire(&peer_b, token_a, 'X', 0, 0, 0); assert(links[0].stage == 1 && !answers);
+    wire(&peer_a, token_a, 'X', 0, 0, 0);
+    assert(!links[0].stage && pair_slot == NO_PEER && answers == 1 && !strcmp(answer_text, " rejected your request"));
+    assert(strcmp(instance, old) && action == ADVERTISE && !linked);
+    wire(&peer_a, token_a, 'X', 0, 0, 0); assert(answers == 1);
+    net_close();
+
+    /* A send waiting on that link gets its draft back: no further SELECT rings again. */
+    reset(); answer_stun(); peers_answer(id_a); strcpy(contacts[0].draft, "hola");
+    assert(net_send_message(0, 1, contacts[0].draft)); next_api(); pair_answer(id_a, uuid_a, &peer_a);
+    wire(&peer_a, token_a, 'X', 0, 0, 0);
+    assert(outgoing == NO_PEER && failed_count == 1 && answers == 1 && !count_type('M'));
+    net_close();
+
+    /* N: 'X' goes to the held PAIR's address with its token, repeated, and MATCH is released. */
+    reset(); answer_stun(); default_trust = TRUST_NONE; pair_answer(id_a, uuid_a, &peer_a);
+    assert(ring_slot == 0 && !links[0].stage); n = sent_count; strcpy(old, instance);
+    net_reject(0);
+    assert(sent_count == n + 3 && count_type('X') == 3 && sent[n].size == HEADER + 1);
+    assert(!memcmp(sent[n].bytes + 4, token_a, 16) && same_endpoint(&sent[n].endpoint, &peer_a));
+    assert(!links[0].stage && pair_slot == NO_PEER && strcmp(instance, old) && !answers);
+    net_close();
+
+    /* MATCH refuses the request: it says so once, and does not retry. */
+    reset(); answer_stun(); peers_answer(id_a); assert(net_request(0)); next_api();
+    memset(&api_answer, 0, sizeof api_answer); api_answer.type = MATCH_REPLY_ERROR; api_answer.status = 409;
+    notifications = 0; answer_api();
+    assert(answers == 1 && !strcmp(answer_text, " is not available") && wanted == NO_PEER && !notifications);
+    next_api(); assert(action == ADVERTISE);
+    net_close();
+
+    /* Nobody answers: the wait ends at the deadline. */
+    reset(); answer_stun(); peers_answer(id_a); assert(net_request(0)); next_api();
+    pair_answer(id_a, uuid_a, &peer_a);
+    ticks = (uint16_t)(links[0].seen + DEADLINE - 1u); net_poll();
+    assert(!links[0].stage && answers == 1 && !strcmp(answer_text, " did not answer") && pair_slot == NO_PEER);
+    net_close();
+
+    /* One request at a time; forgetting it or a failed round drops it. */
+    reset(); answer_stun(); peers_answer(id_a); app_peer(id_b, "Bruno", 1);
+    assert(net_request(0) && !net_request(1) && net_request(0) && wanted == 0);
+    contacts[1].online = 0; net_forget(0); assert(wanted == NO_PEER && !net_request(1));
+    contacts[1].online = 1; assert(net_request(1) && wanted == 1);
+    fail("x"); assert(wanted == NO_PEER);
     net_close();
 }
 
@@ -682,37 +750,6 @@ int main(void)
         match_name_failure = 0; expected_name = "Cart__!__123";
     }
 
-#if OUIJA_LAB
-    /* Emulated TLS SNI priming only advances on the expected DNS response. */
-    {
-        uint8_t good[64], bad[64];
-        unsigned size, attempt, dns_sent;
-        static const uint8_t flag_byte[] = {2,2,2,3,4,5,7,12};
-        static const uint8_t flag_xor[] = {0x80,0x08,0x02,0x01,0x01,0x01,0x01,0x01};
-        reset(); answer_stun_only(); size = dns_response(good);
-        assert(!api_starts);
-        queue(good, size, &wrong); net_poll(); assert(!api_starts);
-        wrong = dns; wrong.port = 54;
-        queue(good, size, &wrong); net_poll(); assert(!api_starts);
-        memcpy(bad, good, size); bad[0] ^= 1;
-        queue(bad, size, &dns); net_poll(); assert(!api_starts);
-        queue(good, size - 1, &dns); net_poll(); assert(!api_starts);
-        for (attempt = 0; attempt < sizeof flag_byte; ++attempt) {
-            memcpy(bad, good, size); bad[flag_byte[attempt]] ^= flag_xor[attempt];
-            queue(bad, size, &dns); net_poll(); assert(!api_starts);
-        }
-        queue(good, size, &dns); net_poll(); assert(api_starts == 1);
-        net_close();
-        reset(); answer_stun_only();
-        for (i = 0; i < 100; ++i) net_poll();
-        assert(!api_starts && notifications == 1 && strstr(notification, "No DNS reply"));
-        dns_sent = 0;
-        for (i = 0; i < sent_count; ++i) if (sent[i].endpoint.port == 53) ++dns_sent;
-        assert(dns_sent == 4 && udp.open && !udp_closes);
-        net_close();
-    }
-#endif
-
     /* Re-pairing the same endpoint changes the session nonce. Old ACKs lose. */
     reset(); answer_stun(); pair_answer(id_a, uuid_a, &peer_a);
     wire(&peer_a, token_a, 'H', 0, &state_byte, 1);
@@ -811,6 +848,7 @@ int main(void)
     session_pairing();
     forget_during_http();
     complete_refused();
+    chat_request();
     puts("MATCH/STUN/UDP network boundary PASS");
     return 0;
 }

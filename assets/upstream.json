@@ -128,40 +128,40 @@
   },
   "spectranext": {
     "repository": "https://github.com/IgnacioMonge/SpectraNext",
-    "revision": "766095a71b72f19ec0efd5635c3d150d6b6bdb83",
+    "revision": "cb8506a7f84ead5d888353c607c9bbc6107db9b0",
     "license": "UNRESOLVED; local reuse authorized, redistribution pending clarification",
     "sources": [
       {
         "path": "driver/spxn.c",
-        "sha256": "abfdb69112a5d5fa0b3335d95db75d665c821e0fc5122d475bf6a6fafeaaae59"
+        "sha256": "e2540007727ef23c6560a943b9bb4efc8619fa864d6489c286399c4394196c59"
       },
       {
         "path": "driver/spxn.h",
-        "sha256": "c053e72739b40dcba33fbbf4e2ea6388898fc0fd323f737d358764347ac0c477"
+        "sha256": "a8a3fa7c33cd662b7a59881a51875a9d2bf6a8a9014ab1d0eb0f97ebf5303f69"
       },
       {
         "path": "driver/spxn_internal.h",
-        "sha256": "e576464ed9cc604db95db7173c52759f11f59f7d89cef9fe8920d6b5cddcd5c8"
+        "sha256": "6773d5eb099478f3c94b4234a2ef227aba35cb3955eeb15c753240765e17d3ea"
       },
       {
         "path": "driver/spxn_rom.h",
-        "sha256": "16c8e6180d95a98e1efa20e9f12f33f2aa2ad8d891b30ae4c7775a0a60b6cbed"
+        "sha256": "d8a9daf8a52e21d99d7ce1ccfbe6f4dd5a4721c21acf34ae97ef4bccaa747644"
       },
       {
         "path": "driver/spxn_rom.asm",
-        "sha256": "b8513587d0cd6b7d049d06a65dc68dac43829e8e8a89d7324606982e789e29b3"
+        "sha256": "11a2fef75b11513bcd81f7efa56b812b7f7b47eb4871fae714f58e92f15fa534"
       },
       {
         "path": "driver/spxresolve.c",
-        "sha256": "d2d2ebcf9106d22d2718c1c6fa3986db6d5aa70fb0ad04193eb975e58c9aeb98"
+        "sha256": "a2cd6aed098e25f90ef3e7838a2f464dd7a196d5439c6197f474d0e1db50f0de"
       },
       {
         "path": "driver/spxtls.c",
-        "sha256": "66b02cbefb3ab86d377f65c6baaac4f2bb0ad94eb52ffaf97534f8ebe6a1dacb"
+        "sha256": "1202196c0072e705faceee4e142cc16ab049a01a5a804462a4bfdf16003e8b0d"
       },
       {
         "path": "driver/spxtls.h",
-        "sha256": "442f44ef20a22ea5c2d7dff73a3a3e6ddb7530f70483e32f61821cd10b8cf7cd"
+        "sha256": "589089bc86adca32b7227a3e69c5997d1f9076d69a82349f6c7fdef6dc2e5dc6"
       },
       {
         "path": "driver/spxn_stream.c",
@@ -173,11 +173,11 @@
       },
       {
         "path": "driver/spxudp.c",
-        "sha256": "f53af3161ceab823b3851661262ff44c961214ec6c25c8146fad1dd0bf736a53"
+        "sha256": "92504643ce1ea28c644280b7a9fa8129cd5f0a3e628e0fcfb797e8bd128db8f2"
       },
       {
         "path": "driver/spxudp.h",
-        "sha256": "25bd469defe210b435022eb15b70f25f383a1cce0584b7b3bc31da793d556bcf"
+        "sha256": "af07e78a3c2d287b195088794490c18d5ea29d76607793a7920f7b472003594b"
       },
       {
         "path": "driver/spxinfo.c",
@@ -189,15 +189,15 @@
       },
       {
         "path": "driver/spxf.c",
-        "sha256": "35da76caecf5d596777c8e5e45f95ed9ad3b6f8d6cf6e657f51a87822b312e0a"
+        "sha256": "adbd045d7b4c3d5ef64eca140de73d060f26e1cbc1f91cee85257f4531f8d1a7"
       },
       {
         "path": "driver/spxf.h",
-        "sha256": "65715e321dbd79f4761b5a84b2dd861a5660b391024f5e0763ee6561a93ecab4"
+        "sha256": "8d2db54b4b35a2e2d1ee6cf6d75b7c51348f210a789bfc260edc954e24bab604"
       },
       {
         "path": "driver/spxf_replace.asm",
-        "sha256": "250a120357eda27335b6f2b04d43329186b0da1a40de0815675eabfa44fc5208"
+        "sha256": "3743a738319f8abbed0f4e52a557f017c8ff845ec85f4808533025e74f251d4a"
       }
     ],
     "integration": "External fixed SDK; sdcc_iy ROM bridge, callee/fastcall ABI; persistent caller-owned UDP plus singleton HTTPS TCP; XFS history/favorites. No origin modifications."

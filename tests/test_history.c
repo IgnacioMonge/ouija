@@ -102,6 +102,12 @@ int main(void)
     assert(history_write(31, "boundary one") && history_write(32, "boundary two"));
     assert(!strcmp(history_read(31), "boundary one"));
     assert(!strcmp(history_read(32), "boundary two"));
+    /* A chat page: consecutive rows continue from the last read without a seek. */
+    reads = seeks = 0;
+    for (i = 48; i < 63; ++i) assert(history_read(i));
+    assert(seeks == 1 && reads == 15);
+    assert(!strcmp(history_read(32), "boundary two") && seeks == 2 && reads == 16);
+    assert(history_write(33, "page edit") && !strcmp(history_read(33), "page edit"));
 
     limit = 3;
     assert(history_write(77, "short I/O completes the entire row"));
