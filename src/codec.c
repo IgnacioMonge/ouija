@@ -1,23 +1,26 @@
 /* Shared wire-format primitives, GPL-2.0-only. */
 #include "codec.h"
 
-uint8_t hex_value(uint8_t c)
+uint8_t hex_value(uint8_t c) SPXN_FASTCALL
 {
     if (c >= '0' && c <= '9') return c - '0';
+    c |= 32; /* only 'A'..'F' fold onto 'a'..'f' */
     if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
     return 255;
 }
 
-char *decimal_digits(char *out, uint16_t value)
+/* Highest power first by subtraction: no 16-bit / and % per digit, no reversal buffer. */
+char *decimal_digits(char *out, uint16_t value) SPXN_CALLEE
 {
-    char digits[5];
-    uint8_t count = 0;
-    do {
-        digits[count++] = (char)('0' + value % 10u);
-        value /= 10u;
-    } while (value);
-    do { *out++ = digits[--count]; } while (count);
+    static const uint16_t powers[] = {10000u, 1000u, 100u, 10u};
+    uint8_t i, lead = 1;
+    char digit;
+    for (i = 0; i < 4; ++i) {
+        for (digit = '0'; value >= powers[i]; value -= powers[i]) ++digit;
+        if (digit != '0') lead = 0;
+        if (!lead) *out++ = digit;
+    }
+    *out++ = '0' + (uint8_t)value;
     *out = 0;
     return out;
 }

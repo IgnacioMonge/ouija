@@ -4,6 +4,7 @@
 #include <stdio.h>
 
 Contact contacts[MAX_CONTACTS];
+Contact *contact_at(uint8_t slot) { return contacts + slot; }
 char self_name[13];
 uint8_t connected, local_state, selected, view;
 uint8_t trust[MAX_CONTACTS];
@@ -606,6 +607,7 @@ static void error_answer(uint16_t status)
 static void request_outcomes(void)
 {
     char old[33];
+    unsigned i, n;
     /* A list or a failing MATCH instead of a PAIR: told once, not retried. */
     reset(); answer_stun(); peers_answer(id_a); assert(net_request(0)); next_api();
     peers_answer(id_a); assert(wanted == NO_PEER && answers == 1 && !notifications);
@@ -635,6 +637,27 @@ static void request_outcomes(void)
     next_api(); assert(action == SELECT); error_answer(409);
     assert(wanted == NO_PEER && answers == 1 && ring_slot == 1 && !gones && trust[1] == TRUST_REQUEST);
     net_close(); assert(ring_slot == NO_PEER && gones == 1 && trust[1] == TRUST_NONE); /* no session, no ring */
+
+    /* While another contact rings, a refused SELECT for our send returns the draft at once;
+       the ring and its instance stay, and the next request advertises. A stale refusal is quiet. */
+    reset(); answer_stun(); default_trust = TRUST_NONE; peers_answer(id_a); next_api();
+    pair_answer(id_b, uuid_b, &peer_b); assert(ring_slot == 1); strcpy(old, instance);
+    strcpy(contacts[0].draft, "hola"); assert(net_send_message(0, 1, contacts[0].draft));
+    next_api(); assert(action == SELECT && select_slot == 0); error_answer(409);
+    assert(failed_count == 1 && !strcmp(failed_reason, "Contact busy; draft kept") && outgoing == NO_PEER);
+    assert(ring_slot == 1 && !gones && !notifications && !strcmp(instance, old));
+    assert(net_send_message(0, 2, contacts[0].draft)); next_api(); assert(action == SELECT);
+    net_cancel_send(); error_answer(409);
+    assert(failed_count == 1 && ring_slot == 1 && !gones && !notifications && !strcmp(instance, old));
+    next_api(); assert(action == ADVERTISE);
+    net_close();
+
+    /* No MATCH reply twice: the new instance releases the ringing PAIR, so the row stops asking. */
+    reset(); answer_stun(); default_trust = TRUST_NONE; pair_answer(id_b, uuid_b, &peer_b);
+    assert(ring_slot == 0); next_api(); strcpy(old, instance);
+    for (i = 0; i < 2; ++i) { api_result = -1; net_poll(); for (n = 0; n < 50; ++n) net_poll(); }
+    assert(strcmp(instance, old) && ring_slot == NO_PEER && gones == 1 && trust[0] == TRUST_NONE);
+    net_close();
 
     /* A failing MATCH says nothing about the ring; a plain list means the PAIR is gone. */
     reset(); answer_stun(); default_trust = TRUST_NONE; pair_answer(id_a, uuid_a, &peer_a);
@@ -749,9 +772,11 @@ int main(void)
     wire(&peer_a, bad_token, 'A', 8, 0, 0);
     wire(&peer_a, token_a, 'A', 7, 0, 0);
     assert(!receipt_count);
-    wire(&peer_a, token_a, 'A', 8, 0, 0);
+    /* RECVFROM may join the datagrams queued behind this one: the first still counts. */
+    wire(&peer_a, token_a, 'A', 8, "OZ1K", 4);
     assert(receipt_count == 1 && !receipt_slot && receipt_seq == 8);
     wire(&peer_a, token_a, 'A', 8, 0, 0); assert(receipt_count == 1);
+    wire(&peer_a, token_a, 'K', 0, "\2OZ1A", 5); assert(contacts[0].state == 2);
 
     old = count_type('A');
     wire(&peer_a, token_a, 'M', 10, "incoming", 8);

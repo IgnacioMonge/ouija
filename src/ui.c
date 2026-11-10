@@ -202,6 +202,8 @@ static void draw_notice(void)
 /* The selected contact's pending request keeps its question on the notice line. */
 void ui_ask(uint8_t on) __z88dk_fastcall
 {
+    /* Only Y, N and BREAK answer: an open menu closes now, also inside its own roll. */
+    if (on) taboption_hide();
     if (ask_on != on) { ask_on = on; draw_notice(); }
 }
 
@@ -267,23 +269,33 @@ static void draw_context(void)
     }
 }
 
+/* File scope, as lobby_count: as locals they cost a 73 B frame and 16 stores per call. */
+static char status_line[55], status_clock[] = "[--:--]", status_users[] = " [0 ON]";
+
+/* Two digits by subtraction, "--" above 99: an 8-bit / and % would link three library routines. */
+static void two_digits(char *out, uint8_t value) __z88dk_callee
+{
+    char tens = '0';
+    if (value > 99) { out[0] = out[1] = '-'; return; }
+    while (value >= 10) { value -= 10; ++tens; }
+    out[0] = tens; out[1] = '0' + value;
+}
+
 static void draw_status(void)
 {
-    char line[55], clock[] = "[--:--]", users[] = " [0 ON]";
-    char *p = line;
-    uint8_t i, online = 0, state = connected ? local_state : 3;
-    for (i = 0; i < MAX_CONTACTS; ++i) if (contact_at(i)->id && contact_at(i)->online) ++online;
-    *p++ = '['; p = sb_append(p, self_name, line + 13);
+    char *p = status_line;
+    uint8_t i, online = 0, state = connected ? local_state : 3, attr = bar_attr();
+    Contact *c;
+    for (i = 0; i < MAX_CONTACTS; ++i) { c = contact_at(i); if (c->id && c->online) ++online; }
+    *p++ = '['; p = sb_append(p, self_name, status_line + 13);
     *p++ = ']'; *p++ = ' '; *p++ = '['; *p++ = '@';
-    p = sb_append(p, view < MAX_CONTACTS ? (const char *)contact_at(view)->name : "--", line + 31);
-    *p++ = ']'; users[2] = '0' + online;
-    p = sb_append(p, connected ? (const char *)users : " [OFF]", line + 54); *p = 0;
-    changed_text(21, 0, line, 54, bar_attr(), footer_cache);
-    if (clock_valid) {
-        clock[1] = '0' + clock_hour / 10; clock[2] = '0' + clock_hour % 10;
-        clock[4] = '0' + clock_minute / 10; clock[5] = '0' + clock_minute % 10;
-    }
-    changed_text(21, 55, clock, 7, bar_attr(), clock_cache);
+    p = sb_append(p, view < MAX_CONTACTS ? (const char *)contact_at(view)->name : "--", status_line + 31);
+    *p++ = ']'; status_users[2] = '0' + online;
+    p = sb_append(p, connected ? (const char *)status_users : " [OFF]", status_line + 54); *p = 0;
+    changed_text(21, 0, status_line, 54, attr, footer_cache);
+    two_digits(status_clock + 1, clock_valid ? clock_hour : 255);
+    two_digits(status_clock + 4, clock_valid ? clock_minute : 255);
+    changed_text(21, 55, status_clock, 7, attr, clock_cache);
     if (state != tc.led) {
         status_icon(21, 31, state, theme_attrs[1]);
         tc.led = state;

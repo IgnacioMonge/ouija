@@ -2,7 +2,8 @@
 #ifndef OUIJA_CODEC_H
 #define OUIJA_CODEC_H
 #include <stdint.h>
+#include "spxn.h" /* SPXN_FASTCALL, SPXN_CALLEE; empty on host builds */
 
-uint8_t hex_value(uint8_t c);
-char *decimal_digits(char *out, uint16_t value);
+uint8_t hex_value(uint8_t c) SPXN_FASTCALL;
+char *decimal_digits(char *out, uint16_t value) SPXN_CALLEE;
 #endif

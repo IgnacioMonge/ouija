@@ -1,5 +1,6 @@
 """Check the actual standalone Z80 mockup, TAP payload, controls and panel bounds."""
 import json
+import re
 import struct
 from functools import reduce
 from operator import xor
@@ -359,6 +360,17 @@ def main():
     expect_ikkle(machine, "Client only", 53, 20)
     expect_separator(machine)
     checks += ["USERS FORGET explains the fixed fictional fixture without removing a contact or changing its panels"]
+    # The chat owns rows 5..19, as the client's CHAT_ROWS: another contact's chat, repainted in
+    # full (its cache invalidated), leaves the notice. The map has the renderer's _chat_cache too.
+    local = {name: int(value, 16) for name, value in re.findall(
+        r"^(_chat_cache|_input_cache)\s*=\s*\$([0-9A-Fa-f]+) ; addr, local, , split_view_c",
+        (BUILD / "OuijaZX-Mockup.map").read_text(), re.M)}
+    machine.set_memory_block(local["_chat_cache"], b"\xFF" * (local["_input_cache"] - local["_chat_cache"]))
+    notice_row = {a: machine.memory[a] for a in cells((20,), 11, 32)}
+    key(machine, 10); key(machine, 13)
+    assert machine.memory[TABLE["_mock_selected"]] != selected
+    assert all(machine.memory[a] == value for a, value in notice_row.items()), "the chat painted the notice row"
+    checks += ["chat rows stop at 19: switching chats leaves the row 20 notice"]
     checks += ["VRAM write bounds/counts: typing, deletion, selection, pages, send, favorite, state, menu and no-op actions; full redraw only on actual theme change"]
     assert bytes(machine.memory[free:0xFD58]) == b"\xA7" * (0xFD58 - free), "write between BSS and the stack"
     touched = [i for i, b in enumerate(machine.memory[0xFD58:0xFF58]) if b != 0xA5]

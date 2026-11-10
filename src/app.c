@@ -407,7 +407,10 @@ void app_key(uint8_t key) __z88dk_fastcall
     Contact *c;
     uint8_t cur, len;
     if (asking()) { /* only Y, N and BREAK answer a selected request */
-        if ((key | 32) == 'y') { trust[selected] = TRUST_ACCEPTED; select_contact(selected); ui_notify("Accepted"); }
+        /* Y also asks for the link: if the PAIR went before the next reply, our SELECT takes over. */
+        if ((key | 32) == 'y') {
+            trust[selected] = TRUST_ACCEPTED; select_contact(selected); net_request(selected); ui_notify("Accepted");
+        }
         else if ((key | 32) == 'n') {
             trust[selected] = TRUST_NONE;
             net_reject(selected);

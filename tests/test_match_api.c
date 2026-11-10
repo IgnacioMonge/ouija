@@ -170,6 +170,13 @@ static void codec_tests(void)
         assert(hex_value((uint8_t)upper[i]) == i);
     }
     for (i = 0; i < sizeof invalid_hex; ++i) assert(hex_value(invalid_hex[i]) == 255);
+    for (i = 0; i < 256; ++i) /* every byte: the case fold must not admit anything else */
+        assert(hex_value((uint8_t)i) == (i >= '0' && i <= '9' ? i - '0' : i >= 'a' && i <= 'f' ? i - 'a' + 10 :
+                                          i >= 'A' && i <= 'F' ? i - 'A' + 10 : 255u));
+    for (i = 0; i <= 65535u; ++i) {
+        sprintf(expected, "%u", i);
+        assert(decimal_digits(actual, (uint16_t)i) == actual + strlen(expected) && !strcmp(actual, expected));
+    }
     for (i = 0; i < sizeof values / sizeof values[0]; ++i) {
         memset(actual, '#', sizeof actual);
         sprintf(expected, "%u", (unsigned)values[i]);

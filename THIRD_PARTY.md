@@ -38,7 +38,7 @@ Referencia: firmware Spectranext beta `beta-1.4-5217bab9-SPECTRAN.EXT` (canal OT
 
 ## Spectranext
 
-Autoridad externa: `C:/dev/SpectraNext`, revisión `cb8506a7f84ead5d888353c607c9bbc6107db9b0`, API 0.13.0, firmware de referencia `1.4-5217bab9`. Se puede indicar otro checkout de esa revisión con `tools/build.py --spectranext RUTA`.
+Autoridad externa: `C:/dev/SpectraNext`, revisión `86c059710fe4776a9748bc84567e473639867168` (rama `codex/replace-error-attribution`, publicada en `origin` y sin merge en `main`: `cb8506a` más la corrección de `spxf_replace.asm` de T-34), API 0.13.0, firmware de referencia `1.4-5217bab9`. Se puede indicar otro checkout de esa revisión con `tools/build.py --spectranext RUTA`.
 
 Se enlazan `driver/spxn.c` y `driver/spxn_rom.asm`; se incluyen `spxn.h`, `spxn_internal.h` y `spxn_rom.h`. El build comprueba revisión y ausencia de modificaciones en esos archivos, los prepara en `build/sdk` y compila allí para mantener intacta la autoridad. Desde T-31, la copia preparada de `spxf.c` y `spxn.c` omite las funciones que el cliente no llama (`SDK_UNUSED` en `tools/build.py`); el origen no cambia. Se añaden `spxresolve`, `spxtls`, `spxn_stream`, `spxudp`, `spxinfo`, `spxf` y `spxf_replace.asm`: resolución, TLS/SNI, envíos parciales, UDP de estado propio, identidad y archivos XFS. Se compilan con `SPXN_OMIT_STATUS` y `SPXN_OMIT_ACCEPT`: el cliente no usa `spxn_status` ni `spxn_accept`. API MATCH pública por HTTPS; no hay fallback a HTTP.
 
@@ -49,6 +49,8 @@ No se ha localizado una declaración de licencia en README, docs ni driver de es
 Revisión del 2026-11-05: los 17 archivos fijados siguen sin declaración localizada y los metadatos del repositorio de origen no identifican una licencia. Cierre pendiente: obtener una licencia o autorización de redistribución aplicable a esa revisión y registrar su procedencia; no trasladar automáticamente la GPL del cliente al SDK.
 
 Revisión del 2026-11-08 en `cb8506a`: los 17 archivos fijados siguen sin declaración. En todo el repositorio sólo `CHANGELOG.md:44` y `docs/firmware-image.md:43` mencionan una licencia, y se refieren al firmware del fabricante. El cierre pendiente no cambia.
+
+Revisión del 2026-11-10 en `86c0597`: frente a `cb8506a` sólo cambian `driver/spxf_replace.asm`, sus pruebas y documentación; ninguna declaración de licencia nueva. El cierre pendiente no cambia.
 
 ## NetChessZX / Shatranj
 

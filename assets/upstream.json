@@ -128,7 +128,7 @@
   },
   "spectranext": {
     "repository": "https://github.com/IgnacioMonge/SpectraNext",
-    "revision": "cb8506a7f84ead5d888353c607c9bbc6107db9b0",
+    "revision": "86c059710fe4776a9748bc84567e473639867168",
     "license": "UNRESOLVED; local reuse authorized, redistribution pending clarification",
     "sources": [
       {
@@ -197,7 +197,7 @@
       },
       {
         "path": "driver/spxf_replace.asm",
-        "sha256": "3743a738319f8abbed0f4e52a557f017c8ff845ec85f4808533025e74f251d4a"
+        "sha256": "fa031b8bd62c04ad06cdb448096cb1a6e0707661c1d1506116b16704b0782d2c"
       }
     ],
     "integration": "External fixed SDK; sdcc_iy ROM bridge, callee/fastcall ABI; persistent caller-owned UDP plus singleton HTTPS TCP; XFS history/favorites. No origin modifications; the staged copy omits functions the client never calls (SDK_UNUSED in tools/build.py)."
