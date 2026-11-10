@@ -1,0 +1,53 @@
+diff --git a/ui.c b/ui.c
+index 19ea50d..5c816b6 100644
+--- a/ui.c
++++ b/ui.c
+@@ -751,7 +751,7 @@ static const struct menu_item_entries menu_item_lookup[] = {
+
+ };
+
+-#if !defined __APPLE__ && !defined UI_NULL
++#if !defined UI_COCOA && !defined UI_NULL
+ int
+ ui_menu_activate( ui_menu_item item, int active )
+ {
+@@ -787,7 +787,7 @@ ui_menu_activate( ui_menu_item item, int active )
+   ui_error( UI_ERROR_ERROR, "ui_menu_activate: unknown item %d", item );
+   return 1;
+ }
+-#endif			/* !__APPLE__ && !UI_NULL */
++#endif			/* !UI_COCOA && !UI_NULL */
+
+ void
+ ui_menu_disk_update( void )
+@@ -810,7 +810,7 @@ ui_menu_disk_update( void )
+   ui_media_drive_update_parent_menus();
+ }
+
+-#if !defined __APPLE__ && !defined UI_NULL
++#if !defined UI_COCOA && !defined UI_NULL
+ int
+ ui_tape_write( void )
+ {
+@@ -853,7 +853,7 @@ ui_mdr_write( int which, int saveas )
+
+   return err;
+ }
+-#endif			/* !__APPLE__ && !UI_NULL */
++#endif			/* !UI_COCOA && !UI_NULL */
+
+ #ifdef USE_WIDGET
+ int
+diff --git a/uimedia.c b/uimedia.c
+index 3cdff44..6420325 100644
+--- a/uimedia.c
++++ b/uimedia.c
+@@ -293,7 +293,7 @@ ui_media_drive_save( int controller, int which, int saveas )
+   if( !drive )
+     return -1;
+
+-#ifdef __APPLE__
++#ifdef UI_COCOA
+   /* Native save panel and file-type filtering (cocoaui -> FuseController). */
+   return ui_disk_write( which, saveas );
+ #else

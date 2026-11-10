@@ -30,6 +30,30 @@ Se prueba el mismo `build/OuijaZX.tap` que va al cartucho. FuseX `1.10.0-fusex-0
 
 Resultado: `build/fusex/1.10.0-fusex-0.8-sni/fuse.exe`. Esta compilación no usa libxml2, zlib ni libpng: guarda `fuse.cfg` en INI y no hace capturas PNG. MATCH sólo intercambia direcciones públicas: dos extremos detrás del mismo NAT sólo se enlazan si el router reenvía UDP hairpin (el de la prueba del 2026-11-07 no lo hace).
 
+### macOS
+
+El mismo preparador compila el frontend **SDL2** de FuseX para la arquitectura del Mac. Usa Command Line Tools, sin necesitar Xcode completo. Conserva `/Applications/FuseX.app`; la aplicación preparada queda en `build/fusex/1.10.0-fusex-0.8-sni/FuseX.app`. Los menús del emulador son los de SDL2 (F1), no los de Cocoa. La fuente fijada conserva `1.10.0-fusex-0.2` en `--version`; el commit compilado es el de la etiqueta `1.10.0-fusex-0.8`.
+
+Preparación desde la raíz del repositorio (Python 3.11 ya instalado):
+
+```sh
+HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install autoconf automake libtool pkg-config cmake sdl2
+python3.11 -m venv build/venv
+build/venv/bin/python -m pip install z80==1.2.0 Pillow==13.0.0 capstone==5.0.9
+build/venv/bin/python tools/build.py
+mkdir -p build/downloads
+curl --fail --location --output build/downloads/beta-1.4-5217bab9-SPECTRAN.EXT https://ota.spectranext.net/beta-1.4-5217bab9-SPECTRAN.EXT
+build/venv/bin/python ../SpectraNext/tools/firmware_ref.py build build/downloads/beta-1.4-5217bab9-SPECTRAN.EXT --out build/firmware/1.4-5217bab9
+build/venv/bin/python tools/build_fusex.py --firmware-dir build/firmware/1.4-5217bab9
+build/venv/bin/python tools/test_ui.py
+```
+
+La imagen OTA fijada tiene SHA256 `5a8f5f415e7701220adda1213fb9c0d6f3aa78f33e8a31b478ba00f949b7e42e`; el preparador comprueba además los tres hashes de las ROM antes de instalarlas. El parche adicional `fusex-1.10-macos-sdl2-ui.patch` selecciona las funciones de menú y guardado por frontend (`UI_COCOA`), en vez de asumir Cocoa en todo macOS. No altera el cliente.
+
+La app usa el perfil separado `build/fusex/1.10.0-fusex-0.8-sni/profile/fuse-emulator`: Spectrum 48K, 100 %, cartucho habilitado y sin guardar ajustes al cerrar. Si existe `build/OuijaZX.tap`, reutiliza `prepare_fusex_profile` de SpectraNext para preparar una ROM mutable local con autoboot y `xfs/{boot.zx,FUSEX.tap}` con ese TAP. Las ROM de referencia del bundle conservan sus hashes. Los favoritos e historiales de otras instalaciones no participan. Volver a ejecutar el preparador, o `--roms-only`, actualiza esa copia del TAP; no abre el emulador.
+
+Para la prueba manual, abrir esa `FuseX.app`. La validación automática sólo ejecuta `--version`/`--help`, antes de inicializar vídeo. El arranque gráfico, TLS desde FuseX, mensajes reales y cartucho siguen pendientes del usuario.
+
 ## Manejo
 
 La distribución aprobada ya está integrada en el cliente. Entrega local: `build/OuijaZX.tap`, para cartucho y FuseX; un nuevo build la sobrescribe. `tools/build.py`, `tools/test_ui.py` y `tools/archive.py native` guardan en `build/native` TAP, `CODE.bin`, mapa, configuración, `build.json` y `ui-tests.json`; el archivo rechaza conjuntos incompletos o con hashes distintos. La [maqueta previa sin red](specs/mockups/OuijaZX-Mockup.tap) queda como referencia de diseño.
