@@ -38,6 +38,7 @@ static const char *message_text; /* caller keeps it until ACK or cancel */
 static const char hex_digits[] = "0123456789abcdef";
 #define LIST_BYTES 141u
 static const char *const list_files[] = {"/OUIJAZX.FAV", "/OUIJAZX.FTMP", "/OUIJAZX.BLK", "/OUIJAZX.BTMP"};
+static const char list_magic[2][5] = {"OZF1", "OZB1"}; /* SDCC keeps one copy per literal use */
 static struct spxudp_socket udp;
 static struct spxudp_endpoint stun, public_address, source, ntp;
 static uint8_t packet[192], transaction[20];
@@ -123,7 +124,7 @@ static void load_list(uint8_t l)
         }
         spxf_close((uint8_t)fd);
         /* Invalid contents may be repaired by the next write. */
-        if (ok && !memcmp(list, l ? "OZB1" : "OZF1", 4) && list_checksum(list) == (uint8_t)list[140])
+        if (ok && !memcmp(list, list_magic[l], 4) && list_checksum(list) == (uint8_t)list[140])
             for (entry = list + 4; i < MAX_CONTACTS && !entry[16] && (!entry[0] || valid_serial(entry)); ++i)
                 entry += 17;
         if (i < MAX_CONTACTS) memset(list, 0, LIST_BYTES);
@@ -141,21 +142,23 @@ static uint8_t list_has(uint8_t l, const char *id)
 static uint8_t list_save(uint8_t l)
 {
     char *list = LIST(l);
-    memcpy(list, l ? "OZB1" : "OZF1", 4); list[140] = list_checksum(list);
+    memcpy(list, list_magic[l], 4); list[140] = list_checksum(list);
     return spxf_replace_atomic(list_files[l << 1], list_files[(l << 1) + 1], list, LIST_BYTES) == SPXN_OK;
 }
 static uint8_t list_set(uint8_t l, uint8_t slot, uint8_t value)
 {
-    uint8_t i, at = NO_PEER; char old[17]; char *list = LIST(l), *entry;
-    if (!lists_ready[l] || slot >= MAX_CONTACTS || !contacts[slot].serial[0]) return 0;
+    uint8_t i, at = NO_PEER; char old[17]; char *list = LIST(l), *entry; const char *id;
+    if (!lists_ready[l] || slot >= MAX_CONTACTS) return 0;
+    id = contact_at(slot)->serial;
+    if (!id[0]) return 0;
     for (i = 0; i < MAX_CONTACTS; i++) {
         entry = list + 4 + i * 17;
-        if (!strcmp(entry, contacts[slot].serial)) { at = i; break; }
+        if (!strcmp(entry, id)) { at = i; break; }
         if (!entry[0] && at == NO_PEER) at = i;
     }
     if (at == NO_PEER) return !value;
     entry = list + 4 + at * 17; memcpy(old, entry, 17);
-    if (value) strcpy(entry, contacts[slot].serial); else memset(entry, 0, 17);
+    if (value) strcpy(entry, id); else memset(entry, 0, 17);
     if (list_save(l)) return 1;
     memcpy(entry, old, 17); list[140] = list_checksum(list);
     return 0;
@@ -273,7 +276,7 @@ static void build_request(void)
     char *p; uint8_t i;
     strcpy(body, "{\"service\":\"" OUIJA_SERVICE "\",\"device\":\"");
     add(serial); add("\"");
-    if (action == SELECT) { add(",\"connect_to\":\""); add(contacts[select_slot].serial); add("\""); }
+    if (action == SELECT) { add(",\"connect_to\":\""); add(contact_at(select_slot)->serial); add("\""); }
     else if (action == COMPLETE) { add(",\"connection\":\""); add(info); add("\",\"connected\":true"); }
     else {
         add(",\"name\":\"0|"); body[strlen(body) - 2] += local_state;
@@ -333,12 +336,15 @@ static void handle_reply(const MatchReply *reply)
     if (reply->type == MATCH_REPLY_ERROR) {
         /* A refused SELECT or a failing MATCH says nothing about the PAIR that rings. */
         if (action == SELECT || reply->status != 409) ring_slot = held;
-        /* The initiator gave up: MATCH answers 409 peer_cancelled once, then lists again. */
-        if (held != NO_PEER && reply->status == 409) return;
-        if (reply->status == 409) { pair_slot = NO_PEER; new_instance(); }
-        if (reply->status == 409 && action == SELECT && outgoing != NO_PEER &&
-            outgoing == select_slot && !link_at(outgoing)->stage && !message_wire) {
-            net_cancel_send(); app_send_failed("Contact busy; draft kept"); return;
+        if (reply->status == 409) {
+            if (held == NO_PEER) { pair_slot = NO_PEER; new_instance(); } /* a new one would release the ring */
+            /* Our send's SELECT is refused now, ringing or not: no 30 s wait for its ACK. */
+            if (action == SELECT && outgoing != NO_PEER && outgoing == select_slot &&
+                !link_at(outgoing)->stage && !message_wire) {
+                net_cancel_send(); app_send_failed("Contact busy; draft kept"); return;
+            }
+            /* The initiator gave up: MATCH answers 409 peer_cancelled once, then lists again. */
+            if (held != NO_PEER) return;
         }
         if (asked) return;
         fail("MATCH unavailable; retrying"); return;
@@ -414,7 +420,9 @@ static void udp_poll(void)
     if (i == MAX_CONTACTS) return;
     link = link_at(i);
     type = packet[3]; id = packet[20] | ((uint16_t)packet[21] << 8);
-    if ((type == 'H' || type == 'R' || type == 'K' || type == 'P') && size == HEADER + 1 && packet[HEADER] <= 2) {
+    /* Minimum sizes only: RECVFROM may join the datagrams queued behind this one (T-29).
+       'M' keeps its bounds, as it has no length field to cut at. */
+    if ((type == 'H' || type == 'R' || type == 'K' || type == 'P') && size > HEADER && packet[HEADER] <= 2) {
         link->seen = ticks; link->stage = 2;
         app_peer_state(i, packet[HEADER], 1);
         app_linked(i);
@@ -431,7 +439,7 @@ static void udp_poll(void)
             link->seen = ticks;
             send_peer(i, 'A', id, 0);
         }
-    } else if (type == 'A' && size == HEADER && outgoing == i && message_id == id) {
+    } else if (type == 'A' && outgoing == i && message_id == id) {
         link->seen = ticks; net_cancel_send(); app_receipt(i, id);
     } else if (type == 'X' && link->stage == 1) {
         /* No exact size: RECVFROM may join the repeats queued behind this one. */
@@ -442,7 +450,7 @@ static void udp_poll(void)
 }
 uint8_t net_request(uint8_t slot) __z88dk_fastcall
 {
-    if (!active || !contacts[slot].online || (wanted != NO_PEER && wanted != slot)) return 0;
+    if (!active || !contact_at(slot)->online || (wanted != NO_PEER && wanted != slot)) return 0;
     if (!link_at(slot)->stage) { wanted = slot; due = 0; }
     return 1;
 }
@@ -505,15 +513,16 @@ void net_poll(void)
     }
     for (i = 0; i < MAX_CONTACTS; i++) {
         Link *link = link_at(i);
+        Contact *c = contact_at(i);
         if (link->stage) {
             if (elapsed(link->seen) >= DEADLINE) {
                 if (link->stage == 1) app_answer(i, " did not answer");
-                end_pair(i); app_peer_state(i, contacts[i].state, 0);
+                end_pair(i); app_peer_state(i, c->state, 0);
             } else if (elapsed(link->sent) >= (link->stage == 1 ? RETRY : 250)) {
                 send_peer(i, link->stage == 1 ? 'H' : 'K', 0, 0); link->sent = ticks;
             }
-        } else if (contacts[i].id && contacts[i].online && elapsed(listed[i]) >= 3000)
-            app_peer_state(i, contacts[i].state, 0);
+        } else if (c->id && c->online && elapsed(listed[i]) >= 3000)
+            app_peer_state(i, c->state, 0);
     }
     if (outgoing != NO_PEER && link_at(outgoing)->stage == 2 && elapsed(message_sent) >= RETRY) {
         if (!session) {
@@ -542,7 +551,12 @@ void net_poll(void)
         if (!retry++) {
             if (match_api_start(body, instance, request_id) == 0) phase = 2;
             else started = ticks;
-        } else { pair_slot = NO_PEER; new_instance(); fail("No MATCH reply; retrying"); }
+        } else {
+            /* The new instance releases a ringing PAIR too: its row stops asking, as in net_close. */
+            pair_slot = NO_PEER; new_instance();
+            app_request_gone(ring_slot); ring_slot = NO_PEER;
+            fail("No MATCH reply; retrying");
+        }
     } else if (due) --due;
     else {
         if (pair_slot != NO_PEER) {

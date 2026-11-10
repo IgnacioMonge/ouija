@@ -173,7 +173,8 @@ static void consent(void) {
     assert(view == 0 && selected == 1 && !asked && !strcmp(last_notice, "Request rejected"));
     /* A request from the open chat closes it and asks at once. */
     app_key(11); app_request(0); assert(view == VIEW_LOBBY && selected == 0 && asked);
-    app_key('y'); assert(view == 0 && trust[0] == TRUST_ACCEPTED && !asked);
+    before = net_requests; app_key('y');
+    assert(view == 0 && trust[0] == TRUST_ACCEPTED && !asked && net_requests == before + 1 && request_slot == 0);
 }
 
 /* The cursor only points. ENTER asks with no message; the chat opens when the link comes up. */

@@ -14,7 +14,7 @@ uint8_t connected = 1, local_state, mock_selected, mock_offset, mock_blink = 1;
 static uint8_t blink_ticks, unread[MOCK_CONTACTS] = {0,1,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,1};
 static uint8_t favorite[MOCK_CONTACTS], draft_len[MOCK_CONTACTS], cleared[MOCK_CONTACTS], scroll_pos[MOCK_CONTACTS];
 static char drafts[MOCK_CONTACTS][121], sent[MOCK_CONTACTS][121];
-static char chat_cache[16][42], input_cache[120], name_cache[12], footer_cache[54];
+static char chat_cache[15][42], input_cache[120], name_cache[12], footer_cache[54];
 static uint8_t painted, cached_peer_state, cached_scroll, cached_local_state, prev_selected;
 static const char *names[MOCK_CONTACTS] = {"Ada_lab", "Bruno_lab", "Clara", "Mateo",
     "Lucia", "Alex", "Nerea", "Pablo", "Alba", "Berta", "Cesar", "Dani",
@@ -255,7 +255,7 @@ static uint8_t message(uint8_t row, uint8_t incoming, const char *s)
 {
     char line[41];
     char prefix = incoming ? '>' : '<';
-    while (*s && row < 21) {
+    while (*s && row < 20) {
         uint8_t n = 0, space = 0;
         while (s[n] && n < 40) { if (s[n] == ' ') space = n; ++n; }
         if (s[n] && space) n = space;
@@ -277,7 +277,7 @@ static void chat(void)
     } else if (sent[mock_selected][0]) {
         row = message(5, 0, sent[mock_selected]);
     }
-    while (row < 21) chat_line(row++, ' ', "");
+    while (row < 20) chat_line(row++, ' ', ""); /* rows 5..19, as CHAT_ROWS; row 20 is notice()'s */
 }
 
 static void input(void)

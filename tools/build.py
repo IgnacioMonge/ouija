@@ -9,7 +9,7 @@ import subprocess
 from datetime import datetime
 
 ROOT = Path(__file__).resolve().parents[1]
-SDK_REVISION = "cb8506a7f84ead5d888353c607c9bbc6107db9b0"
+SDK_REVISION = "86c059710fe4776a9748bc84567e473639867168"
 SDK_FILES = ("spxn.c", "spxn.h", "spxn_internal.h", "spxn_rom.h", "spxn_rom.asm",
              "spxresolve.c", "spxtls.c", "spxtls.h", "spxn_stream.c", "spxn_stream.h",
              "spxudp.c", "spxudp.h", "spxinfo.c", "spxinfo.h", "spxf.c", "spxf.h", "spxf_replace.asm")
@@ -91,6 +91,8 @@ def main():
                "-pragma-define:CLIB_MALLOC_HEAP_SIZE=0",
                "-pragma-define:CLIB_STDIO_HEAP_SIZE=0", "-pragma-define:CRT_ENABLE_STDIO=0",
                f"-pragma-define:CRT_STACK_SIZE={STACK_BYTES}", f"-pragma-define:REGISTER_SP={STACK_TOP}",
+               # BSS follows the code in RAM but not in the TAP: the CRT zeroes it at start.
+               "-pragma-define:CRT_ORG_BSS=-1", "-pragma-define:CRT_INITIALIZE_BSS=1",
                # The first 8.7 KB load in contended RAM: the network and half the parser, not the UI.
                "-Wall", "-Isdk", "-Iconfig", "../src/main.c", "../src/net.c", "../src/match_api.c",
                "../src/ui.c", "../src/app.c", "../src/codec.c", "../src/history.c",

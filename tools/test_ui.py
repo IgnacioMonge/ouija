@@ -91,6 +91,12 @@ def snapshot(machine, name):
     image.resize((1024, 768), Image.Resampling.NEAREST).save(BUILD / (name + ".png"))
 
 
+def load_client(machine):
+    """CODE.bin as the TAP loads it, plus the zeroed BSS its skipped CRT would leave."""
+    machine.set_memory_block(TABLE["__crt_org_code"], (BUILD / "OuijaZX_CODE.bin").read_bytes())
+    machine.set_memory_block(TABLE["__BSS_head"], bytes(TABLE["__BSS_UNINITIALIZED_head"] - TABLE["__BSS_head"]))
+
+
 def boot():
     machine = z80.Z80Machine()
     machine.set_memory_block(0x4000, b"\xA5" * (65536 - 0x4000))
@@ -100,12 +106,17 @@ def boot():
     machine.iff1 = machine.iff2 = 0
     machine.ticks_to_stop = 5_000_000
     machine.set_breakpoint(TABLE["_frame_wait"])
+    machine.set_breakpoint(TABLE["_main"])  # BSS is not in the TAP: the CRT must zero it first
+    zeroed = False
     while True:
         events = machine.run()
         assert not events & machine._TICKS_LIMIT_HIT, ("boot timeout", hex(machine.pc))
-        if events & machine._BREAKPOINT_HIT:
+        if events & machine._BREAKPOINT_HIT and machine.pc == TABLE["_main"]:
+            assert not any(machine.memory[TABLE["__BSS_head"]:TABLE["__BSS_UNINITIALIZED_head"]]), "BSS not zeroed"
+            machine.clear_breakpoint(TABLE["_main"]); zeroed = True
+        elif events & machine._BREAKPOINT_HIT:
             break
-    assert machine.pc == TABLE["_frame_wait"]
+    assert zeroed and machine.pc == TABLE["_frame_wait"]
     assert machine.memory[TABLE["_connected"]] == 0
     at = TABLE["_notif_buf"]
     assert bytes(machine.memory[at:at + 64]).split(b"\0")[0] == b"Spectranext cartridge not found"
@@ -328,7 +339,7 @@ def scroll_test():
     for older in (0, 1):
         for iff in (0, 1):
             machine = z80.Z80Machine()
-            machine.set_memory_block(TABLE["__crt_org_code"], (BUILD / "OuijaZX_CODE.bin").read_bytes())
+            load_client(machine)
             screen = bytes((i * 13 + i // 256) & 255 for i in range(0x1B00))
             machine.set_memory_block(0x4000, screen)
             cache = bytes((i * 7 + 1) & 255 for i in range(15 * 43))
@@ -356,7 +367,7 @@ def scroll_test():
 def stubbed_client():
     """The linked client with XFS intercepted and the network stubbed in emulator RAM."""
     machine = z80.Z80Machine()
-    machine.set_memory_block(TABLE["__crt_org_code"], (BUILD / "OuijaZX_CODE.bin").read_bytes())
+    load_client(machine)
     machine.set_breakpoint(0x1003)
     machine.history_rows = {}
     machine.history_reads = machine.history_writes = machine.history_fail_at = 0
@@ -401,7 +412,7 @@ def history_wrap_test():
         return int(re.search(rf"^{name}\s*=\s*\$([0-9A-Fa-f]+)\s*;\s*addr,\s*\w+,\s*,\s*history_c,", text, re.M)[1], 16)
 
     machine = z80.Z80Machine()
-    machine.set_memory_block(TABLE["__crt_org_code"], (BUILD / "OuijaZX_CODE.bin").read_bytes())
+    load_client(machine)
     machine.set_breakpoint(0x1003)
     # spxf_read callee (fd, buffer, size): pop de; inc sp; pop bc; pop hl; push de; ret returns size.
     machine.set_memory_block(TABLE["_spxf_read"], bytes.fromhex("d133c1e1d5c9"))
@@ -415,7 +426,7 @@ def history_wrap_test():
 def match_api_test():
     """The parser as linked: SDCC's code, recursion and stack, over a stubbed driver."""
     machine = z80.Z80Machine()
-    machine.set_memory_block(TABLE["__crt_org_code"], (BUILD / "OuijaZX_CODE.bin").read_bytes())
+    load_client(machine)
     machine.set_breakpoint(0x1003)
     machine.set_memory_block(0x2000, b"{}\0safe\0")
     wire = {"data": b"", "at": 0}
@@ -502,6 +513,22 @@ def match_api_test():
     return stack
 
 
+def codec_test():
+    """hex_value on every byte and decimal_digits across the range, in the linked Z80 code."""
+    machine = stubbed_client()
+    for value in range(256):
+        call(machine, "_hex_value", value)
+        char = chr(value)
+        expected = int(char, 16) if char in "0123456789abcdefABCDEF" else 255
+        assert machine.hl & 255 == expected, ("hex_value", value)
+    for value in [*range(0, 1100), *range(1100, 65536, 97), 9999, 10000, 59999, 65534, 65535]:
+        machine.set_memory_block(0x2200, b"#" * 8)
+        call(machine, "_decimal_digits", stack_args=struct.pack("<HH", 0x2201, value))
+        text = str(value).encode()
+        assert machine.hl == 0x2201 + len(text), ("decimal_digits end", value)
+        assert bytes(machine.memory[0x2200:0x2208]) == b"#" + text + b"\0" + b"#" * (6 - len(text)), value
+
+
 def main():
     report = json.loads((BUILD / "build.json").read_text())
     for name, digest in report["source_sha256"].items():
@@ -514,7 +541,7 @@ def main():
     assert TABLE["taboption_cache"] == TABLE["timer_roll_buffer"] + 5
     assert TABLE["timer_roll_font"] == TABLE["ikkle_packed"]
     assert TABLE["_spectrum_frame_wait"] == TABLE["_frame_wait"] == TABLE["frame_wait_plain"]
-    boot(); scroll_test(); draft_cursor_test(); history_wrap_test()
+    boot(); scroll_test(); draft_cursor_test(); history_wrap_test(); codec_test()
     parser_stack = match_api_test()
     machine = stubbed_client()
     machine.set_memory_block(0xFD58, b"\xA5" * 512)
@@ -583,6 +610,7 @@ def main():
     snapshot(machine, "ui-shared-lobby")
     checks = ["real CRT/main boot without cartridge", "unchanged Contact and taboption ABI", *keyboard_checks,
               "draft cursor underline follows the cursor on both column parities", "history row 255 leaves no valid next position",
+              "linked hex_value on every byte and decimal_digits across 0..65535",
               "linked MATCH parser: PAIR, nine-row PEERS capped at eight, HTTP 409, malformed bodies and seven levels of unknown JSON",
               "the cursor waits on the first peer and only ENTER opens its chat; simultaneous compact list and chat", "native banner, hairline, 64-col full-width input and cursor",
               "clock bounds, invalid samples and second-only zero writes", "bounded CPU scroll up and down across all Spectrum thirds with IFF 0/1; the chat cache follows"]
@@ -894,6 +922,34 @@ def main():
     expect_ikkle(machine, "Request rejected", row=20)
     assert not any(machine.memory[a] for a in cells(20, 20, 11, 24) if a < 0x5800), "the old notice left a trace"
     checks += ["a selected request keeps its chat closed and asks Y/N on the notice line; other keys do nothing", "N keeps the row and its notice reads whole"]
+    # A request lands under the cursor with USERS > FORGET open: the menu closes at once, so BREAK
+    # and ENTER cannot run FORGET on the open chat.
+    closed_tabs = rows(machine, 2, 2)
+    menu_open(machine, 1); key(machine, "6"); key(machine, "6")
+    call(machine, "_app_request", 1)
+    assert machine.memory[TABLE["_ui_menu_visible"]] == 0, "the menu stays open under the question"
+    assert rows(machine, 2, 2) == closed_tabs, "the closed menu left row 2 dirty"
+    carla = contact(machine, 0, 0, 161)
+    key(machine, 3); key(machine, 13)
+    assert contact(machine, 0, 0, 161) == carla and machine.memory[TABLE["_selected"]] == 0
+    assert machine.memory[TABLE["_trust"] + 1] == 1
+    # The same request inside the menu's own roll: net_poll runs between its frames.
+    key(machine, 10); key(machine, "n")
+    stub = bytes(machine.memory[TABLE["_net_poll"]:TABLE["_net_poll"] + 5])
+    machine.set_memory_block(0x2400, b"\x3A\x01\x21\xB7\xC0\x3C\x32\x01\x21\x2E\x01\xC3"
+                             + TABLE["_app_request"].to_bytes(2, "little"))
+    machine.set_memory_block(TABLE["_net_poll"], b"\xC3\x00\x24")
+    for opening in (7, "8"):  # the roll into the first option, and a move's roll back to the label
+        if opening == "8":
+            key(machine, "n"); machine.memory[0x2101] = 1; menu_open(machine, 0)
+        machine.memory[0x2101] = 0
+        key(machine, opening)
+        assert machine.memory[0x2101] == 1, "the pump never ran"
+        assert machine.memory[TABLE["_ui_menu_visible"]] == 0 and machine.memory[TABLE["_trust"] + 1] == 1
+        assert rows(machine, 2, 2) == closed_tabs, ("a roll kept painting the closed menu", opening)
+    machine.set_memory_block(TABLE["_net_poll"], stub)
+    key(machine, "n")
+    checks += ["a request under the cursor closes the open menu at once, also inside its roll"]
     assert bytes(machine.memory[free:0xFD58]) == b"\xA7" * (0xFD58 - free), "write between BSS and the stack"
     touched = [i for i, byte in enumerate(machine.memory[0xFD58:0xFF58]) if byte != 0xA5]
     stack = 512 - min(touched) if touched else 0

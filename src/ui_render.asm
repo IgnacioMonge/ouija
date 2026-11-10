@@ -1105,6 +1105,9 @@ taboption_key_toggle:
 ; mirror of the roll back to its label when focus leaves.
 taboption_key_render_enter:
     ld l,a
+    ld a,(taboption_visible_addr)   ; closed during the move's first roll: stop
+    or a
+    jr z,taboption_key_zero
     call _spectrum_render_menu
     ld a,1
     jr taboption_key_roll
@@ -1199,6 +1202,9 @@ taboption_key_roll_phase:
     call _spectrum_frame_wait
     call _spectrum_uart_background_pump
     pop hl
+    ld a,(taboption_visible_addr)   ; a request under the cursor closed the menu
+    or a                            ; inside the pump: paint and store nothing more
+    jr z,taboption_key_zero
     jr taboption_key_roll_phase
 taboption_key_roll_done:
     ld a,l
