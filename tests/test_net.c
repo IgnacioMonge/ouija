@@ -193,7 +193,8 @@ void app_time(uint8_t h, uint8_t m, uint8_t s)
 void ui_notify(const char *s)
 { ++notifications; strncpy(notification, s, sizeof notification - 1); notification[sizeof notification - 1] = 0; }
 void ui_tick(void) {}
-void frame_wait(void) { ++frames; }
+volatile uint8_t rom_frames; /* FRAMES: the ROM ISR advances it at each frame */
+void frame_wait(void) { ++frames; ++rom_frames; }
 
 static void queue(const void *data, unsigned size, const struct spxudp_endpoint *endpoint)
 {
@@ -682,7 +683,9 @@ static void request_outcomes(void)
 }
 
 /* A peer that completed first and re-registered makes MATCH refuse our COMPLETE: the link stays, quietly. */
-/* Two contacts: each 'P' reaches its own endpoint, with a frame between them. */
+/* Two contacts: the new state reaches each endpoint in a 'K' of its own poll (T-36).
+   net_set_state waits for no frame; after the main loop's frame neither does the poll,
+   and without one a new destination still waits (the stub's gate checks every send). */
 static void state_broadcast(void)
 {
     unsigned n, before;
@@ -691,9 +694,17 @@ static void state_broadcast(void)
     links[0].endpoint = peer_a; links[1].endpoint = peer_b;
     memcpy(links[0].token, token_a, 16); memcpy(links[1].token, token_b, 16);
     n = sent_count; before = frames;
-    assert(net_set_state(1) && sent_count == n + 2 && frames > before);
+    assert(net_set_state(1) && sent_count == n && frames == before);
+    frame_wait(); before = frames; net_poll();
+    assert(sent_count == n + 1 && frames == before && sent[n].bytes[3] == 'K' && sent[n].bytes[HEADER] == 1);
     assert(!memcmp(sent[n].bytes + 4, token_a, 16) && same_endpoint(&sent[n].endpoint, &peer_a));
+    frame_wait(); before = frames; net_poll();
+    assert(sent_count == n + 2 && frames == before && sent[n + 1].bytes[3] == 'K' && sent[n + 1].bytes[HEADER] == 1);
     assert(!memcmp(sent[n + 1].bytes + 4, token_b, 16) && same_endpoint(&sent[n + 1].endpoint, &peer_b));
+    assert(net_set_state(2)); before = frames; net_poll(); /* right after the send to B */
+    assert(sent_count == n + 3 && frames == before + 1 && same_endpoint(&sent[n + 2].endpoint, &peer_a));
+    frame_wait(); net_poll(); frame_wait(); net_poll();
+    assert(sent_count == n + 4 && sent[n + 3].bytes[HEADER] == 2); /* B hears it once, then nothing is due */
     net_close();
 }
 
@@ -807,7 +818,9 @@ int main(void)
     wire(&peer_b, token_b, 'H', 0, &state_byte, 1);
     wire(&peer_a, token_a, 'A', 9, 0, 0); assert(receipt_count == 1);
     wire(&peer_b, token_b, 'A', 9, 0, 0); assert(receipt_count == 2 && receipt_slot == 1);
-    assert(net_set_state(2)); assert(count_type('P') == 2);
+    old = count_type('K');
+    assert(net_set_state(2)); net_poll(); net_poll(); /* one 'K' per poll carries the state */
+    assert(count_type('K') == old + 2 && sent[sent_count - 1].bytes[HEADER] == 2 && !count_type('P'));
 
     /* A stale background reply must leave a ready conversation's send alive. */
     next_api();

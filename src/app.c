@@ -91,25 +91,42 @@ static uint8_t add_row(uint8_t slot, const char *text)
     if (c->scroll) {
         if (c->scroll < c->history_count - CHAT_ROWS) c->scroll++;
         else if (view == slot) ui_render(UI_CHAT);
-    } else if (view == slot) ui_chat_append(text);
+    }
     return at;
 }
 
-/* SpecTalkZX wrapping rule: break at the last space; hard-cut a long word. */
+/* SpecTalkZX wrapping rule: break at the last space; hard-cut a long word. Builds the
+   next row of text in row; returns where the row after it starts. */
+static const char *wrap_row(const char *text, char kind)
+{
+    uint8_t n = 0, space = 0;
+    while (text[n] && n < CHAT_WIDTH) { if (text[n] == ' ') space = n; n++; }
+    if (text[n] && space) n = space;
+    row[0] = kind; row[1] = ' ';
+    memcpy(row + 2, text, n);
+    row[n + 2] = 0;
+    for (text += n; *text == ' '; ++text) {}
+    return text;
+}
+
 static uint8_t message(uint8_t slot, const char *text, uint8_t *offset, char marker)
 {
     const char *start = text;
-    text += *offset;
-    while (*text) {
-        uint8_t n = 0, space = 0;
-        while (text[n] && n < CHAT_WIDTH) { if (text[n] == ' ') space = n; n++; }
-        if (text[n] && space) n = space;
-        row[0] = *offset ? ' ' : marker; row[1] = ' ';
-        memcpy(row + 2, text, n);
-        row[n + 2] = 0;
-        if (add_row(slot, row) == HISTORY_ROWS) return 0;
-        text += n;
-        while (*text == ' ') text++;
+    static uint8_t at, show; /* static: SDCC 4.5 spends more on IX locals here */
+    at = 0; show = view == slot && !contact_at(slot)->scroll;
+    /* T-36: the open chat makes room for all the rows with one scroll (at most five: any
+       two consecutive rows take 40 or more of the 120 characters). */
+    if (show) {
+        for (text += *offset; *text; ++at) text = wrap_row(text, 0);
+        at = ui_chat_room(at);
+    }
+    for (text = start + *offset; *text; ++at) {
+        text = wrap_row(text, *offset ? ' ' : marker);
+        if (add_row(slot, row) == HISTORY_ROWS) {
+            if (show) ui_render(UI_CHAT); /* the room was made for rows not saved */
+            return 0;
+        }
+        if (show) ui_chat_row(at, row);
         *offset = (uint8_t)(text - start);
     }
     return 1;

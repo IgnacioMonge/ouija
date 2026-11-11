@@ -85,7 +85,7 @@
     "path": "asm/spectalk_asm/40_text_numeric_screen.asm",
     "symbol": "_scroll_main_zone",
     "source_file_sha256": "5175ff5e7090a38c72ccb4bc33af5fc0a6352a874d0f6cf40f50719434c98455",
-    "adaptation": "rows 4..19, physical columns 11..31; row/scanline CPU copy across thirds; preserves SP/IX/IY/IFF and every other panel"
+    "adaptation": "rows 4..19, physical columns 11..31; row/scanline CPU copy across thirds; preserves SP/IX/IY/IFF and every other panel; T-36 moves up 1..14 rows in one call"
   },
   "keyboard": {
     "revision": "e569156cd1a43154f47aec800861d2338b671900",

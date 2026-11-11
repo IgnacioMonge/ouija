@@ -399,7 +399,7 @@ static uint8_t mark_attr(uint8_t kind) __z88dk_fastcall
     return ((attr & 56u) ? (attr & 0xF8u) : 64u) | (current_theme == 2 ? 4u : ink);
 }
 
-static void draw_chat_row(uint8_t index, const char *line)
+void ui_chat_row(uint8_t index, const char *line)
 {
     char mark[] = "  ";
     uint8_t attr = mark_attr(line[0]);
@@ -430,13 +430,13 @@ static void draw_chat(uint8_t first, uint8_t end)
         if (start + i < count) {
             r = (c->history_head + start + i) & (HISTORY_ROWS - 1);
             if (dirty_row < HISTORY_ROWS) {
-                if (r == dirty_row) draw_chat_row(i, dirty);
+                if (r == dirty_row) ui_chat_row(i, dirty);
                 continue;
             }
             line = history_read((uint16_t)view * HISTORY_ROWS + r);
         } else if (dirty_row < HISTORY_ROWS) continue;
         else line = "";
-        draw_chat_row(i, line ? line : history_missing);
+        ui_chat_row(i, line ? line : history_missing);
     }
 }
 
@@ -512,17 +512,25 @@ void ui_render(uint8_t flags) __z88dk_fastcall
     if (flags & UI_STATUS) draw_status();
 }
 
-void ui_chat_append(const char *line) __z88dk_fastcall
+/* Before rows are appended to the open chat: one scroll makes room for all of them (T-36).
+   Returns the chat row of the first; the caller draws each with ui_chat_row. */
+uint8_t ui_chat_room(uint8_t rows) __z88dk_fastcall
 {
     uint8_t n = contact_at(view)->history_count;
-    draw_chat_row(n > CHAT_ROWS ? scroll_main_zone(0) : n - 1, line);
+    if (n > CHAT_ROWS) n = CHAT_ROWS;
+    n += rows; /* rows on the page after the append */
+    if (n > CHAT_ROWS) {
+        (void)scroll_main_zone(n - CHAT_ROWS);
+        n = CHAT_ROWS;
+    }
+    return n - rows;
 }
 
 /* One row of scroll (CS+3/CS+4) after scroll changed: the panel and its cache move and
    only the entering row is read. */
 void ui_chat_scroll(uint8_t older) __z88dk_fastcall
 {
-    uint8_t row = scroll_main_zone(older);
+    uint8_t row = scroll_main_zone(older ? 0 : 1);
     draw_chat(row, row + 1);
     draw_context();
 }

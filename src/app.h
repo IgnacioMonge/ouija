@@ -94,7 +94,8 @@ void net_poll(void);
 
 /* UI reads this model; no network or model mutation in render functions. */
 void ui_render(uint8_t flags) __z88dk_fastcall;
-void ui_chat_append(const char *line) __z88dk_fastcall;
+uint8_t ui_chat_room(uint8_t rows) __z88dk_fastcall;
+void ui_chat_row(uint8_t index, const char *line);
 void ui_chat_scroll(uint8_t older) __z88dk_fastcall;
 /* Resident taboption callbacks retain the shared UI controls. Binary options act on the
    live state, which their label shows when the menu opens. */

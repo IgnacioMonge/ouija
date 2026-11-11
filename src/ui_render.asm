@@ -5,6 +5,8 @@ PUBLIC _clear_line, _clear_zone, _print_str64_char, _print_big_str
 PUBLIC _ikkle_draw, _draw_badge, _draw_divider, _frame_wait
 PUBLIC _ui_reset_cache
 PUBLIC _scroll_main_zone, _chat_cache
+PUBLIC _rom_frames
+defc _rom_frames = 0x5C78  ; FRAMES: the ROM ISR counts each frame_wait
 EXTERN _g_ps64_y, _g_ps64_col, _g_ps64_attr, _current_theme, _theme_attrs
 EXTERN ___sdcc_enter_ix
 defc TA_MAIN_BG = 5
@@ -527,6 +529,21 @@ ikkle_packed:
 _ikkle_draw:
     call ___sdcc_enter_ix
 
+    ; T-36: the row's scanline and attribute bases once, not per character.
+    ld a, (ix+4)
+    call _compute_screen_base   ; ignores bit 7
+    inc h
+    inc h                       ; scanline 2
+    bit 7, (ix+4)
+    jr z, id_scan2
+    inc h                       ; IKKLE_LOW: scanline 3
+id_scan2:
+    ld (ikkle_screen), hl
+    ld a, (ix+4)
+    and 0x1F                    ; drop IKKLE_LOW
+    call _compute_attr_base
+    ld (ikkle_attr), hl
+
     ld l, (ix+6)
     ld h, (ix+7)                ; HL = str
     ld c, (ix+5)                ; C = current 64-col column
@@ -565,14 +582,7 @@ id_no_fold:
     inc hl
     ld e, (hl)
 
-    ld a, (ix+4)
-    call _compute_screen_base   ; ignores bit 7
-    inc h
-    inc h                       ; scanline 2
-    bit 7, (ix+4)
-    jr z, id_scan2
-    inc h                       ; IKKLE_LOW: scanline 3
-id_scan2:
+    ld hl, (ikkle_screen)
     ld a, b
     add a, l
     ld l, a
@@ -581,9 +591,7 @@ id_scan2:
 
 id_set_attr_space:
 id_set_attr_drawn:
-    ld a, (ix+4)
-    and 0x1F                    ; drop IKKLE_LOW
-    call _compute_attr_base
+    ld hl, (ikkle_attr)
     ld a, b
     add a, l
     ld l, a
@@ -810,18 +818,22 @@ _l_mul32:
 ; SpecTalkZX e569156 40_text_numeric_screen.asm _scroll_main_zone.
 ; CPU copy bounded to chat rows 5..19, physical columns 11..31.
 ; Preserve IX/IY/SP and the caller's interrupt state; never copy the lobby.
-; uint8_t scroll_main_zone(uint8_t older) __z88dk_fastcall
-; L = 0: rows 6..19 move up; L != 0 (OuijaZX, scroll towards older rows): rows 5..18
-; move down. The chat cache follows the panel. The entering row (19 or 5) keeps its
-; pixels and its cache row, which still match, so the caller redraws only what differs.
-; Returns L = that chat row (14 or 0).
+; uint8_t scroll_main_zone(uint8_t rows) __z88dk_fastcall
+; L = 1..14 (T-36: a message of several rows moves the panel once): rows 5+L..19 move
+; up L rows; L = 0 (OuijaZX, scroll towards older rows): rows 5..18 move down one.
+; The chat cache follows the panel. The entering rows (the last L, or row 5) keep their
+; pixels and cache rows, which still match, so the caller redraws only what differs.
+; Returns L = the first entering chat row (15 - L, or 0).
 _scroll_main_zone:
+    ld c, l                 ; source = destination + L
+    ld a, 15
+    sub l
+    ld b, a                 ; 15 - L rows move
     ld a, l
     or a
-    ld bc, 0x0E01           ; 14 rows; source = destination + 1
     ld a, 5
-    jr z, smz_row_loop
-    ld c, 0xFF              ; source = destination - 1
+    jr nz, smz_row_loop
+    ld bc, 0x0EFF           ; 14 rows; source = destination - 1
     ld a, 19
 smz_row_loop:
     push bc
@@ -869,17 +881,33 @@ smz_scanline_loop:
     ldir
     pop af
     pop bc
-    add a, c
+    inc a                   ; next destination: up
+    bit 7, c
+    jr z, smz_next
+    sub 2                   ; down
+smz_next:
     djnz smz_row_loop
-    sub 5                   ; A = the entering chat row: 14 up, 0 down
-    ld bc, (CHAT_CACHE_ROWS - 1) * CHAT_CACHE_WIDTH
+    sub 5                   ; A = the first entering chat row: 15 - L up, 0 down
     jr z, smz_cache_down
-    ld hl, _chat_cache + CHAT_CACHE_WIDTH
+    ld b, c                 ; C = L: the cache keeps rows L..14
+    ld hl, _chat_cache
+    ld de, CHAT_CACHE_WIDTH
+smz_cache_skip:
+    add hl, de
+    djnz smz_cache_skip
+    ex de, hl               ; DE = first row kept
+    ld hl, _chat_cache + CHAT_CACHE_ROWS * CHAT_CACHE_WIDTH
+    or a
+    sbc hl, de
+    ld b, h
+    ld c, l                 ; BC = (15 - L) rows
+    ex de, hl
     ld de, _chat_cache
     ldir
     ld l, a
     ret
 smz_cache_down:
+    ld bc, (CHAT_CACHE_ROWS - 1) * CHAT_CACHE_WIDTH
     ld hl, _chat_cache + (CHAT_CACHE_ROWS - 1) * CHAT_CACHE_WIDTH - 1
     ld de, _chat_cache + CHAT_CACHE_ROWS * CHAT_CACHE_WIDTH - 1
     lddr
@@ -1807,6 +1835,8 @@ glyph_buffer: defs 6
 cache_scr_base: defs 2
 cache_atr_base: defs 2
 cache_row_y: defs 1
+ikkle_screen: defs 2         ; _ikkle_draw: scanline base of its row
+ikkle_attr: defs 2           ; _ikkle_draw: attribute base of its row
 
 PUBLIC _ui_menu_visible, _ui_menu_focus, _ui_menu_item
 taboption_visible_addr:

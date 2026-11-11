@@ -7,10 +7,14 @@
 
 static uint8_t active, handle;
 /* T-27: next is the record at the file position, NO_ROW when unknown. Each XFS call
-   costs far more than its 64 bytes, and a chat page reads consecutive rows. */
+   costs far more than its 64 bytes, and a chat page reads consecutive rows.
+   T-36: one read fills up to WINDOW rows from base, so a page of 15 costs a seek and two
+   reads, not 16 calls. Any write drops the window before its I/O. */
 #define NO_ROW 0xFFFFu
+#define WINDOW 8u
 static uint16_t allocated, next;
-static char read_row[64], write_row[64];
+static uint8_t base, loaded; /* base + loaded <= allocated <= 256 */
+static char window[WINDOW * 64u], write_row[64];
 
 #ifdef OUIJA_HOST
 void history_close(void)
@@ -54,33 +58,41 @@ uint8_t history_init(void)
     handle = (uint8_t)fd;
     active = 1;
     allocated = next = 0;
+    loaded = 0;
     return 1;
 }
 
 const char *history_read(uint16_t key) SPXN_FASTCALL
 {
-    uint8_t done = 0, i;
+    uint16_t left;
+    uint8_t i, rows, at;
     int16_t n;
+    char *row;
     if (!active || key > 255u) return 0;
-    if (key >= allocated) {
-        read_row[0] = 0;
-        return read_row;
-    }
-    /* Consecutive rows continue from the last read without a seek. */
-    if (key != next && !seek_row(key)) return 0;
-    /* Not key + 1 alone: SDCC 4.5 cleared its high byte, so row 255 left next at 0. */
-    next = key < 255u ? key + 1u : NO_ROW;
-    while (done < 64u) {
-        n = spxf_read(handle, read_row + done, (uint16_t)(64u - done));
-        if (n <= 0 || n > (int16_t)(64u - done)) {
-            next = NO_ROW;
-            return 0;
+    if (key >= allocated) return "";
+    at = (uint8_t)key - base; /* past the window when key < base: base + loaded <= 256 */
+    if (at >= loaded) {
+        /* Consecutive rows continue from the last read without a seek. */
+        if (key != next && !seek_row(key)) return 0;
+        rows = (uint16_t)(allocated - key) < WINDOW ? (uint8_t)(allocated - key) : WINDOW;
+        loaded = at = 0;
+        base = (uint8_t)key;
+        for (row = window, left = (uint16_t)rows << 6; left; row += n, left -= (uint16_t)n) {
+            n = spxf_read(handle, row, left);
+            if ((uint16_t)(n - 1) >= left) { /* none, an error or more than asked */
+                next = NO_ROW;
+                return 0;
+            }
         }
-        done = (uint8_t)(done + n);
+        loaded = rows;
+        /* 256 after row 255 matches no key. SDCC 4.5 once kept only the low byte of key + 1:
+           tools/test_ui.py checks the sum on the Z80. */
+        next = key + rows;
     }
+    row = window + ((uint16_t)at << 6);
     for (i = 0; i < 64u; ++i) {
-        if (!read_row[i]) return read_row;
-        if ((uint8_t)read_row[i] < 32u || (uint8_t)read_row[i] > 126u) return 0;
+        if (!row[i]) return row;
+        if ((uint8_t)row[i] < 32u || (uint8_t)row[i] > 126u) return 0;
     }
     return 0;
 }
@@ -89,6 +101,7 @@ uint8_t history_write(uint16_t key, const char *text) SPXN_CALLEE
 {
     uint8_t n = 0;
     char first;
+    loaded = 0; /* the bytes stay: text may point into the window */
     if (!text) return 0;
     while (text[n]) {
         if (n == 63u || (uint8_t)text[n] < 32u || (uint8_t)text[n] > 126u) return 0;
