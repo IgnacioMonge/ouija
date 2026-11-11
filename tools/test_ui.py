@@ -404,6 +404,29 @@ def draft_cursor_test():
     expect(9, (0, 0), (0x61, 0x78, 0x62, 0x5F))  # at the end the cursor is the _ glyph
 
 
+def long_draft_test():
+    """T-35: on a 120-character draft a key or an arrow redraws only what changes."""
+    machine = stubbed_client()
+    call(machine, "_app_init"); ready(machine); peer(machine, 0, "Ada_lab", favorite=1); key(machine, 13)
+    for i in range(119):
+        key(machine, chr(97 + i % 26))
+
+    def timed(value, label):
+        key(machine, value)
+        used = 5_000_000 - machine.ticks_to_stop
+        assert used < 15_000, (label, used)  # T-34 scanned the whole line: about 70 kT
+        before = rows(machine, 22, 23)
+        call(machine, "_ui_render", 16)  # UI_ALL draws the same line from scratch
+        assert rows(machine, 22, 23) == before, label
+
+    timed("z", "key at the end")
+    timed(8, "left at the end")
+    for _ in range(118):
+        key(machine, 8)
+    timed(8, "left at the start")
+    timed(9, "right at the start")
+
+
 def history_wrap_test():
     """SDCC 4.5 cleared the high byte of next = key + 1: row 255 must leave no valid position."""
     text = (BUILD / "OuijaZX.map").read_text()
@@ -541,7 +564,7 @@ def main():
     assert TABLE["taboption_cache"] == TABLE["timer_roll_buffer"] + 5
     assert TABLE["timer_roll_font"] == TABLE["ikkle_packed"]
     assert TABLE["_spectrum_frame_wait"] == TABLE["_frame_wait"] == TABLE["frame_wait_plain"]
-    boot(); scroll_test(); draft_cursor_test(); history_wrap_test(); codec_test()
+    boot(); scroll_test(); draft_cursor_test(); long_draft_test(); history_wrap_test(); codec_test()
     parser_stack = match_api_test()
     machine = stubbed_client()
     machine.set_memory_block(0xFD58, b"\xA5" * 512)
@@ -862,7 +885,8 @@ def main():
     measured("idle", lambda: [(call(machine, "_app_tick"), call(machine, "_ui_tick")) for _ in range(300)], set(), 0)
     measured("unchanged all regions", lambda: call(machine, "_ui_render", 15), set(), 0)
     snapshot(machine, "ui-shared-final")
-    checks += ["120-character input covers two 64-col rows and never reaches status bar", "letters/digits remain text", "failed send is marked and returns its text to the input", "300 idle app/UI ticks produce zero video writes"]
+    checks += ["120-character input covers two 64-col rows and never reaches status bar",
+               "on a 120-character draft a key or an arrow at either end costs < 15 kT and equals a full redraw", "letters/digits remain text", "failed send is marked and returns its text to the input", "300 idle app/UI ticks produce zero video writes"]
 
     tabs = {a: machine.memory[a] for a in cells(2, 2) | cells(20, 20, 0, 11)}
     machine.set_memory_block(0x2400, b"X" * 300 + b"\0"); call(machine, "_ui_notify", 0x2400)

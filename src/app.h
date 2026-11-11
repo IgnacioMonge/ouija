@@ -39,6 +39,7 @@ extern char self_name[13];
 extern uint8_t connected, local_state, selected, view;
 extern uint8_t clock_valid, clock_hour, clock_minute;
 extern uint8_t draft_cursor[MAX_CONTACTS], dirty_row;
+extern uint8_t input_from, input_to;
 /* The cursor (selected) only points at a row; ENTER activates it. view is the open chat. */
 /* Session consent per contact: only accepted contacts may complete a pairing they started. */
 #define TRUST_NONE 0
