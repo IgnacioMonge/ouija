@@ -7,7 +7,7 @@
 
 static unsigned char file[16384];
 static unsigned position, length, reads, writes, seeks, opens, closes;
-static unsigned limit = 64, calls_left;
+static unsigned limit = 512, calls_left; /* XFS transfers up to 32767 B per call */
 static int detect = 1, selected, is_open, bad_open, bad_seek, wrong_position;
 static int bad_read, bad_write, zero_io, excess_io, count_down;
 
@@ -61,7 +61,7 @@ int16_t spxf_write(uint8_t fd, const void *data, uint16_t n)
 }
 int16_t spxf_read(uint8_t fd, void *data, uint16_t n)
 {
-    assert(fd == 7 && is_open && n && n <= 64);
+    assert(fd == 7 && is_open && n && n <= 8 * 64); /* one read fills the 8-row window */
     ++reads;
     if (bad_read) return -1;
     if (zero_io) return 0;
@@ -102,11 +102,17 @@ int main(void)
     assert(history_write(31, "boundary one") && history_write(32, "boundary two"));
     assert(!strcmp(history_read(31), "boundary one"));
     assert(!strcmp(history_read(32), "boundary two"));
-    /* A chat page: consecutive rows continue from the last read without a seek. */
+    /* A chat page: one seek, then each read fills eight rows and the next continues. */
     reads = seeks = 0;
     for (i = 48; i < 63; ++i) assert(history_read(i));
-    assert(seeks == 1 && reads == 15);
-    assert(!strcmp(history_read(32), "boundary two") && seeks == 2 && reads == 16);
+    assert(seeks == 1 && reads == 2);
+    assert(history_read(60) && seeks == 1 && reads == 2); /* still in the window */
+    assert(!strcmp(history_read(32), "boundary two") && seeks == 2 && reads == 3);
+    /* A page across the ring's end (rows 56..63, then 32..38): two windows. */
+    reads = seeks = 0;
+    for (i = 56; i < 64; ++i) assert(history_read(i));
+    for (i = 32; i < 39; ++i) assert(history_read(i));
+    assert(seeks == 2 && reads == 2);
     assert(history_write(33, "page edit") && !strcmp(history_read(33), "page edit"));
     /* Nothing follows the last row: the next read seeks, whichever it is. */
     assert(history_read(255)); old = seeks;
@@ -130,7 +136,7 @@ int main(void)
     count_down = 0;
     assert(history_write(100, "NEW message") && !strcmp(history_read(100), "NEW message"));
     assert(history_write(100, text) && !strcmp(history_read(100), text));
-    limit = 64;
+    limit = 512;
     text[63] = 'a'; text[64] = 0;
     old = writes;
     assert(!history_write(100, text) && writes == old);
@@ -155,6 +161,7 @@ int main(void)
     assert(!history_read(100));
     file[100 * 64 + 10] = 1;
     file[100 * 64 + 63] = 0;
+    assert(!strcmp(history_read(0), "first slot")); /* the window leaves row 100 */
     assert(!history_read(100));
     history_close();
     old = closes;

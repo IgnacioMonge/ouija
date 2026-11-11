@@ -93,12 +93,13 @@ def main():
                f"-pragma-define:CRT_STACK_SIZE={STACK_BYTES}", f"-pragma-define:REGISTER_SP={STACK_TOP}",
                # BSS follows the code in RAM but not in the TAP: the CRT zeroes it at start.
                "-pragma-define:CRT_ORG_BSS=-1", "-pragma-define:CRT_INITIALIZE_BSS=1",
-               # The first 8.7 KB load in contended RAM: the network and half the parser, not the UI.
-               "-Wall", "-Isdk", "-Iconfig", "../src/main.c", "../src/net.c", "../src/match_api.c",
-               "../src/ui.c", "../src/app.c", "../src/codec.c", "../src/history.c",
-               "../src/ui_render.asm", "sdk/spxn.c", "sdk/spxn_rom.asm",
-               "sdk/spxresolve.c", "sdk/spxtls.c", "sdk/spxn_stream.c", "sdk/spxudp.c",
-               "sdk/spxinfo.c", "sdk/spxf.c", "sdk/spxf_replace.asm", "-DSPXINFO_STRING_ONLY",
+               # The first 8.7 KB load in contended RAM: the network and the SDK wrappers, not the
+               # UI nor (T-36) the MATCH parser, which loops over every byte of a reply.
+               "-Wall", "-Isdk", "-Iconfig", "../src/main.c", "../src/net.c", "sdk/spxinfo.c",
+               "sdk/spxresolve.c", "sdk/spxtls.c", "sdk/spxn_stream.c", "sdk/spxn.c", "sdk/spxf.c",
+               "../src/match_api.c", "../src/ui.c", "../src/app.c", "../src/codec.c", "../src/history.c",
+               "../src/ui_render.asm", "sdk/spxn_rom.asm", "sdk/spxudp.c",
+               "sdk/spxf_replace.asm", "-DSPXINFO_STRING_ONLY",
                "-DSPXN_OMIT_STATUS", "-DSPXN_OMIT_ACCEPT", "-m", "-o", "OuijaZX", "-create-app"]
     sources = [*sorted((ROOT / "src").glob("*")), ROOT / "assets/font64.bin",
                ROOT / "assets/themes.bin", Path(__file__).resolve()]

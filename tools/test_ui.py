@@ -336,7 +336,9 @@ def scroll_test():
     # The ASM cache must match ui.c's chat_cache[CHAT_ROWS][CHAT_WIDTH + 3]: mark, text, kind.
     assert TABLE["_last_k"] - TABLE["_chat_cache"] == 15 * 43, "chat cache size"
     cache_at = TABLE["_chat_cache"]
-    for older in (0, 1):
+    # rows = 0 scrolls one row towards older rows (down); 1..5 move the panel up that many
+    # rows at once, as a message of several rows does (T-36).
+    for rows_up in (0, 1, 3, 5):
         for iff in (0, 1):
             machine = z80.Z80Machine()
             load_client(machine)
@@ -345,10 +347,10 @@ def scroll_test():
             cache = bytes((i * 7 + 1) & 255 for i in range(15 * 43))
             machine.set_memory_block(cache_at, cache)
             machine.set_breakpoint(0x1003)
-            call(machine, "_scroll_main_zone", older, iff=iff)
-            assert machine.hl & 255 == (0 if older else 14), "entering chat row"
-            # Rows move one row up (towards older: down); the entering row keeps its pixels.
-            step = -1 if older else 1
+            call(machine, "_scroll_main_zone", rows_up, iff=iff)
+            assert machine.hl & 255 == (15 - rows_up if rows_up else 0), "first entering chat row"
+            # Rows move up rows_up rows (towards older: one down); entering rows keep their pixels.
+            step = rows_up or -1
             expected = bytearray(screen)
             for row in range(5, 20):
                 if not 5 <= row + step <= 19:
@@ -360,7 +362,7 @@ def scroll_test():
                     expected[0x1800 + row * 32 + col] = screen[0x1800 + (row + step) * 32 + col]
             assert bytes(machine.memory[0x4000:0x5B00]) == expected, "scroll copied outside the right chat or skipped a Spectrum third"
             rows = [cache[r * 43:(r + 1) * 43] for r in range(15)]
-            moved = rows[:1] + rows[:-1] if older else rows[1:] + rows[-1:]
+            moved = rows[step:] + rows[15 - step:] if rows_up else rows[:1] + rows[:-1]
             assert bytes(machine.memory[cache_at:cache_at + 15 * 43]) == b"".join(moved), "chat cache did not follow the panel"
 
 
@@ -428,7 +430,8 @@ def long_draft_test():
 
 
 def history_wrap_test():
-    """SDCC 4.5 cleared the high byte of next = key + 1: row 255 must leave no valid position."""
+    """SDCC 4.5 cleared the high byte of next = key + 1: row 255 must leave no valid position.
+    T-36: a chat page runs the real history_read over a stubbed spxf_read: two reads of eight rows."""
     text = (BUILD / "OuijaZX.map").read_text()
 
     def local(name):
@@ -443,7 +446,18 @@ def history_wrap_test():
     machine.set_memory_block(local("_allocated"), (256).to_bytes(2, "little"))
     machine.set_memory_block(local("_next"), (255).to_bytes(2, "little"))
     call(machine, "_history_read", 255)
-    assert bytes(machine.memory[local("_next"):local("_next") + 2]) == b"\xFF\xFF", "row 255 left a valid next"
+    assert int.from_bytes(machine.memory[local("_next"):local("_next") + 2], "little") > 255, "row 255 left a valid next"
+    # Rows 48..62 from the file position 48: no seek (spxf_seek is not stubbed), and the
+    # stub counts its calls at $2000. Zero bytes are empty, valid rows.
+    machine.set_memory_block(TABLE["_spxf_read"], bytes.fromhex("210020" "34" "d133c1e1d5c9"))
+    machine.memory[0x2000] = 0
+    machine.set_memory_block(local("_next"), (48).to_bytes(2, "little"))
+    window = local("_window")
+    for key in range(48, 63):
+        call(machine, "_history_read", key)
+        assert machine.hl == window + (key - 48) % 8 * 64, ("row pointer", key, hex(machine.hl))
+    assert machine.memory[0x2000] == 2, ("spxf_read calls for a page", machine.memory[0x2000])
+    assert int.from_bytes(machine.memory[local("_next"):local("_next") + 2], "little") == 64, "next after the page"
 
 
 def match_api_test():
@@ -537,7 +551,8 @@ def match_api_test():
 
 
 def codec_test():
-    """hex_value on every byte and decimal_digits across the range, in the linked Z80 code."""
+    """hex_value on every byte, decimal_digits across the range and day_time on edges and a
+    sample against the T-35 / and % formula, in the linked Z80 code."""
     machine = stubbed_client()
     for value in range(256):
         call(machine, "_hex_value", value)
@@ -550,6 +565,17 @@ def codec_test():
         text = str(value).encode()
         assert machine.hl == 0x2201 + len(text), ("decimal_digits end", value)
         assert bytes(machine.memory[0x2200:0x2208]) == b"#" + text + b"\0" + b"#" * (6 - len(text)), value
+    state = 2463534242
+    sample = [0, 1, 3, 4, 127, 128, 86399, 86400, 65535, 65536, 0x7FFFFF, 0x800000, 0xFFFFFFFF, 0xFFFFFFFC, 2085978496]
+    while len(sample) < 400:
+        state ^= (state << 13) & 0xFFFFFFFF; state ^= state >> 17; state ^= (state << 5) & 0xFFFFFFFF
+        sample.append(state)
+    for offset in (-720, 0, 345, 840):
+        for seconds in sample:
+            call(machine, "_day_time", stack_args=struct.pack("<IHH", seconds, offset * 15 % 21600, 0x2300))
+            wall = (seconds % 86400 + 86400 + offset * 60) % 86400
+            expected = bytes((wall // 3600, wall // 60 % 60, wall % 60))
+            assert bytes(machine.memory[0x2300:0x2303]) == expected, ("day_time", seconds, offset)
 
 
 def main():
@@ -564,6 +590,7 @@ def main():
     assert TABLE["taboption_cache"] == TABLE["timer_roll_buffer"] + 5
     assert TABLE["timer_roll_font"] == TABLE["ikkle_packed"]
     assert TABLE["_spectrum_frame_wait"] == TABLE["_frame_wait"] == TABLE["frame_wait_plain"]
+    assert TABLE["_rom_frames"] == 0x5C78, "udp_send must read FRAMES"
     boot(); scroll_test(); draft_cursor_test(); long_draft_test(); history_wrap_test(); codec_test()
     parser_stack = match_api_test()
     machine = stubbed_client()
@@ -812,6 +839,10 @@ def main():
     checks += ["consecutive incoming/outgoing messages without speaker-only rows", "send clears the input line; ACK changes one marker in place", "background receive/presence, Fast-Reply TAB and per-contact blink never repaint active chat"]
 
     protected = {a: machine.memory[a] for a in cells(0, 23) - cells(5, 19, 11, 32)}
+    for seq in range(60, 70): receive(machine, 0, seq, f"Fill {seq}")
+    assert contact(machine, 0, 141) == b"\x0c", "twelve rows before the long message"
+    receive(machine, 0, 70, ("a " + "b" * 39 + " ") * 2 + "a " + "b" * 34)
+    same_as_redraw("a five-row message fills the page: two rows scroll")
     for seq in range(2, 42): receive(machine, 0, seq, f"Message {seq:02d} for scroll")
     assert contact(machine, 0, 141) == b"\x20"
     assert all(machine.memory[a] == b for a, b in protected.items()), "append scroll overwrote another owner"
@@ -845,9 +876,19 @@ def main():
     assert history(machine, 0) == before[3:] + [b"> " + b"x" * 40, b"  " + b"x" * 40, b"  " + b"x" * 40]
     assert machine.memory[0x5800 + 18 * 32 + 11] == machine.memory[TABLE["_theme_attrs"] + 5]
     assert machine.memory[0x5800 + 19 * 32 + 11] == machine.memory[TABLE["_theme_attrs"] + 5]
+    same_as_redraw("rows saved before a failed write, then the retry")
     call(machine, "_app_reset_receive", 0)
+    # T-36: a message of two to five rows scrolls the open chat once, rebuilds its rows from
+    # the text and reads no history.
+    five = ("a " + "b" * 39 + " ") * 2 + "a " + "b" * 34
+    for seq, text in ((45, "c" * 40 + " " + "d" * 30), (46, "e" * 120), (47, five)):
+        reads_before = machine.history_reads
+        receive(machine, 0, seq, text)
+        assert machine.history_reads == reads_before, ("multi-row append read the history", seq)
+        same_as_redraw(f"multi-row append {seq}")
+    assert history(machine, 0)[-5:] == [b"> a", b"  " + b"b" * 39, b"  a", b"  " + b"b" * 39, b"  a " + b"b" * 34]
     snapshot(machine, "ui-chat-history")
-    checks += ["32-row ring and bounded right-panel append scroll equal to a full redraw", "scrollback/unread survive contact changes and incoming messages", "direct and menu CHAT history controls and live return", "one-row scroll moves the panel, reads one history row and equals a full redraw", "partial XFS retry preserves exactly three wrapped rows"]
+    checks += ["32-row ring and bounded right-panel append scroll equal to a full redraw", "scrollback/unread survive contact changes and incoming messages", "direct and menu CHAT history controls and live return", "one-row scroll moves the panel, reads one history row and equals a full redraw", "partial XFS retry preserves exactly three wrapped rows", "a message of two to five rows scrolls once, also when it fills the page, reads no history and equals a full redraw"]
 
     for _ in range(250): call(machine, "_ui_tick")
     for index in range(125):

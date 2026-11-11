@@ -192,14 +192,19 @@ void net_close(void)
 }
 
 /* The controller reads the destination when its worker sends, not when SENDTO returns:
-   a new destination waits a frame, or the datagram before it would go there too.
+   a new destination needs a frame after the last send, or the datagram before it would go
+   there too. T-36: any frame counts, so sends in different polls need no wait of their own.
    shortcut: compares pointers; a slot's endpoint only changes in handle_reply, with no send to
    it later in that poll; compare the bytes if that order moves. */
 static const struct spxudp_endpoint *udp_to;
+static uint8_t udp_frame;
 static int16_t udp_send(const void *data, uint16_t size, const struct spxudp_endpoint *to)
 {
-    if (to != udp_to) { frame_wait(); udp_to = to; }
-    return spxudp_sendto(&udp, data, size, to);
+    int16_t sent;
+    if (to != udp_to) { if (rom_frames == udp_frame) frame_wait(); udp_to = to; }
+    sent = spxudp_sendto(&udp, data, size, to);
+    udp_frame = rom_frames;
+    return sent;
 }
 
 static uint8_t send_peer(uint8_t slot, uint8_t type, uint16_t id, const char *text)
@@ -219,11 +224,13 @@ static uint8_t send_peer(uint8_t slot, uint8_t type, uint16_t id, const char *te
 }
 uint8_t net_set_state(uint8_t state) __z88dk_fastcall
 {
-    uint8_t i;
+    uint8_t i, j = 0;
     if (state > 2) return 0;
-    /* The model applies the state before this broadcast returns. */
+    /* The model applies the state before this returns. T-36: each linked contact hears it in
+       the 'K' of its own next poll, one per poll, so no frame is waited for here (with 8
+       contacts the 'P' broadcast held the UI for 7..8 frames). Peers read 'K' as 'P'. */
     local_state = state;
-    for (i = 0; i < MAX_CONTACTS; i++) if (link_at(i)->stage == 2) send_peer(i, 'P', 0, 0);
+    for (i = 0; i < MAX_CONTACTS; i++) if (link_at(i)->stage == 2) link_at(i)->sent = ticks - 249u + j++;
     due = 0; return 1;
 }
 uint8_t net_send_message(uint8_t slot, uint16_t id, const char *text) __z88dk_callee
@@ -399,15 +406,15 @@ static void udp_poll(void)
     size = spxudp_recvfrom(&udp, packet, sizeof packet - 1, &source);
     if (size < 0) return;
     if (ntp_available && same_endpoint(&source, &ntp)) {
-        uint32_t wall; uint16_t minutes;
+        uint8_t hms[3];
         /* Server replies only: no leap warning, NTP version 3 or 4, stratum 1..15. */
         if (size < 48 || (packet[0] != 0x1c && packet[0] != 0x24) || (uint8_t)(packet[1] - 1) > 14 ||
             memcmp(packet + 24, clock_request + 40, 8)) return;
-        wall = ((uint32_t)be16(40) << 16) | be16(42);
-        /* A day is added first: a negative offset stays unsigned. */
-        wall = ((wall - 2208988800UL) % 86400UL + 86400UL + (uint32_t)(OUIJA_UTC_OFFSET * 60L)) % 86400UL;
-        minutes = (uint16_t)(wall / 60);
-        app_time((uint8_t)(minutes / 60), (uint8_t)(minutes % 60), (uint8_t)(wall % 60));
+        /* Unix seconds: from 2036 (NTP era 1) the subtraction wraps as the real count does.
+           The offset in minutes becomes quarters of a second within a day, never negative. */
+        day_time((((uint32_t)be16(40) << 16) | be16(42)) - 2208988800UL,
+                 (uint16_t)((OUIJA_UTC_OFFSET * 15L % 21600 + 21600) % 21600), hms);
+        app_time(hms[0], hms[1], hms[2]);
         return;
     }
     if (same_endpoint(&source, &stun)) {

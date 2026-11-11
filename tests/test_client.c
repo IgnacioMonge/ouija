@@ -27,7 +27,8 @@ uint8_t history_write(uint16_t key, const char *text) {
 }
 void ui_init(void) {}
 void ui_render(uint8_t flags) { if (flags & UI_CHAT) chat_renders++; if (flags & UI_STATUS) clock_updates++; draws++; }
-void ui_chat_append(const char *line) { assert(line && *line); draws++; }
+uint8_t ui_chat_room(uint8_t rows) { assert(rows && rows <= 5); draws++; return CHAT_ROWS - rows; }
+void ui_chat_row(uint8_t index, const char *line) { assert(index < CHAT_ROWS && line && *line); }
 void ui_chat_scroll(uint8_t older) { (void)older; chat_scrolls++; draws++; }
 void ui_tick(void) {}
 void ui_key(uint8_t key) { (void)key; }

@@ -17,10 +17,12 @@ extern void ikkle_draw(uint8_t y, uint8_t x, const char *s, uint8_t attr);
 #define IKKLE_LOW 0x80 /* ikkle_draw y flag: glyphs one scanline lower (3..6) */
 extern void ui_reset_cache(void);
 extern void frame_wait(void);
+/* FRAMES low byte ($5C78): only the ROM ISR advances it, once per frame_wait. */
+extern volatile uint8_t rom_frames;
 extern uint8_t read_key(void);
 /* Chat panel and cache one row up (new row at the bottom), or down when older is set;
    returns the entering chat row. */
-extern uint8_t scroll_main_zone(uint8_t older) __z88dk_fastcall;
+extern uint8_t scroll_main_zone(uint8_t rows) __z88dk_fastcall; /* rows up; 0: one down */
 extern uint8_t ui_menu_visible, ui_menu_focus, ui_menu_item;
 extern const uint8_t ui_menu_counts[]; /* options per tab; 0 = direct tab */
 extern void taboption_init(void);

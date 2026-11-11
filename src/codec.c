@@ -24,3 +24,24 @@ char *decimal_digits(char *out, uint16_t value) SPXN_CALLEE
     *out = 0;
     return out;
 }
+
+/* T-36: time of day with 16-bit sums only, so no division routine is linked. In units of
+   128 s a day is 675 and 2^16 = 97 * 675 + 61; the rest of the day goes in quarters of a
+   second (21600 a day). */
+void day_time(uint32_t seconds, uint16_t shift, uint8_t *hms) SPXN_CALLEE
+{
+    uint16_t high = (uint16_t)(seconds >> 16), units = ((uint16_t)seconds >> 7) | (high << 9), quarters;
+    uint8_t n;
+    high >>= 7; /* seconds >> 7 is high * 2^16 + units */
+    while (units >= 675u) units -= 675u;
+    for (; high; --high) units += 61u; /* below 675 + 511 * 61 */
+    while (units >= 675u) units -= 675u;
+    quarters = (units << 5) | (((uint8_t)seconds >> 2) & 31u);
+    quarters += shift;
+    if (quarters >= 21600u) quarters -= 21600u;
+    for (n = 0; quarters >= 900u; quarters -= 900u) ++n;
+    hms[0] = n;
+    for (n = 0; quarters >= 15u; quarters -= 15u) ++n;
+    hms[1] = n;
+    hms[2] = (uint8_t)(((uint8_t)quarters << 2) | ((uint8_t)seconds & 3u));
+}

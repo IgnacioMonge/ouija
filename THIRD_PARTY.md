@@ -64,7 +64,7 @@ Las adaptaciones están en `src/ui.c`, `src/ui_render.asm` y callbacks de `src/a
 
 ## Scroll y sesión
 
-`_scroll_main_zone` de SpecTalkZX se adapta al chat en filas 5..19, columnas físicas 11..31: copia por fila y scanline, incluidos cruces de tercios, y atributos. Desde T-26 desplaza en ambos sentidos, mueve con el panel la caché de texto del chat y no limpia la fila que entra: su texto y su caché siguen coincidiendo y el código C sólo reescribe lo que cambia. No toca lista, banner, contexto ni entrada; conserva IX/IY/SP e IFF. La regla de ajuste de texto conserva corte por último espacio y corte duro para palabras largas, ahora a40caracteres. Framing y bombeo siguen el patrón del backend existente, con parser propio acotado; no se importa IRC.
+`_scroll_main_zone` de SpecTalkZX se adapta al chat en filas 5..19, columnas físicas 11..31: copia por fila y scanline, incluidos cruces de tercios, y atributos. Desde T-26 desplaza en ambos sentidos, mueve con el panel la caché de texto del chat y no limpia la fila que entra: su texto y su caché siguen coincidiendo y el código C sólo reescribe lo que cambia. Desde T-36 sube de una vez las filas que pide (1..14), para que un mensaje de varias filas desplace el panel una sola vez. No toca lista, banner, contexto ni entrada; conserva IX/IY/SP e IFF. La regla de ajuste de texto conserva corte por último espacio y corte duro para palabras largas, ahora a40caracteres. Framing y bombeo siguen el patrón del backend existente, con parser propio acotado; no se importa IRC.
 
 ## Herramientas
 
