@@ -405,7 +405,7 @@ static void scroll_chat(uint8_t down)
 void app_key(uint8_t key) __z88dk_fastcall
 {
     Contact *c;
-    uint8_t cur, len;
+    uint8_t cur, len, old;
     if (asking()) { /* only Y, N and BREAK answer a selected request */
         /* Y also asks for the link: if the PAIR went before the next reply, our SELECT takes over. */
         if ((key | 32) == 'y') {
@@ -431,6 +431,7 @@ void app_key(uint8_t key) __z88dk_fastcall
     len = c->draft_len;
     cur = draft_cursor[view];
     if (cur > len) cur = len;
+    old = cur;
     if (key == 13) { send_draft(); return; }
     if (key == 8) {
         if (!cur) return;
@@ -449,6 +450,9 @@ void app_key(uint8_t key) __z88dk_fastcall
         c->draft_len = ++len;
     } else return;
     draft_cursor[view] = cur;
+    /* Nothing before the edit or the cursor changes; a cursor move leaves the text in place. */
+    input_from = old < cur ? old : cur;
+    if (key == 8 || key == 9) input_to = (old > cur ? old : cur) + 1;
     ui_render(UI_INPUT);
 }
 

@@ -33,6 +33,7 @@ void ui_tick(void) {}
 void ui_key(uint8_t key) { (void)key; }
 uint8_t ui_menu_key(uint8_t key) { (void)key; return 0; }
 uint8_t ui_menu_visible;
+uint8_t input_from, input_to; /* ui.c owns them in the client */
 void ui_notify(const char *s) { strncpy(last_notice, s, sizeof last_notice - 1); draws++; notices++; }
 static uint8_t asked;
 void ui_ask(uint8_t on) { asked = on; }

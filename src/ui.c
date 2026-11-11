@@ -18,6 +18,9 @@ uint8_t g_ps64_y, g_ps64_col, g_ps64_attr;
    which sets the mark colour (a theme change recolours without reading the history). */
 extern char chat_cache[CHAT_ROWS][CHAT_WIDTH + 3];
 static char input_cache[TEXT_MAX];
+/* Set by app_key just before ui_render(UI_INPUT), cleared by draw_input: the first changed
+   position and, for a cursor move, one past the last. 0 means the whole line. */
+uint8_t input_from, input_to;
 static uint8_t input_end; /* one past the last drawn character or cursor; later ones are blank */
 static char footer_cache[54], clock_cache[7];
 /* Per lobby row; slot is the contact shown there (USERS > FAVS compacts the list). */
@@ -442,15 +445,17 @@ static void draw_input(void)
     Contact *c = view < MAX_CONTACTS ? contact_at(view) : 0;
     uint8_t i, n = c ? c->draft_len : 0, cur = c ? draft_cursor[view] : 0;
     uint8_t pos, ch, prev, last = input_end;
+    const char *draft = c ? c->draft : 0;
     if (cur > n) cur = n;
     changed_text(22, 0, c ? "> " : "", 2, theme_attrs[6], tc.prompt);
     /* Past both the old and the new end every position stays blank: the scan stops there. */
     input_end = n < TEXT_MAX ? n + 1 : TEXT_MAX;
     if (last < input_end) last = input_end;
-    for (i = 0; i < last; ++i) {
+    if (input_to && last > input_to) last = input_to; /* a cursor move: old and new place only */
+    for (i = input_from; i < last; ++i) {
         /* One expression: SDCC 4.5 dropped the store of a following ch |= 0x80u. */
         if (i >= n) ch = c && i == cur ? '_' : ' ';
-        else ch = (uint8_t)c->draft[i] | (i == cur ? 0x80u : 0u);
+        else ch = (uint8_t)draft[i] | (i == cur ? 0x80u : 0u);
         prev = (uint8_t)input_cache[i];
         if (prev != ch) {
             pos = i + 2;
@@ -465,6 +470,7 @@ static void draw_input(void)
             input_cache[i] = (char)ch;
         }
     }
+    input_from = input_to = 0;
 }
 
 void ui_render(uint8_t flags) __z88dk_fastcall
