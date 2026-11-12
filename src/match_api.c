@@ -166,11 +166,6 @@ static uint8_t hex_digit(void)
     return 1;
 }
 
-static uint8_t next(void)
-{
-    return (uint8_t)*p++;
-}
-
 /* Four hex digits; anything above 0xFF becomes 0, which is out of range as well. */
 static uint8_t unicode(void)
 {
@@ -187,14 +182,14 @@ static void string(void)
     uint8_t c, n = 0;
     expect('"');
     for (;;) {
-        c = next();
+        c = (uint8_t)*p++;
         if (c == '"') break;
         if (c < 32) {
             bad();
             break;
         }
         if (c == '\\') {
-            c = next();
+            c = (uint8_t)*p++;
             if (c == 'u') {
                 c = unicode();
             } else if (c == 'b' || c == 'f' || c == 'n' || c == 'r' || c == 't') {
@@ -217,9 +212,9 @@ static void string(void)
 static uint8_t lookup(void)
 {
     const char *k = names;
-    uint8_t id = 0;
+    uint8_t id = 0, first = (uint8_t)line[0];
     do {
-        if (!strcmp(k, line)) break;
+        if ((uint8_t)*k == first && !strcmp(k + 1, line + 1)) break;
         while (*k++) {}
         ++id;
     } while (*k);
@@ -509,12 +504,6 @@ static void line_done(void)
 static void feed(uint8_t c) SPXN_FASTCALL
 {
     if (state == ST_DONE) goto failed;
-    if (state == ST_RAW) {
-        if (w == body + MATCH_API_BODY_MAX) goto failed;
-        *w++ = (char)c;
-        if (!--num) state = x.framing + 1;
-        return;
-    }
     if (x.cr) {
         if (c != '\n') bad();
         x.cr = 0;
@@ -557,7 +546,19 @@ int8_t match_api_poll(void)
     }
     if (left) x.idle = 0;
     else if (++x.idle > 1500u) bad();
-    for (q = rx; left; --left) feed((uint8_t)*q++);
+    for (q = rx; left; ) {
+        if (state == ST_RAW) {
+            uint8_t step = left;
+            if ((uint16_t)(num - 1u) < step) step = (uint8_t)num;
+            if (w > body + MATCH_API_BODY_MAX - step) { bad(); break; }
+            memcpy(w, q, step);
+            w += step; q += step; left -= step;
+            if (!(num -= step)) state = x.framing + 1;
+        } else {
+            feed((uint8_t)*q++);
+            --left;
+        }
+    }
     if (state == ST_DONE) {
         if (!x.reply.type) parse();
         if (!x.failed) {

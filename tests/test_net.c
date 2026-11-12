@@ -476,6 +476,8 @@ static void session_pairing(void)
     memcpy(peer_session, &second, SESSION);
     wire(&peer_a, token_b, 'M', 1, "first", 5);
     assert(received_count == 2 && count_type('A') == 2);
+    random_state = 0;
+    assert(random_word() != 0 && random_state != 0);
     net_close();
 }
 
@@ -705,6 +707,23 @@ static void state_broadcast(void)
     assert(sent_count == n + 3 && frames == before + 1 && same_endpoint(&sent[n + 2].endpoint, &peer_a));
     frame_wait(); net_poll(); frame_wait(); net_poll();
     assert(sent_count == n + 4 && sent[n + 3].bytes[HEADER] == 2); /* B hears it once, then nothing is due */
+    /* A-1: in-place endpoint update in handle_reply after an 'H' send in the same frame still waits before net_reject. */
+    default_trust = TRUST_NONE;
+    trust[0] = TRUST_NONE;
+    links[0].stage = 1; links[0].seen = ticks; links[0].sent = ticks - RETRY; links[0].endpoint = peer_a;
+    phase = 2; action = ADVERTISE; info[0] = 0;
+    memset(&api_answer, 0, sizeof api_answer);
+    api_answer.type = MATCH_REPLY_PAIR; api_answer.status = 200;
+    strcpy(api_answer.device, id_a); strcpy(api_answer.name, "0|Ada");
+    strcpy(api_answer.connection, uuid_b); api_answer.address = peer_b;
+    api_result = 1;
+    frame_wait(); before = frames; n = sent_count;
+    net_poll();
+    assert(sent_count == n + 1 && frames == before && sent[n].bytes[3] == 'H' && same_endpoint(&sent[n].endpoint, &peer_a));
+    assert(ring_slot == 0 && trust[0] == TRUST_REQUEST && same_endpoint(&links[0].endpoint, &peer_b));
+    net_reject(0);
+    assert(frames == before + 1 && sent_count == n + 4 && sent[n + 1].bytes[3] == 'X' && same_endpoint(&sent[n + 1].endpoint, &peer_b));
+    default_trust = TRUST_ACCEPTED;
     net_close();
 }
 
