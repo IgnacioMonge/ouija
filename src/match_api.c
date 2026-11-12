@@ -550,7 +550,7 @@ int8_t match_api_poll(void)
         if (state == ST_RAW) {
             uint8_t step = left;
             if ((uint16_t)(num - 1u) < step) step = (uint8_t)num;
-            if (w > body + MATCH_API_BODY_MAX - step) { bad(); break; }
+            if (w > body + MATCH_API_BODY_MAX - step) { bad(); left = 0; break; } /* left is static: drop the rest */
             memcpy(w, q, step);
             w += step; q += step; left -= step;
             if (!(num -= step)) state = x.framing + 1;

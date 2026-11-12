@@ -358,6 +358,10 @@ int main(void)
     memset(incoming + n, ' ', MATCH_API_BODY_MAX + 1u);
     length = n + MATCH_API_BODY_MAX + 1u;
     assert(run() == -1);
+    /* The rejected bytes are gone: a silent poll of the next request reads nothing. */
+    offset = length = 0; hangup = 0;
+    assert(match_api_start("{}", "safe", 43) == 0 && match_api_poll() == 0);
+    assert(receive_http("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}") == 1);
 
     reset(); hangup = 0;
     assert(run() == -1); /* Bounded silent response timeout. */
