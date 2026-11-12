@@ -29,7 +29,7 @@ static void copy_name(char *out, const char *name, const char *fallback)
     out[12] = 0;
 }
 
-static void delivery(char marker)
+static void delivery(char marker) __z88dk_fastcall
 {
     if (pending_id && pending_row < HISTORY_ROWS) {
         uint16_t key = pending_contact * HISTORY_ROWS + pending_row;
@@ -207,7 +207,7 @@ void app_peer_state(uint8_t slot, uint8_t state, uint8_t online) __z88dk_callee
 static uint8_t asking(void) { return selected < MAX_CONTACTS && trust[selected] == TRUST_REQUEST; }
 
 /* At the newest row with nothing unread: the envelope goes. */
-static void mark_read(uint8_t slot)
+static void mark_read(uint8_t slot) __z88dk_fastcall
 {
     Contact *c = contact_at(slot);
     c->scroll = c->unread = 0;
@@ -220,12 +220,19 @@ static void close_chat(void)
     ui_render(UI_STATUS | UI_CHAT | UI_INPUT);
 }
 
+static void notify_join(const char *a, const char *b) __z88dk_callee
+{
+    strcpy(row, a);
+    strcpy(row + strlen(a), b);
+    ui_notify(row);
+}
+
 void app_request(uint8_t slot) __z88dk_fastcall
 {
     trust[slot] = TRUST_REQUEST;
     if (view == slot) close_chat();
-    strcpy(row, "Chat request from "); strcat(row, contact_at(slot)->name);
-    ui_notify(row); ui_ask(asking());
+    notify_join("Chat request from ", contact_at(slot)->name);
+    ui_ask(asking());
 }
 
 void app_request_gone(uint8_t slot) __z88dk_fastcall
@@ -319,14 +326,14 @@ static void send_draft(void)
 }
 
 /* The cursor only points; a requester's row asks on the notice line. */
-static void point(uint8_t slot)
+static void point(uint8_t slot) __z88dk_fastcall
 {
     selected = slot;
     ui_render(UI_LOBBY);
     ui_ask(asking());
 }
 
-static void select_contact(uint8_t slot)
+static void select_contact(uint8_t slot) __z88dk_fastcall
 {
     Contact *c = contact_at(slot);
     prev_view = view;
@@ -338,7 +345,7 @@ static void select_contact(uint8_t slot)
 
 /* ENTER on a row. A request carries no message: an accepted contact's chat opens at once and
    its link comes up behind it; anyone else's chat opens when they accept. */
-static void activate(uint8_t slot)
+static void activate(uint8_t slot) __z88dk_fastcall
 {
     uint8_t t = trust[slot];
     point(slot);
@@ -349,8 +356,7 @@ static void activate(uint8_t slot)
 
 void app_answer(uint8_t slot, const char *text) __z88dk_callee
 {
-    strcpy(row, contact_at(slot)->name); strcat(row, text);
-    ui_notify(row);
+    notify_join(contact_at(slot)->name, text);
 }
 
 void app_linked(uint8_t slot) __z88dk_fastcall
@@ -368,7 +374,7 @@ uint8_t contact_listed(uint8_t slot) __z88dk_fastcall
 }
 
 /* The lobby rows follow slot order, so moving by slot skips hidden contacts. */
-static void move_contact(uint8_t down)
+static void move_contact(uint8_t down) __z88dk_fastcall
 {
     uint8_t slot = selected < MAX_CONTACTS ? selected : down ? 255 : MAX_CONTACTS;
     for (;;) {
@@ -406,7 +412,7 @@ static void fast_reply(void)
     if (prev_view < MAX_CONTACTS && contact_listed(prev_view)) activate(prev_view);
 }
 
-static void scroll_chat(uint8_t down)
+static void scroll_chat(uint8_t down) __z88dk_fastcall
 {
     Contact *c;
     uint8_t limit;
@@ -490,7 +496,7 @@ void app_menu_clear(void)
     ui_render(UI_CHAT | UI_LOBBY);
 }
 /* Forget one contact's slot, conversation, draft, reception and link. */
-static void drop(uint8_t slot)
+static void drop(uint8_t slot) __z88dk_fastcall
 {
     net_forget(slot);
     memset(contact_at(slot), 0, sizeof(Contact));
@@ -534,7 +540,7 @@ void app_menu_theme3(void) { ui_key('3'); }
 void app_menu_theme4(void) { ui_key('4'); }
 
 /* Offline, any state connects and is announced with it (net.c sends local_state). */
-static void set_local_state(uint8_t state)
+static void set_local_state(uint8_t state) __z88dk_fastcall
 {
     if (!connected) { local_state = state; app_connect(); return; }
     if (net_set_state(state)) {

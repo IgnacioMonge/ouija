@@ -57,20 +57,21 @@ static uint8_t clock_request[48];
 static uint8_t ntp_available;
 static uint16_t clock_due;
 
-static uint16_t elapsed(uint16_t then) { return (uint16_t)(ticks - then); }
+static uint16_t elapsed(uint16_t then) __z88dk_fastcall { return (uint16_t)(ticks - then); }
 static uint32_t random_word(void)
 {
-    random_state ^= random_state << 13;
-    random_state ^= random_state >> 17;
-    random_state ^= random_state << 5;
+    if (!random_state) random_state = 1;
+    random_state ^= random_state << 24;
+    random_state ^= random_state >> 25;
+    random_state ^= random_state << 3;
     return random_state;
 }
-static void mix_entropy(const uint8_t *bytes)
+static void mix_entropy(const uint8_t *bytes) __z88dk_fastcall
 {
     uint8_t i;
     for (i = 0; i < 16; i++) { random_state ^= bytes[i]; random_word(); }
 }
-static uint8_t valid_serial(const char *s)
+static uint8_t valid_serial(const char *s) __z88dk_fastcall
 {
     uint8_t i;
     if (strlen(s) != 16) return 0;
@@ -90,7 +91,7 @@ static uint8_t same_endpoint(const struct spxudp_endpoint *a, const struct spxud
 {
     return a->port == b->port && !memcmp(a->ip4be, b->ip4be, 4);
 }
-static void fail(const char *message)
+static void fail(const char *message) __z88dk_fastcall
 {
     /* A chat request does not outlive the failure, and it is always told. */
     if (!notified || wanted != NO_PEER) { ui_notify(message); notified = 1; }
@@ -98,7 +99,7 @@ static void fail(const char *message)
     phase = 0; due = 100;
 }
 
-static uint8_t list_checksum(const char *list)
+static uint8_t list_checksum(const char *list) __z88dk_fastcall
 {
     uint8_t result = 0, i;
     for (i = 0; i < 140; i++) result ^= list[i];
@@ -106,7 +107,7 @@ static uint8_t list_checksum(const char *list)
 }
 /* List 0 = favourites, 1 = blocked devices: magic, eight NUL-terminated serials, XOR. */
 #define LIST(l) ((l) ? blocked : favorites)
-static void load_list(uint8_t l)
+static void load_list(uint8_t l) __z88dk_fastcall
 {
     char *list = LIST(l), *entry;
     int16_t fd, n; uint8_t i = 0, done = 0, ok;
@@ -139,7 +140,7 @@ static uint8_t list_has(uint8_t l, const char *id)
     return 0;
 }
 /* Write the list atomically; the caller restores RAM if this fails. */
-static uint8_t list_save(uint8_t l)
+static uint8_t list_save(uint8_t l) __z88dk_fastcall
 {
     char *list = LIST(l);
     memcpy(list, list_magic[l], 4); list[140] = list_checksum(list);
@@ -194,14 +195,13 @@ void net_close(void)
 /* The controller reads the destination when its worker sends, not when SENDTO returns:
    a new destination needs a frame after the last send, or the datagram before it would go
    there too. T-36: any frame counts, so sends in different polls need no wait of their own.
-   shortcut: compares pointers; a slot's endpoint only changes in handle_reply, with no send to
-   it later in that poll; compare the bytes if that order moves. */
-static const struct spxudp_endpoint *udp_to;
+   Compare the endpoint value, because handle_reply can rewrite a slot in place before app_key. */
+static struct spxudp_endpoint udp_to;
 static uint8_t udp_frame;
 static int16_t udp_send(const void *data, uint16_t size, const struct spxudp_endpoint *to)
 {
     int16_t sent;
-    if (to != udp_to) { if (rom_frames == udp_frame) frame_wait(); udp_to = to; }
+    if (!same_endpoint(to, &udp_to)) { if (rom_frames == udp_frame) frame_wait(); udp_to = *to; }
     sent = spxudp_sendto(&udp, data, size, to);
     udp_frame = rom_frames;
     return sent;
@@ -245,7 +245,7 @@ static uint16_t be16(uint16_t at) __z88dk_fastcall
 {
     return ((uint16_t)packet[at] << 8) | packet[at + 1];
 }
-static uint8_t parse_stun(uint16_t length)
+static uint8_t parse_stun(uint16_t length) __z88dk_fastcall
 {
     uint16_t at = 20, size, type, total;
     uint8_t i;
@@ -277,21 +277,23 @@ static void start_stun(void)
     udp_send(transaction, sizeof transaction, &stun);
     phase = 1; started = ticks; stun_attempts = 1;
 }
-static void add(const char *text) __z88dk_fastcall { strcat(body, text); }
+static char *req_w;
+static void add(const char *text) __z88dk_fastcall { while (*text) *req_w++ = *text++; }
 static void build_request(void)
 {
-    char *p; uint8_t i;
-    strcpy(body, "{\"service\":\"" OUIJA_SERVICE "\",\"device\":\"");
+    uint8_t i;
+    req_w = body;
+    add("{\"service\":\"" OUIJA_SERVICE "\",\"device\":\"");
     add(serial); add("\"");
     if (action == SELECT) { add(",\"connect_to\":\""); add(contact_at(select_slot)->serial); add("\""); }
     else if (action == COMPLETE) { add(",\"connection\":\""); add(info); add("\",\"connected\":true"); }
     else {
-        add(",\"name\":\"0|"); body[strlen(body) - 2] += local_state;
+        add(",\"name\":\"0|"); req_w[-2] += local_state;
         add(name); add("\",\"transport\":\"udp\"");
     }
-    add(",\"address\":{\"ip\":\""); p = body + strlen(body);
-    for (i = 0; i < 4; i++) { p = decimal_digits(p, public_address.ip4be[i]); *p++ = i == 3 ? '"' : '.'; }
-    strcpy(p, ",\"port\":"); p = decimal_digits(p + 8, public_address.port); strcpy(p, "}}");
+    add(",\"address\":{\"ip\":\"");
+    for (i = 0; i < 4; i++) { req_w = decimal_digits(req_w, public_address.ip4be[i]); *req_w++ = i == 3 ? '"' : '.'; }
+    add(",\"port\":"); req_w = decimal_digits(req_w, public_address.port); add("}}"); *req_w = 0;
 }
 static void issue_request(void)
 {
@@ -320,7 +322,7 @@ static void decode_token(const char *uuid, uint8_t *out)
     }
 }
 /* The pairing with this contact is over without a link; a new instance releases MATCH. */
-static void end_pair(uint8_t slot)
+static void end_pair(uint8_t slot) __z88dk_fastcall
 {
     link_at(slot)->stage = 0;
     if (pair_slot == slot) {
@@ -330,7 +332,7 @@ static void end_pair(uint8_t slot)
         due = 1;
     }
 }
-static void handle_reply(const MatchReply *reply)
+static void handle_reply(const MatchReply *reply) __z88dk_fastcall
 {
     uint8_t i, slot, state, held = ring_slot, asked = action == SELECT && wanted == select_slot;
     const char *display; Link *link;

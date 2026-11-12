@@ -87,7 +87,7 @@ def main():
         blob = subprocess.check_output(["git", "-C", str(sdk), "show", f"{SDK_REVISION}:driver/{name}"])
         (staged_sdk / name).write_bytes(drop_functions(blob, SDK_UNUSED.get(name, ())))
     command = [compiler, "+zx", "-vn", "-SO3", "-startup=31", "-compiler=sdcc",
-               "-clib=sdcc_iy", "-zorg=24000", "--opt-code-size", "--fomit-frame-pointer",
+               "-clib=sdcc_iy", "-zorg=24000", "--opt-code-size", "--max-allocs-per-node50000", "--fomit-frame-pointer",
                "-pragma-define:CLIB_MALLOC_HEAP_SIZE=0",
                "-pragma-define:CLIB_STDIO_HEAP_SIZE=0", "-pragma-define:CRT_ENABLE_STDIO=0",
                f"-pragma-define:CRT_STACK_SIZE={STACK_BYTES}", f"-pragma-define:REGISTER_SP={STACK_TOP}",

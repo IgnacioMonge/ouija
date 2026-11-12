@@ -24,7 +24,8 @@ uint8_t input_from, input_to;
 static uint8_t input_end; /* one past the last drawn character or cursor; later ones are blank */
 static char footer_cache[54], clock_cache[7];
 /* Per lobby row; slot is the contact shown there (USERS > FAVS compacts the list). */
-static struct { char name[11]; uint8_t attr, state, heart, envelope, slot; } lobby_cache[MAX_CONTACTS];
+typedef struct { char name[11]; uint8_t attr, state, heart, envelope, slot; } LobbyRow;
+static LobbyRow lobby_cache[MAX_CONTACTS];
 /* Theme-coloured cells redrawn after a theme change, which sets these to 255: never a
    character or a state. */
 static struct { char name[12], prompt[2]; uint8_t count, peer_state, scroll, led; } tc;
@@ -57,15 +58,50 @@ static uint8_t *bitmap(uint8_t row, uint8_t cell)
 }
 
 static void changed_text(uint8_t row, uint8_t col, const char *s, uint8_t width,
-                         uint8_t attr, char *cache)
+                         uint8_t attr, char *cache) __naked __z88dk_callee
 {
-    char c;
-    g_ps64_y = row; g_ps64_col = col; g_ps64_attr = attr;
-    while (width--) {
-        c = *s ? *s++ : ' ';
-        if (*cache != c) { print_str64_char(c); *cache = c; }
-        ++cache; ++g_ps64_col;
-    }
+    (void)row; (void)col; (void)s; (void)width; (void)attr; (void)cache;
+    __asm
+        pop hl
+        pop bc
+        ld a, c
+        ld (_g_ps64_y), a
+        ld c, b
+        pop de
+        ex (sp), hl
+        ld a, h
+        ld (_g_ps64_attr), a
+        ld b, l
+        pop hl
+        ex (sp), hl
+    ct_loop:
+        ld a, (de)
+        or a
+        jr z, ct_pad
+        inc de
+        jr ct_cmp
+    ct_pad:
+        ld a, 0x20
+    ct_cmp:
+        cp (hl)
+        jr z, ct_same
+        ld (hl), a
+        push bc
+        push de
+        push hl
+        ld l, a
+        ld a, c
+        ld (_g_ps64_col), a
+        call _print_str64_char
+        pop hl
+        pop de
+        pop bc
+    ct_same:
+        inc hl
+        inc c
+        djnz ct_loop
+        ret
+    __endasm;
 }
 
 /* One pixel right along n bytes of a scanline; the last byte's bit 0 must be blank. */
@@ -171,7 +207,7 @@ static void tab_colours(void)
     memset((void *)0x4040, (attr & 7) == 7 ? 255 : 0, 32);
 }
 
-static void draw_tab(uint8_t group)
+static void draw_tab(uint8_t group) __z88dk_fastcall
 {
     ikkle_draw(2, group * 8, ui_menu_tabs + group * 7, top_attr());
     tab_shift(group);
@@ -306,7 +342,7 @@ static void draw_status(void)
 }
 
 /* Blinking envelope: 1 = unread (yellow), 2 = pairing request (red), 0 = hidden. */
-static uint8_t envelope_kind(uint8_t slot)
+static uint8_t envelope_kind(uint8_t slot) __z88dk_fastcall
 {
     if (!blink_on || slot >= MAX_CONTACTS) return 0;
     return trust[slot] == TRUST_REQUEST ? 2 : contact_at(slot)->unread != 0;
@@ -323,7 +359,7 @@ static void draw_mark(uint8_t index, uint8_t cell, uint8_t kind)
     }
 }
 
-static void draw_envelope(uint8_t index)
+static void draw_envelope(uint8_t index) __z88dk_fastcall
 {
     draw_mark(index, 8, envelope_kind(lobby_cache[index].slot));
 }
@@ -333,26 +369,27 @@ static void draw_envelope(uint8_t index)
 static void draw_row(uint8_t index, uint8_t slot)
 {
     Contact *c = slot < MAX_CONTACTS ? contact_at(slot) : 0;
+    LobbyRow *lc = lobby_cache + index;
     uint8_t row = 5 + index, state, attr;
-    if (lobby_cache[index].slot != slot) {
-        memset(&lobby_cache[index], 255, sizeof lobby_cache[index]);
-        lobby_cache[index].slot = slot;
+    if (lc->slot != slot) {
+        memset(lc, 255, sizeof *lc);
+        lc->slot = slot;
     }
     attr = c && slot == selected ? theme_attrs[1] : theme_attrs[5];
     state = !c ? 4 : trust[slot] == TRUST_BLOCKED ? 5 : c->online ? c->state : 3;
-    if (lobby_cache[index].attr != attr) {
+    if (lc->attr != attr) {
         /* Cells 0, 7 and 8 take their cached kinds (state, heart, envelope); a stale kind
            (255) maps to paper and its cell is redrawn below. */
         uint8_t *a = (uint8_t *)(0x5800u + (uint16_t)row * 32u), i;
         memset(a, attr, 9);
-        for (i = 0; i < 3; ++i) a[i ? 6 + i : 0] = colour((&lobby_cache[index].state)[i], attr);
-        lobby_cache[index].attr = attr;
+        for (i = 0; i < 3; ++i) a[i ? 6 + i : 0] = colour((&lc->state)[i], attr);
+        lc->attr = attr;
     }
-    if (lobby_cache[index].state != state) {
-        status_icon(row, 0, state, attr); lobby_cache[index].state = state;
-    }
+    if (lc->state != state) {
+        status_icon(row, 0, state, attr); lc->state = state;
+    } else if (!c) return;
     draw_mark(index, 7, c && c->favorite && !favorites_only ? 2 : 0); /* FAVS: no hearts */
-    changed_text(row, 3, c ? (const char *)c->name : "", 11, attr, lobby_cache[index].name);
+    changed_text(row, 3, c ? (const char *)c->name : "", 11, attr, lc->name);
     draw_envelope(index);
 }
 
@@ -478,8 +515,8 @@ void ui_render(uint8_t flags) __z88dk_fastcall
     uint8_t i, *p;
     const char *k;
     if (flags & UI_ALL) { /* boot: blank rows 3..23, empty text caches */
-        memset(chat_cache, 0, sizeof(chat_cache)); memset(input_cache, 0, sizeof(input_cache));
-        input_end = TEXT_MAX;
+        memset(chat_cache, ' ', sizeof(chat_cache)); memset(input_cache, ' ', sizeof(input_cache));
+        input_end = 0;
         memset(footer_cache, 0, sizeof(footer_cache)); memset(clock_cache, 0, sizeof(clock_cache));
         memset(lobby_cache, 255, sizeof(lobby_cache));
         clear_zone(3, 21, 0);
@@ -506,7 +543,7 @@ void ui_render(uint8_t flags) __z88dk_fastcall
         flags |= UI_LOBBY | UI_INPUT | UI_STATUS;
     }
     if (flags & UI_LOBBY) draw_lobby();
-    if (flags & (UI_LOBBY | UI_CHAT | UI_STATUS)) draw_context();
+    if (flags & (UI_CHAT | UI_STATUS)) draw_context();
     if (flags & (UI_CHAT | UI_ALL)) draw_chat(0, CHAT_ROWS);
     if (flags & UI_INPUT) draw_input();
     if (flags & UI_STATUS) draw_status();

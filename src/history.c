@@ -25,7 +25,7 @@ void history_close(void)
 }
 #endif
 
-static uint8_t seek_row(uint16_t key)
+static uint8_t seek_row(uint16_t key) SPXN_FASTCALL
 {
     uint32_t position;
     uint16_t offset;
