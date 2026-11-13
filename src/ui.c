@@ -131,19 +131,17 @@ static void header(uint8_t col, const char *s, uint8_t attr)
     lower(col >> 1, (uint8_t)(((g_ps64_col + 1) >> 1) - (col >> 1)));
 }
 
-/* CONTACTS (n/8) or FAVOURITES (n/t) in Ikkle-4 one scanline low (IKKLE_LOW), white ink;
-   white paper (HIGH) keeps its own ink. */
-static uint8_t contacts_attr(void)
+/* Both headers, CONTACTS (n/8) and the peer name, in the theme's panel colour; BRIGHT on
+   black paper. */
+static uint8_t header_attr(void)
 {
     uint8_t attr = theme_attrs[5];
-    if ((attr & 56u) == 56u) return attr;
-    return (attr & 56u) ? (attr & 0xF8u) | 7u : 0x47u;
+    return (attr & 56u) ? attr : (attr | 64u);
 }
 
-/* Status bar: black ink unless the theme paper is black (theme 4). */
-static uint8_t bar_attr(void)
+/* Status bar and tabs: black ink unless the paper is black (theme 4). */
+static uint8_t black_ink(uint8_t attr) __z88dk_fastcall
 {
-    uint8_t attr = theme_attrs[1];
     return (attr & 56) ? attr & 0xF8 : attr;
 }
 
@@ -170,12 +168,10 @@ static void status_icon(uint8_t row, uint8_t cell, uint8_t state, uint8_t paper)
     icon(row, cell, shapes[state], colour(state, paper));
 }
 
+/* SpecTalkZX switcher_render_ovl paper (STATUS, INPUT in theme 3); the menu cursor inverts it. */
 static uint8_t top_attr(void)
 {
-    uint8_t attr = theme_attrs[1];
-    /* White paper and black ink for tabs, notices and the menu cursor; theme 4 keeps white ink. */
-    if ((attr & 7) != 7) attr = (attr & 0xC0) | 56;
-    return attr;
+    return black_ink(theme_attrs[current_theme == 3 ? 6 : 1]);
 }
 
 /* SpecTalkZX banner_render_ovl, resident here: no overlay/RX ownership. */
@@ -203,8 +199,10 @@ static void tab_colours(void)
 {
     uint8_t attr = top_attr();
     memset((void *)0x5840, attr, 32);
-    /* SpecTalkZX switcher_close: keep the hairline outside the Ikkle glyphs. */
+    /* SpecTalkZX switcher_close: the white line at y=16 (white paper, or white ink in theme 4,
+       where ALTOX also keeps its black separator inside the banner, y=15). */
     memset((void *)0x4040, (attr & 7) == 7 ? 255 : 0, 32);
+    if (current_theme == 4) memset((void *)0x4720, 255, 32);
 }
 
 static void draw_tab(uint8_t group) __z88dk_fastcall
@@ -287,7 +285,7 @@ static void draw_context(void)
     Contact *c = view < MAX_CONTACTS ? contact_at(view) : 0;
     uint8_t state = c ? (c->online ? c->state : 3) : 4;
     uint8_t scroll = c && c->scroll;
-    uint8_t name_attr = (theme_attrs[5] & 56u) ? theme_attrs[5] : (theme_attrs[5] | 64u);
+    uint8_t name_attr = header_attr();
     char aligned[13];
     uint8_t len = c ? (uint8_t)strlen(c->name) : 0;
     if (len > 12) len = 12;
@@ -320,10 +318,66 @@ static void two_digits(char *out, uint8_t value) __z88dk_callee
     out[0] = tens; out[1] = '0' + value;
 }
 
+/* NetChessZX status bar: Ikkle-4 on scanlines 2..5. Pads s with spaces to width in place
+   (s holds width + 1 bytes), which clear the old text; redraws the field only if it changed. */
+static void changed_ikkle(uint8_t row, uint8_t col, char *s, uint8_t width,
+                          uint8_t attr, char *cache) __naked __z88dk_callee
+{
+    (void)row; (void)col; (void)s; (void)width; (void)attr; (void)cache;
+    __asm
+        pop hl
+        pop bc                  ; C = row, B = col
+        pop de                  ; DE = s
+        ex (sp), hl             ; L = width, H = attr
+        ld a, h
+        ld (_g_ps64_attr), a    ; scratch until the draw
+        ld a, l
+        pop hl
+        ex (sp), hl             ; HL = cache
+        push bc
+        push de
+        ld b, a
+        ld c, 0                 ; changed cells
+    ci_loop:
+        ld a, (de)
+        or a
+        jr nz, ci_cmp
+        inc de
+        ld (de), a              ; the terminator moves one cell on
+        dec de
+        ld a, 0x20
+        ld (de), a
+    ci_cmp:
+        cp (hl)
+        jr z, ci_same
+        ld (hl), a
+        inc c
+    ci_same:
+        inc hl
+        inc de
+        djnz ci_loop
+        pop de
+        pop hl                  ; L = row, H = col
+        ld a, c
+        or a
+        ret z
+        ld a, (_g_ps64_attr)
+        push af
+        inc sp
+        push de
+        push hl
+        call _ikkle_draw
+        pop af
+        pop af
+        inc sp
+        ret
+    __endasm;
+}
+
 static void draw_status(void)
 {
     char *p = status_line;
-    uint8_t i, online = 0, state = connected ? local_state : 3, attr = bar_attr();
+    uint8_t i, online = 0, state = connected ? local_state : 3, attr = black_ink(theme_attrs[1]);
     Contact *c;
     for (i = 0; i < MAX_CONTACTS; ++i) { c = contact_at(i); if (c->id && c->online) ++online; }
     *p++ = '['; p = sb_append(p, self_name, status_line + 13);
@@ -331,10 +385,10 @@ static void draw_status(void)
     p = sb_append(p, view < MAX_CONTACTS ? (const char *)contact_at(view)->name : "--", status_line + 31);
     *p++ = ']'; status_users[2] = '0' + online;
     p = sb_append(p, connected ? (const char *)status_users : " [OFF]", status_line + 54); *p = 0;
-    changed_text(21, 0, status_line, 54, attr, footer_cache);
+    changed_ikkle(21, 0, status_line, 54, attr, footer_cache);
     two_digits(status_clock + 1, clock_valid ? clock_hour : 255);
     two_digits(status_clock + 4, clock_valid ? clock_minute : 255);
-    changed_text(21, 55, status_clock, 7, attr, clock_cache);
+    changed_ikkle(21, 55, status_clock, 7, attr, clock_cache);
     if (state != tc.led) {
         status_icon(21, 31, state, theme_attrs[1]);
         tc.led = state;
@@ -417,8 +471,8 @@ static void draw_lobby(void)
     }
     if (total != tc.count) {
         tc.count = total;
-        ikkle_draw(3 | IKKLE_LOW, 0, favorites_only ? "FAVOURITES" : "CONTACTS  ", contacts_attr());
-        ikkle_draw(3 | IKKLE_LOW, 12, lobby_count, contacts_attr());
+        ikkle_draw(3 | IKKLE_LOW, 0, favorites_only ? "FAVOURITES" : "CONTACTS  ", header_attr());
+        ikkle_draw(3 | IKKLE_LOW, 12, lobby_count, header_attr());
     }
 }
 
@@ -441,9 +495,9 @@ void ui_chat_row(uint8_t index, const char *line)
     char mark[] = "  ";
     uint8_t attr = mark_attr(line[0]);
     uint8_t *cell = (uint8_t *)(0x5800u + (uint16_t)(5 + index) * 32u + 11);
-    if (line[0] == '>') mark[0] = '>';
+    if (line[0] == '>') mark[0] = (char)128; /* solid triangles, after the 64-column font */
     else if (line[0] == '?' || line[0] == '!' || line[0] == '+') {
-        mark[0] = '<';
+        mark[0] = (char)129;
         if (line[0] == '!') mark[1] = '!';
     }
     chat_cache[index][CHAT_WIDTH + 2] = line[0];
@@ -520,9 +574,7 @@ void ui_render(uint8_t flags) __z88dk_fastcall
         memset(footer_cache, 0, sizeof(footer_cache)); memset(clock_cache, 0, sizeof(clock_cache));
         memset(lobby_cache, 255, sizeof(lobby_cache));
         clear_zone(3, 21, 0);
-        memset((void *)0x4180, 255, 9);
-        *(uint8_t *)0x418Au = 0x7Fu;
-        memset((void *)0x418Bu, 255, 21);
+        memset((void *)0x4180, 255, 32); /* one rule under both headers; draw_divider crosses it */
         draw_tabs();
     }
     /* UI_ALL implies UI_THEME. Test both: SDCC 4.5 dropped the store of flags |= UI_THEME. */
@@ -533,7 +585,7 @@ void ui_render(uint8_t flags) __z88dk_fastcall
         memset(&tc, 255, sizeof tc);
         memset((void *)0x5860, theme_attrs[5], 18 * 32);
         memset((void *)0x5880, theme_attrs[14], 32); /* theme 4 stores its paper in byte 14 */
-        memset((void *)0x5AA0, bar_attr(), 32);
+        memset((void *)0x5AA0, black_ink(theme_attrs[1]), 32);
         memset((void *)0x5AC0, theme_attrs[7], 64);
         /* Chat marks (cell 11) from the kinds kept in the cache: no history reads. */
         for (p = (uint8_t *)0x58ABu, k = chat_cache[0] + CHAT_WIDTH + 2, i = CHAT_ROWS; i;
