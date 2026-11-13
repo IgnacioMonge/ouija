@@ -222,7 +222,7 @@ _print_str64_char:
     ld a, l
     cp 33
     jr c, p64_space_path
-    cp 128
+    cp 130                  ; 128..129: chat-mark triangles after the font
     jr nc, p64_space_path
 
 p64_not_space:
@@ -702,7 +702,8 @@ badge_attrs:
     defb 0x50, 0x42, 0x72, 0x56, 0x66, 0x74, 0x6C, 0x65, 0x45, 0x68
 
 ; void draw_divider(void)
-; Vertical rule x=76, y=26..165, in cell 9 of rows 3..20.
+; Vertical rule x=76, y=26..167, in cell 9 of rows 3..20, down to the status bar; it
+; crosses the full-width rule at y=33 (row 4, scanline 1), whose cell 9 it restores.
 _draw_divider:
     ld a, (_current_theme)
     cp 4
@@ -722,9 +723,9 @@ divider_attr_row:
 divider_line:
     ld a, b
     sub 26
-    cp 166 - 26
+    cp 168 - 26
     ld a, 0
-    jr nc, divider_put      ; y=24..25 and 166..167 stay clear
+    jr nc, divider_put      ; y=24..25 stay clear
     ld a, 0x08              ; x=76
 divider_put:
     ld (hl), a
@@ -744,6 +745,8 @@ divider_next:
     ld a, b
     cp 168
     jr nz, divider_line
+    ld a, 0xFF
+    ld (0x4189), a          ; the crossing: y=33, cell 9
     ret
 
 ; void print_big_str(uint8_t y, uint8_t col, const char *s, uint8_t attr) __z88dk_callee
@@ -1827,6 +1830,8 @@ PUBLIC _font64_packed, _theme_raw
 _font64_packed:
 font64_packed:
     BINARY "../assets/font64.bin"
+    ; 128, 129: solid triangles for the chat marks (received, sent); never in message text.
+    defb 0x08, 0xCE, 0xC8, 0x02, 0x6E, 0x62
 _theme_raw:
     BINARY "../assets/themes.bin"
 

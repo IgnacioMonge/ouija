@@ -11,7 +11,8 @@ from build import ROOT, sha256, symbols
 
 BUILD = ROOT / "build"
 TABLE = symbols(BUILD / "OuijaZX.map")
-FONT = (ROOT / "assets/font64.bin").read_bytes()
+FONT = (ROOT / "assets/font64.bin").read_bytes() + bytes((0x08, 0xCE, 0xC8, 0x02, 0x6E, 0x62))  # 128, 129: chat marks
+RECEIVED, SENT = "\x80", "\x81"  # solid triangles in place of > and <
 THEMES = (ROOT / "assets/themes.bin").read_bytes()
 BADGE = (ROOT / "assets/badge-spectranext.scr").read_bytes()
 
@@ -121,7 +122,7 @@ def boot():
     at = TABLE["_notif_buf"]
     assert bytes(machine.memory[at:at + 64]).split(b"\0")[0] == b"Spectranext cartridge not found"
     expect_pixels(machine, text_reference("OUI-JA!", 1, 0, 2))
-    expect_pixels(machine, text_reference("[--:--]", 55 * 4, 168))
+    expect_ikkle(machine, "[--:--]", 55, 21)
 
 
 def ready(machine):
@@ -322,10 +323,10 @@ def cells(first_row, last_row, first_col=0, last_col=32):
 
 
 def expect_separator(machine, hidden=False):
-    for x in range(256):
-        attr = machine.memory[0x5840 + x // 8]
-        bit = machine.memory[screen_address(x, 16)] & (128 >> (x % 8))
-        assert (attr & 7 if bit else (attr >> 3) & 7) == 7, ("banner hairline", x)
+    # The white line at y=16: white paper, or white ink; ALTOX adds its black line at y=15.
+    white_ink = machine.memory[0x5840] & 7 == 7
+    assert all(machine.memory[0x4040 + cell] == (0xFF if white_ink else 0) for cell in range(32)), "banner line y=16"
+    assert machine.memory[TABLE["_current_theme"]] != 4 or all(machine.memory[0x4720 + cell] == 0xFF for cell in range(32)), "banner line y=15"
     if hidden:
         for tab, name in enumerate(("STATUS", "USERS ", "THEME ", "CONFIG", "ABOUT ")):
             expect_ikkle(machine, name, tab * 8, 2)
@@ -631,7 +632,7 @@ def main():
     ready(machine); peer(machine, 0, "Ada_lab", favorite=1); peer(machine, 1, "Ben_lab", state=1)
     # The cursor waits on the first row; only ENTER opens a chat, and only then the input appears.
     assert machine.memory[TABLE["_view"]] == 255 and machine.memory[TABLE["_selected"]] == 0
-    expect_pixels(machine, text_reference("[Ignacio] [@--] [2 ON]", 0, 168))
+    expect_ikkle(machine, "[Ignacio] [@--] [2 ON]", 0, 21)
     assert not any(machine.memory[a] for a in cells(22, 22, 0, 1) if a < 0x5800), "no chat, no prompt"
     key(machine, 13); assert machine.memory[TABLE["_view"]] == machine.memory[TABLE["_selected"]] == 0
     expect_ikkle(machine, "CONTACTS", 0, 3, scan=3)
@@ -642,18 +643,18 @@ def main():
     expect_pixels(machine, text_reference("     Ada_lab", 200, 25))
     expect_pixels(machine, text_reference("Ada_lab", 12, 40))
     expect_pixels(machine, text_reference("Ben_lab", 12, 48))
-    expect_pixels(machine, text_reference("[Ignacio] [@Ada_lab] [2 ON]", 0, 168))
-    expect_pixels(machine, text_reference("[--:--]", 220, 168))
+    expect_ikkle(machine, "[Ignacio] [@Ada_lab] [2 ON]", 0, 21)
+    expect_ikkle(machine, "[--:--]", 55, 21)
     expect_pixels(machine, text_reference("> ", 0, 176))
     expect_separator(machine, hidden=True)
     in_attr = machine.memory[TABLE["_theme_attrs"] + 7]
     assert all(machine.memory[a] == in_attr for a in cells(22, 23, 1, 32) if a >= 0x5800)
-    assert machine.memory[0x4188] == 0xFF and machine.memory[0x4189] == 0x08 and machine.memory[0x418A] == 0x7F
-    assert all(machine.memory[screen_address(72, y)] == (8 if 26 <= y <= 165 else 0) for y in range(24, 168))
+    assert all(machine.memory[0x4180 + cell] == 0xFF for cell in range(32)), "one rule, edge to edge"
+    assert all(machine.memory[screen_address(72, y)] == (0xFF if y == 33 else 8 if y >= 26 else 0) for y in range(24, 168))
     assert not any(machine.memory[a] for a in cells(20, 20, 10, 32) if a < 0x5800)
     assert not any(machine.memory[a] for a in cells(20, 20, 0, 9) if a < 0x5800), "all eight slots fit: no page arrows"
     measured("clock", lambda: clock(machine, 12, 34, 10), status_clock_addresses())
-    expect_pixels(machine, text_reference("[12:34]", 220, 168))
+    expect_ikkle(machine, "[12:34]", 55, 21)
     measured("clock seconds", lambda: clock(machine, 12, 34, 11), set(), 0)
     for args in ((24, 0, 0), (12, 60, 0), (12, 34, 60)):
         measured(str(args), lambda: clock(machine, *args), set(), 0)
@@ -670,10 +671,12 @@ def main():
         assert machine.memory[TABLE["_current_theme"]] == theme
         same_as_redraw(f"theme {theme}")
         assert bytes(machine.memory[TABLE["_theme_attrs"]:TABLE["_theme_attrs"] + 20]) == THEMES[(theme - 1) * 25:(theme - 1) * 25 + 20]
-        expect_pixels(machine, text_reference("OUI-JA!", 112 if theme == 4 else 1, 0, 2))
+        # y=15 holds the ALTOX line, checked by expect_separator.
+        expect_pixels(machine, {at: bit for at, bit in text_reference("OUI-JA!", 112 if theme == 4 else 1, 0, 2).items() if at[1] < 15})
         expect_separator(machine, hidden=True)
         in_attr = machine.memory[TABLE["_theme_attrs"] + 7]
         assert all(machine.memory[a] == in_attr for a in cells(22, 23, 1, 32) if a >= 0x5800)
+        assert machine.memory[0x5860] == machine.memory[0x5860 + 30], ("CONTACTS header follows the theme", theme)
         measured(f"theme {theme} repeated", lambda: call(machine, "_ui_key", ord(str(theme))), set(), 0)
         if theme == 1:
             # Design rows 13..14 (cells 11..20 / 10..19) land right-aligned in banner rows 0..1.
@@ -801,7 +804,7 @@ def main():
     measured("send", lambda: key(machine, 13), cells(5, 5, 11, 32) | cells(22, 22, 1, 6))
     assert machine.history_reads == reads_before, "append must use the row already in RAM"
     assert history(machine, 0) == [b"? Hi Ada"]
-    expect_pixels(machine, text_reference("< Hi Ada", 88, 40))
+    expect_pixels(machine, text_reference(SENT + " Hi Ada", 88, 40))
     assert machine.memory[0x5800 + 5 * 32 + 11] == 0x46
     theme_marks("pending")
     assert contact(machine, 0, 140) == b"\0" and cstring(contact(machine, 0, 19, 121)) == b""
@@ -817,12 +820,12 @@ def main():
     measured("ACK", lambda: receipt(machine, 0, 1), cells(5, 5, 11, 12))
     assert machine.history_reads == reads_before + 1, "ACK must only read the updated history row once"
     assert history(machine, 0) == [b"+ Hi Ada"] and contact(machine, 0, 140) == b"\0"
-    expect_pixels(machine, text_reference("< Hi Ada", 88, 40))
+    expect_pixels(machine, text_reference(SENT + " Hi Ada", 88, 40))
     assert machine.memory[0x5800 + 5 * 32 + 11] == 0x44
     reads_before = machine.history_reads
     measured("incoming", lambda: receive(machine, 0, 1, "Hi Ignacio, still here."), cells(6, 6, 11, 32))
     assert machine.history_reads == reads_before, "incoming append must not read cartridge history"
-    expect_pixels(machine, text_reference("> Hi Ignacio, still here.", 88, 48))
+    expect_pixels(machine, text_reference(RECEIVED + " Hi Ignacio, still here.", 88, 48))
     theme_marks("sent and received")
     assert rows(machine, 21, 21) == status
     right = {a: machine.memory[a] for a in cells(5, 19, 10, 32)}
@@ -847,7 +850,7 @@ def main():
     assert contact(machine, 0, 141) == b"\x20"
     assert all(machine.memory[a] == b for a, b in protected.items()), "append scroll overwrote another owner"
     assert history(machine, 0)[-1] == b"> Message 41 for scroll"
-    expect_pixels(machine, text_reference("> Message 41 for scroll", 88, 152))
+    expect_pixels(machine, text_reference(RECEIVED + " Message 41 for scroll", 88, 152))
     same_as_redraw("append scroll")
     chat_scroll = cells(3, 3, 12, 13) | cells(5, 19, 11, 32)
     reads_before = machine.history_reads
@@ -866,7 +869,7 @@ def main():
     same_as_redraw("scroll newer")
     key(machine, 130)
     assert contact(machine, 0, 143) == contact(machine, 0, 18) == b"\0"
-    expect_pixels(machine, text_reference("> Arrives while reading", 88, 152))
+    expect_pixels(machine, text_reference(RECEIVED + " Arrives while reading", 88, 152))
     before = history(machine, 0)
     machine.history_fail_at = machine.history_writes + 3
     machine.set_memory_block(0x2200, b"x" * 120 + b"\0")
@@ -905,13 +908,13 @@ def main():
     key(machine, 13)
     machine.history_fail_at = 0
     assert history(machine, 0)[-1] == b"! " + b"A" * 40
-    expect_pixels(machine, text_reference("<!" + "A" * 40, 88, 152))
+    expect_pixels(machine, text_reference(SENT + "!" + "A" * 40, 88, 152))
     assert cstring(contact(machine, 0, 19, 121)) == b"A" * 120
     for _ in range(17): key(machine, 128)
     assert contact(machine, 0, 143) == b"\x11"
     receive(machine, 0, 44, "History limit")
     assert contact(machine, 0, 143) == b"\x11"
-    expect_pixels(machine, text_reference(history(machine, 0)[0].decode("ascii"), 88, 40))
+    expect_pixels(machine, text_reference(history(machine, 0)[0].decode("ascii").replace(">", RECEIVED, 1), 88, 40))
     key(machine, 130)  # LIVE: keys only since T-25
     assert contact(machine, 0, 143) == contact(machine, 0, 18) == b"\0"
     for _ in range(120): key(machine, 12)
@@ -920,7 +923,7 @@ def main():
     key(machine, 13)
     machine.set_memory_block(0x2000, b"Simulated failure\0"); call(machine, "_app_send_failed", 0x2000)
     assert history(machine, 0)[-1] == b"! csf1568"
-    expect_pixels(machine, text_reference("<!csf1568", 88, 152))
+    expect_pixels(machine, text_reference(SENT + "!csf1568", 88, 152))
     assert cstring(contact(machine, 0, 19, 121)) == b"csf1568"
     for _ in range(250): call(machine, "_ui_tick")
     measured("idle", lambda: [(call(machine, "_app_tick"), call(machine, "_ui_tick")) for _ in range(300)], set(), 0)
