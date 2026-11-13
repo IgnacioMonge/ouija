@@ -34,6 +34,7 @@ void ui_tick(void) {}
 void ui_key(uint8_t key) { (void)key; }
 uint8_t ui_menu_key(uint8_t key) { (void)key; return 0; }
 uint8_t ui_menu_visible;
+void taboption_hide(void) { ui_menu_visible = 0; }
 uint8_t input_from, input_to; /* ui.c owns them in the client */
 void ui_notify(const char *s) { strncpy(last_notice, s, sizeof last_notice - 1); draws++; notices++; }
 static uint8_t asked;
@@ -66,6 +67,20 @@ uint8_t net_set_blocked(uint8_t slot, uint8_t value) {
     return !block_failure;
 }
 uint8_t net_is_blocked(const char *serial) { return !strcmp(serial, blocked_serial); }
+static char saved_entries[2][MAX_CONTACTS][17];
+static uint8_t saved_unavailable[2];
+const char *net_saved_entry(uint8_t list, uint8_t index) {
+    return list < 2 && index < MAX_CONTACTS && !saved_unavailable[list] && saved_entries[list][index][0]
+        ? saved_entries[list][index] : 0;
+}
+uint8_t net_saved_ready(uint8_t list) { return list < 2 && !saved_unavailable[list]; }
+uint8_t net_saved_remove(uint8_t list, uint8_t index) {
+    const char *id = net_saved_entry(list, index);
+    if (!id || (list ? block_failure : favorite_failure)) return 0;
+    if (!strcmp(id, list ? blocked_serial : favorite_serial)) (list ? blocked_serial : favorite_serial)[0] = 0;
+    saved_entries[list][index][0] = 0;
+    return 1;
+}
 /* What opening a chat takes: the cursor, ENTER, and the peer's link when it had to be asked. */
 static void open_chat(uint8_t slot) {
     while (selected != slot) app_key(selected < slot ? 10 : 11);
@@ -333,6 +348,35 @@ static void favorites_filter(void) {
     app_menu_filter(); assert(!favorites_only && view == VIEW_LOBBY && selected == 0);
 }
 
+static void saved_management(void)
+{
+    unsigned before;
+    app_init(); ready(); type("draft stays");
+    memset(saved_entries, 0, sizeof saved_entries);
+    strcpy(saved_entries[0][0], ada); strcpy(saved_entries[0][7], "cccccccccccccccc");
+    strcpy(saved_entries[1][3], bruno);
+    strcpy(favorite_serial, ada); contacts[0].favorite = 1;
+    strcpy(blocked_serial, bruno); trust[1] = TRUST_BLOCKED;
+    app_menu_config(); assert(saved_list == 1 && saved_index == 0);
+    before = sends; app_key('x'); assert(sends == before && !strcmp(contacts[0].draft, "draft stays"));
+    app_key(10); assert(saved_index == 7); app_key(10); assert(saved_index == 7);
+    favorite_failure = 1; app_key(13); assert(saved_entries[0][7][0] && saved_index == 7);
+    favorite_failure = 0; app_key(13); assert(!saved_entries[0][7][0] && saved_index == 0);
+    assert(app_receive(0, 44, "behind manager") && contacts[0].unread);
+    app_key(13); assert(!contacts[0].favorite && !saved_entries[0][0][0] && saved_index == VIEW_LOBBY);
+    app_key(6); assert(saved_list == 2 && saved_index == 3);
+    block_failure = 1; app_key(13); assert(trust[1] == TRUST_BLOCKED);
+    block_failure = 0; app_key(13); assert(trust[1] == TRUST_NONE && view == 0);
+    app_key(3); assert(!saved_list && !contacts[0].unread && !strcmp(contacts[0].draft, "draft stays"));
+    /* The manager remains usable with no live slots and while disconnected. */
+    app_init(); strcpy(saved_entries[0][7], "dddddddddddddddd");
+    app_menu_config(); app_key(13); assert(!saved_entries[0][7][0] && !connected);
+    saved_unavailable[1] = 1; app_key(6); assert(saved_index == VIEW_LOBBY); app_key(13);
+    app_key(3); saved_unavailable[1] = 0;
+    ui_menu_visible = 1; app_disconnect(0); assert(!ui_menu_visible);
+    ui_menu_visible = 1; app_ready("Ignacio"); assert(!ui_menu_visible);
+}
+
 int main(void) {
     unsigned i, previous, n, old_sends;
     char text[TEXT_MAX + 2], serial[17];
@@ -485,6 +529,7 @@ int main(void) {
     consent();
     chat_requests();
     favorites_filter();
+    saved_management();
     puts("PASS: P2P app events, forget/reuse eight contacts, drafts/receipts/timeouts, send clears/restores input, requests/accept/reject, ENTER activation, visible block/unblock, ONLINE|DISCNT, favourites filter, partial history/clear, favorites/state, clock and idle");
     return 0;
 }

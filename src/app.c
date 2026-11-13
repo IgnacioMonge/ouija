@@ -10,6 +10,7 @@ Contact *contact_at(uint8_t slot) __z88dk_fastcall { return contacts + slot; }
 char self_name[13];
 uint8_t connected, local_state, selected, view;
 uint8_t draft_cursor[MAX_CONTACTS], trust[MAX_CONTACTS], dirty_row = 255, favorites_only;
+uint8_t saved_list, saved_index;
 char dirty_mark;
 static uint16_t next_id, pending_id, pending_ticks;
 static uint8_t pending_contact, pending_row, last_unread, prev_view;
@@ -22,6 +23,8 @@ static struct { uint16_t seq; uint8_t offset, length; } receiving[MAX_CONTACTS];
 static const char default_name[] = "Spectranext";
 static const char blocks_unsaved[] = "Blocks not saved";
 static const char blocked_notice[] = "Blocked (USERS > UNBLCK)";
+static void close_chat(void);
+static void settle(void);
 
 static void copy_name(char *out, const char *name, const char *fallback)
 {
@@ -65,6 +68,7 @@ void app_disconnect(const char *reason) __z88dk_fastcall
 {
     uint8_t i;
     connected = 0;
+    if (ui_menu_visible) taboption_hide();
     if (pending_id) { delivery('?'); restore_pending(); }
     pending_id = 0;
     memset(receiving, 0, sizeof receiving);
@@ -111,23 +115,24 @@ static const char *wrap_row(const char *text, char kind)
 
 static uint8_t message(uint8_t slot, const char *text, uint8_t *offset, char marker)
 {
-    const char *start = text;
-    static uint8_t at, show; /* static: SDCC 4.5 spends more on IX locals here */
-    at = 0; show = view == slot && !contact_at(slot)->scroll;
+    const char *p = text + *offset, *next;
+    uint8_t showing = !saved_list && view == slot && !contact_at(slot)->scroll;
+    uint8_t count = 0, screen = 0;
     /* T-36: the open chat makes room for all the rows with one scroll (at most five: any
        two consecutive rows take 40 or more of the 120 characters). */
-    if (show) {
-        for (text += *offset; *text; ++at) text = wrap_row(text, 0);
-        at = ui_chat_room(at);
+    if (showing) {
+        for (next = p; *next; next = wrap_row(next, 0)) ++count;
+        screen = ui_chat_room(count);
     }
-    for (text = start + *offset; *text; ++at) {
-        text = wrap_row(text, *offset ? ' ' : marker);
+    while (*p) {
+        next = wrap_row(p, *offset ? ' ' : marker);
         if (add_row(slot, row) == HISTORY_ROWS) {
-            if (show) ui_render(UI_CHAT); /* the room was made for rows not saved */
+            if (showing) ui_render(UI_CHAT); /* the room was made for rows not saved */
             return 0;
         }
-        if (show) ui_chat_row(at, row);
-        *offset = (uint8_t)(text - start);
+        if (showing) ui_chat_row(screen++, row);
+        p = next;
+        *offset = (uint8_t)(p - text);
     }
     return 1;
 }
@@ -140,6 +145,7 @@ void app_init(void)
     memset(trust, 0, sizeof trust);
     strcpy(self_name, default_name);
     connected = local_state = favorites_only = 0;
+    saved_list = 0; saved_index = VIEW_LOBBY;
     view = selected = last_unread = prev_view = dirty_row = VIEW_LOBBY;
     next_id = pending_id = 0;
     clock_valid = clock_ticks = clock_hour = clock_minute = clock_second = 0;
@@ -150,16 +156,31 @@ void app_init(void)
 
 void app_connect(void)
 {
+    uint8_t i;
+    Contact *c;
     net_close();
     app_disconnect(0);
     next_id = 0;
     net_connect();
+    if (net_saved_ready(0) && net_saved_ready(1)) {
+        for (i = 0; i < MAX_CONTACTS; ++i) {
+            c = contact_at(i);
+            if (!c->id) continue;
+            c->favorite = net_is_favorite(c->serial);
+            if (net_is_blocked(c->serial)) trust[i] = TRUST_BLOCKED;
+            else if (trust[i] == TRUST_BLOCKED) trust[i] = c->favorite ? TRUST_ACCEPTED : TRUST_NONE;
+            else if (c->favorite) trust[i] = TRUST_ACCEPTED;
+        }
+        if (view < MAX_CONTACTS && trust[view] == TRUST_BLOCKED) close_chat();
+        settle();
+    }
 }
 
 void app_ready(const char *name) __z88dk_fastcall
 {
     copy_name(self_name, name, default_name);
     connected = 1;
+    if (ui_menu_visible) taboption_hide();
     ui_render(UI_LOBBY | UI_STATUS);
 }
 
@@ -266,7 +287,7 @@ uint8_t app_receive(uint8_t slot, uint16_t seq, const char *text) __z88dk_callee
         return 0;
     }
     receiving[slot].seq = 0;
-    if (view != slot || c->scroll) {
+    if (saved_list || view != slot || c->scroll) {
         if (c->unread < 99) c->unread++;
         last_unread = slot;
         ui_notify(c->name);
@@ -425,6 +446,52 @@ static void scroll_chat(uint8_t down) __z88dk_fastcall
     if (!c->scroll) { mark_read(view); ui_render(UI_LOBBY); }
 }
 
+static void saved_first(void)
+{
+    for (saved_index = 0; saved_index < MAX_CONTACTS; ++saved_index)
+        if (net_saved_entry(saved_list - 1, saved_index)) return;
+    saved_index = VIEW_LOBBY;
+}
+
+static void saved_close(void)
+{
+    saved_list = 0;
+    if (view < MAX_CONTACTS && !contact_at(view)->scroll) mark_read(view);
+    ui_render(UI_CHAT | UI_INPUT | UI_STATUS | UI_LOBBY);
+}
+
+static void saved_key(uint8_t key) __z88dk_fastcall
+{
+    uint8_t i, slot = MAX_CONTACTS;
+    const char *id;
+    if (key == 3 || key == 27) { saved_close(); return; }
+    if (key == 6 || key == 8 || key == 9) {
+        saved_list = 3 - saved_list; saved_first();
+    } else if (key == 10 || key == 11) {
+        i = saved_index;
+        if (i >= MAX_CONTACTS) return;
+        for (;;) {
+            i += key == 10 ? 1 : 255;
+            if (i >= MAX_CONTACTS) return;
+            if (net_saved_entry(saved_list - 1, i)) { saved_index = i; break; }
+        }
+    } else if (key == 13) {
+        id = net_saved_entry(saved_list - 1, saved_index);
+        if (!id) return;
+        for (i = 0; i < MAX_CONTACTS; ++i)
+            if (contact_at(i)->id && !strcmp(contact_at(i)->serial, id)) { slot = i; break; }
+        if (!net_saved_remove(saved_list - 1, saved_index)) { ui_notify("Saved list not changed"); return; }
+        if (slot < MAX_CONTACTS) {
+            if (saved_list == 1) contact_at(slot)->favorite = 0;
+            else trust[slot] = contact_at(slot)->favorite ? TRUST_ACCEPTED : TRUST_NONE;
+            settle();
+        }
+        saved_first();
+        ui_notify(saved_list == 1 ? "Friend removed" : "Contact unblocked");
+    } else return;
+    ui_render(UI_CHAT | UI_STATUS | UI_LOBBY);
+}
+
 void app_key(uint8_t key) __z88dk_fastcall
 {
     Contact *c;
@@ -432,6 +499,7 @@ void app_key(uint8_t key) __z88dk_fastcall
     if (asking()) { /* only Y, N and BREAK answer a selected request */
         /* Y also asks for the link: if the PAIR went before the next reply, our SELECT takes over. */
         if ((key | 32) == 'y') {
+            if (saved_list) saved_close();
             trust[selected] = TRUST_ACCEPTED; select_contact(selected); net_request(selected); ui_notify("Accepted");
         }
         else if ((key | 32) == 'n') {
@@ -440,6 +508,10 @@ void app_key(uint8_t key) __z88dk_fastcall
             ui_ask(0); ui_notify("Request rejected");
         } else if (key == 3) point(view);
         return;
+    }
+    if (saved_list) {
+        if (key != 7) { saved_key(key); return; }
+        saved_close();
     }
     if (ui_menu_key(key)) return;
     if (key == 11 || key == 10) { move_contact(key == 10); return; }
@@ -577,7 +649,11 @@ void app_menu_filter(void)
     ui_notify(favorites_only ? "Favourites only" : "All contacts");
     settle();
 }
-void app_menu_config(void) { ui_notify("Settings are not available yet"); }
+void app_menu_config(void)
+{
+    saved_list = 1; saved_first();
+    ui_render(UI_CHAT | UI_INPUT | UI_STATUS);
+}
 void app_menu_about(void) { ui_notify("OUI-JA! by M. Ignacio Monge - GPL-2.0"); }
 
 void app_tick(void)

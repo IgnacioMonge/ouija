@@ -363,6 +363,8 @@ int main(void)
     assert(match_api_start("{}", "safe", 43) == 0 && match_api_poll() == 0);
     assert(receive_http("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}") == 1);
 
+    assert(match_api_reply()->type == MATCH_REPLY_EMPTY);
+
     reset(); hangup = 0;
     assert(run() == -1); /* Bounded silent response timeout. */
     reset(); bad_poll = 1;

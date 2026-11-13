@@ -51,6 +51,8 @@ extern uint8_t trust[MAX_CONTACTS];
 extern char dirty_mark;
 /* USERS > FAVS: the lobby lists only favourites while set. */
 extern uint8_t favorites_only;
+/* CONFIG manages persistent entries without consuming live contact slots. */
+extern uint8_t saved_list, saved_index; /* 0 closed, 1 friends, 2 blocked; physical list index */
 uint8_t contact_listed(uint8_t slot) __z88dk_fastcall;
 /* USERS acts on `selected`, the row under the cursor; >= MAX_CONTACTS when nothing is selected.
    A selected request traps the keys, so the menu cannot reach it. */
@@ -88,6 +90,9 @@ uint8_t net_set_favorite(uint8_t slot, uint8_t value) __z88dk_callee;
 uint8_t net_is_favorite(const char *serial) __z88dk_fastcall;
 uint8_t net_set_blocked(uint8_t slot, uint8_t value) __z88dk_callee;
 uint8_t net_is_blocked(const char *serial) __z88dk_fastcall;
+const char *net_saved_entry(uint8_t list, uint8_t index) __z88dk_callee;
+uint8_t net_saved_ready(uint8_t list) __z88dk_fastcall;
+uint8_t net_saved_remove(uint8_t list, uint8_t index) __z88dk_callee;
 void net_connect(void);
 void net_close(void);
 void net_poll(void);

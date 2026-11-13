@@ -282,15 +282,16 @@ uint8_t ui_menu_key(uint8_t key) __z88dk_fastcall
 
 static void draw_context(void)
 {
-    Contact *c = view < MAX_CONTACTS ? contact_at(view) : 0;
+    Contact *c = !saved_list && view < MAX_CONTACTS ? contact_at(view) : 0;
+    const char *name = saved_list ? (saved_list == 1 ? "FRIENDS" : "BLOCKED") : c ? (const char *)c->name : "";
     uint8_t state = c ? (c->online ? c->state : 3) : 4;
     uint8_t scroll = c && c->scroll;
     uint8_t name_attr = header_attr();
     char aligned[13];
-    uint8_t len = c ? (uint8_t)strlen(c->name) : 0;
+    uint8_t len = (uint8_t)strlen(name);
     if (len > 12) len = 12;
     memset(aligned, ' ', 12); aligned[12] = 0;
-    if (len) memcpy(aligned + (12 - len), c->name, len);
+    if (len) memcpy(aligned + (12 - len), name, len);
     if (state != tc.peer_state) {
         status_icon(3, 31, state, theme_attrs[5]);
         lower(31, 1); /* level with the peer name */
@@ -508,6 +509,34 @@ void ui_chat_row(uint8_t index, const char *line)
         changed_text(5 + index, 24, *line ? line + 2 : "", CHAT_WIDTH, theme_attrs[5], chat_cache[index] + 2);
 }
 
+static void draw_saved(void)
+{
+    uint8_t i, slot, row = 1;
+    const char *id;
+    char line[43];
+    ui_chat_row(0, saved_list == 1 ? "  Saved friends" : "  Saved blocked contacts");
+    for (i = 0; i < MAX_CONTACTS; ++i) {
+        id = net_saved_entry(saved_list - 1, i);
+        if (!id) continue;
+        line[0] = i == saved_index ? '>' : ' '; line[1] = ' ';
+        strcpy(line + 2, id);
+        for (slot = 0; slot < MAX_CONTACTS; ++slot) {
+            Contact *c = contact_at(slot);
+            if (c->id && !strcmp(c->serial, id)) {
+                line[18] = ' '; strcpy(line + 19, c->name); break;
+            }
+        }
+        ui_chat_row(row++, line);
+    }
+    if (row == 1) ui_chat_row(row++, net_saved_ready(saved_list - 1) ? "  No saved entries" : "  List unavailable; reconnect");
+    while (row < 10) ui_chat_row(row++, "");
+    ui_chat_row(10, "  CS+6/7: select");
+    ui_chat_row(11, saved_list == 1 ? "  ENTER: remove friend" : "  ENTER: unblock");
+    ui_chat_row(12, saved_list == 1 ? "  TAB: blocked contacts" : "  TAB: friends");
+    ui_chat_row(13, "  BREAK: return to chat");
+    ui_chat_row(14, "");
+}
+
 /* Chat rows first..end-1; the history is read only for those rows. */
 static void draw_chat(uint8_t first, uint8_t end)
 {
@@ -516,6 +545,7 @@ static void draw_chat(uint8_t first, uint8_t end)
     uint8_t start = count > CHAT_ROWS ? count - CHAT_ROWS : 0, i, r;
     const char *line;
     char dirty[2];
+    if (saved_list) { draw_saved(); return; }
     dirty[0] = dirty_mark; dirty[1] = 0;
     for (i = first; i < end; ++i) {
         if (start + i < count) {
@@ -533,7 +563,7 @@ static void draw_chat(uint8_t first, uint8_t end)
 
 static void draw_input(void)
 {
-    Contact *c = view < MAX_CONTACTS ? contact_at(view) : 0;
+    Contact *c = !saved_list && view < MAX_CONTACTS ? contact_at(view) : 0;
     uint8_t i, n = c ? c->draft_len : 0, cur = c ? draft_cursor[view] : 0;
     uint8_t pos, ch, prev, last = input_end;
     const char *draft = c ? c->draft : 0;

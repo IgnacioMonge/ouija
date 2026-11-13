@@ -17,7 +17,7 @@ static unsigned sent_count, udp_opens, udp_closes, api_starts, api_closes, frame
 static unsigned ready_count, received_count, receive_calls, receipt_count, failed_count, times;
 static unsigned notifications, mapped_port = 54321;
 static unsigned receive_resets[MAX_CONTACTS];
-static char notification[64], failed_reason[64];
+static char notification[64], failed_reason[64], disconnect_reason[64];
 static unsigned time_h, time_m, time_s;
 static uint8_t receipt_slot, receive_slot, receive_ok = 1, queued;
 static uint16_t receipt_seq, receive_seq;
@@ -145,7 +145,8 @@ int16_t spxf_replace_atomic(const char *target, const char *temp, const void *da
     if (atomic_failure) return -1;
     memcpy(blocked_file ? saved_blocked : saved_favorites, data, size); return 0;
 }
-void app_disconnect(const char *reason) { (void)reason; connected = 0; }
+void app_disconnect(const char *reason)
+{ strncpy(disconnect_reason, reason ? reason : "", sizeof disconnect_reason - 1); connected = 0; }
 void app_ready(const char *display) { assert(!strcmp(display, expected_name)); connected = 1; ++ready_count; }
 uint8_t app_peer(const char *id, const char *display, uint8_t online)
 {
@@ -328,38 +329,88 @@ static void expiry_during_http(void)
 
 static void favorite_reads(void)
 {
-    char original[141];
-    reset(); app_peer(id_a, "Ada", 1);
-    assert(net_set_favorite(0, 1)); memcpy(original, saved_favorites, sizeof original);
-    favorite_open = 1; read_fragment = 17; load_list(0);
-    assert(read_calls == 9 && favorite_closes == 1 && net_is_favorite(id_a));
-    read_fault = -1; load_list(0);
-    assert(!lists_ready[0] && favorite_closes == 1 && !net_set_favorite(0, 0));
-    assert(!memcmp(original, saved_favorites, sizeof original));
-    read_fault = 142; load_list(0);
-    assert(!lists_ready[0] && favorite_closes == 1 && !net_set_favorite(0, 0));
-    assert(!memcmp(original, saved_favorites, sizeof original));
-    read_fault = 0; favorite_size = 140; load_list(0);
-    assert(!lists_ready[0] && favorite_closes == 1 && !net_set_favorite(0, 0));
-    assert(!memcmp(original, saved_favorites, sizeof original));
-    favorite_size = 0; load_list(0);
-    assert(!lists_ready[0] && !net_set_favorite(0, 1));
-    favorite_size = 141; saved_favorites[0] = 'x'; load_list(0);
-    assert(lists_ready[0] && !net_is_favorite(id_a) && net_set_favorite(0, 1));
-    favorite_open = 0; load_list(0);
-    assert(lists_ready[0] && net_set_favorite(0, 1));
-    /* Only ENOENT may replace the file: EIO and a stale ENOENT stay read-only. */
-    memcpy(original, saved_favorites, sizeof original);
-    open_errno = ROM_ERR_EIO; load_list(0);
-    assert(!lists_ready[0] && !net_set_favorite(0, 0));
-    assert(!memcmp(original, saved_favorites, sizeof original));
-    rom_error = ROM_ERR_ENOENT; open_errno = 0; load_list(0);
-    assert(!lists_ready[0] && !net_set_favorite(0, 0));
-    assert(!memcmp(original, saved_favorites, sizeof original));
-    open_errno = ROM_ERR_EIO; load_list(1);
-    assert(!lists_ready[1] && !net_set_blocked(0, 1));
-    open_errno = ROM_ERR_ENOENT; load_list(0); load_list(1);
-    assert(lists_ready[0] && lists_ready[1] && net_set_favorite(0, 1));
+    char original[141], ram[141];
+    uint8_t l;
+    for (l = 0; l < 2; ++l) {
+        char *saved = l ? saved_blocked : saved_favorites;
+        reset(); app_peer(id_a, "Ada", 1);
+        assert(list_set(l, 0, 1));
+        memcpy(original, saved, sizeof original); memcpy(ram, LIST(l), sizeof ram);
+        favorite_open = 1; read_fragment = 17; load_list(l);
+        assert(read_calls == 9 && favorite_closes == 1 && list_has(l, id_a));
+        read_fault = -1; load_list(l);
+        assert(!net_saved_ready(l) && favorite_closes == 1 && !list_set(l, 0, 0));
+        assert(!memcmp(original, saved, sizeof original) && !memcmp(ram, LIST(l), sizeof ram));
+        assert(!net_saved_entry(l, 0) && !net_saved_remove(l, 0));
+        read_fault = 142; load_list(l);
+        assert(!net_saved_ready(l) && !memcmp(ram, LIST(l), sizeof ram));
+        read_fault = 0; favorite_size = 140; load_list(l);
+        assert(!net_saved_ready(l) && !list_set(l, 0, 0) && !memcmp(original, saved, sizeof original));
+        assert(!memcmp(ram, LIST(l), sizeof ram));
+        favorite_size = 0; load_list(l);
+        assert(!net_saved_ready(l) && !list_set(l, 0, 1));
+        favorite_size = 141;
+        saved[140] ^= 1; load_list(l);
+        assert(!net_saved_ready(l) && !list_set(l, 0, 0) && saved[140] != original[140]);
+        assert(!memcmp(ram, LIST(l), sizeof ram));
+        memcpy(saved, original, sizeof original); saved[0] = 'x'; load_list(l);
+        assert(!net_saved_ready(l) && !list_set(l, 0, 1) && saved[0] == 'x');
+        memcpy(saved, original, sizeof original); saved[4] = 'g'; saved[140] = list_checksum(saved); load_list(l);
+        assert(!net_saved_ready(l) && !memcmp(ram, LIST(l), sizeof ram));
+        memcpy(saved, original, sizeof original); saved[20] = 'a'; saved[140] = list_checksum(saved); load_list(l);
+        assert(!net_saved_ready(l) && !memcmp(ram, LIST(l), sizeof ram));
+        memcpy(saved, original, sizeof original); load_list(l);
+        assert(net_saved_ready(l) && !strcmp(net_saved_entry(l, 0), id_a));
+        strcpy(saved + 4, id_b); saved[140] = list_checksum(saved); load_list(l);
+        assert(list_has(l, id_b) && !list_has(l, id_a));
+        memcpy(saved, original, sizeof original); load_list(l);
+        favorite_open = 0; open_errno = ROM_ERR_EIO; load_list(l);
+        assert(!net_saved_ready(l) && !list_set(l, 0, 0));
+        assert(!memcmp(original, saved, sizeof original) && !memcmp(ram, LIST(l), sizeof ram));
+        rom_error = ROM_ERR_ENOENT; open_errno = 0; load_list(l);
+        assert(!net_saved_ready(l) && !list_set(l, 0, 0));
+        slot_failure = 1; open_errno = ROM_ERR_ENOENT; load_list(l); slot_failure = 0;
+        assert(!net_saved_ready(l) && !memcmp(ram, LIST(l), sizeof ram));
+        load_list(l); /* Only a current ENOENT supplies a known empty list. */
+        assert(net_saved_ready(l) && !net_saved_entry(l, 0) && list_set(l, 0, 1));
+        net_close();
+    }
+    /* An unknown list prevents discovery and explicitly asks for a retry. */
+    for (l = 0; l < 2; ++l) {
+        reset();
+        memcpy(saved_favorites, favorites, LIST_BYTES); memcpy(saved_blocked, blocked, LIST_BYTES);
+        (l ? saved_blocked : saved_favorites)[140] ^= 1; favorite_open = 1; net_close();
+        udp_opens = api_starts = 0; net_connect();
+        assert(net_saved_ready(!l) && !net_saved_ready(l) && !active && !connected && !udp_opens && !api_starts);
+        assert(strstr(disconnect_reason, "Saved lists unreadable") && strstr(disconnect_reason, "retry ONLINE"));
+        favorite_open = 0; open_errno = ROM_ERR_ENOENT;
+    }
+}
+
+static void saved_entries(void)
+{
+    uint8_t l, i;
+    char id[17], original[141];
+    unsigned starts, opens;
+    for (l = 0; l < 2; ++l) {
+        reset();
+        for (i = 0; i < MAX_CONTACTS; ++i) {
+            sprintf(id, "%016x", i + 1);
+            assert(app_peer(id, "Saved", 1) == i && list_set(l, i, 1));
+        }
+        assert(!net_saved_ready(2) && !net_saved_entry(2, 0) && !net_saved_entry(l, MAX_CONTACTS));
+        assert(!net_saved_remove(2, 0) && !net_saved_remove(l, MAX_CONTACTS));
+        memcpy(original, LIST(l), sizeof original);
+        net_close(); starts = api_starts; opens = udp_opens;
+        atomic_failure = 1;
+        assert(!net_saved_remove(l, 0) && !memcmp(original, LIST(l), sizeof original));
+        assert(!memcmp(original, l ? saved_blocked : saved_favorites, sizeof original));
+        atomic_failure = 0;
+        assert(net_saved_remove(l, 7) && !net_saved_entry(l, 7) && !net_saved_remove(l, 7));
+        assert(net_saved_entry(l, 0) && net_saved_ready(l));
+        assert(!memcmp(LIST(l), l ? saved_blocked : saved_favorites, LIST_BYTES));
+        assert(!active && !udp.open && api_starts == starts && udp_opens == opens);
+    }
     net_close();
 }
 
@@ -984,6 +1035,7 @@ int main(void)
     invalid_message_bytes();
     expiry_during_http();
     favorite_reads();
+    saved_entries();
     consent_and_block();
     session_pairing();
     forget_during_http();

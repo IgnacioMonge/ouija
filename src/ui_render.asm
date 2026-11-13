@@ -1546,9 +1546,9 @@ ui_menu_toggles:
 PUBLIC _in_inkey, asm_in_inkey
 ; =============================================================================
 ; COMPACT KEYBOARD READER (replaces z88dk in_inkey)
-; Saves ~80 bytes: no rowtable (bit-scan instead), no CAPS+SYM table section,
+; No rowtable (bit-scan instead), no CAPS+SYM table section,
 ; no ghost-key detection (unnecessary for single-user IRC client).
-; Returns: HL = ASCII code (0 if no key)
+; Returns: HL = ASCII code (0 if no key), D = physical key index (255 if released).
 ; =============================================================================
 _in_inkey:
 asm_in_inkey:
@@ -1583,6 +1583,7 @@ ik_row_loop:
 
     ; No key pressed
 ik_nokey:
+    ld d, 255
     ld hl, 0
     ret
 
@@ -1598,6 +1599,7 @@ ik_bitscan:
 
 ik_gotkey:
     ; E = table index (row base + key position), D = 0
+    ld b, e                ; keep the physical key across modifier translation
     ld hl, ik_keytable
     add hl, de             ; HL -> unshifted table entry
 
@@ -1612,7 +1614,7 @@ ik_gotkey:
     jr nz, ik_nocaps
     ; CAPS is pressed -> check if SYM also pressed
     bit 1, a
-    jr z, ik_nokey         ; both shifts = ignore (no CTRL codes needed)
+    jr z, ik_ignore_shift  ; both shifts ignore text, but the physical key is still held
     ld e, 40
     jr ik_add_hl           ; -> CAPS section
 
@@ -1626,6 +1628,12 @@ ik_add_hl:
 ik_lookup:
     ld l, (hl)
     ld h, 0
+    ld d, b
+    ret
+
+ik_ignore_shift:
+    ld d, b
+    ld hl, 0
     ret
 
 ; --- Translation table: 120 bytes (unshifted + CAPS + SYM) ---
@@ -1668,7 +1676,7 @@ ik_keytable:
 ; uint8_t read_key(void)
 ; Keyboard handler with debounce and auto-repeat.
 ; Returns key code in L (0 = no key)
-; Uses globals: last_k, repeat_timer, debounce_zero
+; Uses globals: last_k, repeat_timer, debounce_zero, shortcut_k
 ; Calls: in_inkey()
 ; =============================================================================
 PUBLIC _read_key
@@ -1681,10 +1689,20 @@ DEFC RK_KEY_BS = 12
 
 _read_key:
     call _in_inkey      ; L = key (0 if none)
-    ld a, l
+    ld b, l
+    ld a, (_shortcut_k)
+    cp d
+    jr z, rk_physical_same
+    xor a
+    ld (_shortcut_k), a
+rk_physical_same:
+    ld a, b
     or a
     jr nz, rk_got_key
 
+    ld a, d
+    cp 255
+    jr nz, rk_ret_zero  ; both shifts hide a held key, not a release
     ; k == 0: clear state
     xor a
     ld (_last_k), a
@@ -1700,8 +1718,24 @@ rk_ret_zero:
     ret
 
 rk_got_key:
-    ld b, a             ; B = k
+    ; A shortcut owns its physical key until release: dropping Shift cannot type its base.
+    cp 32
+    jr c, rk_shortcut
+    cp 128
+    jr nc, rk_shortcut
+    ld a, (_shortcut_k)
+    cp d
+    jr z, rk_ret_zero
+    ld a, b
+    jr rk_check_zero
+rk_shortcut:
+    cp 13               ; ENTER has no modifier to release
+    jr z, rk_check_new
+    ld a, d
+    ld (_shortcut_k), a
+    jr rk_check_new
 
+rk_check_zero:
     ; if (k == '0' && debounce_zero > 0) -> suppress
     cp '0'
     jr nz, rk_check_new
@@ -1770,6 +1804,22 @@ rk_new_set_timer:
 rk_repeat:
     ; k == last_k -> auto-repeat handling
 
+    ; A held transition key must not execute again in the screen it just opened.
+    ld l, 0
+    ld a, b
+    cp 13               ; ENTER
+    ret z
+    cp 3                ; BREAK
+    ret z
+    cp 6                ; TAB
+    ret z
+    cp 7                ; EDIT
+    ret z
+    cp 130              ; LIVE (SS+I / SS+E)
+    ret z
+    cp 133
+    ret z
+
     ; if (k == KEY_BACKSPACE) debounce_zero = 8
     ld a, b
     cp RK_KEY_BS
@@ -1784,7 +1834,7 @@ rk_rep_timer:
     or a
     jr z, rk_rep_fire
     dec (hl)
-    jr rk_ret_zero
+    jp rk_ret_zero
 
 rk_rep_fire:
     ; Timer expired -> emit based on key type
@@ -1856,3 +1906,4 @@ _chat_cache: defs CHAT_CACHE_ROWS * CHAT_CACHE_WIDTH ; ui.c chat rows as drawn
 _last_k: defs 1
 _repeat_timer: defs 1
 _debounce_zero: defs 1
+_shortcut_k: defs 1       ; physical key whose modifier mapped a shortcut; 0 = none

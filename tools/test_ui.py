@@ -287,17 +287,38 @@ def keyboard_tests(machine):
         call(machine, "_read_key")
         return machine.hl & 255
 
-    machine.set_memory_block(TABLE["_last_k"], bytes(3))
+    machine.set_memory_block(TABLE["_last_k"], bytes(4))
     assert read((0, 0), (1, 0)) == ord("A")
     assert read((1, 0)) == 0, "releasing Shift repeated the letter"
     assert read() == 0
     assert read((1, 0)) == ord("a")
     assert read((0, 0), (4, 0)) == 12
-    for _ in range(8):
+    for _ in range(40):
         assert read((4, 0)) == 0, "releasing Delete's Shift emitted a stray zero"
+    read()
+    for _ in range(8): read()
     assert read((4, 0)) == ord("0")
 
-    machine.set_memory_block(TABLE["_last_k"], bytes(3))
+    shortcuts = [((0, 0), (3, bit)) for bit in range(5)] + [((0, 0), (4, bit)) for bit in range(5)]
+    shortcuts += [((0, 0), (7, 0)), ((7, 1), (2, 0)), ((7, 1), (2, 1)), ((7, 1), (2, 2)), ((7, 1), (5, 2))]
+    for modifier, base in shortcuts:
+        machine.set_memory_block(TABLE["_last_k"], bytes(4))
+        assert read(modifier, base)
+        assert read((0, 0), (7, 1), base) == 0
+        for _ in range(40): assert read(base) == 0, ("shortcut release typed", modifier, base)
+        for _ in range(9): read()
+        assert read(base), ("released base stayed blocked", base)
+    for keys, expected in [(((6, 0),), 13), (((0, 0), (3, 0)), 7), (((0, 0), (3, 1)), 6),
+                           (((0, 0), (7, 0)), 3), (((7, 1), (5, 2)), 130), (((7, 1), (2, 2)), 133)]:
+        machine.set_memory_block(TABLE["_last_k"], bytes(4))
+        assert read(*keys) == expected
+        for _ in range(40): assert read(*keys) == 0, ("transition repeated", expected)
+    for keys in [((0, 0), (4, 4)), ((0, 0), (3, 2)), ((7, 1), (2, 1))]:
+        machine.set_memory_block(TABLE["_last_k"], bytes(4))
+        first = read(*keys)
+        assert first and first in [read(*keys) for _ in range(25)], "navigation lost repeat"
+
+    machine.set_memory_block(TABLE["_last_k"], bytes(4))
     assert read((1, 0)) == ord("a")
     for _ in range(20):
         assert read((1, 0)) == 0
@@ -312,8 +333,8 @@ def keyboard_tests(machine):
     assert read((0, 0), (4, 0)) == 0
     assert read((0, 0), (4, 0)) == 12
     machine.set_input_callback(lambda port: 0xFF)
-    machine.set_memory_block(TABLE["_last_k"], bytes(3))
-    return ["raw keyboard ULA ports: Break/Edit/Tab/Scroll/Delete/arrows/quote/letters", "raw keyboard preserves ABI with IFF enabled and disabled", "Shift-release suppression", "Delete-release zero debounce", "original text and Delete auto-repeat"]
+    machine.set_memory_block(TABLE["_last_k"], bytes(4))
+    return ["raw keyboard ULA ports: Break/Edit/Tab/Scroll/Delete/arrows/quote/letters", "raw keyboard preserves ABI with IFF enabled and disabled", "Shift-release suppression", "shortcut base suppressed until physical release, including both shifts", "transition keys never repeat; navigation, text and Delete still repeat"]
 
 
 def cells(first_row, last_row, first_col=0, last_col=32):
@@ -386,6 +407,97 @@ def stubbed_client():
     machine.set_memory_block(TABLE["_net_poll"], b"\x21\x00\x21\x34\xC9")
     machine.set_memory_block(TABLE["_net_connect"], b"\x21\x01\x21\x34\xC9")
     return machine
+
+
+def navigation_saved_test():
+    def setup():
+        m = stubbed_client()
+        call(m, "_app_init"); ready(m)
+        peer(m, 0, "Ada", favorite=1); peer(m, 1, "Bob", favorite=1); key(m, 13)
+        for c in "draft": key(m, c)
+        m.set_memory_block(TABLE["_net_send_message"], b"\x21\x02\x21\x34\xC1" + b"\x33" * 5 + b"\xC5\x2E\x01\xC9")
+        return m
+
+    def physical(m, *pressed):
+        def port_value(port):
+            value = 255
+            if port & 255 == 254:
+                for row, bit in pressed:
+                    if not (port >> 8) & (1 << row): value &= ~(1 << bit)
+            return value
+        m.set_input_callback(port_value)
+        call(m, "_read_key")
+        value = m.l
+        if value: key(m, value)
+        return value
+
+    m = setup(); menu_open(m, 2)
+    for _ in range(30): physical(m, (6, 0))
+    assert not m.memory[0x2102] and cstring(contact(m, 0, 19, 121)) == b"draft", "held menu Enter sent a draft"
+    m = setup(); key(m, 10); key(m, 13); key(m, "b"); key(m, 11); key(m, 13); key(m, 10)
+    for _ in range(30): physical(m, (6, 0))
+    assert m.memory[TABLE["_view"]] == 1 and not m.memory[0x2102] and cstring(contact(m, 1, 19, 121)) == b"b"
+    m = setup(); physical(m, (0, 0), (4, 4))
+    for _ in range(30): physical(m, (4, 4))
+    assert m.memory[TABLE["_selected"]] == 1 and cstring(contact(m, 0, 19, 121)) == b"draft"
+    physical(m); physical(m, (4, 4))
+    assert cstring(contact(m, 0, 19, 121)) == b"draft6"
+    m = setup(); menu_open(m, 0); expect_ikkle(m, "DISCNT", 0, 2, inverse=True)
+    call(m, "_app_disconnect", 0); assert not m.memory[TABLE["_ui_menu_visible"]]
+    menu_open(m, 0); expect_ikkle(m, "ONLINE", 0, 2, inverse=True)
+    ready(m); assert not m.memory[TABLE["_ui_menu_visible"]]
+    menu_open(m, 0); expect_ikkle(m, "DISCNT", 0, 2, inverse=True)
+
+    m = setup()
+    m.set_memory_block(0xFD58, b"\xA5" * 512)
+    free = TABLE["__BSS_END_tail"]
+    m.set_memory_block(free, b"\xA7" * (0xFD58 - free))
+    for i in range(2, 8): peer(m, i, "Peer_%d" % i)
+    m.set_memory_block(TABLE["_lists_ready"], b"\x01\x01")
+    for name, magic, first in (("_favorites", b"OZF1", 10), ("_blocked", b"OZB1", 100)):
+        data = bytearray(141); data[:4] = magic
+        for i in range(8): data[4 + i * 17:20 + i * 17] = ("%016x" % (first + i)).encode()
+        for byte in data[:140]: data[140] ^= byte
+        m.set_memory_block(TABLE[name], data)
+    atomic = TABLE["_spxf_replace_atomic"]
+    # Actual list serializer and rollback; only the cartridge transaction is stubbed.
+    success = b"\xC1" + b"\x33" * 8 + b"\xC5\x21\x00\x00\xC9"
+    m.set_memory_block(atomic, success)
+    menu_choose(m, 3, 0)
+    assert m.memory[TABLE["_saved_list"]] == 1 and m.memory[TABLE["_saved_index"]] == 0
+    expect_pixels(m, text_reference("000000000000000a", 96, 48))
+    screen = bytes(m.memory[0x4000:0x5B00]); call(m, "_ui_render", 16)
+    assert bytes(m.memory[0x4000:0x5B00]) == screen, "saved view differs from full redraw"
+    snapshot(m, "ui-saved-friends")
+    for _ in range(30): physical(m, (6, 0))
+    assert not m.memory[TABLE["_favorites"] + 4] and m.memory[TABLE["_favorites"] + 21]
+    assert not m.memory[0x2102] and m.memory[TABLE["_saved_index"]] == 1
+    before = bytes(m.memory[TABLE["_favorites"]:TABLE["_favorites"] + 141])
+    m.set_memory_block(atomic, success.replace(b"\x21\x00\x00", b"\x21\xFF\xFF"))
+    key(m, 13)
+    assert bytes(m.memory[TABLE["_favorites"]:TABLE["_favorites"] + 141]) == before, "failed save changed list"
+    m.set_memory_block(atomic, success)
+    key(m, 6); assert m.memory[TABLE["_saved_list"]] == 2
+    key(m, 13); assert not m.memory[TABLE["_blocked"] + 4]
+    chat_cells = sorted(cells(5, 19, 11, 32))
+    before = bytes(m.memory[a] for a in chat_cells)
+    receive(m, 0, 45, "received behind saved lists")
+    assert contact(m, 0, 18) == b"\x01" and bytes(m.memory[a] for a in chat_cells) == before
+    key(m, 3)
+    assert not m.memory[TABLE["_saved_list"]] and cstring(contact(m, 0, 19, 121)) == b"draft"
+    assert contact(m, 0, 18) == b"\0"
+    call(m, "_app_disconnect", 0); call(m, "_app_menu_config"); key(m, 13)
+    assert not m.memory[TABLE["_favorites"] + 21], "offline remove failed with eight occupied contact slots"
+    key(m, 3); m.set_memory_block(TABLE["_lists_ready"], b"\0\0"); call(m, "_app_menu_config")
+    expect_pixels(m, text_reference("List unavailable; reconnect", 96, 48))
+    assert m.memory[TABLE["_saved_index"]] == 255
+    assert bytes(m.memory[free:0xFD58]) == b"\xA7" * (0xFD58 - free), "saved manager wrote past BSS"
+    touched = [i for i, byte in enumerate(m.memory[0xFD58:0xFF58]) if byte != 0xA5]
+    navigation_saved_test.stack = 512 - min(touched)
+    assert navigation_saved_test.stack < 512
+    return ["held Enter cannot cross menu/list into sending; shortcut release never edits a draft",
+            "connection transitions close stale STATUS menus",
+            "CONFIG manages all saved entries offline with full live slots, atomic rollback and background unread"]
 
 
 def draft_cursor_test():
@@ -513,16 +625,19 @@ def match_api_test():
         assert (machine.ix, machine.iy) == (0x1234, 0x5678), name
         return machine.l
 
-    def http(body, status=b"200 OK"):
-        run("_match_api_close")
-        wire["data"], wire["at"] = b"HTTP/1.1 %s\r\nContent-Length: %d\r\n\r\n%s" % (status, len(body), body), 0
-        assert run("_match_api_start", struct.pack("<HHH", 0x2000, 0x2003, 42)) == 0
+    def poll_reply():
         for _ in range(100):
             result = run("_match_api_poll")
             if result:
                 run("_match_api_reply")
                 return result, machine.hl
         raise AssertionError("no reply")
+
+    def http(body, status=b"200 OK"):
+        run("_match_api_close")
+        wire["data"], wire["at"] = b"HTTP/1.1 %s\r\nContent-Length: %d\r\n\r\n%s" % (status, len(body), body), 0
+        assert run("_match_api_start", struct.pack("<HHH", 0x2000, 0x2003, 42)) == 0
+        return poll_reply()
 
     machine.set_memory_block(0xFD58, b"\xA5" * 512)
     connection = b"12345678-abcd-4567-8910-123456789abc"
@@ -545,6 +660,16 @@ def match_api_test():
     deepest = pair % (b'"x":' + b'{"a":' * 7 + b"0" + b"}" * 7 + b",")  # objects take the most stack
     result, reply = http(deepest)
     assert result == 1 and machine.memory[reply + 2] == 2
+    run("_match_api_close")
+    wire["data"], wire["at"] = b"HTTP/1.1 200 OK\r\n\r\n" + b" " * 1537, 0
+    assert run("_match_api_start", struct.pack("<HHH", 0x2000, 0x2003, 42)) == 0
+    assert poll_reply()[0] == 255
+    wire["data"], wire["at"] = b"", 0
+    assert run("_match_api_start", struct.pack("<HHH", 0x2000, 0x2003, 43)) == 0
+    assert run("_match_api_poll") == 0
+    wire["data"] = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}"
+    result, reply = poll_reply()
+    assert result == 1 and machine.memory[reply + 2] == 3, "overflow poisoned the next HTTP response"
     touched = [i for i, byte in enumerate(machine.memory[0xFD58:0xFF58]) if byte != 0xA5]
     stack = 512 - min(touched)
     assert stack < 256, ("parser stack", stack)
@@ -626,7 +751,7 @@ def main():
 
     machine.mark_addrs(0x4000, 0x1B00, machine.WRITE_MARK); machine.set_write_callback(record_write)
     call(machine, "_app_init")
-    keyboard_checks = keyboard_tests(machine)
+    keyboard_checks = keyboard_tests(machine) + navigation_saved_test()
     assert machine.memory[TABLE["_view"]] == 255
     measured("no contacts", lambda: (key(machine, 10), key(machine, 11), key(machine, 13)), set(), 0)
     ready(machine); peer(machine, 0, "Ada_lab", favorite=1); peer(machine, 1, "Ben_lab", state=1)
@@ -759,12 +884,18 @@ def main():
     key(machine, 6); assert machine.memory[TABLE["_view"]] == 1  # TAB (the old CHAT > NEW) toggles back
     key(machine, 6); assert machine.memory[TABLE["_view"]] == 0
     # CONFIG and ABOUT are direct tabs: their name stays under the cursor and Enter acts at once.
-    for tab, name, notice in ((3, "CONFIG", "Settings are not available yet"), (4, "ABOUT ", "OUI-JA! by M. Ignacio Monge - GPL-2.0")):
+    for tab, name, notice in ((3, "CONFIG", None), (4, "ABOUT ", "OUI-JA! by M. Ignacio Monge - GPL-2.0")):
         menu_open(machine, tab); expect_ikkle(machine, name, tab * 8, 2, inverse=True)
         key(machine, "6"); expect_ikkle(machine, name, tab * 8, 2, inverse=True)
         key(machine, 13); assert machine.memory[TABLE["_ui_menu_visible"]] == 0
         for _ in range(8): call(machine, "_ui_tick")
-        expect_ikkle(machine, notice, row=20); expect_separator(machine, hidden=True)
+        if notice:
+            expect_ikkle(machine, notice, row=20)
+        else:
+            assert machine.memory[TABLE["_saved_list"]] == 1
+            expect_pixels(machine, text_reference("Saved friends", 96, 40))
+            key(machine, 3)
+        expect_separator(machine, hidden=True)
         for _ in range(250): call(machine, "_ui_tick")
     # USERS: ADDFAV hearts Ada; FAVS hides Ben and the hearts and titles the list FAVOURITES
     # (listed/contacts); ALL restores CONTACTS (listed/8); REMFAV clears the heart.
@@ -1020,7 +1151,7 @@ def main():
     checks += ["a request under the cursor closes the open menu at once, also inside its roll"]
     assert bytes(machine.memory[free:0xFD58]) == b"\xA7" * (0xFD58 - free), "write between BSS and the stack"
     touched = [i for i, byte in enumerate(machine.memory[0xFD58:0xFF58]) if byte != 0xA5]
-    stack = 512 - min(touched) if touched else 0
+    stack = max(512 - min(touched) if touched else 0, navigation_saved_test.stack)
     assert stack < 512
     result = {"result": "PASS", "checks": checks, "themes": 4,
               "abi": "SP/IX/IY/IFF preserved on direct app/UI calls; scroll checked with IFF 0/1",
