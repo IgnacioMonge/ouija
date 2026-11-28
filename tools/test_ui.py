@@ -460,7 +460,13 @@ def navigation_saved_test():
         for byte in data[:140]: data[140] ^= byte
         m.set_memory_block(TABLE[name], data)
     atomic = TABLE["_spxf_replace_atomic"]
-    # Actual list serializer and rollback; only the cartridge transaction is stubbed.
+    # Exercise the linked list transaction with deterministic XFS results.
+    def list_readback(data):
+        m.set_memory_block(0x2200, data)
+        m.set_memory_block(TABLE["_read_list"], b"\x21\x00\x22\x11"
+                           + TABLE["_packet"].to_bytes(2, "little")
+                           + b"\x01\x8D\x00\xED\xB0\x2E\x01\xC9")
+
     success = b"\xC1" + b"\x33" * 8 + b"\xC5\x21\x00\x00\xC9"
     m.set_memory_block(atomic, success)
     menu_choose(m, 3, 0)
@@ -474,11 +480,23 @@ def navigation_saved_test():
     assert not m.memory[0x2102] and m.memory[TABLE["_saved_index"]] == 1
     before = bytes(m.memory[TABLE["_favorites"]:TABLE["_favorites"] + 141])
     m.set_memory_block(atomic, success.replace(b"\x21\x00\x00", b"\x21\xFF\xFF"))
+    list_readback(before)
     key(m, 13)
     assert bytes(m.memory[TABLE["_favorites"]:TABLE["_favorites"] + 141]) == before, "failed save changed list"
-    m.set_memory_block(atomic, success)
     key(m, 6); assert m.memory[TABLE["_saved_list"]] == 2
-    key(m, 13); assert not m.memory[TABLE["_blocked"] + 4]
+    address = TABLE["_blocked"]
+    published = bytearray(m.memory[address:address + 141])
+    for byte in published[4:21]: published[140] ^= byte
+    published[4:21] = bytes(17)
+    list_readback(published)
+    key(m, 13)
+    assert bytes(m.memory[address:address + 141]) == published, "published unblock was ignored"
+    m.set_memory_block(TABLE["_read_list"], b"\x2E\x00\xC9")
+    key(m, 13)
+    assert bytes(m.memory[TABLE["_lists_ready"]:TABLE["_lists_ready"] + 2]) == b"\x01\x02"
+    m.set_memory_block(atomic, success)
+    key(m, 13)
+    assert bytes(m.memory[address:address + 141]) == published, "unverified list could still be edited"
     chat_cells = sorted(cells(5, 19, 11, 32))
     before = bytes(m.memory[a] for a in chat_cells)
     receive(m, 0, 45, "received behind saved lists")
@@ -497,7 +515,7 @@ def navigation_saved_test():
     assert navigation_saved_test.stack < 512
     return ["held Enter cannot cross menu/list into sending; shortcut release never edits a draft",
             "connection transitions close stale STATUS menus",
-            "CONFIG manages all saved entries offline with full live slots, atomic rollback and background unread"]
+            "CONFIG manages saved entries offline, reconciles XFS errors before/after rename and preserves background unread"]
 
 
 def draft_cursor_test():

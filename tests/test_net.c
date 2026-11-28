@@ -25,7 +25,9 @@ static char received_text[121], api_body[384], api_instance[65];
 static uint16_t api_request;
 static int8_t api_result;
 static MatchReply api_answer;
+enum { FAIL_BEFORE_RENAME = 1, FAIL_AFTER_RENAME };
 static int atomic_failure;
+static unsigned atomic_attempts;
 static char saved_favorites[141], saved_blocked[141], *reading;
 static int favorite_open, read_fault;
 static unsigned favorite_size = 141, read_fragment = 141, read_offset, read_calls, favorite_closes;
@@ -121,14 +123,14 @@ int16_t spxf_open(const char *path, uint16_t flags, uint16_t mode)
     assert((!strcmp(path, "/OUIJAZX.FAV") || !strcmp(path, "/OUIJAZX.BLK")) && flags == SPXF_RDONLY && !mode);
     reading = path[9] == 'B' ? saved_blocked : saved_favorites;
     read_offset = read_calls = favorite_closes = 0;
-    if (favorite_open) return 4;
+    if (favorite_open || (atomic_failure && reading[0])) return 4;
     if (open_errno) rom_error = open_errno;
     return -1;
 }
 int16_t spxf_read(uint8_t fd, void *data, uint16_t size)
 {
     unsigned n = favorite_size - read_offset;
-    assert(fd == 4 && favorite_open); ++read_calls;
+    assert(fd == 4); ++read_calls;
     if (read_fault && read_offset >= read_fragment) return (int16_t)read_fault;
     if (n > read_fragment) n = read_fragment;
     if (n > size) n = size;
@@ -142,8 +144,10 @@ int16_t spxf_replace_atomic(const char *target, const char *temp, const void *da
     assert(blocked_file ? !strcmp(temp, "/OUIJAZX.BTMP")
                         : !strcmp(target, "/OUIJAZX.FAV") && !strcmp(temp, "/OUIJAZX.FTMP"));
     assert(size == sizeof saved_favorites);
-    if (atomic_failure) return -1;
-    memcpy(blocked_file ? saved_blocked : saved_favorites, data, size); return 0;
+    ++atomic_attempts;
+    if (atomic_failure == FAIL_BEFORE_RENAME) return SPXN_EROM;
+    memcpy(blocked_file ? saved_blocked : saved_favorites, data, size);
+    return atomic_failure == FAIL_AFTER_RENAME ? SPXN_EROM : SPXN_OK;
 }
 void app_disconnect(const char *reason)
 { strncpy(disconnect_reason, reason ? reason : "", sizeof disconnect_reason - 1); connected = 0; }
@@ -266,6 +270,9 @@ static void reset(void)
     ready_count = received_count = receive_calls = receipt_count = failed_count = times = 0;
     notifications = 0; notification[0] = 0; mapped_port = 54321;
     api_result = atomic_failure = favorite_open = read_fault = 0; receive_ok = 1;
+    atomic_attempts = 0;
+    memset(saved_favorites, 0, sizeof saved_favorites);
+    memset(saved_blocked, 0, sizeof saved_blocked);
     favorite_size = read_fragment = sizeof saved_favorites;
     net_connect();
     assert(udp_opens == 1 && !udp_closes && sent_count == 1 && sent[0].size == 20);
@@ -411,6 +418,35 @@ static void saved_entries(void)
         assert(!memcmp(LIST(l), l ? saved_blocked : saved_favorites, LIST_BYTES));
         assert(!active && !udp.open && api_starts == starts && udp_opens == opens);
     }
+    net_close();
+}
+
+static void failed_list_verification(void)
+{
+    unsigned attempts;
+    reset();
+    assert(app_peer(id_a, "Ada", 1) == 0);
+    atomic_failure = FAIL_AFTER_RENAME;
+    assert(net_set_blocked(0, 1) == 1 && net_is_blocked(id_a));
+    assert(!memcmp(blocked, saved_blocked, LIST_BYTES));
+
+    atomic_failure = FAIL_BEFORE_RENAME;
+    assert(!net_set_blocked(0, 0) && net_is_blocked(id_a));
+    assert(!memcmp(blocked, saved_blocked, LIST_BYTES));
+
+    atomic_failure = FAIL_AFTER_RENAME;
+    read_fragment = 0; read_fault = -1;
+    assert(net_set_blocked(0, 0) == SAVED_LIST_UNVERIFIED && !saved_blocked[4]);
+    assert(net_is_blocked(id_a) && net_saved_ready(1) && active && udp.open);
+    attempts = atomic_attempts;
+    assert(net_saved_remove(1, 0) == SAVED_LIST_UNVERIFIED);
+    assert(net_set_blocked(0, 0) == SAVED_LIST_UNVERIFIED && atomic_attempts == attempts);
+
+    atomic_failure = 0;
+    assert(net_set_favorite(0, 1) == 1 && net_is_favorite(id_a));
+    read_fault = 0; read_fragment = LIST_BYTES; favorite_open = 1;
+    load_list(1);
+    assert(!net_is_blocked(id_a) && net_set_blocked(0, 1) == 1);
     net_close();
 }
 
@@ -1036,6 +1072,7 @@ int main(void)
     expiry_during_http();
     favorite_reads();
     saved_entries();
+    failed_list_verification();
     consent_and_block();
     session_pairing();
     forget_during_http();

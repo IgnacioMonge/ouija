@@ -86,6 +86,8 @@ uint8_t net_request(uint8_t slot) __z88dk_fastcall;
 void net_reject(uint8_t slot) __z88dk_fastcall;
 void net_forget(uint8_t slot) __z88dk_fastcall;
 uint8_t net_set_state(uint8_t state) __z88dk_fastcall;
+/* List edits return 1 on confirmed success, 0 on failure, or this if XFS is uncertain. */
+#define SAVED_LIST_UNVERIFIED 2
 uint8_t net_set_favorite(uint8_t slot, uint8_t value) __z88dk_callee;
 uint8_t net_is_favorite(const char *serial) __z88dk_fastcall;
 uint8_t net_set_blocked(uint8_t slot, uint8_t value) __z88dk_callee;

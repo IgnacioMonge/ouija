@@ -10,7 +10,7 @@ import shutil
 import sys
 import tempfile
 
-from build import ROOT, sha256
+from build import ROOT, SDK_LICENSE, sha256
 
 BUILD = ROOT / "build"
 FILES = (
@@ -20,6 +20,7 @@ FILES = (
     "config/client_config.h",
     "build.json",
     "ui-tests.json",
+    f"sdk/{SDK_LICENSE}",
 )
 
 
@@ -45,6 +46,7 @@ def archive(variant):
             raise SystemExit(f"source changed since build: {name}")
     expected = {name: report["artifact_sha256"][name] for name in FILES[:3]}
     expected["client_config.h"] = report["config_sha256"]
+    expected[SDK_LICENSE] = report["sdk_sha256"][SDK_LICENSE]
     expected.update({name: hashlib.sha256(data).hexdigest() for name, data in manifests.items()})
     work = Path(tempfile.mkdtemp(prefix=f".{variant}-", dir=BUILD))
     staged, backup = work / "new", work / "old"

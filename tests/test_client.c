@@ -76,7 +76,8 @@ const char *net_saved_entry(uint8_t list, uint8_t index) {
 uint8_t net_saved_ready(uint8_t list) { return list < 2 && !saved_unavailable[list]; }
 uint8_t net_saved_remove(uint8_t list, uint8_t index) {
     const char *id = net_saved_entry(list, index);
-    if (!id || (list ? block_failure : favorite_failure)) return 0;
+    int failure = list ? block_failure : favorite_failure;
+    if (!id || failure) return failure == SAVED_LIST_UNVERIFIED ? SAVED_LIST_UNVERIFIED : 0;
     if (!strcmp(id, list ? blocked_serial : favorite_serial)) (list ? blocked_serial : favorite_serial)[0] = 0;
     saved_entries[list][index][0] = 0;
     return 1;
@@ -365,7 +366,8 @@ static void saved_management(void)
     assert(app_receive(0, 44, "behind manager") && contacts[0].unread);
     app_key(13); assert(!contacts[0].favorite && !saved_entries[0][0][0] && saved_index == VIEW_LOBBY);
     app_key(6); assert(saved_list == 2 && saved_index == 3);
-    block_failure = 1; app_key(13); assert(trust[1] == TRUST_BLOCKED);
+    block_failure = SAVED_LIST_UNVERIFIED; app_key(13);
+    assert(trust[1] == TRUST_BLOCKED && !strcmp(last_notice, "List unverified. Reconnect to edit"));
     block_failure = 0; app_key(13); assert(trust[1] == TRUST_NONE && view == 0);
     app_key(3); assert(!saved_list && !contacts[0].unread && !strcmp(contacts[0].draft, "draft stays"));
     /* The manager remains usable with no live slots and while disconnected. */

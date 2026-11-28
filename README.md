@@ -8,7 +8,7 @@ Una pantalla: contactos a la izquierda y conversación seleccionada a la derecha
 
 ## Compilar para uso normal
 
-Windows, Python3, z88dk en PATH y checkout hermano SpectraNext en la revisión fijada:
+Python 3.11, GNU make y z88dk en PATH. El checkout de SpectraNext debe contener la revisión `7b5440e` (API 0.15.0). Desde un worktree separado, indica su ubicación con `--spectranext`.
 
 ```powershell
 & 'C:/Program Files/Python311/python.exe' tools/build.py --name Ignacio
@@ -16,7 +16,7 @@ Windows, Python3, z88dk en PATH y checkout hermano SpectraNext en la revisión f
 
 El nombre es opcional: se toma del MATCH del cartucho. El serial del cartucho identifica al dispositivo. Servicio predeterminado `ouijazx.v1`, API `https://match.spectranext.net/match` y STUN público `stun.l.google.com:19302`. Se exige firmware con identidad MATCH; referencia: `1.4-5217bab9`. No hay cuentas ni tokens compilados.
 
-`--service NOMBRE` separa un grupo compatible; `--utc-offset MINUTOS` configura el desfase del reloj NTP (predeterminado: desfase local al compilar). Historial temporal en XFS del cartucho, con caché en el Spectrum; slot0 debe ser XFS local. Amigos (favoritos) y bloqueados guardados en `/OUIJAZX.FAV` y `/OUIJAZX.BLK`, ocho seriales por lista, con el helper atómico del SDK. Borradores en RAM. No hay buzón offline.
+`--service NOMBRE` separa un grupo compatible y `--utc-offset MINUTOS` configura el desfase del reloj NTP. El valor predeterminado es el desfase local al compilar. El slot 0 debe ser XFS local. Allí se guarda el historial temporal y hasta ocho seriales por lista en `/OUIJAZX.FAV` y `/OUIJAZX.BLK`. Ante el aviso «List unverified. Reconnect to edit», reconecta con STATUS para volver a leer la lista antes de editarla. Los borradores viven en RAM.
 
 El cliente reutiliza HTTPS entre respuestas HTTP/1.1 delimitadas, evitando abrir TLS en cada consulta del lobby. Cierra ante HTTP/1.0, cierre remoto, framing sin longitud, error o datos sobrantes; conserva la identidad de los reintentos. Drena la respuesta antes de cerrar para evitar la pérdida de bytes en CLOSE_WAIT. CONNECT/SEND del SDK siguen siendo bloqueantes, incluida la conexión inicial y las reconexiones.
 
@@ -56,7 +56,7 @@ Para la prueba manual, abrir esa `FuseX.app`. La validación automática sólo e
 
 ## Manejo
 
-La distribución aprobada ya está integrada en el cliente. Entrega local: `build/OuijaZX.tap`, para cartucho y FuseX; un nuevo build la sobrescribe. `tools/build.py`, `tools/test_ui.py` y `tools/archive.py native` guardan en `build/native` TAP, `CODE.bin`, mapa, configuración, `build.json` y `ui-tests.json`; el archivo rechaza conjuntos incompletos o con hashes distintos. La [maqueta previa sin red](specs/mockups/OuijaZX-Mockup.tap) queda como referencia de diseño.
+La distribución aprobada ya está integrada en el cliente. `tools/build.py`, `tools/test_ui.py` y `tools/archive.py native` guardan en `build/native` el TAP, `CODE.bin`, mapa, configuración, manifiestos de compilación y pruebas y licencia de SpectraNext. El archivo verifica los hashes. Usa `build/native/OuijaZX.tap` para probar lobby, mensajes con ACK y persistencia de favoritos y bloqueos al reabrir el cliente en el cartucho. La [maqueta previa sin red](specs/mockups/OuijaZX-Mockup.tap) queda como referencia de diseño.
 
 - **EDIT (Caps Shift+1):** abre/cierra `taboption`. **5/8:** grupo; **6/7:** opción; **Enter:** ejecutar.
 - **Caps Shift+6/7:** mueve el cursor por la lista sin abrir nada; los ocho contactos caben en una página. **Enter** activa la fila del cursor: abre su chat o, si aún no está aceptado, envía la solicitud. **Caps Shift+5/8:** mueve el cursor del borrador. **Caps Shift+2 (TAB):** salta al último contacto con mensajes sin leer o vuelve al anterior. **Caps Shift+3/4** o **Symbol Shift+Q/W:** historial arriba/abajo; **Symbol Shift+I/E:** vuelve al final.

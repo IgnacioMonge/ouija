@@ -45,7 +45,7 @@ static uint8_t packet[192], transaction[20];
 /* body fits the longest request: COMPLETE with a 32-character service. */
 static char serial[17], name[13], instance[33], body[192], info[65];
 static char favorites[LIST_BYTES], blocked[LIST_BYTES];
-static uint8_t lists_ready[2];
+static uint8_t lists_ready[2]; /* unavailable, writable, or cached read-only */
 static uint32_t random_state;
 static uint16_t ticks, request_id, due, started, message_id, message_sent;
 static uint16_t listed[MAX_CONTACTS];
@@ -107,11 +107,11 @@ static uint8_t list_checksum(const char *list) __z88dk_fastcall
 }
 /* List 0 = favourites, 1 = blocked devices: magic, eight NUL-terminated serials, XOR. */
 #define LIST(l) ((l) ? blocked : favorites)
-static void load_list(uint8_t l) __z88dk_fastcall
+static uint8_t read_list(uint8_t l) __z88dk_fastcall
 {
     char *list = (char *)packet, *entry;
     int16_t fd, n; uint8_t i = 0, done = 0, ok;
-    /* Connection setup owns packet until UDP starts; validate before replacing known RAM. */
+    /* Both callers run in the foreground, outside UDP packet processing. */
     memset(list, 0, LIST_BYTES);
     /* Without slot 0 the file state is unknown: refuse writes that would replace it.
        Only ENOENT is an empty list; any other failed open or read keeps the file read-only. */
@@ -124,7 +124,7 @@ static void load_list(uint8_t l) __z88dk_fastcall
             if (n <= 0 || n > (int16_t)(LIST_BYTES - done)) { ok = 0; break; }
             done += (uint8_t)n;
         }
-        spxf_close((uint8_t)fd);
+        if (spxf_close((uint8_t)fd) != SPXN_OK) ok = 0;
         if (ok && !memcmp(list, list_magic[l], 4) && list_checksum(list) == (uint8_t)list[140])
             for (entry = list + 4; i < MAX_CONTACTS && !entry[16] && (!entry[0] || valid_serial(entry)); ++i)
                 entry += 17;
@@ -132,7 +132,12 @@ static void load_list(uint8_t l) __z88dk_fastcall
     } else if (ok && spxn_rom_error() == ROM_ERR_ENOENT) {
         memcpy(list, list_magic[l], 4); list[140] = list_checksum(list);
     } else ok = 0;
-    if (ok) memcpy(LIST(l), list, LIST_BYTES);
+    return ok;
+}
+static void load_list(uint8_t l) __z88dk_fastcall
+{
+    uint8_t ok = read_list(l);
+    if (ok) memcpy(LIST(l), packet, LIST_BYTES);
     lists_ready[l] = ok;
 }
 static uint8_t list_has(uint8_t l, const char *id)
@@ -143,21 +148,23 @@ static uint8_t list_has(uint8_t l, const char *id)
         if (!strcmp(entry, id)) return 1;
     return 0;
 }
-/* Write the list atomically; the caller restores RAM if this fails. */
-static uint8_t list_save(uint8_t l) __z88dk_fastcall
-{
-    char *list = LIST(l);
-    memcpy(list, list_magic[l], 4); list[140] = list_checksum(list);
-    return spxf_replace_atomic(list_files[l << 1], list_files[(l << 1) + 1], list, LIST_BYTES) == SPXN_OK;
-}
 static uint8_t list_change(uint8_t l, uint8_t at, const char *id)
 {
+    uint8_t read_ok;
     char old[17], *list = LIST(l), *entry = list + 4 + at * 17;
+    if (lists_ready[l] != 1) return lists_ready[l];
     memcpy(old, entry, 17);
     if (id) strcpy(entry, id); else memset(entry, 0, 17);
-    if (list_save(l)) return 1;
+    list[140] = list_checksum(list);
+    if (spxf_replace_atomic(list_files[l << 1], list_files[(l << 1) + 1], list, LIST_BYTES) == SPXN_OK)
+        return 1;
+    /* RENAME may have published NEW even when its verification fails. */
+    read_ok = read_list(l);
+    if (read_ok && !memcmp(list, packet, LIST_BYTES)) return 1;
     memcpy(entry, old, 17); list[140] = list_checksum(list);
-    return 0;
+    if (read_ok && !memcmp(list, packet, LIST_BYTES)) return 0;
+    lists_ready[l] = SAVED_LIST_UNVERIFIED;
+    return SAVED_LIST_UNVERIFIED;
 }
 uint8_t net_saved_ready(uint8_t l) __z88dk_fastcall { return l < 2 && lists_ready[l]; }
 const char *net_saved_entry(uint8_t l, uint8_t index) __z88dk_callee
@@ -175,7 +182,8 @@ uint8_t net_saved_remove(uint8_t l, uint8_t index) __z88dk_callee
 static uint8_t list_set(uint8_t l, uint8_t slot, uint8_t value)
 {
     uint8_t i, at = NO_PEER; char *list = LIST(l), *entry; const char *id;
-    if (!lists_ready[l] || slot >= MAX_CONTACTS) return 0;
+    if (slot >= MAX_CONTACTS) return 0;
+    if (lists_ready[l] != 1) return lists_ready[l];
     id = contact_at(slot)->serial;
     if (!id[0]) return 0;
     for (i = 0; i < MAX_CONTACTS; i++) {

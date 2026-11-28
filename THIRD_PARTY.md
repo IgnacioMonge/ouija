@@ -38,19 +38,13 @@ Referencia: firmware Spectranext beta `beta-1.4-5217bab9-SPECTRAN.EXT` (canal OT
 
 ## Spectranext
 
-Autoridad externa: `C:/dev/SpectraNext`, revisión `86c059710fe4776a9748bc84567e473639867168` (`main` de SpectraNext, por fast-forward desde `codex/replace-error-attribution`: `cb8506a` más la corrección de `spxf_replace.asm` de T-34), API 0.13.0, firmware de referencia `1.4-5217bab9`. Se puede indicar otro checkout de esa revisión con `tools/build.py --spectranext RUTA`.
+Autoridad externa `C:/dev/SpectraNext`, revisión `7b5440e0a7e3b79a823c659c86620b797e21520a`, API 0.15.0. `tools/build.py --spectranext RUTA` acepta cualquier checkout que contenga ese commit.
 
-Se enlazan `driver/spxn.c` y `driver/spxn_rom.asm`; se incluyen `spxn.h`, `spxn_internal.h` y `spxn_rom.h`. El build comprueba revisión y ausencia de modificaciones en esos archivos, los prepara en `build/sdk` y compila allí para mantener intacta la autoridad. Desde T-31, la copia preparada de `spxf.c` y `spxn.c` omite las funciones que el cliente no llama (`SDK_UNUSED` en `tools/build.py`); el origen no cambia. Se añaden `spxresolve`, `spxtls`, `spxn_stream`, `spxudp`, `spxinfo`, `spxf` y `spxf_replace.asm`: resolución, TLS/SNI, envíos parciales, UDP de estado propio, identidad y archivos XFS. Se compilan con `SPXN_OMIT_STATUS` y `SPXN_OMIT_ACCEPT`: el cliente no usa `spxn_status` ni `spxn_accept`. API MATCH pública por HTTPS; no hay fallback a HTTP.
+El build extrae los archivos del commit y ejecuta el objetivo `library` del SDK en un directorio temporal. z88dk enlaza las operaciones usadas desde `spectranext.lib` con ABI `sdcc_iy`, incluidos el puente ROM, resolución/TLS, envío por tramos, UDP, identidad y XFS. `build.json` registra los hashes de la extracción, de la biblioteca y de las cabeceras.
 
 `src/match_api.c` implementa el framing HTTP/JSON acotado sobre esos drivers; `src/net.c` utiliza la API pública ya existente, sin copiar el controlador MATCH ni crear otro servicio. El socket UDP propio conserva las conversaciones durante el reanuncio. `src/history.c` usa XFS temporal para evitar reservar 16KB de historial en el Spectrum; favoritos usan el reemplazo atómico del SDK. Slot0 debe corresponder a XFS local. No se atribuyen autenticación de identidad, cifrado P2P ni RAM física al servicio o a esa selección de slot.
 
-No se ha localizado una declaración de licencia en README, docs ni driver de esa revisión. La reutilización local fue solicitada expresamente por el usuario propietario del workspace; no se asigna a esos archivos una licencia inferida. Confirmar su licencia antes de redistribuir los binarios enlazados. No se versiona una copia del SDK.
-
-Revisión del 2026-11-05: los 17 archivos fijados siguen sin declaración localizada y los metadatos del repositorio de origen no identifican una licencia. Cierre pendiente: obtener una licencia o autorización de redistribución aplicable a esa revisión y registrar su procedencia; no trasladar automáticamente la GPL del cliente al SDK.
-
-Revisión del 2026-11-08 en `cb8506a`: los 17 archivos fijados siguen sin declaración. En todo el repositorio sólo `CHANGELOG.md:44` y `docs/firmware-image.md:43` mencionan una licencia, y se refieren al firmware del fabricante. El cierre pendiente no cambia.
-
-Revisión del 2026-11-10 en `86c0597`: frente a `cb8506a` sólo cambian `driver/spxf_replace.asm`, sus pruebas y documentación; ninguna declaración de licencia nueva. El cierre pendiente no cambia.
+Copyright (c) 2026 M. Ignacio Monge García. El commit fijado declara licencia MIT para el código original del SDK. El conjunto `build/native` conserva el texto de esa revisión en `SpectraNext-LICENSE.txt`.
 
 ## NetChessZX / Shatranj
 

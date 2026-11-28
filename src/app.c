@@ -460,6 +460,13 @@ static void saved_close(void)
     ui_render(UI_CHAT | UI_INPUT | UI_STATUS | UI_LOBBY);
 }
 
+static uint8_t saved_change_ok(uint8_t result, const char *failed) __z88dk_callee
+{
+    if (result == 1) return 1;
+    ui_notify(result == SAVED_LIST_UNVERIFIED ? "List unverified. Reconnect to edit" : failed);
+    return 0;
+}
+
 static void saved_key(uint8_t key) __z88dk_fastcall
 {
     uint8_t i, slot = MAX_CONTACTS;
@@ -480,7 +487,7 @@ static void saved_key(uint8_t key) __z88dk_fastcall
         if (!id) return;
         for (i = 0; i < MAX_CONTACTS; ++i)
             if (contact_at(i)->id && !strcmp(contact_at(i)->serial, id)) { slot = i; break; }
-        if (!net_saved_remove(saved_list - 1, saved_index)) { ui_notify("Saved list not changed"); return; }
+        if (!saved_change_ok(net_saved_remove(saved_list - 1, saved_index), "Saved list not changed")) return;
         if (slot < MAX_CONTACTS) {
             if (saved_list == 1) contact_at(slot)->favorite = 0;
             else trust[slot] = contact_at(slot)->favorite ? TRUST_ACCEPTED : TRUST_NONE;
@@ -596,7 +603,7 @@ void app_menu_block(void)
     uint8_t slot = settled_target(), on;
     if (slot >= MAX_CONTACTS) return;
     on = trust[slot] != TRUST_BLOCKED;
-    if (!net_set_blocked(slot, on)) { ui_notify(blocks_unsaved); return; }
+    if (!saved_change_ok(net_set_blocked(slot, on), blocks_unsaved)) return;
     trust[slot] = on ? TRUST_BLOCKED : contact_at(slot)->favorite ? TRUST_ACCEPTED : TRUST_NONE;
     if (on) {
         net_forget(slot); app_reset_receive(slot);
@@ -638,7 +645,7 @@ void app_menu_favorite(void)
     if (slot >= MAX_CONTACTS) return;
     c = contact_at(slot);
     on = !c->favorite;
-    if (!net_set_favorite(slot, on)) { ui_notify("Favourites not saved"); return; }
+    if (!saved_change_ok(net_set_favorite(slot, on), "Favourites not saved")) return;
     c->favorite = on;
     if (on && trust[slot] != TRUST_BLOCKED) trust[slot] = TRUST_ACCEPTED;
     settle(); /* it may leave the list while only favourites show */
