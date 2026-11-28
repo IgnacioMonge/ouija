@@ -128,79 +128,13 @@
   },
   "spectranext": {
     "repository": "https://github.com/IgnacioMonge/SpectraNext",
-    "revision": "86c059710fe4776a9748bc84567e473639867168",
-    "license": "UNRESOLVED; local reuse authorized, redistribution pending clarification",
-    "sources": [
-      {
-        "path": "driver/spxn.c",
-        "sha256": "e2540007727ef23c6560a943b9bb4efc8619fa864d6489c286399c4394196c59"
-      },
-      {
-        "path": "driver/spxn.h",
-        "sha256": "a8a3fa7c33cd662b7a59881a51875a9d2bf6a8a9014ab1d0eb0f97ebf5303f69"
-      },
-      {
-        "path": "driver/spxn_internal.h",
-        "sha256": "6773d5eb099478f3c94b4234a2ef227aba35cb3955eeb15c753240765e17d3ea"
-      },
-      {
-        "path": "driver/spxn_rom.h",
-        "sha256": "d8a9daf8a52e21d99d7ce1ccfbe6f4dd5a4721c21acf34ae97ef4bccaa747644"
-      },
-      {
-        "path": "driver/spxn_rom.asm",
-        "sha256": "11a2fef75b11513bcd81f7efa56b812b7f7b47eb4871fae714f58e92f15fa534"
-      },
-      {
-        "path": "driver/spxresolve.c",
-        "sha256": "a2cd6aed098e25f90ef3e7838a2f464dd7a196d5439c6197f474d0e1db50f0de"
-      },
-      {
-        "path": "driver/spxtls.c",
-        "sha256": "1202196c0072e705faceee4e142cc16ab049a01a5a804462a4bfdf16003e8b0d"
-      },
-      {
-        "path": "driver/spxtls.h",
-        "sha256": "589089bc86adca32b7227a3e69c5997d1f9076d69a82349f6c7fdef6dc2e5dc6"
-      },
-      {
-        "path": "driver/spxn_stream.c",
-        "sha256": "17f9bea094c095b2714b128e64b560dc117337371d22c3675bcaa6a50167fa26"
-      },
-      {
-        "path": "driver/spxn_stream.h",
-        "sha256": "5fcef8d9d9ffab33b73020375fb544597daceb60a25321a03b75b3164140539a"
-      },
-      {
-        "path": "driver/spxudp.c",
-        "sha256": "92504643ce1ea28c644280b7a9fa8129cd5f0a3e628e0fcfb797e8bd128db8f2"
-      },
-      {
-        "path": "driver/spxudp.h",
-        "sha256": "af07e78a3c2d287b195088794490c18d5ea29d76607793a7920f7b472003594b"
-      },
-      {
-        "path": "driver/spxinfo.c",
-        "sha256": "22eef0f7944b8d3c0e7466dadd9a1e5be209d441a6d4a31828058093aecea409"
-      },
-      {
-        "path": "driver/spxinfo.h",
-        "sha256": "47f4f0f8cc252c55799c3555f41152a6f16041f2db4a6feedb214ed59e63a08c"
-      },
-      {
-        "path": "driver/spxf.c",
-        "sha256": "adbd045d7b4c3d5ef64eca140de73d060f26e1cbc1f91cee85257f4531f8d1a7"
-      },
-      {
-        "path": "driver/spxf.h",
-        "sha256": "8d2db54b4b35a2e2d1ee6cf6d75b7c51348f210a789bfc260edc954e24bab604"
-      },
-      {
-        "path": "driver/spxf_replace.asm",
-        "sha256": "fa031b8bd62c04ad06cdb448096cb1a6e0707661c1d1506116b16704b0782d2c"
-      }
-    ],
-    "integration": "External fixed SDK; sdcc_iy ROM bridge, callee/fastcall ABI; persistent caller-owned UDP plus singleton HTTPS TCP; XFS history/favorites. No origin modifications; the staged copy omits functions the client never calls (SDK_UNUSED in tools/build.py)."
+    "revision": "7b5440e0a7e3b79a823c659c86620b797e21520a",
+    "api": "0.15.0",
+    "license": "MIT",
+    "driver_tree": "e02bf464e6af91de058308ac7496ef3bcca89997",
+    "library_builder_blob": "16e0cef80fa2e61ad673fed419fbc3605785368a",
+    "license_blob": "6bc37b403678fa321ca60c85af417ea5b6532f13",
+    "integration": "Selective spectranext.lib linked with sdcc_iy; persistent caller-owned UDP, singleton HTTPS TCP and native XFS."
   },
   "bowcmd_font": {
     "source": "Spectranext firmware 1.3-f844ddb7 (1.3-f844ddb7-spectranext.uf2), embedded filesystem /sys/browser.tap: Bow Commander, Shrek / MB Maniax, 2026, https://shrek128.itch.io/bow-commander",
