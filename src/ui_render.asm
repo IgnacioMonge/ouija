@@ -2,7 +2,7 @@
 ; Rendering instructions retained; font/theme data now embedded and scratch is BSS.
 SECTION code_user
 PUBLIC _clear_line, _clear_zone, _print_str64_char, _print_big_str
-PUBLIC _ikkle_draw, _draw_badge, _draw_divider, _frame_wait
+PUBLIC _ikkle_draw, _draw_badge, _draw_logo, _draw_divider, _frame_wait
 PUBLIC _ui_reset_cache
 PUBLIC _scroll_main_zone, _chat_cache
 PUBLIC _rom_frames
@@ -10,13 +10,112 @@ defc _rom_frames = 0x5C78  ; FRAMES: the ROM ISR counts each frame_wait
 EXTERN _g_ps64_y, _g_ps64_col, _g_ps64_attr, _current_theme, _theme_attrs
 EXTERN ___sdcc_enter_ix
 defc TA_MAIN_BG = 5
-defc CHAT_CACHE_ROWS = 15     ; app.h CHAT_ROWS
+defc CHAT_CACHE_ROWS = 12     ; app.h CHAT_ROWS
 defc CHAT_CACHE_WIDTH = 43    ; app.h CHAT_WIDTH + 3: marker, text and its kind
 defc _frame_wait = frame_wait_plain
 _ui_reset_cache:
     ld a, 255
     ld (cache_row_y), a
     ret
+
+PUBLIC _v40_frame, _v40_menu_root, _v40_clock_char
+EXTERN asm_dzx0_standard
+; Expand the empty reference frame into the ULA display file once on full redraw.
+_v40_frame:
+    ld hl,v40_frame_data
+    ld de,0x4000
+    jp asm_dzx0_standard
+
+; Restore the six exact root labels and highlight one 40px slot by attributes.
+_v40_menu_root:
+    push hl
+    ld hl,v40_menu_strip
+    ld de,0x52e1            ; row 23, scanline 2, cell 1
+    ld a,4
+v40_menu_scan:
+    ld bc,30
+    ldir
+    ld e,0xe1
+    inc d
+    dec a
+    jr nz,v40_menu_scan
+    ld a,(_ui_menu_visible)
+    or a
+    jr nz,v40_menu_visible
+    pop hl
+    ret
+v40_menu_visible:
+    ld a,(_current_theme)
+    dec a
+    jr z,v40_menu_reference_attrs
+    pop hl                  ; alternate palettes paint their own rail and focus
+    jr v40_menu_action
+v40_menu_reference_attrs:
+    ld de,0x5ae0
+    ld bc,32                ; include the cyan rounded ends
+    ldir
+    pop hl
+    ld a,l
+    or a
+    jr z,v40_menu_action
+    add a,a
+    add a,a
+    add a,l
+    add a,0xe1
+    ld e,a
+    ld d,0x5a
+    ld hl,0x5ae1
+    ld b,5
+v40_menu_focus:
+    ld (hl),0x69
+    ld a,0x4d
+    ld (de),a
+    inc hl
+    inc de
+    djnz v40_menu_focus
+v40_menu_action:
+    call taboption_focus_info
+    ld a,c
+    or a
+    ret z
+    ld a,(taboption_item_addr)
+    cp d
+    ret z
+    ld l,a
+    ld h,4                  ; final phase restores the action on a full redraw
+    jp _netchesszx_asm_menu_roll
+
+; Clock/status use the same BOWL glyph, one scanline higher than body text.
+; Move only this half-cell so an adjacent character can be updated independently.
+_v40_clock_char:
+    call _print_str64_char
+    call p64_get_scr_base
+    call dbc_add_col
+    ld c,0xf0
+    bit 0,b
+    jr z,v40_clock_move
+    ld c,0x0f
+v40_clock_move:
+    ld b,7
+v40_clock_scan:
+    ld e,(hl)
+    inc h
+    ld a,(hl)
+    xor e
+    and c
+    xor e
+    dec h
+    ld (hl),a
+    inc h
+    djnz v40_clock_scan
+    ret
+
+SECTION rodata_user
+v40_frame_data:
+    BINARY "v40-frame.zx0"
+v40_menu_strip:
+    BINARY "v40-menu.bin"
+SECTION code_user
 
 _compute_screen_base:
     ld h, a             ; save y
@@ -429,7 +528,7 @@ alto_row_ready:
     ld (0x4200), hl
     ld (0x4420), hl
     ret
-; shortcut: this gap fits a 16-character title; resize it if VERSION grows.
+; The 74px gap x=91..164 fits the centered logo.
 alto_stripe:
     defb 0xE4,0x01,0x3F,0xFF,0xFF,0xFF,0xFF,0xFF
     defb 0xFF,0xFF,0xFF,0xE0,0,0,0,0
@@ -650,6 +749,44 @@ ib_odd_pair:
     ret
 
 ; =============================================================================
+; void draw_logo(void): 80x16 mask, left-aligned or centered in ALTOX's gap.
+; OR preserves the stripes in the outer three pixels; attributes come from clear_line.
+; Clobbers AF, BC, DE, HL; preserves IX/IY and interrupt state.
+_draw_logo:
+    ld hl, logo_bitmap
+    ld de, 0x4000
+    ld a, (_current_theme)
+    cp 4
+    jr nz, logo_start
+    ld e, 11
+logo_start:
+    ld c, 16
+logo_scan:
+    push de
+    ld b, 10
+logo_byte:
+    ld a, (de)
+    or (hl)
+    ld (de), a
+    inc hl
+    inc e
+    djnz logo_byte
+    pop de
+    inc d
+    ld a, d
+    cp 0x48
+    jr nz, logo_next
+    ld d, 0x40
+    ld a, e
+    add a, 32
+    ld e, a
+logo_next:
+    dec c
+    jr nz, logo_scan
+    ret
+logo_bitmap:
+    BINARY "../assets/logo.bin"
+
 ; void draw_badge(void)
 ; Spectranext stripe badge from assets/badge-spectranext.scr (T-21): ten cells
 ; alternate two bitmaps under fixed attributes; banner row 1 repeats row 0 one
@@ -818,32 +955,26 @@ _l_mul32:
     add hl, hl
     ret
 
-; SpecTalkZX e569156 40_text_numeric_screen.asm _scroll_main_zone.
-; CPU copy bounded to chat rows 5..19, physical columns 11..31.
-; Preserve IX/IY/SP and the caller's interrupt state; never copy the lobby.
-; uint8_t scroll_main_zone(uint8_t rows) __z88dk_fastcall
-; L = 1..14 (T-36: a message of several rows moves the panel once): rows 5+L..19 move
-; up L rows; L = 0 (OuijaZX, scroll towards older rows): rows 5..18 move down one.
-; The chat cache follows the panel. The entering rows (the last L, or row 5) keep their
-; pixels and cache rows, which still match, so the caller redraws only what differs.
-; Returns L = the first entering chat row (15 - L, or 0).
+; Move only the 21 interior chat cells on rows 5..16, bitmap and attributes.
+; L > 0 scrolls up by L display rows; L = 0 scrolls down by one.
+; The matching row cache moves too. Return the first newly exposed row.
 _scroll_main_zone:
     ld c, l                 ; source = destination + L
-    ld a, 15
+    ld a, CHAT_CACHE_ROWS
     sub l
-    ld b, a                 ; 15 - L rows move
+    ld b, a                 ; 12 - L rows move
     ld a, l
     or a
     ld a, 5
     jr nz, smz_row_loop
-    ld bc, 0x0EFF           ; 14 rows; source = destination - 1
-    ld a, 19
+    ld bc, ((CHAT_CACHE_ROWS - 1) << 8) | 255           ; 11 rows; source = destination - 1
+    ld a, 5 + CHAT_CACHE_ROWS - 1
 smz_row_loop:
     push bc
     push af                 ; A = destination row
     call _compute_screen_base
     ld a, l
-    or 11
+    or 1
     ld e, a
     ld d, h
     pop af
@@ -851,7 +982,7 @@ smz_row_loop:
     add a, c
     call _compute_screen_base
     ld a, l
-    or 11
+    or 1
     ld l, a
     ld b, 8
 smz_scanline_loop:
@@ -871,7 +1002,7 @@ smz_scanline_loop:
     rrca
     rrca
     and 3
-    add a, 0x57             ; attribute row $58 + third; L keeps row & 7 and cell 11
+    add a, 0x57             ; attribute row $58 + third; L keeps row & 7 and cell 1
     ld h, a
     ld a, d
     rrca
@@ -890,9 +1021,9 @@ smz_scanline_loop:
     sub 2                   ; down
 smz_next:
     djnz smz_row_loop
-    sub 5                   ; A = the first entering chat row: 15 - L up, 0 down
+    sub 5                   ; A = the first entering chat row: 12 - L up, 0 down
     jr z, smz_cache_down
-    ld b, c                 ; C = L: the cache keeps rows L..14
+    ld b, c                 ; C = L: the cache keeps rows L..11
     ld hl, _chat_cache
     ld de, CHAT_CACHE_WIDTH
 smz_cache_skip:
@@ -903,7 +1034,7 @@ smz_cache_skip:
     or a
     sbc hl, de
     ld b, h
-    ld c, l                 ; BC = (15 - L) rows
+    ld c, l                 ; BC = (12 - L) rows
     ex de, hl
     ld de, _chat_cache
     ldir
@@ -932,7 +1063,7 @@ EXTERN _net_poll, _app_tick, _ui_tick
 EXTERN _app_menu_state_online, _app_menu_state_away, _app_menu_state_busy
 EXTERN _app_menu_favorite, _app_menu_block, _app_menu_forget, _app_menu_clear, _app_menu_filter
 EXTERN _app_menu_theme1, _app_menu_theme2, _app_menu_theme3, _app_menu_theme4
-EXTERN _app_menu_config, _app_menu_about
+EXTERN _app_menu_config, _app_menu_help, _app_menu_about
 DEFC TABOPTION_WIDTH = 6
 DEFC taboption_cache = timer_roll_buffer + 5
 DEFC timer_roll_strip = taboption_cache + TABOPTION_WIDTH
@@ -1042,7 +1173,7 @@ _netchesszx_asm_menu_roll:
     pop hl
     ld ix,timer_roll_buffer
     ld de,taboption_cache
-    ld a,0x42
+    ld a,0x52              ; menu row 23, scanline 2
     jp tr_start
 
 ; T-25: binary labels show the action they will take. L = flags, bit 0 first; each
@@ -1128,22 +1259,11 @@ taboption_key_toggle:
     ld a,(taboption_visible_addr)
     xor 1
     ld (taboption_visible_addr),a
-    jr z,taboption_key_render_zero
-    call taboption_select_root
-    ld a,(taboption_focus_addr)
-    inc a
-; Focus landed on a tab: a group rolls straight into its first action, the
-; mirror of the roll back to its label when focus leaves.
-taboption_key_render_enter:
-    ld l,a
-    ld a,(taboption_visible_addr)   ; closed during the move's first roll: stop
-    or a
-    jr z,taboption_key_zero
-    call _spectrum_render_menu
-    ld a,1
-    jr taboption_key_roll
-taboption_key_render_zero:
-    ld l,a
+    jr z,taboption_key_render
+    xor a
+    ld (taboption_focus_addr),a
+    ld (taboption_item_addr),a
+taboption_key_render:
     call _spectrum_render_menu
     jr taboption_key_zero
 
@@ -1151,10 +1271,14 @@ taboption_key_move:
     push af
     ld a,2
     call taboption_key_roll
+    pop de                          ; direction and flags saved before the roll
+    ld a,(taboption_visible_addr)   ; the network pump can close the menu mid-roll
+    or a
+    jr z,taboption_key_zero         ; keep the focus already painted by hide
+    push de
     call taboption_focus_info
     pop af
     ld a,(taboption_focus_addr)
-    ld c,a
     jr nz,taboption_key_move_right
     dec a
     jp p,taboption_key_moved
@@ -1168,17 +1292,8 @@ taboption_key_move_right:
     xor a
 taboption_key_moved:
     ld (taboption_focus_addr),a
-    ld b,a
-    ld a,c
-    add a,a
-    add a,a
-    add a,a
-    or b
-    or 0x80
-    push af
     call taboption_select_root
-    pop af
-    jr taboption_key_render_enter
+    jr taboption_key_render
 
 taboption_key_zero:
     ld l,0
@@ -1206,8 +1321,11 @@ taboption_key_roll_ud:
     ld h,1
     jr z,taboption_key_roll_down
     ld h,0x41
+    or a
+    jr z,taboption_key_roll_last  ; up from the group name goes to its last action
     dec a
     jr nz,taboption_key_roll_add
+taboption_key_roll_last:
     ld a,c
     jr taboption_key_roll_add
 taboption_key_roll_down:
@@ -1249,6 +1367,10 @@ taboption_key_enter:
     jr z,tke_idx
     ld a,(taboption_item_addr)
     sub d
+    jr nz,tke_action
+    ld a,1                    ; ENTER on a group reveals its first action
+    jp taboption_key_roll
+tke_action:
     dec a
 tke_idx:
     add a,e
@@ -1321,37 +1443,18 @@ tfi_next:
 ; Input: A = tab index
 ; Output: Carry = 1 if A < tab_count, B = len, C = start_col
 taboption_find_tab:
-    ld hl,taboption_menu
-    cp (hl)
+    cp 6
     ret nc
-    ld d,a
-    inc hl
-    ld a,(hl)
-    inc hl
-    ld h,(hl)
-    ld l,a
-    ld c,NETCHESSZX_MENU_FILE_TEXT_COL
-tft_tab:
-    ld b,0
-tft_len:
-    ld a,(hl)
-    inc hl
-    or a
-    jr z,tft_eol
-    inc b
-    jr tft_len
-tft_eol:
-    ld a,d
-    or a
-    scf
-    ret z
-    ld a,b
-    inc a
-    inc a                   ; two blank columns keep every tab on an even column
-    add a,c
+    add a,a                 ; BOWL/Ikkle columns: 4 + tab*10
     ld c,a
-    dec d
-    jr tft_tab
+    add a,a
+    add a,a
+    add a,c
+    add a,4
+    ld c,a
+    ld b,TABOPTION_WIDTH
+    scf
+    ret
 
 tr_start:
     ld (timer_roll_buffer+4),a
@@ -1379,18 +1482,12 @@ tr_keep_old:
     ld a,c
     srl a
     ld l,a
-    ld a,(timer_roll_buffer+4)
-    and 16
-    rlca
-    rlca
-    rlca
-    or 0x40
+    ld a,0xe0                ; row 23 starts at low address $e0
     or l
     ld (timer_roll_buffer+3),a
-    srl c                   ; T-27: glyphs one pixel right, so the mask is 0x78 for a
-    sbc a,a                 ; left nibble, 0x07 plus bit 7 of the next byte for a
-    and 0x7f                ; right one
-    xor 0x78
+    srl c
+    sbc a,a
+    xor 0xf0                 ; glyph mask for an aligned half-cell
     ld (timer_roll_buffer+2),a
     ld de,timer_roll_strip
     bit 6,(ix+0)
@@ -1448,26 +1545,10 @@ tr_paint:
     ld b,4
 tr_paint_row:
     ld a,(de)
-    rrca
-    bit 5,(ix+0)
-    jr z,tr_paint_merge
-    cpl                     ; the masks keep only the glyph's pixels
-tr_paint_merge:
-    push af
     xor (hl)
     and c
     xor (hl)
     ld (hl),a
-    pop af
-    bit 0,c
-    jr z,tr_paint_next
-    inc l
-    xor (hl)
-    and 0x80
-    xor (hl)
-    ld (hl),a
-    dec l
-tr_paint_next:
     inc de
     inc h
     djnz tr_paint_row
@@ -1519,15 +1600,15 @@ tr_blank_row:
     ret
 
 taboption_menu:
-    defb 5
+    defb 6
     defw _ui_menu_tabs
     defw _ui_menu_labels
 _ui_menu_counts:                    ; options per tab; 0 = direct tab, one callback
-    defb 3, 5, 4, 0, 0
+    defb 3, 5, 4, 0, 0, 0
     defw _app_menu_state_online, _app_menu_state_away, _app_menu_state_busy
     defw _app_menu_favorite, _app_menu_block, _app_menu_forget, _app_menu_clear, _app_menu_filter
     defw _app_menu_theme1, _app_menu_theme2, _app_menu_theme3, _app_menu_theme4
-    defw _app_menu_config, _app_menu_about
+    defw _app_menu_config, _app_menu_help, _app_menu_about
 ; Label ids: STATUS 0, ONLINE 1, AWAY 2, BUSY 3; USERS 4, ADDFAV 5, BLOCK 6, FORGET 7,
 ; CLEAR 8, FAVS 9; THEME 10..14. Flag bits: 0 ONLINE|DISCNT, 1 ADDFAV|REMFAV,
 ; 2 BLOCK|UNBLCK, 3 FAVS|ALL. Short labels are centred with spaces.

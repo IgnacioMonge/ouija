@@ -1,5 +1,7 @@
 # OuijaZX: dossier de producto
 
+La capacidad vigente del cliente y la navegación de contactos están en [§14, lista de 16 contactos](#14-lista-de-16-contactos-t-42).
+
 Decisión T-17 del usuario (2026-11-06): «El MOCKUP 1 es EXACTAMENTE lo que estaba buscando. Qué crack. Ponte con todo: 1, 2 y 3 (rendimiento)». Se integra en `codex/ui-editor` el layout **Mockup 1 (Shatranj Split-View Coherente)**, el editor de línea con cursor de SpecTalkZX y atajos directos, las tres optimizaciones de rendimiento (asignación XFS secuencial bajo demanda, envío HTTP coalescido y parser `memcpy` en bloque, y actualización in-place de marcadores ACK/fallo sin releer las16filas de XFS) y los ajustes de la revisión en FuseX (`taboption` de4grupos `CHAT / ESTAD / RED / TEMA` sin texto informativo en fila2, cabeceras de fila3 y paginación de fila20 en `ikkle-4`, y divisor vertical equidistante en `x=76`, `y=26..165` sin tocar las líneas horizontales). Los intentos previos rechazados de T-15/T-16 permanecen archivados en `build/gui-rejected-T15-T16-20261106-130025`. Host y30checks CPU PASS en cartucho y laboratorio (pila ejercitada150/512B) y maqueta PASS (pila121/512B). FuseX no se ha abierto ni automatizado por el agente. HW PENDING.
 
 Decisión posterior del usuario (2026-11-06), tras la auditoría Z80: «Sí, elimínala. Y todo lo demás, y usa esta auditoria shrink-z80 de Codex tambien [...] Quiero dejar Ouija limpia y al nivel del resto de mis aplicaciones. No te detengas hasta terminar con todo.» Autoriza T-18 en la rama `codex/z80-cleanup`, creada sobre el árbol T-17 de `codex/ui-editor` sin tocar ese checkout: se retira la paginación inerte del lobby del cliente (la maqueta la conserva) y se corrigen los cinco defectos de la auditoría de Codex y los hallazgos craft de la auditoría Z80.
@@ -46,7 +48,7 @@ T-34 (2026-11-10): el usuario pegó, sin más texto, el informe de otra auditor�
 
 Decisión T-33 del usuario (2026-11-09): «Pues prepara lo que falta: instala z80 y deja FuseX para macOS con el parche SNI y el firmware 1.4 listo para probar OuijaZX. No abras ventanas, yo pruebo FuseX». Rama `codex/macos-test-environment` sobre `2d3e934`, rebasada el 2026-11-10 sobre T-34 e integrada en `main` («Sólo quiero dejar OuijaZX con main. Pon un poco de orden») y subida a `origin` («Yes, push»); workflow Medium, sin cambios de producto ni en los proyectos de origen. Python 3.11.15 ya instalado, entorno local `build/venv` con z80 1.2.0, Pillow 13.0.0 y capstone 5.0.9. Python 3.9 no ejecuta las anotaciones de z80 1.0 pese a sus metadatos; se retiró el paquete fallido de ese intérprete. Instaladas las herramientas de compilación autoconf, automake, libtool y SDL2 mediante Homebrew. `tools/build_fusex.py` conserva la revisión de T-32 y el parche SNI, añade build nativo SDL2 con Command Line Tools, `--firmware-dir` para no escribir en SpectraNext y una app firmada localmente bajo `build/fusex/1.10.0-fusex-0.8-sni/`. El segundo parche selecciona menú/guardado por `UI_COCOA` en lugar de `__APPLE__`, para enlazar SDL2 sin alterar Cocoa ni Windows. `/Applications/FuseX.app` se conserva. Las tres ROM de `1.4-5217bab9`, desempaquetadas con la herramienta canónica en `build/firmware/`, conservan sus hashes de T-32; la copia mutable del perfil activa autoboot mediante `prepare_fusex_profile` de SpectraNext, con slot 0 `xfs://ram/`, `xfs/boot.zx` y `FUSEX.tap` idéntico al TAP actual. Perfil independiente en `profile/fuse-emulator`, 48K, 100 %, cartucho habilitado y sin guardar ajustes. PASS: compilación arm64 con Spectranet, referencia a `dns_response_hostname_identified` en el controlador compilado, aplicación de ambos parches, hashes de firmware/TAP/cargador, firma, `--version`/`--help` sin inicializar vídeo y rechazo de firmware corrupto sin sobrescribir ROMs en los destinos macOS/Windows. TAP 33.818 B, residente 33.738 B, BSS 6.207 B, final `$E18A`, margen 7.118 B, pila reservada 512 B/ejercitada 134 B, overlays 0; SHA256 idéntico a T-32. `tools/test_ui.py`: 44 checks PASS; `build/native` archivado y verificado. Evidencia `build/fusex/1.10.0-fusex-0.8-sni/verification.json` y manifiestos del cliente. No se ha iniciado ninguna sesión gráfica; arranque visible, TLS desde FuseX y P2P actuales pendientes del usuario. Windows no recompilado en este Mac. HW PENDING. Sin commit ni push del incremento.
 
-Stage: verify (M2/T-39: auditoría y cinco fixes de navegación/listas aplicados sobre la interfaz T-38 de `origin/main` `836a11b`; rama `codex/t38-recovery-social-audit`. Usuario autoriza «Aplica los fixes» y «Commit a main y push». Evidencia final en §11; HW PENDING). Demand: Deep; workflow Heavy, dos investigadores/ejecutores acotados y verificación principal. Decisiones y medidas anteriores conservadas como historia.
+Stage: verify (M2/T-40: logo SVG del usuario en el banner; rama `codex/banner-logo` sobre `origin/main` `582e4cf`, actualizado por fast-forward). Demand: Focused; workflow Medium, implementación y verificación principal, revisión acotada de consumidores. Aceptación de esta sustitución: petición expresa del usuario del 2026-11-13. Evidencia T-39 en §11; T-40 en §12. HW PENDING.
 Canonical dossier: `specs/ouijazx.md`.
 Spec accepted: user para iniciar M1 y reutilizar la interfaz existente. Evidencia: «Empieza. PERO RECUERDA USAR LO QUE YA ESTÁ HECHO EN SPECTALZX Y SPECTRANEXT. --> NO EMPIECES DE CERO. Usa ya la interfaz común de todas mis aplicación (banner superior, logo, badge, sistema de notificación ikkle 4, etc....)», sesión del 2026-11-04. Los límites técnicos pendientes no se presentan como capacidades aceptadas.
 Auto-advance milestones: no.
@@ -105,9 +107,9 @@ Límites del prototipo medidos en build: ocho contactos, ocho borradores de 120 
 - Destino remoto previsto: cuenta `IgnacioMonge`, repositorio `OuijaZX`.
 - Visibilidad inicial: privada, decisión operativa reversible.
 - El usuario destacó la identidad Spectranext y propuso un fantasma estilizado. El nombre elegido posteriormente prevalece sobre los nombres anteriores con «Spectra».
-- Dirección visual propuesta: fantasma geométrico, silueta reconocible a tamaño pequeño y posible forma de bocadillo. No existe un logo aprobado.
+- Logo aprobado en T-40: `assets/ouija.svg`, aportado por el usuario para sustituir el texto del banner. La propuesta anterior de mascota fantasmal queda pendiente y fuera de este cambio.
 - El subtítulo puede explicar el destino: «Mensajería para Spectranext».
-- Contrato visual obligatorio: reutilizar el banner superior, wordmark, cuatro temas y avisos Ikkle-4 de SpecTalkZX. Por decisión T-21, la fuente de64columnas es la de Bow Commander y el badge del tema1 es la franja Spectranext de `assets/badge-spectranext.scr`. El divisor de celda9 separa lista y chat; desde T-31 no lleva pulgar. No rediseñar la interfaz común sin decisión expresa. Por decisión T-23, el wordmark dice `OUI-JA!`, nombre oficial; `OUIJAZX` sigue siendo el nombre de desarrollo; la mascota fantasmal sigue pendiente y no condiciona este incremento.
+- Contrato visual obligatorio: reutilizar el banner superior, cuatro temas y avisos Ikkle-4 de SpecTalkZX. Por decisión T-21, la fuente de64columnas es la de Bow Commander y el badge del tema1 es la franja Spectranext de `assets/badge-spectranext.scr`. El divisor de celda9 separa lista y chat; desde T-31 no lleva pulgar. No rediseñar la interfaz común sin decisión expresa. T-40 sustituye el wordmark textual T-23 y su subtítulo por el logo `ouija`, sin cambiar el nombre oficial `OUI-JA!` ni el de desarrollo `OUIJAZX`.
 
 ### Propuesta de pantalla compartida
 
@@ -271,6 +273,8 @@ La aprobación de M2 procede de la orden actual del usuario; no se rebaja presen
 - **Confidencialidad:** HTTPS protege la consulta a MATCH según el soporte TLS del backend. P2P UDP nativo sin cifrado; no atribuir identidades autenticadas, relay NAT ni cifrado extremo a extremo. NAT real y hardware pendientes.
 
 ### Interfaz común
+
+Esta sección documenta la interfaz anterior. La geometría y el comportamiento visual vigentes en el cartucho figuran en [§13, pantalla v40](#13-pantalla-v40-del-cliente-t-41).
 
 Definición T-38 confirmada por el usuario: **amigos = favoritos guardados**. Aceptar con Y concede consentimiento en RAM durante la ejecución; no añade una amistad persistente. Favoritos y bloqueados son listas separadas, de ocho identificadores cada una; bloquear prevalece sobre favorito. Auditoría de su gestión y durabilidad en §11.
 
@@ -469,3 +473,125 @@ No equivale a comunicación cerrada de extremo a extremo. Pendientes concretos:
 3. Cartucho con firmware actual: latencia TLS/XFS, backpressure, pila anidada ROM/IRQ/NMI y durabilidad tras apagar. Sin automatización de escritorio; FuseX lo prueba el usuario.
 
 Alcance: auditoría de comportamiento solicitada, sin otra pasada general de optimización/craft. Dos investigadores independientes para navegación y comunicación; persistencia, reproducciones y aceptación en el hilo principal. No se modificaron SDK, firmware ni proyectos de origen. **HW PENDING**. N1, N2, N3, S1 y S2 aplicados; quedan las pruebas físicas y de red indicadas, incluido el caso de navegación en FuseX referido en T-38 sin reproducción concluyente.
+
+## 12. Logo del banner T-40
+
+Petición del usuario (2026-11-13): «Actualiza el código desde origin. Quiero que uses este logo en vez del texto que aparece en el banner superior», con `ouija_a_suave.svg`. Base actualizada de `836a11b` a `582e4cf`; rama `codex/banner-logo`. Mutación autorizada del cliente, renderer, assets, exportación, prueba UI y documentación; sin cambios en red ni persistencia.
+
+AC-P-05: sustituir título y subtítulo por la silueta del SVG en los cuatro temas, conservar el banner de 16 px, el badge, las franjas ALTOX y las líneas `y=15/16`. AC-T-03: preservar ABI, BSS, pila y repintado incremental, con correspondencia entre SVG, bitmap y TAP. Se reutiliza el renderer residente y su paleta; 74×14 px útiles en una máscara de 80×16 (160 B), a la izquierda salvo ALTOX centrado. Ajuste posterior del usuario: «Quita los puntos sobre la i y la j y dale un poco más de alto al logo». Tras rechazar esa variante por legibilidad, el usuario precisa que el remate de la j debe quedar a la misma altura que las demás letras y separado de la i. Se renderizan los cinco paths `letter-*` por separado, cada uno con 14 px de altura y una línea de base común; la j tiene espacio propio y no pasa bajo la i ni la u. Se omiten los puntos y se mantiene el ancho total de 74 px. Ante «La parte inferior es muy gordota», se afina el interior de los trazos inferiores de o/u/a de 5 a 3 px, manteniendo contorno, altura y remate de la j. El SVG original permanece intacto.
+
+Regeneración opcional: `tools/export_logo.py`, con PySide6 ya instalado; no es dependencia del build normal. No se recompila la maqueta histórica, conforme a T-28 (sólo el cliente nativo). Rollback: retirar el diff T-40 sobre `582e4cf`. Sin commit, integración en main ni push solicitados para este incremento.
+
+Verificación T-40: **PASS** build nativo sin avisos, `tools/test_ui.py` (51 comprobaciones), exportación reproducible y SVG idéntico al aportado, `tools/archive.py native` (fuentes/artefactos verificados) y `git diff --check`. AC-P-05 PASS CPU: píxeles y atributos del logo en cuatro temas, badge original, franjas ALTOX, separadores y equivalencia entre repintado incremental y completo. Capturas `build/ui-theme-{1..4}.png`; revisión visual de SPCTNX y ALTOX por el agente. AC-T-03 PASS build/CPU: SP/IX/IY/IFF conservados y 0 escrituras de vídeo en reposo. Revisión independiente estática sin bloqueos.
+
+Medidas: TAP **29.089 B**, residente **29.009 B** (**+24 B** frente a T-39), BSS **6.728 B** (sin cambios), final **`$E959`**, margen hasta la pila **5.119 B**, pila reservada **512 B**, ejercitada **130 B** app/UI y **69 B** parser; overlays **0**. Manifiestos completos en `build/native/build.json` y `build/native/ui-tests.json`, incluidos los hashes del SVG, bitmap y exportador. SHA256 TAP `1afa045f05112e72da002dab394399fda75f3489c4e09d5d821974671e328188`; CODE `5747df68bc06985013d2535ddabffbb7cc1ae52a0bdeb8f7e0caf0c54462a35a`; mapa `00806112a57706177211b7c3babff9d615b81a650cbcebd0f0ac7e9e551fdb15`. No ejecutados: FuseX interactivo ni cartucho físico; **HW PENDING**, aceptación visual del usuario pendiente.
+
+La primera variante sin puntos pasó las pruebas técnicas, pero el usuario la rechazó por legibilidad: el remate bajo la i/u obligaba a reducir el cuerpo del resto. La regresión visual exige ahora cinco bandas de columnas separadas, todas con píxeles en `y=1` y `y=14`; rechaza el diseño anterior (tres bandas) y acepta el nuevo (cinco). El «No funciona» se refiere al diseño del logo, no a un fallo de arranque observado.
+
+Verificación de la j alineada: build sin avisos, 51 comprobaciones CPU (incluida la regresión de separación/altura), exportación reproducible y archivo nativo PASS. Frente a la variante anterior sólo cambian 119 bytes dentro del bitmap; el resto del ejecutable, mapa, BSS, pila y tamaños permanecen iguales. Captura del TAP en el harness Z80: `build/ui-logo-aligned.png`. Aceptación visual del usuario y HW pendientes.
+
+Base afinada: o/u/a pasan de 5 a 3 px en sus trazos inferiores, sin cambiar i/j, altura ni separación. Regresión de grosor incluida en las 51 comprobaciones CPU PASS; build sin avisos y archivo nativo verificado. Sólo cambian 16 bytes del bitmap (líneas 10/11); ejecutable, mapa y memoria restantes idénticos. Exportación reproducible. Los hashes de arriba corresponden a esta variante; captura `build/ui-logo-thinner.png`. HW PENDING.
+
+## 13. Pantalla v40 del cliente T-41
+
+El usuario aprobó la maqueta v40 para el cartucho Spectranext en Spectrum 48K y pidió conservar su aspecto exacto. La referencia de 256×192 está en `assets/ui-v40.screen`. Son los mismos 6.912 bytes de bitmap y atributos del TAP original `ouija-bowl-256-v40.tap`, con SHA256 `071a5e936b72da963ad517f990095ebb1bd9c10a5db0f35e5e0cc87f30ad71e4` para la pantalla.
+
+| Zona | Comportamiento del cliente |
+|---|---|
+| Cabecera | Logo original, estado local y cuadrado de presencia. El reloj muestra `HH:MM:SS`. Con SPCTNX, ONLINE aparece en cian y todos los dígitos en blanco. |
+| Chat | Panel izquierdo. Cabecera con el nombre del interlocutor y marco y pie cian `BRIGHT 1`. Doce filas BOWL y una fila vacía entre el área de texto y el pie. El prefijo comparte la primera fila con el mensaje. Cada continuación tiene una sangría de cuatro píxeles. |
+| Contactos | Panel derecho con CONTACTS centrado, una marca por contacto y selección sobre azul. Forma y color comunican la relación y la presencia. El contador Ikkle4 amarillo sobre azul muestra visibles/total. A partir de T-42 el cliente tiene 16 ranuras y muestra hasta 12 filas. El contador queda centrado en todas las posiciones. |
+| Avisos | Fuente Ikkle4 en azul sobre cian. Dos píxeles libres arriba y abajo. Los triángulos se encienden en los sentidos en que hay historial al que desplazarse. |
+| Entrada | Dos líneas BOWL con salto por palabras, marco magenta `BRIGHT 1`, bandas horizontales de dos píxeles y laterales de uno. El borrador admite 120 caracteres. La ventana se desplaza para que siga viéndose el cursor. La presentación en mayúsculas conserva el texto original para envío y edición. |
+| Menú | STATUS, USER, THEME, CONFIG, HELP y ABOUT en Ikkle4. El foco invierte tinta y papel. EDIT y las teclas de navegación operan sobre el cliente en vivo. El menú puede interrumpirse para contestar una solicitud. |
+
+El build extrae los elementos fijos del SCREEN$ y comprime el marco limpio a 495 bytes con ZX0. Al dibujar la pantalla completa el Z80 lo descomprime directamente en `$4000`. Durante el uso corriente se actualizan las celdas que cambian. Las cuatro paletas siguen disponibles. SPCTNX es la paleta inicial y la que se contrasta con la v40.
+
+`tools/test_v40.py` reconstruye la escena mediante las funciones reales de presencia, recepción, acuse, teclado y reloj del binario enlazado. Compara los 49.152 colores visibles, incluido BRIGHT. Usa los seis mensajes y el borrador de la maqueta. En la primera implementación T-41, la expectativa sustituía las cuatro filas de muestra que excedían la capacidad del cliente, convertía `(12/16)` en `(08/08)` y aplicaba los límites de desplazamiento reales. La prueba también compara las dos flechas con el original cuando el historial permite avanzar en ambos sentidos. El redibujado completo debe reproducir la misma pantalla que la secuencia incremental. La captura de la sesión queda en `build/ui-v40-live.scr` y `build/ui-v40-live.png`.
+
+Verificación del 2026-11-29. Compilación sin avisos, 30 comprobaciones CPU, cero escrituras de vídeo en reposo, pruebas host de aplicación/red/XFS y 11 pruebas de archivo superadas. La maqueta interactiva histórica también supera sus pruebas en una carpeta temporal con el renderer de su revisión `fd08676`. El TAP nativo ocupa 31.095 B, con 31.015 B de residente, 6.553 B de BSS, final `$F080` y 3.288 B hasta el suelo de pila `$FD58`. Hay 512 B de pila reservada y cero overlays. El recorrido app/UI ejercitó 187 B de pila y el parser 69 B. SHA256 del TAP `30a24919373fab5c4c2e4703b4bccfa4f5616a3c9b0218b7929573ad639cdd0e`. Fuentes, artefactos y resultados de CPU quedan vinculados en `build/native/build.json` y `build/native/ui-tests.json`. Firmware, pantalla y pila en el cartucho físico pendientes (**HW PENDING**).
+
+## 14. Lista de 16 contactos T-42
+
+El cliente admite 16 contactos y dibuja hasta 12 en el panel derecho. Caps Shift+6 baja y Caps Shift+7 sube. Cuando el cursor cruza el borde se desplaza una sola fila. La conversación abierta sigue recibiendo mensajes y conserva su borrador durante la navegación. ENTER activa el contacto seleccionado.
+
+El contador Ikkle4 indica visibles/total. Sus siete caracteres ocupan 28 píxeles centrados en los 56 píxeles útiles del panel. La flecha ascendente aparece a la izquierda si hay filas anteriores y la descendente a la derecha si hay filas posteriores. Con FAVS, las flechas recorren las filas filtradas y el denominador conserva el total del lobby. El logo, las barras, los atributos y las doce filas de la escena proceden de la misma referencia v40.
+
+MATCH puede incorporar hasta 16 entradas de una respuesta. Cada contacto conserva su borrador de 120 caracteres y 32 filas de historial. XFS dispone de 512 registros de 64 bytes y la caché de lectura mantiene ocho registros. Los archivos OZF1/OZB1 siguen admitiendo ocho favoritos y ocho bloqueados. Se conservan su formato de 141 bytes y las entradas guardadas por clientes anteriores.
+
+Pruebas del 2026-11-29. La captura inicial del binario coincide con los 49.152 colores esperados al centrar el contador y aplicar los límites reales de scroll. La CPU enlazada recorre los 16 contactos en ambos sentidos, cambia de filtro, sigue un no leído y conserva ambos borradores. Se comprueban también las claves XFS 255, 256 y 511, el rechazo de 512 antes de escribir y las 16 entradas de MATCH. La suite CPU completó 33 comprobaciones con cero escrituras de vídeo en reposo. Las pruebas host de aplicación, transporte, parser y XFS pasaron.
+
+TAP de 31.545 B, residente de 31.465 B y BSS de 8.576 B hasta `$FA29`. Quedan 815 B hasta el suelo de pila `$FD58`, con 512 B reservados y cero overlays. Pila ejercitada de 187 B en app/UI y 69 B en el parser. Archivo nativo verificado, SHA256 del TAP `9991dda2f0fc88934f7c4977ddfe21230d44f0d47b7db830544d25d052f1c010`. **HW PENDING**.
+
+### TAP de prueba para FuseX
+
+`tools/build_contacts_demo.py` genera `build/contacts-demo/Contactos16.tap` con el modelo, el renderer y el lector de teclado del cliente. La demo arranca sin red ni XFS, con los 16 contactos de la v40, la conversación de FELISSA y el borrador de ejemplo. IRIS figura como contacto disponible para que se pueda pasar por su fila sin contestar una solicitud. Caps Shift+6/7 baja/sube, ENTER abre el contacto seleccionado y F alterna la lista completa con los cuatro favoritos de muestra.
+
+Al bajar desde FELISSA, la ventana inicial muestra únicamente ▼. Al seleccionar SOL, ALEX o NOA aparecen ▲ y ▼. Al llegar a MAX queda ▲. Al filtrar por favoritos el contador muestra `(04/16)` y desaparecen ambas flechas. `tools/test_contacts_demo.py` comprueba el TAP, recorre todos los nombres en ambos sentidos con la matriz de teclado del Spectrum y verifica los píxeles del contador y las flechas después de cada movimiento.
+
+Demo verificada en CPU Z80. TAP de 18.347 B, residente de 18.267 B, BSS de 3.930 B y 18.659 B libres hasta el suelo de pila. Pila ejercitada de 124 B sobre 512 B reservados, cero overlays. El manifiesto de la demo vincula sus fuentes al TAP con SHA256 `e6525c4254d113bff81b111913e8e8420b0c1a8ba14ed772e4a8f060ab5bee7c`. Prueba interactiva en FuseX a cargo del usuario.
+
+## 15. Menú inferior con EDIT T-43
+
+Al arrancar, la última fila muestra el fondo del tema. EDIT (Caps Shift+1) revela los seis rótulos de la v40 con STATUS seleccionado en vídeo inverso. Cada apertura comienza en STATUS. Las teclas 5/8 o izquierda/derecha recorren los grupos, con vuelta entre STATUS y ABOUT. En STATUS, USER y THEME, ENTER o abajo revela la primera acción y arriba revela la última. Arriba/abajo recorre las acciones y ENTER ejecuta la visible. CONFIG, HELP y ABOUT se ejecutan directamente. EDIT o BREAK cierra el menú y devuelve las flechas a la zona activa.
+
+La demo de 16 contactos usa el mismo menú y el mismo lector de teclado. El atajo F alterna los favoritos al recorrer los contactos. Las solicitudes de conversación del cliente nativo conservan prioridad, incluso durante la animación de una acción.
+
+Verificación del 2026-11-29. Al pulsar EDIT, los 2.048 píxeles de la barra coinciden con la referencia v40. Al cerrar, la fila recupera el fondo en los cuatro temas. La CPU nativa superó 33 comprobaciones, con cero escrituras de vídeo en reposo. La demo recorrió la lista y el menú con la matriz de teclado emulada. Las pruebas host del cliente también pasaron.
+
+Cliente nativo de 31.614 B en TAP, residente de 31.534 B y BSS de 8.576 B hasta `$FA6E`. Quedan 746 B hasta la pila reservada de 512 B. Se ejercitaron 187 B de pila en app/UI y 69 B en el parser. Demo de 18.434 B en TAP, con 18.354 B de residente, 3.930 B de BSS, 18.572 B hasta la pila y 124 B de pila ejercitada. Ambos binarios tienen cero overlays. Los manifiestos vinculan las fuentes al SHA256 del TAP nativo `e6c96d2f7b81d863f69ea2f30444694f96f358abe6d345122e048371d34b7c01` y al de la demo `c8a13a2ce0fa33f688d72208a5e548662145beaa80f9419f2ef92026012b8776`. **HW PENDING**.
+
+## 16. Subtítulo del logo T-44
+
+El cliente del cartucho y la demo de 16 contactos muestran «IS ANYONE THERE?» en una línea Ikkle4 bajo la parte izquierda del logo. El primer píxel se alinea con la «O» en `x=8` y el último cae en `x=65`. Entre la interrogación y la jota quedan dos columnas libres. Las letras ocupan `y=18..21`, con dos píxeles de espacio entre palabras y dos filas libres antes de la cabecera del chat.
+
+El generador incorpora el subtítulo al marco ZX0 compartido. En SPCTNX se conservan los atributos del SCREEN$ aprobado. Las otras tres paletas invierten tinta y papel en las siete celdas que codifican los trazos a cero, para que la interrogación completa tenga el mismo color que el texto. El SHA256 de la maqueta aprobada de 6.912 bytes es `b488b696568607746c346c2caae027f89b2e096c8c54ef44ec0a6d5aad9b4acd`.
+
+Verificación del 2026-11-29. La captura del Z80 nativo coincide byte a byte con la maqueta aprobada. Pasaron las 34 comprobaciones del cliente, incluido el subtítulo en las cuatro paletas, con cero escrituras de vídeo en reposo. El TAP de la demo pasó su prueba de arranque, teclado, menú y navegación por los 16 contactos.
+
+| Medida | Cliente nativo | Demo de 16 contactos |
+|---|---:|---:|
+| TAP | 31.663 B | 18.473 B |
+| Residente | 31.583 B | 18.393 B |
+| BSS | 8.576 B | 3.930 B |
+| Margen hasta la pila reservada | 697 B | 18.533 B |
+| Pila reservada / ejercitada | 512 / 187 B | 512 / 124 B |
+| Overlays | 0 | 0 |
+
+El parser nativo ejercitó 69 B de pila. El marco ZX0 ocupa 518 B. El archivo nativo y el manifiesto de la demo vinculan las fuentes a sus respectivos TAP, con SHA256 `1efbf291eae6c5785a35d9ecef5f68574a09fa1232e744922efb1f5b7c93ab51` y `5a6c8ba29bac14679fb7457a1f17c4a2c67c87b3b2a3908022ddd91e44522961`. **HW PENDING**.
+
+## 17. Paletas de la pantalla v40 T-45
+
+Las cuatro paletas comparten el bitmap de la v40. TERMNL usa verde sobre negro con dos intensidades. COMNDR usa azul de fondo, cian en el marco y las barras del chat, blanco en contactos y magenta en el editor. ALTOX usa negro sobre blanco e invierte las barras y la selección. En los temas monocromos, los iconos conservan la forma de cada tipo de contacto. COMNDR distingue la presencia por color.
+
+El logo usa las dos orientaciones del atributo ULA. Algunos trazos están dibujados con tinta sobre el fondo y otros con papel sobre tinta. El repintado conserva esa orientación en cada celda, también en las esquinas, y mantiene la barra de EDIT oculta sobre el fondo del tema. Cambiar de tema conserva la conversación, su borrador y la posición de la lista.
+
+Pruebas del 2026-11-29. Las tres capturas anteriores mostraban un bloque de color indebido desde `x=72, y=0`. El binario corregido pasó 35 comprobaciones Z80 y registró cero escrituras de vídeo en reposo. Se compararon los 49.152 píxeles de cada tema con la geometría de SPCTNX con el menú cerrado, abierto y mostrando una acción, y después de desplazar el historial y la lista. La escena de referencia de SPCTNX coincide con los 6.912 bytes aprobados en T-44. El TAP de demo recorrió los cuatro temas desde EDIT mediante la matriz física de teclado emulada.
+
+Cliente nativo en `build/native/OuijaZX.tap`, con 31.957 B de TAP, 31.877 B de residente, 8.578 B de BSS hasta `$FBC7` y 401 B libres antes de la pila reservada. Pila ejercitada de 187 B en app/UI y 69 B en el parser. Demo en `build/contacts-demo/Contactos16.tap`, con 18.515 B de TAP, 18.435 B de residente, 3.932 B de BSS hasta `$B51F`, margen de 18.489 B y 179 B de pila ejercitada al seleccionar temas desde EDIT. Ambos reservan 512 B de pila y usan cero overlays. Los manifiestos vinculan sus fuentes al SHA256 del TAP nativo `826cf693fc4853167349ece9c90e3d2101bec17554a0b566c6e08c58b3c4f1b8` y al de la demo `ac6ee94cec723aa54d524c99ae0ff0e3f64ba44e457f15692327ab3877ff5ec6`. **HW PENDING**.
+
+## 18. Presencia en Terminal y Alto T-46
+
+El cliente y la demo de 16 contactos dibujan un icono de 6×6 píxeles centrado en su celda de 8×8. En Terminal y Alto, el círculo identifica al contacto normal y el cuadrado al favorito. Ambos comparten los cuatro rellenos.
+
+| Estado | Relleno |
+|---|---|
+| Disponible | Sólido |
+| Ausente | Mitad inferior rellena |
+| Ocupado | Sólido con una raya horizontal hueca |
+| Desconectado | Solo el contorno |
+
+El icono toma la tinta y el papel de la fila. Un mensaje sin leer los invierte en cada fase activa del parpadeo y conserva el dibujo. Las solicitudes usan la interrogación intermitente y los bloqueos el aspa. SPCTNX y COMNDR indican la presencia por color.
+
+El 2026-11-29 pasaron 36 comprobaciones del cliente Z80. La prueba comprueba los ocho dibujos en cada tema monocromo, con la fila seleccionada y sin seleccionar, y las dos fases del aviso de no leídos. La demo pasó la prueba de arranque desde el TAP, el cambio de tema desde EDIT y el recorrido de los 16 contactos. También pasaron las pruebas host de aplicación, red, MATCH e historial y las 11 pruebas de archivado.
+
+| Medida | Cliente | Demo de 16 contactos |
+|---|---:|---:|
+| TAP | 32.102 B | 18.811 B |
+| Residente | 32.022 B | 18.731 B |
+| BSS / final | 8.578 B / `$FC58` | 3.932 B / `$B647` |
+| Margen antes de la pila | 256 B | 18.193 B |
+| Pila reservada / ejercitada | 512 / 187 B | 512 / 179 B |
+| Overlays | 0 | 0 |
+
+El parser ejercitó 69 B de pila. Los manifiestos de compilación vinculan las fuentes con el SHA256 de cada TAP. Cliente `b90d507b1b570a603850278c69ff005460ffd960fcff9d7266f87bd69ee2643e`. Demo `ea8dbb2c2524888b200ab47b8ab2ef777936a5bb50a787427bbb9d5d63b158ad`. **HW PENDING**.

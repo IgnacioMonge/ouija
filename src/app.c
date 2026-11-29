@@ -17,12 +17,12 @@ static uint8_t pending_contact, pending_row, last_unread, prev_view;
 static char row[64];
 /* Retransmission copy: the input line empties as soon as a send starts. */
 static char pending_text[TEXT_MAX + 1];
-uint8_t clock_valid, clock_hour, clock_minute;
-static uint8_t clock_second, clock_ticks;
+uint8_t clock_valid, clock_hour, clock_minute, clock_second;
+static uint8_t clock_ticks, help_page;
 static struct { uint16_t seq; uint8_t offset, length; } receiving[MAX_CONTACTS];
 static const char default_name[] = "Spectranext";
 static const char blocks_unsaved[] = "Blocks not saved";
-static const char blocked_notice[] = "Blocked (USERS > UNBLCK)";
+static const char blocked_notice[] = "Blocked (USER > UNBLCK)";
 static void close_chat(void);
 static void settle(void);
 
@@ -101,11 +101,11 @@ static uint8_t add_row(uint8_t slot, const char *text)
 
 /* SpecTalkZX wrapping rule: break at the last space; hard-cut a long word. Builds the
    next row of text in row; returns where the row after it starts. */
-static const char *wrap_row(const char *text, char kind)
+static const char *wrap_row(const char *text, char kind, uint8_t width)
 {
     uint8_t n = 0, space = 0;
-    while (text[n] && n < CHAT_WIDTH) { if (text[n] == ' ') space = n; n++; }
-    if (text[n] && space) n = space;
+    while (text[n] && n < width) { if (text[n] == ' ') space = n; n++; }
+    if (text[n] && text[n] != ' ' && space) n = space;
     row[0] = kind; row[1] = ' ';
     memcpy(row + 2, text, n);
     row[n + 2] = 0;
@@ -118,14 +118,16 @@ static uint8_t message(uint8_t slot, const char *text, uint8_t *offset, char mar
     const char *p = text + *offset, *next;
     uint8_t showing = !saved_list && view == slot && !contact_at(slot)->scroll;
     uint8_t count = 0, screen = 0;
-    /* T-36: the open chat makes room for all the rows with one scroll (at most five: any
-       two consecutive rows take 40 or more of the 120 characters). */
+    uint8_t first_width = marker == '>' ? 38 - (uint8_t)strlen(contact_at(slot)->name) : 35;
+    char continuation = marker == '>' ? 'i' : 'o';
+    /* Prefixes consume the first row; every continuation has 40 columns. Make room once,
+       including a resumed receive whose first rows were already committed. */
     if (showing) {
-        for (next = p; *next; next = wrap_row(next, 0)) ++count;
+        for (next = p; *next; next = wrap_row(next, 0, next == text ? first_width : CHAT_WIDTH)) ++count;
         screen = ui_chat_room(count);
     }
     while (*p) {
-        next = wrap_row(p, *offset ? ' ' : marker);
+        next = wrap_row(p, *offset ? continuation : marker, *offset ? CHAT_WIDTH : first_width);
         if (add_row(slot, row) == HISTORY_ROWS) {
             if (showing) ui_render(UI_CHAT); /* the room was made for rows not saved */
             return 0;
@@ -145,7 +147,7 @@ void app_init(void)
     memset(trust, 0, sizeof trust);
     strcpy(self_name, default_name);
     connected = local_state = favorites_only = 0;
-    saved_list = 0; saved_index = VIEW_LOBBY;
+    saved_list = help_page = 0; saved_index = VIEW_LOBBY;
     view = selected = last_unread = prev_view = dirty_row = VIEW_LOBBY;
     next_id = pending_id = 0;
     clock_valid = clock_ticks = clock_hour = clock_minute = clock_second = 0;
@@ -254,6 +256,7 @@ void app_request(uint8_t slot) __z88dk_fastcall
     if (view == slot) close_chat();
     notify_join("Chat request from ", contact_at(slot)->name);
     ui_ask(asking());
+    ui_render(UI_LOBBY);
 }
 
 void app_request_gone(uint8_t slot) __z88dk_fastcall
@@ -262,6 +265,7 @@ void app_request_gone(uint8_t slot) __z88dk_fastcall
     trust[slot] = TRUST_NONE;
     app_answer(slot, "'s request expired");
     ui_ask(asking());
+    ui_render(UI_LOBBY);
 }
 
 void app_reset_receive(uint8_t slot) __z88dk_fastcall
@@ -290,7 +294,7 @@ uint8_t app_receive(uint8_t slot, uint16_t seq, const char *text) __z88dk_callee
     if (saved_list || view != slot || c->scroll) {
         if (c->unread < 99) c->unread++;
         last_unread = slot;
-        ui_notify(c->name);
+        notify_join("New message from ", c->name);
         ui_render(UI_LOBBY | UI_STATUS);
     }
     return 1;
@@ -448,7 +452,7 @@ static void scroll_chat(uint8_t down) __z88dk_fastcall
 
 static void saved_first(void)
 {
-    for (saved_index = 0; saved_index < MAX_CONTACTS; ++saved_index)
+    for (saved_index = 0; saved_index < SAVED_LIMIT; ++saved_index)
         if (net_saved_entry(saved_list - 1, saved_index)) return;
     saved_index = VIEW_LOBBY;
 }
@@ -469,10 +473,10 @@ static void saved_key(uint8_t key) __z88dk_fastcall
         saved_list = 3 - saved_list; saved_first();
     } else if (key == 10 || key == 11) {
         i = saved_index;
-        if (i >= MAX_CONTACTS) return;
+        if (i >= SAVED_LIMIT) return;
         for (;;) {
             i += key == 10 ? 1 : 255;
-            if (i >= MAX_CONTACTS) return;
+            if (i >= SAVED_LIMIT) return;
             if (net_saved_entry(saved_list - 1, i)) { saved_index = i; break; }
         }
     } else if (key == 13) {
@@ -506,6 +510,7 @@ void app_key(uint8_t key) __z88dk_fastcall
             trust[selected] = TRUST_NONE;
             net_reject(selected);
             ui_ask(0); ui_notify("Request rejected");
+            ui_render(UI_LOBBY);
         } else if (key == 3) point(view);
         return;
     }
@@ -654,7 +659,14 @@ void app_menu_config(void)
     saved_list = 1; saved_first();
     ui_render(UI_CHAT | UI_INPUT | UI_STATUS);
 }
-void app_menu_about(void) { ui_notify("OUI-JA! by M. Ignacio Monge - GPL-2.0"); }
+void app_menu_about(void) { ui_notify("OUI-JA!  M. Ignacio Monge  GPL-2.0"); }
+void app_menu_help(void)
+{
+    if (!help_page) ui_notify("HELP 1/3: EDIT menu; ENTER chat/send");
+    else if (help_page == 1) ui_notify("HELP 2/3: CS+6/7 peers; CS+5/8 edit");
+    else ui_notify("HELP 3/3: CS+3/4 scroll; SS+E live");
+    if (++help_page == 3) help_page = 0;
+}
 
 void app_tick(void)
 {
@@ -665,14 +677,13 @@ void app_tick(void)
         net_cancel_send();
         ui_notify("No ACK; check before resending");
     }
-    /* SpecTalkZX advances between time samples at the nominal 50 Hz frame rate. The bar
-       shows hours and minutes, so only a new minute redraws it. */
+    /* SpecTalkZX advances between time samples at the nominal 50 Hz frame rate. */
     if (clock_valid && ++clock_ticks == 50) {
         clock_ticks = 0;
         if (++clock_second == 60) {
             clock_second = 0;
             if (++clock_minute == 60) { clock_minute = 0; if (++clock_hour == 24) clock_hour = 0; }
-            ui_render(UI_STATUS);
         }
+        ui_render(UI_STATUS);
     }
 }

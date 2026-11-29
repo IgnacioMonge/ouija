@@ -126,9 +126,9 @@ static void load_list(uint8_t l) __z88dk_fastcall
         }
         spxf_close((uint8_t)fd);
         if (ok && !memcmp(list, list_magic[l], 4) && list_checksum(list) == (uint8_t)list[140])
-            for (entry = list + 4; i < MAX_CONTACTS && !entry[16] && (!entry[0] || valid_serial(entry)); ++i)
+            for (entry = list + 4; i < SAVED_LIMIT && !entry[16] && (!entry[0] || valid_serial(entry)); ++i)
                 entry += 17;
-        if (i < MAX_CONTACTS) ok = 0;
+        if (i < SAVED_LIMIT) ok = 0;
     } else if (ok && spxn_rom_error() == ROM_ERR_ENOENT) {
         memcpy(list, list_magic[l], 4); list[140] = list_checksum(list);
     } else ok = 0;
@@ -139,7 +139,7 @@ static uint8_t list_has(uint8_t l, const char *id)
 {
     uint8_t i; const char *entry = LIST(l) + 4;
     if (!lists_ready[l]) return 0;
-    for (i = 0; i < MAX_CONTACTS; i++, entry += 17)
+    for (i = 0; i < SAVED_LIMIT; i++, entry += 17)
         if (!strcmp(entry, id)) return 1;
     return 0;
 }
@@ -163,7 +163,7 @@ uint8_t net_saved_ready(uint8_t l) __z88dk_fastcall { return l < 2 && lists_read
 const char *net_saved_entry(uint8_t l, uint8_t index) __z88dk_callee
 {
     const char *entry;
-    if (!net_saved_ready(l) || index >= MAX_CONTACTS) return 0;
+    if (!net_saved_ready(l) || index >= SAVED_LIMIT) return 0;
     entry = LIST(l) + 4 + index * 17;
     return *entry ? entry : 0;
 }
@@ -178,7 +178,7 @@ static uint8_t list_set(uint8_t l, uint8_t slot, uint8_t value)
     if (!lists_ready[l] || slot >= MAX_CONTACTS) return 0;
     id = contact_at(slot)->serial;
     if (!id[0]) return 0;
-    for (i = 0; i < MAX_CONTACTS; i++) {
+    for (i = 0; i < SAVED_LIMIT; i++) {
         entry = list + 4 + i * 17;
         if (!strcmp(entry, id)) { at = i; break; }
         if (!entry[0] && at == NO_PEER) at = i;

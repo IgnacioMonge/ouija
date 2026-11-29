@@ -6,7 +6,7 @@
 #include "spxudp.h"
 
 #define MATCH_API_BODY_MAX 1536u
-#define MATCH_API_PEERS_MAX 8u
+#define MATCH_API_PEERS_MAX 16u
 #define MATCH_REPLY_PEERS 1u
 #define MATCH_REPLY_PAIR 2u
 #define MATCH_REPLY_EMPTY 3u

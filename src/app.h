@@ -6,14 +6,15 @@
 #define __z88dk_fastcall
 #define __z88dk_callee
 #endif
-#define MAX_CONTACTS 8
+#define MAX_CONTACTS 16
+#define SAVED_LIMIT 8 /* OZF1/OZB1 remain eight-entry, 141-byte files. */
 #define HISTORY_ROWS 32
 #if (MAX_CONTACTS & (MAX_CONTACTS - 1)) || (HISTORY_ROWS & (HISTORY_ROWS - 1))
 #error "ring indexes wrap with a mask"
 #endif
-#define CHAT_ROWS 15
+#define CHAT_ROWS 12
 #define CHAT_WIDTH 40
-#define LOBBY_ROWS 15
+#define LOBBY_ROWS 12
 #define TEXT_MAX 120
 #define VIEW_LOBBY 255
 #define UI_LOBBY 1
@@ -37,7 +38,7 @@ extern Contact contacts[MAX_CONTACTS];
 Contact *contact_at(uint8_t slot) __z88dk_fastcall;
 extern char self_name[13];
 extern uint8_t connected, local_state, selected, view;
-extern uint8_t clock_valid, clock_hour, clock_minute;
+extern uint8_t clock_valid, clock_hour, clock_minute, clock_second;
 extern uint8_t draft_cursor[MAX_CONTACTS], dirty_row;
 extern uint8_t input_from, input_to;
 /* The cursor (selected) only points at a row; ENTER activates it. view is the open chat. */
@@ -119,5 +120,6 @@ void app_menu_theme3(void);
 void app_menu_theme4(void);
 void app_menu_config(void);
 void app_menu_about(void);
+void app_menu_help(void);
 void app_menu_open(void); /* LIVE: keys only since T-25 */
 #endif

@@ -394,12 +394,16 @@ static void saved_entries(void)
     unsigned starts, opens;
     for (l = 0; l < 2; ++l) {
         reset();
-        for (i = 0; i < MAX_CONTACTS; ++i) {
+        for (i = 0; i < SAVED_LIMIT; ++i) {
             sprintf(id, "%016x", i + 1);
             assert(app_peer(id, "Saved", 1) == i && list_set(l, i, 1));
         }
-        assert(!net_saved_ready(2) && !net_saved_entry(2, 0) && !net_saved_entry(l, MAX_CONTACTS));
-        assert(!net_saved_remove(2, 0) && !net_saved_remove(l, MAX_CONTACTS));
+        for (; i < MAX_CONTACTS; ++i) {
+            sprintf(id, "%016x", i + 1);
+            assert(app_peer(id, "Live", 1) == i && !list_set(l, i, 1));
+        }
+        assert(!net_saved_ready(2) && !net_saved_entry(2, 0) && !net_saved_entry(l, SAVED_LIMIT));
+        assert(!net_saved_remove(2, 0) && !net_saved_remove(l, SAVED_LIMIT));
         memcpy(original, LIST(l), sizeof original);
         net_close(); starts = api_starts; opens = udp_opens;
         atomic_failure = 1;
@@ -408,6 +412,11 @@ static void saved_entries(void)
         atomic_failure = 0;
         assert(net_saved_remove(l, 7) && !net_saved_entry(l, 7) && !net_saved_remove(l, 7));
         assert(net_saved_entry(l, 0) && net_saved_ready(l));
+        assert(list_set(l, 15, 1) && list_has(l, contacts[15].serial));
+        assert(net_saved_entry(l, 7) && !strcmp(net_saved_entry(l, 7), contacts[15].serial));
+        favorite_open = 1;
+        load_list(l);
+        assert(list_has(l, contacts[15].serial));
         assert(!memcmp(LIST(l), l ? saved_blocked : saved_favorites, LIST_BYTES));
         assert(!active && !udp.open && api_starts == starts && udp_opens == opens);
     }
@@ -420,6 +429,46 @@ static void peers_answer(const char *id)
     api_answer.type = MATCH_REPLY_PEERS; api_answer.status = 200; api_answer.count = 1;
     strcpy(api_answer.peers[0].device, id); strcpy(api_answer.peers[0].name, "1|Bruno");
     answer_api();
+}
+
+static void sixteen_peers(void)
+{
+    unsigned i, old;
+    char id[17], expected[64];
+    uint8_t state_byte = 1;
+    reset(); answer_stun();
+    memset(&api_answer, 0, sizeof api_answer);
+    api_answer.type = MATCH_REPLY_PEERS; api_answer.status = 200; api_answer.count = 16;
+    for (i = 0; i < MAX_CONTACTS; ++i) {
+        sprintf(api_answer.peers[i].device, "%016x", i + 1000);
+        sprintf(api_answer.peers[i].name, "%u|Peer_%u", i % 3, i);
+    }
+    answer_api();
+    assert(connected && contacts[15].id == 16 && !strcmp(contacts[15].name, "Peer_15"));
+    assert(contacts[14].state == 2 && contacts[15].online);
+    strcpy(id, contacts[15].serial); strcpy(contacts[15].draft, "high slot");
+    assert(net_send_message(15, 77, contacts[15].draft)); next_api();
+    sprintf(expected, "\"connect_to\":\"%s\"", id);
+    assert(strstr(api_body, expected) && select_slot == 15);
+    pair_answer(id, uuid_a, &peer_a);
+    wire(&peer_a, token_a, 'H', 0, &state_byte, 1);
+    assert(links[15].stage == 2 && !links[0].stage && linked_slot == 15 && receive_resets[15]);
+    assert(count_type('M') == 1);
+    wire(&peer_b, token_a, 'A', 77, 0, 0); assert(!receipt_count);
+    wire(&peer_a, token_a, 'A', 77, 0, 0);
+    assert(receipt_count == 1 && receipt_slot == 15 && receipt_seq == 77 && outgoing == NO_PEER);
+    old = count_type('A');
+    wire(&peer_a, token_a, 'M', 1, "upper receive", 13);
+    wire(&peer_a, token_a, 'M', 1, "upper receive", 13);
+    assert(received_count == 1 && receive_slot == 15 && prev_id[15] == 1 && !prev_id[0]);
+    assert(count_type('A') == old + 2 && !strcmp(received_text, "upper receive"));
+    assert(net_set_state(2)); old = count_type('K'); i = sent_count; net_poll();
+    assert(count_type('K') == old + 1);
+    for (; i < sent_count; ++i)
+        if (sent[i].size >= HEADER && sent[i].bytes[3] == 'K') assert(sent[i].bytes[HEADER] == 2);
+    net_forget(15);
+    assert(!links[15].stage && !prev_id[15] && !links[0].stage);
+    net_close();
 }
 
 static void consent_and_block(void)
@@ -1036,6 +1085,7 @@ int main(void)
     expiry_during_http();
     favorite_reads();
     saved_entries();
+    sixteen_peers();
     consent_and_block();
     session_pairing();
     forget_during_http();

@@ -1,0 +1,88 @@
+/* Offline fixture for exercising the cartridge roster on a 48K Spectrum. GPL-2.0-only. */
+#include "app.h"
+#include "history.h"
+#include "ui.h"
+#include <intrinsic.h>
+#include <string.h>
+
+static const struct { const char *name; uint8_t state, favorite; } roster[] = {
+    {"Felissa", 0, 0}, {"Ada", 1, 1},  {"Bruno", 2, 0}, {"Iris", 0, 0},
+    {"Nico", 3, 0},    {"Vega", 2, 1}, {"Leo", 0, 0},   {"Mara", 1, 0},
+    {"Pixel", 3, 0},   {"Nora", 0, 1}, {"Teo", 3, 0},   {"Luna", 1, 0},
+    {"Sol", 0, 0},     {"Alex", 1, 0}, {"Noa", 2, 0},   {"Max", 0, 1}
+};
+/* The sample chat is read-only. Rows use the client's normal history format. */
+static const char *const conversation[] = {
+    "+ Hi there!", "> Hi! Loud and clear.", "+ Got your tape ready?",
+    "> I found it in the blue box with", "i the handwritten label. Side A has the",
+    "i game we used to play after school.",
+    "+ I remember the bird on the stairs.", "o We spent all afternoon in the first room",
+    "o and never found out what the key was", "o for.",
+    "> Mine's rewound. Is yours?"
+};
+#define ITEMS(a) (sizeof(a) / sizeof((a)[0]))
+
+void main(void)
+{
+    uint8_t i, key;
+    Contact *felissa;
+    intrinsic_di();
+    app_init();
+    for (i = 0; i < ITEMS(roster); ++i) {
+        Contact *c = contact_at(i);
+        c->id = i + 1;
+        strcpy(c->name, roster[i].name);
+        c->online = roster[i].state != 3;
+        c->state = c->online ? roster[i].state : 0;
+        c->favorite = roster[i].favorite;
+        trust[i] = i == 8 ? TRUST_BLOCKED : TRUST_ACCEPTED;
+    }
+    felissa = contact_at(0);
+    felissa->history_count = ITEMS(conversation);
+    strcpy(felissa->draft, "Brilliant! I've got the same tape here. Shall we load it together?");
+    felissa->draft_len = draft_cursor[0] = (uint8_t)strlen(felissa->draft);
+    view = selected = 0;
+    app_ready("Demo");
+    app_time(14, 23, 9);
+    ui_render(UI_ALL);
+    ui_notify("CS+6/7 SCROLL  F FAVS  EDIT MENU");
+    for (;;) {
+        frame_wait();
+        app_tick();
+        ui_tick();
+        key = read_key();
+        if (!key) continue;
+        if (key == 7 || ui_menu_visible || saved_list || key == 10 || key == 11 ||
+            (key == 13 && selected != view)) app_key(key);
+        else if ((key | 32) == 'f') app_menu_filter();
+    }
+}
+
+/* The native app/UI ABI stays available, with the sample history stored in the TAP. */
+const char *history_read(uint16_t key) SPXN_FASTCALL
+{
+    return key < ITEMS(conversation) ? conversation[key] : "";
+}
+uint8_t history_init(void) { return 1; }
+uint8_t history_write(uint16_t key, const char *text) SPXN_CALLEE
+{ (void)key; (void)text; return 0; }
+
+void net_connect(void) {}
+void net_close(void) {}
+void net_poll(void) {}
+void net_cancel_send(void) {}
+void net_forget(uint8_t slot) __z88dk_fastcall { (void)slot; }
+void net_reject(uint8_t slot) __z88dk_fastcall { (void)slot; }
+uint8_t net_request(uint8_t slot) __z88dk_fastcall { (void)slot; return 0; }
+uint8_t net_set_state(uint8_t state) __z88dk_fastcall { (void)state; return 0; }
+uint8_t net_is_favorite(const char *id) __z88dk_fastcall { (void)id; return 0; }
+uint8_t net_is_blocked(const char *id) __z88dk_fastcall { (void)id; return 0; }
+uint8_t net_set_favorite(uint8_t slot, uint8_t on) __z88dk_callee { (void)slot; (void)on; return 0; }
+uint8_t net_set_blocked(uint8_t slot, uint8_t on) __z88dk_callee { (void)slot; (void)on; return 0; }
+uint8_t net_saved_ready(uint8_t list) __z88dk_fastcall { (void)list; return 0; }
+const char *net_saved_entry(uint8_t list, uint8_t index) __z88dk_callee
+{ (void)list; (void)index; return 0; }
+uint8_t net_saved_remove(uint8_t list, uint8_t index) __z88dk_callee
+{ (void)list; (void)index; return 0; }
+uint8_t net_send_message(uint8_t slot, uint16_t id, const char *text) __z88dk_callee
+{ (void)slot; (void)id; (void)text; return 0; }

@@ -219,10 +219,12 @@ int main(void)
     assert(!strcmp(r->peers[0].name, "A\"B\\C"));
 
     n = (unsigned)sprintf(json, "{\"peers\":[");
-    for (i = 0; i < 12; ++i)
-        n += (unsigned)sprintf(json + n, "%s{\"device\":\"0123456789abcde%x\",\"name\":\"P%u\"}", i ? "," : "", i, i);
+    for (i = 0; i < 18; ++i)
+        n += (unsigned)sprintf(json + n, "%s{\"device\":\"0123456789abcd%02x\",\"name\":\"P%u\"}", i ? "," : "", i, i);
     strcpy(json + n, "]}");
-    assert(response(200, json, 3) == 1 && match_api_reply()->count == 8);
+    assert(response(200, json, 3) == 1 && match_api_reply()->count == 16);
+    assert(!strcmp(match_api_reply()->peers[15].device, "0123456789abcd0f") &&
+           !strcmp(match_api_reply()->peers[15].name, "P15"));
     strcpy(json + strlen(json) - 2, ",false]}");
     invalid(json); /* Even ignored overflow rows must validate. */
 

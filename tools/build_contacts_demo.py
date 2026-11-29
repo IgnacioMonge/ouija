@@ -1,0 +1,109 @@
+"""Build the offline, keyboard-driven 16-contact demo for FuseX or a Spectrum 48K."""
+
+import json
+import shutil
+import subprocess
+
+from build import ROOT, SDK_REVISION, STACK_BYTES, STACK_TOP, sha256, symbols
+from v40_assets import prepare
+
+
+def main():
+    out = ROOT / "build" / "contacts-demo"
+    out.mkdir(parents=True, exist_ok=True)
+    compiler = shutil.which("zcc")
+    if not compiler:
+        raise SystemExit("z88dk zcc must be on PATH")
+    # history.h uses the calling conventions from the pinned SDK header.
+    (out / "spxn.h").write_bytes(
+        subprocess.check_output(
+            [
+                "git",
+                "-C",
+                str(ROOT.parent / "SpectraNext"),
+                "show",
+                f"{SDK_REVISION}:driver/spxn.h",
+            ]
+        )
+    )
+    prepare(ROOT / "assets/ui-v40.screen", out)
+    sources = [
+        "specs/mockups/contacts-demo.c",
+        "src/app.c",
+        "src/ui.c",
+        "src/ui_render.asm",
+    ]
+    inputs = sources + [
+        "src/app.h",
+        "src/history.h",
+        "src/ui.h",
+        "assets/ui-v40.screen",
+        "assets/font64.bin",
+        "assets/themes.bin",
+        "assets/logo.bin",
+        "tools/v40_assets.py",
+        "tools/build.py",
+        "tools/build_contacts_demo.py",
+    ]
+    digests = {name: sha256(ROOT / name) for name in inputs}
+    command = [
+        compiler,
+        "+zx",
+        "-vn",
+        "-SO3",
+        "-startup=31",
+        "-compiler=sdcc",
+        "-clib=sdcc_iy",
+        "-zorg=24000",
+        "--opt-code-size",
+        "--fomit-frame-pointer",
+        "-pragma-define:CRT_ENABLE_STDIO=0",
+        "-pragma-define:CLIB_MALLOC_HEAP_SIZE=0",
+        "-pragma-define:CLIB_STDIO_HEAP_SIZE=0",
+        "-pragma-define:CRT_ORG_BSS=-1",
+        "-pragma-define:CRT_INITIALIZE_BSS=1",
+        f"-pragma-define:CRT_STACK_SIZE={STACK_BYTES}",
+        f"-pragma-define:REGISTER_SP={STACK_TOP}",
+        "-I.",
+        "-I../../src",
+        "-Ca-I../../src",
+        "-Wall",
+        *["../../" + name for name in sources],
+        "-m",
+        "-o",
+        "Contactos16",
+        "-create-app",
+    ]
+    result = subprocess.run(command, cwd=out, capture_output=True, text=True)
+    log = result.stdout + result.stderr
+    if result.returncode or "warning" in log.lower():
+        raise SystemExit(log)
+    table = symbols(out / "Contactos16.map")
+    end = table["__BSS_END_tail"]
+    headroom = STACK_TOP - STACK_BYTES - end
+    if headroom < 0 or any(
+        sha256(ROOT / name) != digest for name, digest in digests.items()
+    ):
+        raise SystemExit(
+            "Demo exceeds its RAM budget or its inputs changed during the build"
+        )
+    report = dict(
+        source_sha256=digests,
+        sdk_header_sha256=sha256(out / "spxn.h"),
+        sdk_revision=SDK_REVISION,
+        resident_bytes=(out / "Contactos16_CODE.bin").stat().st_size,
+        bss_bytes=end - table["__BSS_head"],
+        bss_end=end,
+        headroom_to_stack=headroom,
+        stack_reserved_bytes=STACK_BYTES,
+        overlays=[],
+        tap_sha256=sha256(out / "Contactos16.tap"),
+    )
+    (out / "build.json").write_text(
+        json.dumps(report, indent=2) + "\n", encoding="utf-8"
+    )
+    print(out / "Contactos16.tap")
+
+
+if __name__ == "__main__":
+    main()

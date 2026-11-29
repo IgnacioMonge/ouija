@@ -1,0 +1,441 @@
+"""Compare a realistic session in the linked cartridge binary with the approved v40 SCREEN$."""
+
+REFERENCE_SHA256 = "071a5e936b72da963ad517f990095ebb1bd9c10a5db0f35e5e0cc87f30ad71e4"
+
+
+def pixels(screen):
+    """Visible ULA colour index, including BRIGHT. Black is identical at either level."""
+    result = bytearray()
+    for y in range(192):
+        start = ((y & 192) << 5) + ((y & 7) << 8) + ((y & 56) << 2)
+        for col, byte in enumerate(screen[start : start + 32]):
+            attr = screen[6144 + (y // 8) * 32 + col]
+            assert not attr & 128
+            for bit in range(7, -1, -1):
+                colour = (attr & 7) if byte & (1 << bit) else (attr >> 3) & 7
+                result.append(colour + (8 if colour and attr & 64 else 0))
+    return result
+
+
+def design_with_subtitle(reference, font):
+    """Draw the approved caption independently of the build's bitmap overlay."""
+    design = pixels(reference)
+    x = 6
+    for ch in "IS ANYONE THERE?":
+        if ch == " ":
+            x += 2
+            continue
+        at = 2 * (ord(ch) - 32)
+        glyph = int.from_bytes(font[at : at + 2], "big")
+        for bit in range(16):
+            if glyph & (0x8000 >> bit):
+                pos = (18 + bit // 4) * 256 + x + bit % 4
+                assert design[pos] == 0, "subtitle overlaps the logo"
+                design[pos] = 15
+        x += 4
+    return design
+
+
+def mono_marker(favourite, state):
+    """Six-pixel silhouette filled solid, lower half, with a slit, or outline only."""
+    silhouette = (63,) * 6 if favourite else (12, 30, 63, 63, 30, 12)
+    padded = (0, *silhouette, 0)
+    glyph = bytearray(8)
+    for y, row in enumerate(silhouette):
+        inside = row & (row << 1) & (row >> 1) & padded[y] & padded[y + 2]
+        if state == 3 or (state == 1 and y < 3) or (state == 2 and y == 3):
+            row &= ~inside
+        glyph[y + 1] = row << 1
+    return bytes(glyph)
+
+
+def check_palette(reference, screen, theme, machine, top):
+    """Check the recoloured v40 and the single monochrome presence cell per contact."""
+    from test_ui import TABLE, contact, screen_address
+
+    # ULA colour indices in black, blue, red, magenta, green, cyan, yellow, white order.
+    colours = {
+        2: (0, 4, 12, 12, 12, 4, 12, 4),
+        3: (1, 7, 2, 3, 4, 5, 6, 7),
+        4: (7, 0, 0, 0, 0, 0, 0, 0),
+    }[theme]
+    canvas, selection = colours[0], colours[5]
+    bitmap = bytearray(reference[:6144])
+    if theme in (2, 4):
+        blink = machine.memory[TABLE["_blink_on"]]
+        selected = machine.memory[TABLE["_selected"]]
+        assert top == machine.memory[TABLE["_lobby_top"]]
+        for index in range(12):
+            slot, row = top + index, 5 + index
+            online, state, favourite, unread = contact(machine, slot, 15, 4)
+            trust = machine.memory[TABLE["_trust"] + slot]
+            glyph = mono_marker(favourite, state if online else 3)
+            if blink and trust == 1:
+                glyph = bytes((0, 56, 40, 24, 16, 0, 16, 0))
+            elif trust == 3:
+                glyph = bytes((0, 68, 40, 16, 40, 68, 0, 0))
+            normal, inverse = (0x04, 0x20) if theme == 2 else (0x38, 0x07)
+            reversed_cell = (slot == selected) ^ bool(blink and unread and trust != 1)
+            attr = screen[6144 + row * 32 + 24]
+            assert attr == (inverse if reversed_cell else normal), (theme, slot, attr)
+            for dy, bits in enumerate(glyph):
+                bitmap[screen_address(192, row * 8 + dy) - 0x4000] = bits
+    assert screen[:6144] == bitmap, ("theme bitmap", theme)
+    actual = pixels(screen)
+    for i, colour in enumerate(pixels(reference)):
+        y, x = divmod(i, 256)
+        colour &= 7
+        expected = colours[colour]
+        if y // 8 in (3, 18):
+            if colour == (1 if x < 184 else 6):
+                expected = canvas  # Lettering on its panel's filled band.
+        elif y >= 184 and colour == 1:
+            expected = canvas  # Dark lettering or the background of the active option.
+        elif 40 <= y < 136 and 192 <= x < 248:
+            if theme in (2, 4) and x < 200:
+                continue  # All bitmap bytes and the ULA attribute were checked above.
+            attr = reference[6144 + y // 8 * 32 + x // 8]
+            if (attr >> 3) & 7 == 1:  # Selected contact.
+                if colour == 1:
+                    expected = selection
+                elif x >= 200 or colours[colour] % 8 == selection:
+                    expected = canvas
+                else:
+                    expected = colours[colour] % 8
+        assert actual[i] == expected, ("theme pixel", theme, x, y, actual[i], expected)
+
+
+def check_roster():
+    """Drive the Z80 keyboard handler and check every visible name, selection and footer pixel."""
+    from test_ui import (
+        TABLE,
+        call,
+        contact,
+        cstring,
+        expect_pixels,
+        key,
+        peer,
+        ready,
+        receive,
+        stubbed_client,
+        text_reference,
+    )
+
+    m = stubbed_client()
+    call(m, "_app_init")
+    ready(m)
+    peers = [f"PEER{i:02d}" for i in range(16)]
+
+    def window(listed, top, total, selected):
+        assert m.memory[TABLE["_selected"]] == selected
+        visible = listed[top : top + 12]
+        for row in range(12):
+            name = peers[visible[row]] if row < len(visible) else ""
+            expect_pixels(m, text_reference(name.ljust(12), 200, (5 + row) * 8))
+            attr = 0x4F if row < len(visible) and visible[row] == selected else 0x47
+            assert m.memory[0x5800 + (5 + row) * 32 + 25] == attr, ("selection", row)
+
+        # The counter's seven Ikkle cells occupy 28 px inside the same 56 px area
+        # for zero, one or two arrows. Check the entire field, including its padding.
+        expected = {(x, y): 0 for x in range(192, 248) for y in range(144, 152)}
+        for i, char in enumerate(f"({len(visible):02d}/{total:02d})"):
+            at = TABLE["_ikkle_packed"] + (ord(char) - 32) * 2
+            glyph = int.from_bytes(m.memory[at : at + 2], "big")
+            for bit in range(16):
+                expected[206 + i * 4 + bit % 4, 146 + bit // 4] = (
+                    glyph >> (15 - bit)
+                ) & 1
+        for enabled, centre, widths in (
+            (top > 0, 195, (1, 3, 5)),
+            (top + len(visible) < len(listed), 244, (5, 3, 1)),
+        ):
+            if enabled:
+                for dy, width in enumerate(widths):
+                    for dx in range(-(width // 2), width // 2 + 1):
+                        expected[centre + dx, 146 + dy] = 1
+        expect_pixels(m, expected)
+        assert bytes(m.memory[0x5A58:0x5A5F]) == bytes([0x4E]) * 7
+
+    window([], 0, 0, 255)
+    for i, name in enumerate(peers):
+        peer(m, i, name, favorite=int(i in (0, 5, 15)))
+        if i in (0, 11, 12, 15):
+            window(list(range(i + 1)), 0, i + 1, 0)
+    all_slots = list(range(16))
+    key(m, 13)
+    key(m, "a")
+    for i in range(1, 16):
+        key(m, 10)
+        window(all_slots, max(0, i - 11), 16, i)
+        assert m.memory[TABLE["_view"]] == 0
+    key(m, 10)
+    window(all_slots, 4, 16, 15)
+    for i in range(14, -1, -1):
+        key(m, 11)
+        window(all_slots, min(4, i), 16, i)
+    key(m, 11)
+    window(all_slots, 0, 16, 0)
+
+    receive(m, 15, 1, "Message from the last contact")
+    key(m, 6)  # TAB follows the unread contact beyond the first twelve.
+    window(all_slots, 4, 16, 15)
+    assert m.memory[TABLE["_view"]] == 15
+    key(m, "z")
+    key(m, 11)
+    key(m, "!")  # Typing points back to the open conversation.
+    window(all_slots, 4, 16, 15)
+    assert (
+        cstring(contact(m, 0, 19, 121)) == b"a"
+        and cstring(contact(m, 15, 19, 121)) == b"z!"
+    )
+    call(m, "_app_menu_filter")
+    window([0, 5, 15], 0, 16, 15)
+    call(m, "_app_menu_filter")
+    window(all_slots, 4, 16, 15)
+    before = bytes(m.memory[0x4000:0x5B00])
+    call(m, "_ui_render", 16)
+    assert bytes(m.memory[0x4000:0x5B00]) == before, (
+        "full redraw lost the roster position"
+    )
+    call(m, "_app_menu_forget")
+    window(all_slots[:-1], 0, 15, 0)
+
+
+def check_mono_presence():
+    from test_ui import (
+        call,
+        key,
+        peer,
+        peer_state,
+        ready,
+        receive,
+        screen_address,
+        stubbed_client,
+    )
+
+    m = stubbed_client()
+    call(m, "_app_init")
+    ready(m)
+    peer(m, 0, "Normal")
+    peer(m, 1, "Favourite", favorite=1)
+
+    def check_icon(slot, state, attr):
+        row = 5 + slot
+        glyph = bytes(m.memory[screen_address(192, row * 8 + y)] for y in range(8))
+        assert glyph == mono_marker(slot == 1, state), (theme, slot, state, glyph)
+        assert m.memory[0x5800 + row * 32 + 24] == attr, (theme, slot, state, attr)
+
+    for theme, normal, inverse in ((2, 0x04, 0x20), (4, 0x38, 0x07)):
+        call(m, "_ui_key", ord(str(theme)))
+        for selected in (0, 1):
+            key(m, 10 if selected else 11)
+            for state in range(4):
+                for slot in range(2):
+                    peer_state(m, slot, state if state < 3 else 0, int(state < 3))
+                    check_icon(slot, state, inverse if slot == selected else normal)
+
+    for slot in range(2):
+        peer_state(m, slot, 1)
+        receive(m, slot, 1, "Hi!")
+    for theme, normal, inverse in ((2, 0x04, 0x20), (4, 0x38, 0x07)):
+        call(m, "_ui_key", ord(str(theme)))
+        for blinking in (True, False):
+            check_icon(0, 1, inverse if blinking else normal)
+            check_icon(1, 1, normal if blinking else inverse)
+            for _ in range(25):
+                call(m, "_ui_tick")
+
+
+def check_v40():
+    from test_ui import (
+        ROOT,
+        TABLE,
+        call,
+        clock,
+        key,
+        peer,
+        peer_state,
+        ready,
+        receipt,
+        receive,
+        sha256,
+        snapshot,
+        stubbed_client,
+    )
+
+    reference = ROOT / "assets/ui-v40.screen"
+    assert sha256(reference) == REFERENCE_SHA256, (
+        "the approved mockup must stay immutable"
+    )
+    m = stubbed_client()
+    at = TABLE["_ikkle_packed"]
+    design = design_with_subtitle(reference.read_bytes(), m.memory[at : at + 128])
+    expected = design.copy()
+    expected[184 * 256 :] = bytes(8 * 256)  # The bottom row is revealed by EDIT.
+    call(m, "_app_init")
+    ready(m)
+    for slot, (name, presence, favourite) in enumerate(
+        [
+            ("Felissa", 0, 0),
+            ("Ada", 1, 1),
+            ("Bruno", 2, 0),
+            ("Iris", 0, 0),
+            ("Nico", 0, 0),
+            ("Vega", 2, 1),
+            ("Leo", 0, 0),
+            ("Mara", 1, 0),
+            ("Pixel", 0, 0),
+            ("Nora", 0, 1),
+            ("Teo", 0, 0),
+            ("Luna", 1, 0),
+            ("Sol", 0, 0),
+            ("Alex", 1, 0),
+            ("Noa", 2, 0),
+            ("Max", 0, 1),
+        ]
+    ):
+        m.set_memory_block(
+            TABLE["_net_is_blocked"], bytes((0x2E, int(name == "Pixel"), 0xC9))
+        )
+        peer(m, slot, name, presence, favourite)
+    peer_state(m, 4, 0, 0)
+    peer_state(m, 10, 0, 0)
+    call(m, "_app_request", 3)
+    call(m, "_app_linked", 0)
+    clock(m, 14, 23, 9)
+    messages = (
+        (False, "Hi there!"),
+        (True, "Hi! Loud and clear."),
+        (False, "Got your tape ready?"),
+        (
+            True,
+            "I found it in the blue box with the handwritten label. Side A has the game we used to play after school.",
+        ),
+        (
+            False,
+            "I remember the bird on the stairs. We spent all afternoon in the first room and never found out what the key was for.",
+        ),
+        (True, "Mine's rewound. Is yours?"),
+    )
+    seq = 0
+    for incoming, message in messages:
+        if incoming:
+            seq += 1
+            receive(m, 0, seq, message)
+        else:
+            for ch in message:
+                key(m, ch)
+            key(m, 13)
+            at = TABLE["_pending_id"]
+            receipt(m, 0, int.from_bytes(m.memory[at : at + 2], "little"))
+    draft = "Brilliant! I've got the same tape here. Shall we load it together?"
+    for ch in draft:
+        key(m, ch)
+    receive(m, 1, 1, "Hi!")
+    for _ in range(8):
+        call(m, "_ui_tick")
+
+    # The scene is at the top of the roster and its entire conversation fits. Move
+    # the original counter ten pixels to the centre, keeping the original down arrow.
+    for y in range(144, 152):
+        pos = y * 256
+        expected[pos + 160 : pos + 176] = bytes([13]) * 16
+        expected[pos + 192 : pos + 240] = bytes([9]) * 48
+        expected[pos + 206 : pos + 234] = design[pos + 196 : pos + 224]
+    raw = bytes(m.memory[0x4000:0x5B00])
+    actual = pixels(raw)
+    snapshot(m, "ui-v40-live")
+    mismatch = [
+        (i % 256, i // 256, a, b)
+        for i, (a, b) in enumerate(zip(actual, expected))
+        if a != b
+    ]
+    if mismatch:
+        from collections import Counter
+
+        print(
+            "Mismatch rows:", sorted(Counter(y // 8 for x, y, a, b in mismatch).items())
+        )
+        print(
+            "First differences per row:",
+            {
+                y: next(v for v in mismatch if v[1] // 8 == y)
+                for y in sorted({v[1] // 8 for v in mismatch})
+            },
+        )
+    assert not mismatch, ("v40 displayed pixels differ", len(mismatch), mismatch[:12])
+    call(m, "_ui_render", 16)
+    assert pixels(bytes(m.memory[0x4000:0x5B00])) == actual, (
+        "v40 redraw differs from live updates"
+    )
+    # The same busy scene with the rail hidden, opened, then displaying a USER action.
+    for step in ("closed", "open", "action"):
+        if step == "open":
+            key(m, 7)
+        elif step == "action":
+            key(m, "8")
+            key(m, "6")
+        baseline = bytes(m.memory[0x4000:0x5B00])
+        reads = m.history_reads
+        for theme, name in ((2, "terminal"), (3, "commander"), (4, "alto")):
+            call(m, "_ui_key", ord(str(theme)))
+            screen = bytes(m.memory[0x4000:0x5B00])
+            check_palette(baseline, screen, theme, m, 0)
+            if step == "closed":
+                snapshot(m, "ui-v40-" + name)
+        call(m, "_ui_key", ord("1"))
+        assert bytes(m.memory[0x4000:0x5B00]) == baseline
+        assert m.history_reads == reads
+    key(m, 7)
+    # The first off-screen contact enters at the bottom; Felissa stays open.
+    call(m, "_app_request_gone", 3)
+    for _ in range(12):
+        key(m, 10)
+    assert m.memory[TABLE["_selected"]] == 12 and m.memory[TABLE["_view"]] == 0
+    snapshot(m, "ui-v40-contacts-scroll")
+    # Reach both ends of the real chat window and check the 5x3 arrows against the design.
+    for j in range(4):
+        receive(m, 0, seq + j + 1, "One more line")
+    key(m, 128)
+    active = pixels(bytes(m.memory[0x4000:0x5B00]))
+    for y in range(144, 152):
+        start = 256 * y + 160
+        assert active[start : start + 16] == design[start : start + 16], (
+            "v40 scroll arrows"
+        )
+
+    # Recolouring must preserve the whole caption, including the question mark
+    # which spans the boundary between opposite bitmap polarities.
+    # Let the newly queued notice paint its first frame, as the main loop does
+    # before dispatching a keyboard event.
+    call(m, "_ui_tick")
+    scrolled = bytes(m.memory[0x4000:0x5B00])
+    for theme in "2341":
+        call(m, "_ui_key", ord(theme))
+        screen = bytes(m.memory[0x4000:0x5B00])
+        if theme != "1":
+            check_palette(scrolled, screen, int(theme), m, 1)
+        colours = pixels(screen)
+        attr = screen[6144 + 2 * 32 + 8]
+        ink, paper = attr & 7, (attr >> 3) & 7
+        ink += 8 if ink and attr & 64 else 0
+        paper += 8 if paper and attr & 64 else 0
+        assert ink != paper
+        for y in range(18, 22):
+            start = y * 256 + 8
+            assert colours[start : start + 60] == bytes(
+                ink if colour else paper for colour in design[start : start + 60]
+            ), ("subtitle palette", theme, y)
+    check_roster()
+    check_mono_presence()
+    return [
+        "v40: 49,152 visible colours match the twelve original rows and the centred (12/16) counter",
+        "IS ANYONE THERE? matches the approved Ikkle4 caption and remains legible in all four themes",
+        "all 49,152 pixels in each alternate palette match v40 geometry with the menu hidden, open or rolled",
+        "sixteen contacts accessible; roster arrows, selection, drafts, filtering and removal match the visible window",
+        "Terminal and Alto: normal and favourite icons distinguish all four states with either selection polarity",
+    ]
+
+
+if __name__ == "__main__":
+    print(*check_v40(), sep="\n")

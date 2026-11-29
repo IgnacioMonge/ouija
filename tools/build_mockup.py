@@ -1,4 +1,4 @@
-"""Build the standalone 48K layout study with the existing OuijaZX renderer."""
+"""Build the standalone 48K layout study with its original five-tab renderer."""
 import json
 from pathlib import Path
 import shutil
@@ -13,7 +13,14 @@ def main():
     compiler = shutil.which("zcc")
     if not compiler:
         raise SystemExit("z88dk zcc must be on PATH")
-    inputs = ["specs/mockups/split-view.c", "src/ui_render.asm", "src/ui.h",
+    # The historical study depends on the pre-v40 menu ABI and scroll geometry.
+    renderer_rev = "fd08676125ad177253934f84b5acd5e465815bcd"
+    renderer = build / "mockup-renderer"
+    renderer.mkdir(exist_ok=True)
+    for name in ("ui.h", "ui_render.asm"):
+        blob = subprocess.check_output(["git", "show", f"{renderer_rev}:src/{name}"], cwd=ROOT)
+        (renderer / name).write_bytes(blob)
+    inputs = ["specs/mockups/split-view.c", "build/mockup-renderer/ui_render.asm", "build/mockup-renderer/ui.h",
               "assets/font64.bin", "assets/themes.bin", "tools/build_mockup.py", "tools/build.py"]
     hashes = {name: sha256(ROOT / name) for name in inputs}
     command = [compiler, "+zx", "-vn", "-SO3", "-startup=31", "-compiler=sdcc",
@@ -21,8 +28,8 @@ def main():
                "-pragma-define:CLIB_MALLOC_HEAP_SIZE=0",
                "-pragma-define:CLIB_STDIO_HEAP_SIZE=0", "-pragma-define:CRT_ENABLE_STDIO=0",
                f"-pragma-define:CRT_STACK_SIZE={STACK_BYTES}", f"-pragma-define:REGISTER_SP={STACK_TOP}",
-               "-Wall", "-I../src", "../specs/mockups/split-view.c",
-               "../src/ui_render.asm", "-m", "-o", "OuijaZX-Mockup", "-create-app"]
+               "-Wall", "-Imockup-renderer", "../specs/mockups/split-view.c",
+               "mockup-renderer/ui_render.asm", "-m", "-o", "OuijaZX-Mockup", "-create-app"]
     result = subprocess.run(command, cwd=build, capture_output=True, text=True)
     (build / "mockup-build.log").write_text(result.stdout + result.stderr, encoding="utf-8")
     if result.returncode:

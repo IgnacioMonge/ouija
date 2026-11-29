@@ -27,7 +27,7 @@ uint8_t history_write(uint16_t key, const char *text) {
 }
 void ui_init(void) {}
 void ui_render(uint8_t flags) { if (flags & UI_CHAT) chat_renders++; if (flags & UI_STATUS) clock_updates++; draws++; }
-uint8_t ui_chat_room(uint8_t rows) { assert(rows && rows <= 5); draws++; return CHAT_ROWS - rows; }
+uint8_t ui_chat_room(uint8_t rows) { assert(rows && rows <= 6); draws++; return CHAT_ROWS - rows; }
 void ui_chat_row(uint8_t index, const char *line) { assert(index < CHAT_ROWS && line && *line); }
 void ui_chat_scroll(uint8_t older) { (void)older; chat_scrolls++; draws++; }
 void ui_tick(void) {}
@@ -67,10 +67,10 @@ uint8_t net_set_blocked(uint8_t slot, uint8_t value) {
     return !block_failure;
 }
 uint8_t net_is_blocked(const char *serial) { return !strcmp(serial, blocked_serial); }
-static char saved_entries[2][MAX_CONTACTS][17];
+static char saved_entries[2][SAVED_LIMIT][17];
 static uint8_t saved_unavailable[2];
 const char *net_saved_entry(uint8_t list, uint8_t index) {
-    return list < 2 && index < MAX_CONTACTS && !saved_unavailable[list] && saved_entries[list][index][0]
+    return list < 2 && index < SAVED_LIMIT && !saved_unavailable[list] && saved_entries[list][index][0]
         ? saved_entries[list][index] : 0;
 }
 uint8_t net_saved_ready(uint8_t list) { return list < 2 && !saved_unavailable[list]; }
@@ -242,7 +242,7 @@ static void partial_receive(void) {
     unsigned fail_at, filled, i, n, old_sends;
     char text[TEXT_MAX + 1];
     memset(text, 'x', TEXT_MAX); text[TEXT_MAX] = 0;
-    for (filled = 0; filled <= 1; ++filled) for (fail_at = 1; fail_at <= 3; ++fail_at) {
+    for (filled = 0; filled <= 1; ++filled) for (fail_at = 1; fail_at <= 4; ++fail_at) {
         app_init(); ready(); open_chat(1);
         if (filled) for (i = 1; i <= HISTORY_ROWS; ++i) assert(app_receive(0, i, "older"));
         history_writes = 0; history_fail_at = fail_at;
@@ -254,13 +254,14 @@ static void partial_receive(void) {
         history_failure = 0; history_fail_at = 0;
         assert(app_receive(1, 1, "other contact"));
         assert(app_receive(0, 20, text));
-        assert(contacts[0].history_count == (filled ? HISTORY_ROWS : 3));
-        assert(contacts[0].history_head == (filled ? 3 : 0));
+        assert(contacts[0].history_count == (filled ? HISTORY_ROWS : 4));
+        assert(contacts[0].history_head == (filled ? 4 : 0));
         assert(contacts[0].unread == (filled ? HISTORY_ROWS + 1 : 1));
-        n = (contacts[0].history_head + contacts[0].history_count - 3) % HISTORY_ROWS;
-        assert(history_rows[n][0] == '>' && strlen(history_rows[n]) == 42);
-        assert(strlen(history_rows[(n + 1) % HISTORY_ROWS]) == 42);
-        assert(strlen(history_rows[(n + 2) % HISTORY_ROWS]) == 42);
+        n = (contacts[0].history_head + contacts[0].history_count - 4) % HISTORY_ROWS;
+        assert(history_rows[n][0] == '>' && strlen(history_rows[n]) == 33);
+        assert(history_rows[(n + 1) % HISTORY_ROWS][0] == 'i' && strlen(history_rows[(n + 1) % HISTORY_ROWS]) == 42);
+        assert(history_rows[(n + 2) % HISTORY_ROWS][0] == 'i' && strlen(history_rows[(n + 2) % HISTORY_ROWS]) == 42);
+        assert(history_rows[(n + 3) % HISTORY_ROWS][0] == 'i' && strlen(history_rows[(n + 3) % HISTORY_ROWS]) == 11);
     }
     app_init(); ready();
     history_writes = 0; history_fail_at = 3;
@@ -270,15 +271,15 @@ static void partial_receive(void) {
     app_key(13); type("own draft"); old_sends = sends; app_key(13);
     assert(sends == old_sends && contacts[0].history_count == 2);
     assert(!strcmp(contacts[0].draft, "own draft"));
-    assert(app_receive(0, 20, text) && contacts[0].history_count == 3);
+    assert(app_receive(0, 20, text) && contacts[0].history_count == 4);
     app_key(13); assert(sends == old_sends + 1);
     app_receipt(0, sent_seq);
 
     app_init(); ready(); history_writes = 0; history_fail_at = 2;
     assert(!app_receive(0, 20, text) && contacts[0].history_count == 1);
     app_menu_clear(); history_fail_at = 0;
-    assert(app_receive(0, 20, text) && contacts[0].history_count == 3);
-    assert(history_rows[0][0] == '>' && strlen(history_rows[0]) == 42);
+    assert(app_receive(0, 20, text) && contacts[0].history_count == 4);
+    assert(history_rows[0][0] == '>' && strlen(history_rows[0]) == 33);
 
     for (i = 0; i < 3; ++i) {
         app_init(); ready(); history_writes = 0; history_fail_at = 3;
@@ -301,7 +302,7 @@ static void partial_receive(void) {
         assert(strlen(history_rows[3]) == 42 && strlen(history_rows[4]) == 16);
     }
     memset(text, 'z', 80); text[80] = 0;
-    for (filled = 0; filled <= 1; ++filled) for (fail_at = 1; fail_at <= 2; ++fail_at) {
+    for (filled = 0; filled <= 1; ++filled) for (fail_at = 1; fail_at <= 3; ++fail_at) {
         app_init(); ready();
         if (filled) for (i = 1; i <= HISTORY_ROWS; ++i) assert(app_receive(0, i, "older"));
         type(text); old_sends = sends;
@@ -312,10 +313,9 @@ static void partial_receive(void) {
             assert(contacts[0].history_count == (filled ? HISTORY_ROWS : 0));
             assert(contacts[0].history_head == 0);
         } else {
-            n = filled ? 0 : 0;
-            assert(contacts[0].history_count == (filled ? HISTORY_ROWS : 1));
-            assert(contacts[0].history_head == (filled ? 1 : 0));
-            assert(history_rows[n][0] == '!');
+            assert(contacts[0].history_count == (filled ? HISTORY_ROWS : fail_at - 1));
+            assert(contacts[0].history_head == (filled ? fail_at - 1 : 0));
+            assert(history_rows[0][0] == '!');
         }
         history_fail_at = 0;
         app_key(13);
@@ -326,6 +326,80 @@ static void partial_receive(void) {
             n = (contacts[0].history_head + i) % HISTORY_ROWS;
             assert(history_rows[n][0] != '?');
         }
+    }
+}
+
+static void compact_chat_contract(void)
+{
+    unsigned length, i, at, before;
+    char nick[13], text[TEXT_MAX + 1], saved[4][64];
+    /* Every valid nickname length leaves a full prefix and a separate body attribute cell. */
+    for (length = 1; length <= 12; ++length) {
+        app_init(); ready();
+        memset(nick, 'n', length); nick[length] = 0;
+        assert(app_peer(ada, nick, 1) == 0);
+        memset(text, 'x', TEXT_MAX); text[TEXT_MAX] = 0;
+        assert(app_receive(0, 1, text) && contacts[0].history_count == 4);
+        assert(strlen(history_rows[0]) == 40 - length && history_rows[0][0] == '>');
+        assert(strlen(history_rows[1]) == 42 && history_rows[1][0] == 'i');
+        assert(strlen(history_rows[2]) == 42 && history_rows[2][0] == 'i');
+        assert(strlen(history_rows[3]) == length + 4 && history_rows[3][0] == 'i');
+        assert((16 + length * 4) / 8 != (24 + length * 4) / 8);
+    }
+    /* Wrap before a word or hard-cut it; the narrow first row can require six rows. */
+    strcpy(text, "a ");
+    at = 2;
+    for (i = 0; i < 5; ++i) {
+        length = i & 1 ? 15 : 25;
+        memset(text + at, 'b' + i, length);
+        at += length;
+        if (i < 4) text[at++] = ' ';
+    }
+    text[at] = 0;
+    for (before = 1; before <= 6; ++before) {
+        app_menu_clear();
+        history_writes = 0; history_fail_at = before;
+        assert(!app_receive(0, 2, text) && contacts[0].history_count == before - 1);
+        history_fail_at = 0;
+        assert(app_receive(0, 2, text) && contacts[0].history_count == 6);
+        assert(!strcmp(history_rows[0], "> a"));
+        for (i = 1; i < 6; ++i) assert(history_rows[i][0] == 'i');
+    }
+
+    /* A word ending exactly at either row limit fits, even with earlier spaces. */
+    app_init(); ready();
+    memset(text, 'x', 31); text[31] = ' '; text[32] = 'a'; text[33] = ' ';
+    memset(text + 34, 'y', 38); strcpy(text + 72, " tail");
+    assert(app_receive(0, 1, text) && contacts[0].history_count == 3);
+    assert(strlen(history_rows[0]) == 33 && strlen(history_rows[1]) == 42);
+    assert(history_rows[1][2] == 'a' && !strcmp(history_rows[2], "i tail"));
+    app_menu_clear();
+    strcpy(text, "ab "); memset(text + 3, 'x', 28); strcpy(text + 31, " next");
+    assert(app_receive(0, 2, text) && contacts[0].history_count == 2);
+    assert(strlen(history_rows[0]) == 33 && !strcmp(history_rows[1], "i next"));
+    app_menu_clear();
+    strcpy(text, "Ab "); memset(text + 3, 'x', 32); strcpy(text + 35, " next");
+    type(text); app_key(13);
+    assert(contacts[0].history_count == 2 && strlen(history_rows[0]) == 37);
+    assert(!strcmp(history_rows[1], "o next"));
+    app_receipt(0, sent_seq);
+
+    app_init(); ready();
+    memset(text, 'x', TEXT_MAX); text[0] = 'm'; text[1] = 'I'; text[TEXT_MAX] = 0;
+    type(text); app_key(13);
+    assert(!strcmp(sent, text) && contacts[0].history_count == 4 && !contacts[0].draft_len);
+    assert(strlen(history_rows[0]) == 37 && history_rows[0][0] == '?');
+    assert(strlen(history_rows[3]) == 7 && history_rows[3][0] == 'o');
+    memcpy(saved, history_rows, sizeof saved);
+    app_receipt(0, sent_seq);
+    assert(history_rows[0][0] == '+' && !strcmp(history_rows[0] + 1, saved[0] + 1));
+    for (i = 1; i < 4; ++i) assert(!strcmp(history_rows[i], saved[i]));
+    assert(history_rows[0][2] == 'm' && history_rows[0][3] == 'I');
+    type("draft"); before = sends;
+    for (i = 0; i < 4; ++i) {
+        app_menu_help();
+        assert(!strncmp(last_notice, i == 1 ? "HELP 2/3:" : i == 2 ? "HELP 3/3:" : "HELP 1/3:", 9));
+        assert(view == 0 && selected == 0 && !saved_list && !strcmp(contacts[0].draft, "draft") && sends == before);
     }
 }
 
@@ -377,6 +451,51 @@ static void saved_management(void)
     ui_menu_visible = 1; app_ready("Ignacio"); assert(!ui_menu_visible);
 }
 
+static void sixteen_contacts(void)
+{
+    unsigned i;
+    char id[17], name[13], text[TEXT_MAX + 1];
+    favorite_serial[0] = blocked_serial[0] = 0;
+    app_init(); ready();
+    for (i = 2; i < MAX_CONTACTS; ++i) {
+        snprintf(id, sizeof id, "%016x", i + 1000);
+        snprintf(name, sizeof name, "Peer_%u", i);
+        assert(app_peer(id, name, 1) == i);
+    }
+    assert(app_peer("cccccccccccccccc", "overflow", 1) == MAX_CONTACTS);
+    type("draft low"); open_chat(15); type("MiXeD"); app_key(8); type("a");
+    assert(!strcmp(contacts[0].draft, "draft low") && !strcmp(contacts[15].draft, "MiXeaD"));
+    app_key(13);
+    assert(sent_slot == 15 && !strcmp(sent, "MiXeaD") && !strcmp(history_rows[480], "? MiXeaD"));
+    app_receipt(0, sent_seq); assert(history_rows[480][0] == '?');
+    app_receipt(15, sent_seq); assert(history_rows[480][0] == '+');
+    app_linked(14); assert(app_receive(14, 1, "upper unread"));
+    app_key(6); assert(view == 14 && !contacts[14].unread);
+    app_key(6); assert(view == 15);
+    memset(text, 'x', TEXT_MAX); text[TEXT_MAX] = 0;
+    history_writes = 0; history_fail_at = 2;
+    assert(!app_receive(15, 1, text) && contacts[15].history_count == 2);
+    history_fail_at = 0;
+    assert(app_receive(0, 1, "low history") && !strcmp(history_rows[0], "> low history"));
+    assert(app_receive(15, 1, text) && contacts[15].history_count == 5);
+    assert(history_rows[481][0] == '>' && history_rows[482][0] == 'i');
+    for (i = 5; i < HISTORY_ROWS; ++i) assert(app_receive(15, i + 100, "top row"));
+    assert(contacts[15].history_count == HISTORY_ROWS && !strcmp(history_rows[511], "> top row"));
+    assert(!strcmp(history_rows[0], "> low history") && !strcmp(contacts[0].draft, "draft low"));
+    type("tail draft");
+    memset(saved_entries, 0, sizeof saved_entries);
+    strcpy(saved_entries[0][SAVED_LIMIT - 1], contacts[15].serial);
+    strcpy(favorite_serial, contacts[15].serial); contacts[15].favorite = 1;
+    app_menu_config(); assert(saved_index == SAVED_LIMIT - 1);
+    app_key(10); assert(saved_index == SAVED_LIMIT - 1);
+    app_key(13); assert(!contacts[15].favorite && saved_index == VIEW_LOBBY);
+    app_key(3); assert(view == 15 && !strcmp(contacts[15].draft, "tail draft"));
+    app_menu_forget();
+    assert(!contacts[15].id && !draft_cursor[15] && !trust[15] && view == VIEW_LOBBY);
+    assert(app_peer("cccccccccccccccc", "replacement", 1) == 15);
+    assert(!contacts[15].history_count && !contacts[15].draft_len);
+}
+
 int main(void) {
     unsigned i, previous, n, old_sends;
     char text[TEXT_MAX + 2], serial[17];
@@ -392,12 +511,12 @@ int main(void) {
     assert(clock_hour == 23 && clock_minute == 59 && clock_valid);
     for (i = 0; i < 50; i++) app_tick();
     assert(clock_hour == 0 && clock_minute == 0 && clock_updates >= 2);
-    /* Seconds advance without redrawing the bar; a new minute redraws it. */
+    /* Each second updates the clock; the renderer limits repaints to changed digits. */
     n = clock_updates;
     for (i = 0; i < 50 * 59; i++) app_tick();
-    assert(clock_updates == n && clock_minute == 0);
+    assert(clock_updates == n + 59 && clock_minute == 0 && clock_second == 59);
     for (i = 0; i < 50; i++) app_tick();
-    assert(clock_updates == n + 1 && clock_minute == 1);
+    assert(clock_updates == n + 60 && clock_minute == 1 && clock_second == 0);
     n = clock_updates; app_time(24, 0, 0); app_time(0, 60, 0); app_time(0, 0, 60);
     assert(clock_updates == n && connected);
     assert(view == 0 && selected == 0);
@@ -515,7 +634,7 @@ int main(void) {
     app_key(11); app_key(13); assert(view == 0);
     n = contacts[0].history_count;
     memset(text, 'a', TEXT_MAX); text[TEXT_MAX] = 0;
-    assert(app_receive(0, 1, text) && contacts[0].history_count == n + 3);
+    assert(app_receive(0, 1, text) && contacts[0].history_count == n + 4);
     app_peer_state(0, 3, 1); app_peer_state(MAX_CONTACTS, 0, 1);
     assert(contacts[0].state == 0);
     app_disconnect("Corte");
@@ -524,12 +643,14 @@ int main(void) {
     assert(!app_receive(0, 1, "Offline"));
     assert(closes && connects);
     partial_receive();
+    compact_chat_contract();
     forget_contact();
     send_restores_input();
     consent();
     chat_requests();
     favorites_filter();
     saved_management();
-    puts("PASS: P2P app events, forget/reuse eight contacts, drafts/receipts/timeouts, send clears/restores input, requests/accept/reject, ENTER activation, visible block/unblock, ONLINE|DISCNT, favourites filter, partial history/clear, favorites/state, clock and idle");
+    sixteen_contacts();
+    puts("PASS: 16 P2P contacts, slot15 drafts/receipts/history511, eight-entry saved lists, events/retries/requests/clock/idle");
     return 0;
 }

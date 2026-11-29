@@ -21,6 +21,7 @@ class ArchiveTests(unittest.TestCase):
         (self.root / "tools").mkdir()
         (self.root / "src/main.c").write_bytes(b"source")
         (self.root / "tools/test_ui.py").write_bytes(b"test script")
+        (self.root / "tools/test_v40.py").write_bytes(b"v40 oracle")
         for name in archive.FILES[:4]:
             (self.build / name).write_bytes(name.encode())
         self.report = {
@@ -32,6 +33,7 @@ class ArchiveTests(unittest.TestCase):
         }
         self.tests = {
             "result": "PASS",
+            "v40_test_sha256": archive.sha256(self.root / "tools/test_v40.py"),
             "artifact_sha256": self.report["artifact_sha256"].copy(),
             "source_sha256": self.report["source_sha256"].copy(),
             "test_sha256": archive.sha256(self.root / "tools/test_ui.py"),
@@ -91,13 +93,25 @@ class ArchiveTests(unittest.TestCase):
                 self.assert_previous()
             self.tests[field] = original
 
+    def test_v40_reference_requires_visual_certificate(self):
+        path = self.root / "assets/ui-v40.screen"
+        path.parent.mkdir()
+        path.write_bytes(b"reference")
+        for manifest in (self.report, self.tests):
+            manifest["source_sha256"]["assets/ui-v40.screen"] = archive.sha256(path)
+        del self.tests["v40_test_sha256"]
+        self.write_manifests()
+        with self.assertRaises(SystemExit):
+            archive.archive("native")
+        self.assert_previous()
+
     def test_older_manifest_without_script_hash(self):
         del self.tests["test_sha256"]
         self.write_manifests()
         archive.archive("native")
 
     def test_changed_source_config_artifact_or_script_preserves_previous(self):
-        for name in ("src/main.c", "build/config/client_config.h", "build/OuijaZX.tap", "tools/test_ui.py"):
+        for name in ("src/main.c", "build/config/client_config.h", "build/OuijaZX.tap", "tools/test_ui.py", "tools/test_v40.py"):
             with self.subTest(name=name):
                 path = self.root / name
                 original = path.read_bytes()

@@ -14,9 +14,15 @@ Copyright (C) 2026 M. Ignacio Monge Garcia. El proyecto declara **GPL v2.0** en 
 
 El formato empaquetado de la fuente de 64 columnas (3 bytes por carácter, dos filas por byte) y su renderer siguen siendo los de SpecTalkZX; desde T-21 los glifos proceden de Bow Commander.
 
-La fuente **Ikkle-4**, de **Jack Oatley**, figura como dominio público en el bloque `IKKLE-4 FONT DATA` de la fuente original. Se conserva su tabla y atribución; desde T-23 cada glifo ocupa las tres columnas derechas de su celda (desplazado 1 px) y `#`, `%` y `&` son cuadros de 3 px. El wordmark usa la fuente del propio programa; no se ha creado ni aprobado una mascota gráfica nueva.
+La fuente **Ikkle-4**, de **Jack Oatley**, figura como dominio público en el bloque `IKKLE-4 FONT DATA` de la fuente original. Se conserva su tabla y atribución; desde T-23 cada glifo ocupa las tres columnas derechas de su celda (desplazado 1 px) y `#`, `%` y `&` son cuadros de 3 px. Desde T-40 el wordmark usa el SVG aportado por el usuario; no se ha creado una mascota gráfica nueva.
 
 [assets/upstream.json](assets/upstream.json) fija la revisión, los segmentos y los SHA256 extraídos. Los hashes de los bloques ASM normalizan finales de línea y espacios finales; las adaptaciones de zonas y parámetros se documentan en la fuente. `tools/test_ui.py` ejecuta los píxeles producidos por el binario Z80.
+
+## Logo Ouija
+
+`assets/ouija.svg`: copia exacta de `ouija_a_suave.svg`, aportado por el usuario el 2026-11-13 con la instrucción de sustituir el texto del banner (SHA256 `50f6391a6976b897361e0d270ef5d2ea4f88f830b025685942012199f0dc2859`). El archivo no declara autor ni licencia adicional; se registra su uso solicitado, sin atribuirle una licencia no acreditada.
+
+`tools/export_logo.py` usa PySide6, ya instalado en el host, para renderizar por separado los cinco paths `letter-*` y generar `assets/logo.bin`: 80×16 px, 1 bit, 10 bytes por línea, 160 B, sin fuente ni rasterizador en el cliente. Por ajuste solicitado por el usuario, se omite `dots`, se alinean las cinco letras a una altura común de 14 px y se coloca la j en su propio espacio, sin que su remate pase bajo la i. Se mantienen las proporciones relativas de ancho entre letras y un hueco entre ellas, dentro de los 74 px útiles. En el raster de 14 px se afinan por dentro las bases de o/u/a de 5 a 3 px, conservando contorno, trazos verticales y línea de base. El SVG original permanece intacto. El build normal consume el bitmap versionado y no requiere PySide6.
 
 ## Fuente de 64 columnas: Bow Commander
 
@@ -83,3 +89,40 @@ Origen: `https://github.com/speccytools/fusex`, etiqueta `1.10.0-fusex-0.8`, com
 Teclado: lector compacto `_in_inkey` y tabla de 120 bytes de `80_ui_runtime.asm`, más `_read_key` de `70_input_lookup.asm` de SpecTalkZX. Sustituyen el lector genérico y la repetición casera; conservan BREAK, cursores, Delete, supresión del cambio de mayúscula al soltar Shift y debounce del 0 tras Delete. Tres bytes de estado propios; pruebas con puertos de teclado emulados.
 
 Barra inferior: límites y composición de `draw_status_bar_real`/`sb_build_status` adaptados de SpecTalkZX; `sb_append` reutilizado en ASM y patrones del indicador y sobre de `src/inbox.c` dibujados desde `src/ui.c`. La composición sustituye canales IRC por contactos sin incorporar IRC. Reloj con muestras NTP validadas por origen y nonce y avance nominal de 50Hz entre muestras; NTP no está autenticado y no se simula un RTC del cartucho.
+
+
+## Pantalla v40 y ZX0
+
+La fuente visual es el SCREEN$ de 6912 bytes aprobado por el autor de OuijaZX. Se conserva íntegro en `assets/ui-v40.screen`. El cliente usa el logo de ese SCREEN$ y un marco extraído sin los datos de la conversación. El SVG T-40 y el badge T-21 documentados arriba corresponden al diseño anterior.
+
+El build utiliza el compresor ZX0 de z88dk y enlaza `asm_dzx0_standard` para descomprimir el marco en la memoria de vídeo. ZX0, copyright © 2021 Einar Saukas, licencia BSD de tres cláusulas. Texto de la licencia distribuido con z88dk:
+
+> BSD 3-Clause License
+>
+> Copyright (c) 2021, Einar Saukas
+> All rights reserved.
+>
+> Redistribution and use in source and binary forms, with or without
+> modification, are permitted provided that the following conditions are met:
+>
+> 1. Redistributions of source code must retain the above copyright notice, this
+>    list of conditions and the following disclaimer.
+>
+> 2. Redistributions in binary form must reproduce the above copyright notice,
+>    this list of conditions and the following disclaimer in the documentation
+>    and/or other materials provided with the distribution.
+>
+> 3. Neither the name of the copyright holder nor the names of its
+>    contributors may be used to endorse or promote products derived from
+>    this software without specific prior written permission.
+>
+> THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+> AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+> IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+> DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+> FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+> DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+> SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+> CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+> OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+> OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

@@ -8,6 +8,8 @@ import shutil
 import subprocess
 from datetime import datetime
 
+from v40_assets import prepare as prepare_v40
+
 ROOT = Path(__file__).resolve().parents[1]
 SDK_REVISION = "86c059710fe4776a9748bc84567e473639867168"
 SDK_FILES = ("spxn.c", "spxn.h", "spxn_internal.h", "spxn_rom.h", "spxn_rom.asm",
@@ -101,8 +103,11 @@ def main():
                "../src/ui_render.asm", "sdk/spxn_rom.asm", "sdk/spxudp.c",
                "sdk/spxf_replace.asm", "-DSPXINFO_STRING_ONLY",
                "-DSPXN_OMIT_STATUS", "-DSPXN_OMIT_ACCEPT", "-m", "-o", "OuijaZX", "-create-app"]
+    prepare_v40(ROOT / "assets/ui-v40.screen", build)
     sources = [*sorted((ROOT / "src").glob("*")), ROOT / "assets/font64.bin",
-               ROOT / "assets/themes.bin", Path(__file__).resolve()]
+               ROOT / "assets/ui-v40.screen", ROOT / "tools/v40_assets.py",
+               ROOT / "assets/themes.bin", ROOT / "assets/logo.bin", ROOT / "assets/ouija.svg",
+               ROOT / "tools/export_logo.py", Path(__file__).resolve()]
     source_hashes = {p.relative_to(ROOT).as_posix(): sha256(p) for p in sources}
     result = subprocess.run(command, cwd=build, capture_output=True, text=True)
     log = result.stdout + result.stderr
