@@ -1,8 +1,5 @@
 /* OZ1 peer messages and reliable delivery. GPL-2.0-only. */
 #include "communication.h"
-#include "net.h"
-#include "connection.h"
-#include "session_events.h"
 #include <string.h>
 
 #define NO_PEER 255u
@@ -12,54 +9,56 @@ static uint8_t prev_session[MAX_CONTACTS][COMM_SESSION];
 static uint32_t session;
 static const char *message_text; /* caller keeps it until ACK or cancel */
 static uint16_t message_sent;
-static uint16_t communication_id;
+uint16_t communication_id;
 uint8_t communication_outgoing = NO_PEER, communication_wire;
 
-void net_cancel_send(void) { communication_outgoing = NO_PEER; communication_wire = 0; }
-void communication_reset(void) { net_cancel_send(); session = 0; }
+void communication_cancel(void) { communication_outgoing = NO_PEER; communication_wire = 0; }
+void communication_reset(void) { communication_cancel(); session = 0; }
 void communication_forget(uint8_t slot) __z88dk_fastcall
 {
+    if (slot >= MAX_CONTACTS) return;
     prev_id[slot] = 0;
     memset(prev_session[slot], 0, COMM_SESSION);
 }
 uint8_t communication_queue(uint8_t slot, uint16_t id, const char *text, uint16_t ticks)
 {
-    if (slot >= MAX_CONTACTS || communication_outgoing != NO_PEER || !id || !text[0] || strlen(text) > TEXT_MAX) return 0;
+    if (slot >= MAX_CONTACTS || communication_outgoing != NO_PEER || !id || !text || !text[0] || strlen(text) > TEXT_MAX) return 0;
     communication_outgoing = slot; communication_id = id; message_text = text;
     message_sent = ticks - COMM_RETRY; communication_wire = 0;
     return 1;
 }
-void communication_poll(uint16_t ticks, uint8_t *payload) __z88dk_callee
+void communication_seed(uint32_t nonce) __z88dk_fastcall { session = nonce; }
+uint8_t communication_poll(uint16_t ticks, uint8_t *payload) __z88dk_callee
 {
     uint8_t size;
-    if ((uint16_t)(ticks - message_sent) < COMM_RETRY) return;
-    if (!session) session = connection_nonce(communication_outgoing);
+    if (communication_outgoing == NO_PEER || (uint16_t)(ticks - message_sent) < COMM_RETRY) return 0;
+    if (!session) return COMM_NEED_NONCE;
     size = (uint8_t)strlen(message_text);
     memcpy(payload, &session, COMM_SESSION);
     memcpy(payload + COMM_SESSION, message_text, size);
-    if (connection_send_peer(communication_outgoing, 'M', communication_id, COMM_SESSION + size)) communication_wire = 1;
     message_sent = ticks;
+    return COMM_SESSION + size;
+}
+void communication_sent(uint8_t slot, uint16_t id) __z88dk_callee
+{
+    if (communication_outgoing == slot && communication_id == id) communication_wire = 1;
 }
 uint8_t communication_ack(uint8_t slot, uint16_t id) __z88dk_callee
 {
-    if (communication_outgoing != slot || communication_id != id) return 0;
-    net_cancel_send();
-    app_receipt(slot, id);
+    if (communication_outgoing == NO_PEER || communication_outgoing != slot || communication_id != id) return 0;
+    communication_cancel();
     return 1;
 }
-/* app_receive consumes text synchronously, before connection overwrites the borrowed
-   buffer to send an ACK. Refused storage leaves the delivery eligible for retry. */
 uint8_t communication_accept(uint8_t slot, uint16_t id, uint8_t *payload, uint16_t size)
 {
-    uint8_t at, repeat;
-    if (!id || size <= COMM_SESSION || size > COMM_SESSION + TEXT_MAX) return 0;
-    for (at = COMM_SESSION; at < size; ++at) if (payload[at] < 32 || payload[at] > 126) return 0;
+    uint8_t at;
+    if (slot >= MAX_CONTACTS || !id || size <= COMM_SESSION || size > COMM_SESSION + TEXT_MAX) return COMM_REJECT;
+    for (at = COMM_SESSION; at < size; ++at) if (payload[at] < 32 || payload[at] > 126) return COMM_REJECT;
     payload[size] = 0;
-    /* (session, id) survives re-pairs/reconnects; a restarted sender draws a new session. */
-    repeat = !memcmp(payload, prev_session[slot], COMM_SESSION) && id <= prev_id[slot];
-    if (!repeat) {
-        if (!app_receive(slot, id, (const char *)payload + COMM_SESSION)) return 0;
-        memcpy(prev_session[slot], payload, COMM_SESSION); prev_id[slot] = id;
-    }
-    return 1;
+    /* A restarted sender draws a new session; old IDs in this session are repeats. */
+    return !memcmp(payload, prev_session[slot], COMM_SESSION) && id <= prev_id[slot] ? COMM_DUPLICATE : COMM_DELIVER;
+}
+void communication_stored(uint8_t slot, uint16_t id, const uint8_t *payload) __z88dk_callee
+{
+    memcpy(prev_session[slot], payload, COMM_SESSION); prev_id[slot] = id;
 }

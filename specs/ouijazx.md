@@ -633,3 +633,35 @@ Verificación del 2026-11-29. Las 36 comprobaciones del cliente Z80 pasaron. Se 
 | Overlays | 0 | 0 |
 
 El parser ejercitó 69 B de pila. Se excluyeron del residente las rutinas de dibujo del banner y del menú anteriores a la v40. El cliente recupera 118 B de margen frente a T-46. Los manifiestos vinculan las fuentes al TAP del cliente (`d936fb108da357ff19dbda5b8733ed277234a1522d2797c7ee58597d136ff1d8`) y al de la demo (`fbec5491a9ce1aa73e79847742d22317f28744ee11d5a3aa7ae7793cd61ade11`). Prueba en cartucho físico de T-47 pendiente (**HW PENDING**).
+
+## 20. Independencia funcional de las capas T-48
+
+El criterio de aceptación es poder sustituir las vecinas de una capa, ejecutar su implementación de producción y observar sus decisiones. La referencia es NetChessZX, revisión `f913a44`, en `docs/architecture-decisions.md` (ADR 0006) y `src/common/session/session.h`. Allí una entrada de sesión produce acciones que ejecuta el adaptador. En OuijaZX el adaptador del cartucho sigue ese principio con llamadas síncronas y enlaces estáticos. El modelo puede tomar sus decisiones en un proceso de prueba sin ROM ni pantalla.
+
+| Capa | Qué decide y qué cruza el límite | Prueba con sustitutos |
+|---|---|---|
+| Conexión y descubrimiento | Mantiene socket, destinos, sesión MATCH y enlaces. Al identificar al par, pasa los bytes a Comunicación. Emite sucesos tipados de conexión para que la aplicación decida qué mostrar. | `test_connection.c` arranca con un cartucho simulado, descubre dos pares, completa el emparejamiento, anuncia presencia y cierra el enlace con la mensajería inactiva. |
+| Comunicación | Recibe bytes, ranura, identificador y reloj. Clasifica la recepción, prepara el siguiente envío y consume el acuse correspondiente. El adaptador ejecuta la E/S y le comunica su resultado. | `test_communication.c` enlaza el protocolo solo. Comparte con `test_net.c` la misma secuencia de recepción y los mismos resultados esperados. |
+| Contactos y presencia | Resuelve seriales y mantiene presencia, consentimiento, favoritos y bloqueos en memoria. La aplicación le entrega preferencias ya leídas y aplica una edición una vez guardada. | `test_contacts.c` crea y olvida contactos, cambia estados y consentimiento y comprueba que liberar la ficha conserva los datos de Conversaciones hasta que esta los libere. |
+| Conversaciones | Edita borradores, divide y guarda mensajes, retoma escrituras parciales y aplica los acuses al historial. Informa de cada fila y marca después de guardarlas. | `test_conversation.c` usa historial en memoria y observadores inertes. Comprueba borradores, reintentos, acuses, vencimientos y fallos de escritura. |
+| Persistencia | Lee y escribe filas o preferencias por clave. Comunica éxito o error a quien pidió la operación. | `test_history.c` y `test_saved.c` usan XFS simulado para comprobar E/S parcial, filas dispersas, archivos inválidos y conservación de las listas ante un fallo. |
+| UX | El renderer consume una vista de contactos, chats, historial y preferencias. La aplicación resuelve las acciones del menú. | `test_renderer.py` enlaza el C y ASM de producción con una vista sintética. Dibuja, recorre el menú y emite la acción seleccionada. Comprueba también los cuatro estados de presencia de Terminal y Alto. |
+
+**Recorrido de recepción.** Conexión identifica al par y entrega su carga OZ1. Comunicación devuelve descartar, entregar o duplicado. Para una entrega, Conversaciones confirma el guardado de todas las filas. Solo entonces Comunicación registra el identificador y Conexión envía el acuse. Si XFS falla, el siguiente intento reanuda la escritura. Si se pierde el acuse, el duplicado provoca otro acuse y el historial conserva una sola copia. La presencia y el lobby siguen activos con un chat abierto.
+
+**Composición del cartucho.** `app.c`, `app_ports.c` y `link_notices.c` conectan las operaciones de las capas con el estado de la sesión y los avisos v40. `resident_ports.asm` enlaza directamente símbolos con la misma convención Z80. Los 16 contactos conservan su distribución de 161 B por ranura. Contactos y Conversaciones gestionan campos distintos de ese registro. El renderer recibe punteros de lectura. El SDK permanece en los adaptadores de red y XFS.
+
+**Reproducción.** `tools/test_client.py` ejercita contactos, conversaciones, comunicación, aplicación y dependencias transitivas. `tools/test_net.py` ejercita conexión y persistencia por separado y el recorrido UDP integrado. Tras compilar el cliente, `tools/test_ui.py` comprueba el Z80 y `tools/test_renderer.py --compare-client` compara las 6.912 posiciones del SCREEN$ para el chat vacío, el chat con mensajes y borrador, y el menú abierto. La demo de 16 contactos se verifica con `tools/test_contacts_demo.py`.
+
+**Verificación del 2026-11-29.** Las 36 comprobaciones Z80 pasaron. Cinco pantallas del cliente coincidieron byte por byte con T-47 (`b72fea5`), incluidos los atributos de las cuatro paletas y la lista desplazada. El renderer aislado reprodujo las tres pantallas de integración. La demo arrancó desde cinta y recorrió los 16 contactos con el teclado emulado. Pasaron también las pruebas host y las 11 pruebas de archivado.
+
+| Medida | Cliente | Demo de 16 contactos |
+|---|---:|---:|
+| TAP | 32.322 B | 18.612 B |
+| Residente | 32.242 B | 18.532 B |
+| BSS / final | 8.462 B / `$FCC0` | 3.926 B / `$B57A` |
+| Margen antes de la pila | 152 B | 18.398 B |
+| Pila reservada / ejercitada | 512 / 176 B | 512 / 173 B |
+| Overlays | 0 | 0 |
+
+El parser ejercitó 69 B de pila. La reserva de 512 B se mantiene también al compilar con servicio MATCH de 32 caracteres y host STUN de 63, con 40 B libres antes de la pila en esa configuración. Los manifiestos vinculan las fuentes al SHA256 del TAP del cliente (`d587926eebd55e6c625badcbb5d06c2dd59d1443635f76259eec696829fdc70a`) y al de la demo (`acd2464c734c9bbd7260746b76512d07363f0278ecf372761e7094f882156177`). Prueba en cartucho físico pendiente (**HW PENDING**).

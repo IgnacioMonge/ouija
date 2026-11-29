@@ -392,12 +392,13 @@ def stubbed_client():
     machine.set_memory_block(TABLE["_net_send_message"], b"\xC1" + b"\x33" * 5 + b"\xC5\x2E\x01\xC9")
     machine.set_memory_block(TABLE["_saved_set_favorite"], b"\xC1\xD1\x33\xC5\x2E\x01\xC9")
     machine.set_memory_block(TABLE["_saved_set_blocked"], b"\xC1\xD1\x33\xC5\x2E\x01\xC9")
-    # The transport applies a successful local presence change before returning.
-    machine.set_memory_block(TABLE["_net_set_state"], b"\xCD" + TABLE["_contacts_local_state"].to_bytes(2, "little") + b"\x2E\x01\xC9")
+    machine.set_memory_block(TABLE["_net_set_state"], bytes.fromhex("2e01c9"))
     machine.set_memory_block(TABLE["_net_request"], b"\x2E\x01\xC9")
     for symbol in ("_net_cancel_send", "_net_close", "_net_forget", "_net_reject", "_frame_wait"):
         machine.set_memory_block(TABLE[symbol], b"\xC9")
     machine.set_memory_block(TABLE["_net_poll"], b"\x21\x00\x21\x34\xC9")
+    machine.set_memory_block(TABLE["_net_identify"], bytes.fromhex("210024c9"))  # borrowed boot scratch
+    machine.set_memory_block(TABLE["_saved_load_all"], bytes.fromhex("2e01c9"))
     machine.set_memory_block(TABLE["_net_connect"], b"\x21\x01\x21\x34\xC9")
     return machine
 

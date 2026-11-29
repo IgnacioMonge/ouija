@@ -15,7 +15,9 @@ if not compiler:
     raise SystemExit("gcc is required for the host client check")
 flags = [compiler, "-std=c99", "-Wall", "-Wextra", "-Werror", "-DOUIJA_HOST", "-Isrc"]
 for name, sources in (
-    ("client", ["src/app.c", "src/contacts.c", "src/conversation.c"]),
+    ("client", ["src/app.c", "src/app_ports.c", "src/contacts.c", "src/conversation.c"]),
+    ("contacts", ["src/contacts.c"]),
+    ("conversation", ["src/conversation.c"]),
     ("communication", ["src/communication.c"]),
 ):
     exe = build / f"test_{name}.exe"

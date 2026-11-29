@@ -18,13 +18,22 @@ def main():
     sources = [
         "specs/mockups/contacts-demo.c",
         "src/app.c",
+        "src/app_ports.c",
         "src/contacts.c",
         "src/conversation.c",
         "src/ui.c",
         "src/ui_render.asm",
+        "src/resident_ports.asm",
     ]
     inputs = sources + [
         "src/app.h",
+        "src/link_events.h",
+        "src/peer_directory.h",
+        "src/contact_profile.h",
+        "src/client_limits.h",
+        "src/conversation_ports.h",
+        "src/conversation_state.h",
+        "src/roster_prefs.h",
         "src/abi.h",
         "src/client_types.h",
         "src/contacts.h",

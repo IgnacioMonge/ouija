@@ -8,6 +8,8 @@ void app_key(uint8_t key) __z88dk_fastcall;
 void app_tick(void);
 void app_pump(void);
 void app_connect(void);
+/* Called during startup, with the connection's borrowed scratch. */
+uint8_t app_prepare_storage(char *scratch) __z88dk_fastcall;
 /* Resident taboption callbacks retain the shared UI controls. Binary options act on the
    live state, which their label shows when the menu opens. */
 void app_menu_favorite(void); /* ADDFAV | REMFAV */

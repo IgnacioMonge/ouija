@@ -117,6 +117,8 @@ int main(void)
         assert(reads == old_reads && seeks == old_seeks && writes == old && length == 32768);
     }
     assert(history_write(31, "boundary one") && history_write(32, "boundary two"));
+    assert(history_write(34, history_read(31) + 3));
+    assert(!strcmp(history_read(34), "ndary one"));
     assert(!strcmp(history_read(31), "boundary one"));
     assert(!strcmp(history_read(32), "boundary two"));
     /* A chat page: one seek, then each read fills eight rows and the next continues. */
@@ -186,6 +188,15 @@ int main(void)
     assert(closes == old && !history_read(0) && !history_write(0, "closed"));
     limit = 1;
     assert(history_init() && !strcmp(history_read(511), ""));
+    assert(history_write(0, "first") && history_write(1, "borrowed"));
+    {
+        const char *borrowed;
+        assert(!strcmp(history_read(0), "first"));
+        borrowed = history_read(1);
+        assert(history_write(5, borrowed) && history_write(0, "replacement"));
+        assert(!strcmp(borrowed, "borrowed")); /* valid until the next history_read */
+    }
+    assert(!strcmp(history_read(5), "borrowed") && !*history_read(4));
     history_close();
     puts("History cartridge VFS PASS");
     return 0;

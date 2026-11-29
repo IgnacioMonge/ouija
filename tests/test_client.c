@@ -47,11 +47,12 @@ void ui_notify(const char *s) { strncpy(last_notice, s, sizeof last_notice - 1);
 static uint8_t asked;
 void ui_ask(uint8_t on) { asked = on; }
 void frame_wait(void) {}
+char *net_identify(void) { static char scratch[141]; return scratch; }
 void net_connect(void) { connects++; }
 void net_close(void) { closes++; }
 void net_poll(void) {}
 void net_cancel_send(void) { cancels++; }
-void net_forget(uint8_t slot) { assert(slot < MAX_CONTACTS && contacts[slot].id); forgets++; }
+void net_forget(uint8_t slot) { assert(slot < MAX_CONTACTS && contacts[slot].peer.id); forgets++; }
 uint8_t net_request(uint8_t slot) { net_requests++; request_slot = slot; return !request_failure; }
 void net_reject(uint8_t slot) { rejects++; reject_slot = slot; }
 uint8_t net_send_message(uint8_t slot, uint16_t seq, const char *text) {
@@ -60,7 +61,6 @@ uint8_t net_send_message(uint8_t slot, uint16_t seq, const char *text) {
 uint8_t net_set_state(uint8_t state) {
     sent_state = state;
     if (state_failure) return 0;
-    contacts_local_state(state);
     return 1;
 }
 uint8_t saved_set_favorite(const char *serial, uint8_t value) {
@@ -103,7 +103,7 @@ static void ready(void) {
     app_connect(); app_ready("Ignacio");
     assert(app_peer(ada, "Ada_lab", 1) == 0);
     assert(app_peer(bruno, "Bruno_lab", 1) == 1);
-    assert(connected && contacts[0].id == 1 && contacts[1].id == 2);
+    assert(connected && contacts[0].peer.id == 1 && contacts[1].peer.id == 2);
     if (view == VIEW_LOBBY) open_chat(0);
 }
 static void type(const char *s) { while (*s) app_key(*s++); }
@@ -119,39 +119,39 @@ static void forget_contact(void) {
     }
     assert(app_peer("cccccccccccccccc", "New", 1) == MAX_CONTACTS);
     type("pending"); app_key(13); before = forgets;
-    app_menu_forget(); assert(forgets == before && view == 0 && contacts[0].id);
+    app_menu_forget(); assert(forgets == before && view == 0 && contacts[0].peer.id);
     open_chat(1); type("discard draft");
-    if (!contacts[1].favorite) app_menu_favorite();
+    if (!contacts[1].peer.favorite) app_menu_favorite();
     app_menu_forget(); /* An ACK pending for a different contact is preserved. */
     assert(forgets == before + 1 && view == VIEW_LOBBY && selected == 0);
     assert(!memcmp(&contacts[1], &empty, sizeof empty) && !draft_cursor[1]);
-    app_receipt(0, sent_seq); assert(!contacts[0].draft_len && history_rows[0][0] == '+');
+    app_receipt(0, sent_seq); assert(!contacts[0].chat.draft_len && history_rows[0][0] == '+');
     assert(app_peer("cccccccccccccccc", "New", 1) == 1);
-    assert(!contacts[1].favorite && !contacts[1].history_count && !contacts[1].draft_len);
+    assert(!contacts[1].peer.favorite && !contacts[1].chat.history_count && !contacts[1].chat.draft_len);
     app_key(10); app_menu_forget();
-    assert(app_peer(bruno, "Bruno returns", 1) == 1 && contacts[1].favorite);
+    assert(app_peer(bruno, "Bruno returns", 1) == 1 && contacts[1].peer.favorite);
     memset(text, 'x', TEXT_MAX); text[TEXT_MAX] = 0;
     history_writes = 0; history_fail_at = 2;
     assert(!app_receive(1, 99, text)); history_fail_at = 0;
     app_key(10); app_menu_forget();
     assert(app_peer("cccccccccccccccc", "New", 1) == 1);
-    assert(app_receive(1, 1, "fresh") && contacts[1].history_count == 1);
+    assert(app_receive(1, 1, "fresh") && contacts[1].chat.history_count == 1);
     assert(!strcmp(history_rows[HISTORY_ROWS], "> fresh"));
     for (i = 0; i < MAX_CONTACTS; ++i) app_menu_forget();
     assert(view == VIEW_LOBBY && selected == VIEW_LOBBY);
     before = forgets; app_menu_forget(); assert(forgets == before);
-    assert(app_peer(ada, "Ada", 1) == 0 && view == VIEW_LOBBY && selected == 0 && !contacts[0].history_count);
+    assert(app_peer(ada, "Ada", 1) == 0 && view == VIEW_LOBBY && selected == 0 && !contacts[0].chat.history_count);
 }
 
 static void send_restores_input(void) {
     app_init(); ready();
     type("uno"); app_key(13);
-    assert(!contacts[0].draft_len && !strcmp(sent, "uno"));
+    assert(!contacts[0].chat.draft_len && !strcmp(sent, "uno"));
     type("dos"); app_send_failed("x"); /* a newer draft is never overwritten */
-    assert(!strcmp(contacts[0].draft, "dos") && history_rows[0][0] == '!');
-    app_key(13); assert(!contacts[0].draft_len && !strcmp(sent, "dos"));
+    assert(!strcmp(contacts[0].chat.draft, "dos") && history_rows[0][0] == '!');
+    app_key(13); assert(!contacts[0].chat.draft_len && !strcmp(sent, "dos"));
     app_disconnect("Corte"); /* unknown outcome: the text returns for review */
-    assert(!strcmp(contacts[0].draft, "dos") && draft_cursor[0] == 3 && history_rows[1][0] == '?');
+    assert(!strcmp(contacts[0].chat.draft, "dos") && draft_cursor[0] == 3 && history_rows[1][0] == '?');
 }
 
 static void consent(void) {
@@ -161,30 +161,30 @@ static void consent(void) {
     before = notices; app_request(1); app_request(1); /* net calls it once per pairing attempt */
     assert(trust[1] == TRUST_REQUEST && notices == before + 2);
     type("hola"); app_key(13);
-    app_menu_block(); assert(!blocks && contacts[0].id); /* its ACK is still pending */
+    app_menu_block(); assert(!blocks && contacts[0].peer.id); /* its ACK is still pending */
     app_receipt(0, sent_seq);
     app_key(10); assert(view == 0 && selected == 1 && asked); /* its chat stays closed */
     type("x"); app_key(13); app_key(7); app_key(11); /* only Y, N and BREAK answer */
-    assert(view == 0 && selected == 1 && asked && !contacts[0].draft_len && !contacts[1].draft_len);
+    assert(view == 0 && selected == 1 && asked && !contacts[0].chat.draft_len && !contacts[1].chat.draft_len);
     app_key(3); assert(view == 0 && selected == 0 && !asked && trust[1] == TRUST_REQUEST); /* BREAK leaves it */
     app_key(10); app_key('Y');
-    assert(trust[1] == TRUST_ACCEPTED && view == 1 && selected == 1 && !asked && !contacts[1].draft_len);
-    app_menu_forget(); assert(!contacts[1].id && !trust[1]);
+    assert(trust[1] == TRUST_ACCEPTED && view == 1 && selected == 1 && !asked && !contacts[1].chat.draft_len);
+    app_menu_forget(); assert(!contacts[1].peer.id && !trust[1]);
     assert(view == VIEW_LOBBY && selected == 0 && app_peer(bruno, "Bruno_lab", 1) == 1 && trust[1] == TRUST_NONE);
     app_key(10); assert(selected == 1 && view == VIEW_LOBBY);
-    app_menu_favorite(); assert(contacts[1].favorite && trust[1] == TRUST_ACCEPTED);
-    app_menu_favorite(); assert(!contacts[1].favorite && trust[1] == TRUST_ACCEPTED);
+    app_menu_favorite(); assert(contacts[1].peer.favorite && trust[1] == TRUST_ACCEPTED);
+    app_menu_favorite(); assert(!contacts[1].peer.favorite && trust[1] == TRUST_ACCEPTED);
     app_key(13); assert(view == 1); /* accepted: ENTER opens at once */
     block_failure = 1; app_menu_block(); assert(blocks == 1 && view == 1 && trust[1] == TRUST_ACCEPTED);
     block_failure = 0; old_forgets = forgets; type("kept"); app_menu_block();
     /* BLOCK keeps the row, its history and draft; the link drops and the chat closes. */
-    assert(blocks == 2 && forgets == old_forgets + 1 && contacts[1].id && trust[1] == TRUST_BLOCKED);
+    assert(blocks == 2 && forgets == old_forgets + 1 && contacts[1].peer.id && trust[1] == TRUST_BLOCKED);
     assert(view == VIEW_LOBBY && selected == 1 && contact_listed(1) && !asked);
-    type("x"); app_key(13); assert(!strcmp(contacts[1].draft, "kept")); /* keys never reach it */
+    type("x"); app_key(13); assert(!strcmp(contacts[1].chat.draft, "kept")); /* keys never reach it */
     app_key(11); app_key(13); assert(view == 0);
     app_key(10); app_key(13); assert(view == 0 && selected == 1); /* ENTER on a blocked row opens nothing */
-    app_menu_favorite(); assert(contacts[1].favorite && trust[1] == TRUST_BLOCKED); /* never unblocks */
-    app_menu_forget(); assert(!contacts[1].id && view == 0); /* FORGET reaches the blocked row */
+    app_menu_favorite(); assert(contacts[1].peer.favorite && trust[1] == TRUST_BLOCKED); /* never unblocks */
+    app_menu_forget(); assert(!contacts[1].peer.id && view == 0); /* FORGET reaches the blocked row */
     view = selected = VIEW_LOBBY; /* the block persists and a blocked newcomer never opens */
     assert(app_peer(bruno, "Bruno_lab", 1) == 1 && trust[1] == TRUST_BLOCKED && view == VIEW_LOBBY);
     selected = VIEW_LOBBY; ui_menu_visible = 1; /* an open menu keeps its target: a newcomer waits */
@@ -198,7 +198,7 @@ static void consent(void) {
     before = connects; app_menu_state_online(); assert(connects == before + 1 && !local_state);
     /* N rejects: the requester hears it, its row stays under the cursor and the open chat too. */
     before = rejects; app_init(); ready(); app_request(1); app_key(10); app_key('n');
-    assert(rejects == before + 1 && reject_slot == 1 && contacts[1].id && trust[1] == TRUST_NONE);
+    assert(rejects == before + 1 && reject_slot == 1 && contacts[1].peer.id && trust[1] == TRUST_NONE);
     assert(view == 0 && selected == 1 && !asked && !strcmp(last_notice, "Request rejected"));
     /* A request from the open chat closes it and asks at once. */
     app_key(11); app_request(0); assert(view == VIEW_LOBBY && selected == 0 && asked);
@@ -215,10 +215,10 @@ static void chat_requests(void) {
     assert(view == VIEW_LOBBY && selected == 0); /* the cursor waits on the first row */
     n = net_requests; app_key(10); app_key(11); app_key(10);
     assert(view == VIEW_LOBBY && selected == 1 && net_requests == n);
-    type("x"); assert(!contacts[1].draft_len && !draft_cursor[1]); /* no chat, no input */
+    type("x"); assert(!contacts[1].chat.draft_len && !draft_cursor[1]); /* no chat, no input */
     before = sends; app_key(13);
     assert(net_requests == n + 1 && request_slot == 1 && sends == before && !strcmp(last_notice, "Chat request sent"));
-    assert(view == VIEW_LOBBY && trust[1] == TRUST_NONE && !contacts[1].history_count);
+    assert(view == VIEW_LOBBY && trust[1] == TRUST_NONE && !contacts[1].chat.history_count);
     request_failure = 1; app_key(13); request_failure = 0;
     assert(!strcmp(last_notice, "Chat request not sent") && view == VIEW_LOBBY);
     app_linked(1); /* accepted, and the cursor is still there */
@@ -226,7 +226,7 @@ static void chat_requests(void) {
     n = notices; app_linked(1); assert(notices == n && view == 1); /* a relink says nothing */
     /* Typing belongs to the open chat, and the cursor returns to it. */
     app_key(11); assert(selected == 0 && view == 1);
-    type("y"); assert(selected == 1 && !strcmp(contacts[1].draft, "y") && !contacts[0].draft_len);
+    type("y"); assert(selected == 1 && !strcmp(contacts[1].chat.draft, "y") && !contacts[0].chat.draft_len);
     app_key(12);
     /* Accepted with the cursor elsewhere: the chat waits, and ENTER opens it at once. */
     app_key(11); app_key(13); app_key(10); app_linked(0);
@@ -239,7 +239,7 @@ static void chat_requests(void) {
     app_request(0); assert(asked && selected == 0 && view == VIEW_LOBBY);
     app_key(3); assert(!asked && selected == VIEW_LOBBY && trust[0] == TRUST_REQUEST);
     app_key(10); assert(asked && selected == 0);
-    app_key('n'); assert(!asked && selected == 0 && contacts[0].id && trust[0] == TRUST_NONE);
+    app_key('n'); assert(!asked && selected == 0 && contacts[0].peer.id && trust[0] == TRUST_NONE);
     /* The requester gave up: its row stops asking. No ring, or an answered one, changes nothing. */
     app_request(0); assert(asked);
     n = notices; app_request_gone(255); assert(asked && notices == n);
@@ -259,17 +259,17 @@ static void partial_receive(void) {
         if (filled) for (i = 1; i <= HISTORY_ROWS; ++i) assert(app_receive(0, i, "older"));
         history_writes = 0; history_fail_at = fail_at;
         assert(!app_receive(0, 20, text));
-        n = contacts[0].history_count;
-        assert(contacts[0].unread == (filled ? HISTORY_ROWS : 0));
+        n = contacts[0].chat.history_count;
+        assert(contacts[0].chat.unread == (filled ? HISTORY_ROWS : 0));
         history_failure = 1;
-        assert(!app_receive(0, 20, text) && contacts[0].history_count == n);
+        assert(!app_receive(0, 20, text) && contacts[0].chat.history_count == n);
         history_failure = 0; history_fail_at = 0;
         assert(app_receive(1, 1, "other contact"));
         assert(app_receive(0, 20, text));
-        assert(contacts[0].history_count == (filled ? HISTORY_ROWS : 4));
-        assert(contacts[0].history_head == (filled ? 4 : 0));
-        assert(contacts[0].unread == (filled ? HISTORY_ROWS + 1 : 1));
-        n = (contacts[0].history_head + contacts[0].history_count - 4) % HISTORY_ROWS;
+        assert(contacts[0].chat.history_count == (filled ? HISTORY_ROWS : 4));
+        assert(contacts[0].chat.history_head == (filled ? 4 : 0));
+        assert(contacts[0].chat.unread == (filled ? HISTORY_ROWS + 1 : 1));
+        n = (contacts[0].chat.history_head + contacts[0].chat.history_count - 4) % HISTORY_ROWS;
         assert(history_rows[n][0] == '>' && strlen(history_rows[n]) == 33);
         assert(history_rows[(n + 1) % HISTORY_ROWS][0] == 'i' && strlen(history_rows[(n + 1) % HISTORY_ROWS]) == 42);
         assert(history_rows[(n + 2) % HISTORY_ROWS][0] == 'i' && strlen(history_rows[(n + 2) % HISTORY_ROWS]) == 42);
@@ -277,20 +277,20 @@ static void partial_receive(void) {
     }
     app_init(); ready();
     history_writes = 0; history_fail_at = 3;
-    assert(!app_receive(0, 20, text) && contacts[0].history_count == 2);
+    assert(!app_receive(0, 20, text) && contacts[0].chat.history_count == 2);
     history_fail_at = 0;
     assert(!app_receive(0, 19, "older") && !app_receive(0, 20, "shorter"));
     app_key(13); type("own draft"); old_sends = sends; app_key(13);
-    assert(sends == old_sends && contacts[0].history_count == 2);
-    assert(!strcmp(contacts[0].draft, "own draft"));
-    assert(app_receive(0, 20, text) && contacts[0].history_count == 4);
+    assert(sends == old_sends && contacts[0].chat.history_count == 2);
+    assert(!strcmp(contacts[0].chat.draft, "own draft"));
+    assert(app_receive(0, 20, text) && contacts[0].chat.history_count == 4);
     app_key(13); assert(sends == old_sends + 1);
     app_receipt(0, sent_seq);
 
     app_init(); ready(); history_writes = 0; history_fail_at = 2;
-    assert(!app_receive(0, 20, text) && contacts[0].history_count == 1);
+    assert(!app_receive(0, 20, text) && contacts[0].chat.history_count == 1);
     app_menu_clear(); history_fail_at = 0;
-    assert(app_receive(0, 20, text) && contacts[0].history_count == 4);
+    assert(app_receive(0, 20, text) && contacts[0].chat.history_count == 4);
     assert(history_rows[0][0] == '>' && strlen(history_rows[0]) == 33);
 
     for (i = 0; i < 3; ++i) {
@@ -301,14 +301,14 @@ static void partial_receive(void) {
         else if (i == 1) { app_peer_state(0, 0, 0); app_peer_state(0, 0, 1); }
         else ready();
         assert(app_receive(0, 1, "new session"));
-        assert(contacts[0].history_count == 3 && !strcmp(history_rows[2], "> new session"));
+        assert(contacts[0].chat.history_count == 3 && !strcmp(history_rows[2], "> new session"));
     }
     memcpy(text, "word ", 5); memset(text + 5, 'x', 60); text[65] = ' ';
     memset(text + 66, 'y', 54); text[120] = 0;
     for (fail_at = 1; fail_at <= 5; ++fail_at) {
         app_init(); ready(); history_writes = 0; history_fail_at = fail_at;
         assert(!app_receive(0, 1, text)); history_fail_at = 0;
-        assert(app_receive(0, 1, text) && contacts[0].history_count == 5);
+        assert(app_receive(0, 1, text) && contacts[0].chat.history_count == 5);
         assert(!strcmp(history_rows[0], "> word"));
         assert(strlen(history_rows[1]) == 42 && strlen(history_rows[2]) == 22);
         assert(strlen(history_rows[3]) == 42 && strlen(history_rows[4]) == 16);
@@ -320,22 +320,22 @@ static void partial_receive(void) {
         type(text); old_sends = sends;
         history_writes = 0; history_fail_at = fail_at;
         app_key(13);
-        assert(sends == old_sends && !strcmp(contacts[0].draft, text));
+        assert(sends == old_sends && !strcmp(contacts[0].chat.draft, text));
         if (fail_at == 1) {
-            assert(contacts[0].history_count == (filled ? HISTORY_ROWS : 0));
-            assert(contacts[0].history_head == 0);
+            assert(contacts[0].chat.history_count == (filled ? HISTORY_ROWS : 0));
+            assert(contacts[0].chat.history_head == 0);
         } else {
-            assert(contacts[0].history_count == (filled ? HISTORY_ROWS : fail_at - 1));
-            assert(contacts[0].history_head == (filled ? fail_at - 1 : 0));
+            assert(contacts[0].chat.history_count == (filled ? HISTORY_ROWS : fail_at - 1));
+            assert(contacts[0].chat.history_head == (filled ? fail_at - 1 : 0));
             assert(history_rows[0][0] == '!');
         }
         history_fail_at = 0;
         app_key(13);
         assert(sends == old_sends + 1);
         app_receipt(0, sent_seq);
-        assert(!contacts[0].draft_len);
-        for (i = 0; i < contacts[0].history_count; ++i) {
-            n = (contacts[0].history_head + i) % HISTORY_ROWS;
+        assert(!contacts[0].chat.draft_len);
+        for (i = 0; i < contacts[0].chat.history_count; ++i) {
+            n = (contacts[0].chat.history_head + i) % HISTORY_ROWS;
             assert(history_rows[n][0] != '?');
         }
     }
@@ -351,7 +351,7 @@ static void compact_chat_contract(void)
         memset(nick, 'n', length); nick[length] = 0;
         assert(app_peer(ada, nick, 1) == 0);
         memset(text, 'x', TEXT_MAX); text[TEXT_MAX] = 0;
-        assert(app_receive(0, 1, text) && contacts[0].history_count == 4);
+        assert(app_receive(0, 1, text) && contacts[0].chat.history_count == 4);
         assert(strlen(history_rows[0]) == 40 - length && history_rows[0][0] == '>');
         assert(strlen(history_rows[1]) == 42 && history_rows[1][0] == 'i');
         assert(strlen(history_rows[2]) == 42 && history_rows[2][0] == 'i');
@@ -371,9 +371,9 @@ static void compact_chat_contract(void)
     for (before = 1; before <= 6; ++before) {
         app_menu_clear();
         history_writes = 0; history_fail_at = before;
-        assert(!app_receive(0, 2, text) && contacts[0].history_count == before - 1);
+        assert(!app_receive(0, 2, text) && contacts[0].chat.history_count == before - 1);
         history_fail_at = 0;
-        assert(app_receive(0, 2, text) && contacts[0].history_count == 6);
+        assert(app_receive(0, 2, text) && contacts[0].chat.history_count == 6);
         assert(!strcmp(history_rows[0], "> a"));
         for (i = 1; i < 6; ++i) assert(history_rows[i][0] == 'i');
     }
@@ -382,24 +382,24 @@ static void compact_chat_contract(void)
     app_init(); ready();
     memset(text, 'x', 31); text[31] = ' '; text[32] = 'a'; text[33] = ' ';
     memset(text + 34, 'y', 38); strcpy(text + 72, " tail");
-    assert(app_receive(0, 1, text) && contacts[0].history_count == 3);
+    assert(app_receive(0, 1, text) && contacts[0].chat.history_count == 3);
     assert(strlen(history_rows[0]) == 33 && strlen(history_rows[1]) == 42);
     assert(history_rows[1][2] == 'a' && !strcmp(history_rows[2], "i tail"));
     app_menu_clear();
     strcpy(text, "ab "); memset(text + 3, 'x', 28); strcpy(text + 31, " next");
-    assert(app_receive(0, 2, text) && contacts[0].history_count == 2);
+    assert(app_receive(0, 2, text) && contacts[0].chat.history_count == 2);
     assert(strlen(history_rows[0]) == 33 && !strcmp(history_rows[1], "i next"));
     app_menu_clear();
     strcpy(text, "Ab "); memset(text + 3, 'x', 32); strcpy(text + 35, " next");
     type(text); app_key(13);
-    assert(contacts[0].history_count == 2 && strlen(history_rows[0]) == 37);
+    assert(contacts[0].chat.history_count == 2 && strlen(history_rows[0]) == 37);
     assert(!strcmp(history_rows[1], "o next"));
     app_receipt(0, sent_seq);
 
     app_init(); ready();
     memset(text, 'x', TEXT_MAX); text[0] = 'm'; text[1] = 'I'; text[TEXT_MAX] = 0;
     type(text); app_key(13);
-    assert(!strcmp(sent, text) && contacts[0].history_count == 4 && !contacts[0].draft_len);
+    assert(!strcmp(sent, text) && contacts[0].chat.history_count == 4 && !contacts[0].chat.draft_len);
     assert(strlen(history_rows[0]) == 37 && history_rows[0][0] == '?');
     assert(strlen(history_rows[3]) == 7 && history_rows[3][0] == 'o');
     memcpy(saved, history_rows, sizeof saved);
@@ -411,7 +411,7 @@ static void compact_chat_contract(void)
     for (i = 0; i < 4; ++i) {
         app_menu_help();
         assert(!strncmp(last_notice, i == 1 ? "HELP 2/3:" : i == 2 ? "HELP 3/3:" : "HELP 1/3:", 9));
-        assert(view == 0 && selected == 0 && !saved_list && !strcmp(contacts[0].draft, "draft") && sends == before);
+        assert(view == 0 && selected == 0 && !saved_list && !strcmp(contacts[0].chat.draft, "draft") && sends == before);
     }
 }
 
@@ -422,13 +422,13 @@ static void favorites_filter(void) {
     assert(app_peer("cccccccccccccccc", "Carla", 1) == 2);
     app_key(10); assert(selected == 1 && view == 0);
     before = favorites; app_menu_favorite();
-    assert(favorites == before + 1 && contacts[1].favorite && trust[1] == TRUST_ACCEPTED);
+    assert(favorites == before + 1 && contacts[1].peer.favorite && trust[1] == TRUST_ACCEPTED);
     app_key(11); assert(selected == 0);
     app_menu_filter(); /* Ada is hidden: her chat closes and the cursor takes the only listed row */
     assert(favorites_only && view == VIEW_LOBBY && selected == 1 && !contact_listed(0) && !contact_listed(2));
     app_key(10); app_key(11); assert(selected == 1);
     app_menu_favorite(); /* the last favourite leaves: no selection and no open chat */
-    assert(!contacts[1].favorite && view == VIEW_LOBBY && selected == VIEW_LOBBY && !asked);
+    assert(!contacts[1].peer.favorite && view == VIEW_LOBBY && selected == VIEW_LOBBY && !asked);
     app_key(10); app_key(11); assert(view == VIEW_LOBBY && selected == VIEW_LOBBY);
     assert(app_peer("dddddddddddddddd", "Dora", 1) == 3 && selected == VIEW_LOBBY); /* a hidden newcomer gets no cursor */
     app_menu_filter(); assert(!favorites_only && view == VIEW_LOBBY && selected == 0);
@@ -441,19 +441,19 @@ static void saved_management(void)
     memset(saved_entries, 0, sizeof saved_entries);
     strcpy(saved_entries[0][0], ada); strcpy(saved_entries[0][7], "cccccccccccccccc");
     strcpy(saved_entries[1][3], bruno);
-    strcpy(favorite_serial, ada); contacts[0].favorite = 1;
+    strcpy(favorite_serial, ada); contacts[0].peer.favorite = 1;
     strcpy(blocked_serial, bruno); trust[1] = TRUST_BLOCKED;
     app_menu_config(); assert(saved_list == 1 && saved_index == 0);
-    before = sends; app_key('x'); assert(sends == before && !strcmp(contacts[0].draft, "draft stays"));
+    before = sends; app_key('x'); assert(sends == before && !strcmp(contacts[0].chat.draft, "draft stays"));
     app_key(10); assert(saved_index == 7); app_key(10); assert(saved_index == 7);
     favorite_failure = 1; app_key(13); assert(saved_entries[0][7][0] && saved_index == 7);
     favorite_failure = 0; app_key(13); assert(!saved_entries[0][7][0] && saved_index == 0);
-    assert(app_receive(0, 44, "behind manager") && contacts[0].unread);
-    app_key(13); assert(!contacts[0].favorite && !saved_entries[0][0][0] && saved_index == VIEW_LOBBY);
+    assert(app_receive(0, 44, "behind manager") && contacts[0].chat.unread);
+    app_key(13); assert(!contacts[0].peer.favorite && !saved_entries[0][0][0] && saved_index == VIEW_LOBBY);
     app_key(6); assert(saved_list == 2 && saved_index == 3);
     block_failure = 1; app_key(13); assert(trust[1] == TRUST_BLOCKED);
     block_failure = 0; app_key(13); assert(trust[1] == TRUST_NONE && view == 0);
-    app_key(3); assert(!saved_list && !contacts[0].unread && !strcmp(contacts[0].draft, "draft stays"));
+    app_key(3); assert(!saved_list && !contacts[0].chat.unread && !strcmp(contacts[0].chat.draft, "draft stays"));
     /* The manager remains usable with no live slots and while disconnected. */
     app_init(); strcpy(saved_entries[0][7], "dddddddddddddddd");
     app_menu_config(); app_key(13); assert(!saved_entries[0][7][0] && !connected);
@@ -476,45 +476,45 @@ static void sixteen_contacts(void)
     }
     assert(app_peer("cccccccccccccccc", "overflow", 1) == MAX_CONTACTS);
     type("draft low"); open_chat(15); type("MiXeD"); app_key(8); type("a");
-    assert(!strcmp(contacts[0].draft, "draft low") && !strcmp(contacts[15].draft, "MiXeaD"));
+    assert(!strcmp(contacts[0].chat.draft, "draft low") && !strcmp(contacts[15].chat.draft, "MiXeaD"));
     app_key(13);
     assert(sent_slot == 15 && !strcmp(sent, "MiXeaD") && !strcmp(history_rows[480], "? MiXeaD"));
     app_receipt(0, sent_seq); assert(history_rows[480][0] == '?');
     app_receipt(15, sent_seq); assert(history_rows[480][0] == '+');
     app_linked(14); assert(app_receive(14, 1, "upper unread"));
-    app_key(6); assert(view == 14 && !contacts[14].unread);
+    app_key(6); assert(view == 14 && !contacts[14].chat.unread);
     app_key(6); assert(view == 15);
     memset(text, 'x', TEXT_MAX); text[TEXT_MAX] = 0;
     history_writes = 0; history_fail_at = 2;
-    assert(!app_receive(15, 1, text) && contacts[15].history_count == 2);
+    assert(!app_receive(15, 1, text) && contacts[15].chat.history_count == 2);
     history_fail_at = 0;
     assert(app_receive(0, 1, "low history") && !strcmp(history_rows[0], "> low history"));
-    assert(app_receive(15, 1, text) && contacts[15].history_count == 5);
+    assert(app_receive(15, 1, text) && contacts[15].chat.history_count == 5);
     assert(history_rows[481][0] == '>' && history_rows[482][0] == 'i');
     for (i = 5; i < HISTORY_ROWS; ++i) assert(app_receive(15, i + 100, "top row"));
-    assert(contacts[15].history_count == HISTORY_ROWS && !strcmp(history_rows[511], "> top row"));
-    assert(!strcmp(history_rows[0], "> low history") && !strcmp(contacts[0].draft, "draft low"));
+    assert(contacts[15].chat.history_count == HISTORY_ROWS && !strcmp(history_rows[511], "> top row"));
+    assert(!strcmp(history_rows[0], "> low history") && !strcmp(contacts[0].chat.draft, "draft low"));
     type("tail draft");
     memset(saved_entries, 0, sizeof saved_entries);
     strcpy(saved_entries[0][SAVED_LIMIT - 1], contacts[15].serial);
-    strcpy(favorite_serial, contacts[15].serial); contacts[15].favorite = 1;
+    strcpy(favorite_serial, contacts[15].serial); contacts[15].peer.favorite = 1;
     app_menu_config(); assert(saved_index == SAVED_LIMIT - 1);
     app_key(10); assert(saved_index == SAVED_LIMIT - 1);
-    app_key(13); assert(!contacts[15].favorite && saved_index == VIEW_LOBBY);
-    app_key(3); assert(view == 15 && !strcmp(contacts[15].draft, "tail draft"));
+    app_key(13); assert(!contacts[15].peer.favorite && saved_index == VIEW_LOBBY);
+    app_key(3); assert(view == 15 && !strcmp(contacts[15].chat.draft, "tail draft"));
     app_menu_forget();
-    assert(!contacts[15].id && !draft_cursor[15] && !trust[15] && view == VIEW_LOBBY);
+    assert(!contacts[15].peer.id && !draft_cursor[15] && !trust[15] && view == VIEW_LOBBY);
     assert(app_peer("cccccccccccccccc", "replacement", 1) == 15);
-    assert(!contacts[15].history_count && !contacts[15].draft_len);
+    assert(!contacts[15].chat.history_count && !contacts[15].chat.draft_len);
 }
 
 int main(void) {
     unsigned i, previous, n, old_sends;
     char text[TEXT_MAX + 2], serial[17];
     app_init(); ready();
-    n = contacts[0].history_count;
+    n = contacts[0].chat.history_count;
     history_failure = 1;
-    assert(!app_receive(0, 1, "No storage") && contacts[0].history_count == n);
+    assert(!app_receive(0, 1, "No storage") && contacts[0].chat.history_count == n);
     history_failure = 0;
     previous = draws;
     for (i = 0; i < 400; i++) app_tick();
@@ -535,67 +535,67 @@ int main(void) {
     app_key(11); app_key(8); app_key(9);
     assert(view == 0 && selected == 0);
     type("borrador de Ada"); open_chat(1);
-    assert(!strcmp(contacts[0].draft, "borrador de Ada"));
+    assert(!strcmp(contacts[0].chat.draft, "borrador de Ada"));
     type("Hola Bruno");
     assert(app_receive(0, 1, "Hola desde Ada"));
     app_peer_state(1, 2, 1);
-    assert(contacts[0].unread == 1 && contacts[0].history_count == 1 && contacts[1].history_count == 0);
-    assert(contacts[1].state == 2 && !strcmp(contacts[1].draft, "Hola Bruno"));
+    assert(contacts[0].chat.unread == 1 && contacts[0].chat.history_count == 1 && contacts[1].chat.history_count == 0);
+    assert(contacts[1].peer.state == 2 && !strcmp(contacts[1].chat.draft, "Hola Bruno"));
     app_key(13);
     assert(sent_slot == 1 && sent_seq == 1 && !strcmp(sent, "Hola Bruno"));
-    assert(!contacts[1].draft_len && !draft_cursor[1] && history_rows[HISTORY_ROWS][0] == '?');
+    assert(!contacts[1].chat.draft_len && !draft_cursor[1] && history_rows[HISTORY_ROWS][0] == '?');
     app_receipt(0, 1); app_receipt(1, 2);
-    assert(!contacts[1].draft_len && history_rows[HISTORY_ROWS][0] == '?');
-    n = contacts[1].history_count; old_sends = sends;
+    assert(!contacts[1].chat.draft_len && history_rows[HISTORY_ROWS][0] == '?');
+    n = contacts[1].chat.history_count; old_sends = sends;
     app_key('x'); app_key(13); /* typing continues; the second send waits for the ACK */
-    assert(sends == old_sends && contacts[1].history_count == n && !strcmp(contacts[1].draft, "x"));
+    assert(sends == old_sends && contacts[1].chat.history_count == n && !strcmp(contacts[1].chat.draft, "x"));
     app_receipt(1, 1);
-    assert(history_rows[HISTORY_ROWS][0] == '+' && !strcmp(contacts[1].draft, "x"));
-    app_key(12); assert(!contacts[1].draft_len);
+    assert(history_rows[HISTORY_ROWS][0] == '+' && !strcmp(contacts[1].chat.draft, "x"));
+    app_key(12); assert(!contacts[1].chat.draft_len);
     app_peer_state(0, 0, 0); app_peer_state(0, 0, 1);
     assert(app_receive(0, 1, "Nueva sesion"));
-    assert(contacts[0].history_count == 2);
+    assert(contacts[0].chat.history_count == 2);
     for (i = 2; i < 35; i++) {
         snprintf(text, sizeof text, "Linea de historial %u", i); assert(app_receive(1, i, text));
     }
-    assert(contacts[1].history_count == HISTORY_ROWS);
-    n = contacts[1].history_head; history_failure = 1;
-    assert(!app_receive(1, 31, "No storage") && contacts[1].history_head == n);
-    assert(contacts[1].history_count == HISTORY_ROWS); history_failure = 0;
-    app_key(128); assert(contacts[1].scroll == 1);
+    assert(contacts[1].chat.history_count == HISTORY_ROWS);
+    n = contacts[1].chat.history_head; history_failure = 1;
+    assert(!app_receive(1, 31, "No storage") && contacts[1].chat.history_head == n);
+    assert(contacts[1].chat.history_count == HISTORY_ROWS); history_failure = 0;
+    app_key(128); assert(contacts[1].chat.scroll == 1);
     n = draws; previous = chat_renders; assert(app_receive(1, 30, "Llega mientras lees"));
-    assert(contacts[1].scroll == 2 && contacts[1].unread == 1 && draws > n && chat_renders == previous);
-    while (contacts[1].scroll < HISTORY_ROWS - CHAT_ROWS) app_key(128);
-    assert(contacts[1].scroll == HISTORY_ROWS - CHAT_ROWS);
+    assert(contacts[1].chat.scroll == 2 && contacts[1].chat.unread == 1 && draws > n && chat_renders == previous);
+    while (contacts[1].chat.scroll < HISTORY_ROWS - CHAT_ROWS) app_key(128);
+    assert(contacts[1].chat.scroll == HISTORY_ROWS - CHAT_ROWS);
     previous = chat_renders; assert(app_receive(1, 31, "Tope de anillo lleno"));
-    assert(contacts[1].scroll == HISTORY_ROWS - CHAT_ROWS && chat_renders == previous + 1);
+    assert(contacts[1].chat.scroll == HISTORY_ROWS - CHAT_ROWS && chat_renders == previous + 1);
     app_menu_favorite();
-    assert(favorites == 1 && !strcmp(favorite_serial, contacts[1].serial) && favorite_value == 1 && contacts[1].favorite);
+    assert(favorites == 1 && !strcmp(favorite_serial, contacts[1].serial) && favorite_value == 1 && contacts[1].peer.favorite);
     favorite_failure = 1; app_menu_favorite();
-    assert(contacts[1].favorite && !strcmp(last_notice, "Favourites not saved")); favorite_failure = 0;
+    assert(contacts[1].peer.favorite && !strcmp(last_notice, "Favourites not saved")); favorite_failure = 0;
     connected = 0; app_menu_favorite();
-    assert(favorites == 3 && !favorite_value && !contacts[1].favorite);
-    app_menu_favorite(); assert(favorites == 4 && contacts[1].favorite); connected = 1;
+    assert(favorites == 3 && !favorite_value && !contacts[1].peer.favorite);
+    app_menu_favorite(); assert(favorites == 4 && contacts[1].peer.favorite); connected = 1;
     app_menu_state_away(); assert(sent_state == 1 && local_state == 1);
     state_failure = 1; app_menu_state_busy(); assert(sent_state == 2 && local_state == 1); state_failure = 0;
     app_menu_state_online(); assert(sent_state == 0 && local_state == 0);
     app_menu_state_away(); assert(sent_state == 1 && local_state == 1);
     app_menu_open(); type("conservar"); send_failure = 1; app_key(13);
-    assert(connected && !strcmp(contacts[1].draft, "conservar"));
-    n = (contacts[1].history_head + contacts[1].history_count - 1) % HISTORY_ROWS;
+    assert(connected && !strcmp(contacts[1].chat.draft, "conservar"));
+    n = (contacts[1].chat.history_head + contacts[1].chat.history_count - 1) % HISTORY_ROWS;
     assert(history_rows[HISTORY_ROWS + n][0] == '!');
     send_failure = 0; app_key(13);
-    assert(!contacts[1].draft_len && !strcmp(sent, "conservar"));
+    assert(!contacts[1].chat.draft_len && !strcmp(sent, "conservar"));
     for (i = 0; i < 1499; i++) app_tick();
     assert(!cancels); app_tick(); assert(cancels == 1);
-    assert(!strcmp(contacts[1].draft, "conservar") && draft_cursor[1] == 9);
-    app_receipt(1, sent_seq); assert(!strcmp(contacts[1].draft, "conservar"));
-    app_key(12); assert(!strcmp(contacts[1].draft, "conserva"));
-    n = contacts[0].history_count; ready();
-    assert(!strcmp(contacts[0].draft, "borrador de Ada") && contacts[0].history_count == n);
-    assert(!strcmp(contacts[1].draft, "conserva") && contacts[1].favorite);
+    assert(!strcmp(contacts[1].chat.draft, "conservar") && draft_cursor[1] == 9);
+    app_receipt(1, sent_seq); assert(!strcmp(contacts[1].chat.draft, "conservar"));
+    app_key(12); assert(!strcmp(contacts[1].chat.draft, "conserva"));
+    n = contacts[0].chat.history_count; ready();
+    assert(!strcmp(contacts[0].chat.draft, "borrador de Ada") && contacts[0].chat.history_count == n);
+    assert(!strcmp(contacts[1].chat.draft, "conserva") && contacts[1].peer.favorite);
     assert(app_peer(ada, "Nombre con espacio largo", 1) == 0);
-    assert(!strcmp(contacts[0].serial, ada) && !strcmp(contacts[0].name, "Nombre con e"));
+    assert(!strcmp(contacts[0].serial, ada) && !strcmp(contacts[0].peer.name, "Nombre con e"));
     assert(app_peer("short", "Bad", 1) == MAX_CONTACTS);
     assert(app_peer("aaaaaaaaaaaaaaaaa", "Bad", 1) == MAX_CONTACTS);
     for (i = 2; i < MAX_CONTACTS; i++) {
@@ -609,49 +609,49 @@ int main(void) {
     assert(selected == MAX_CONTACTS - 1);
     app_key(10); assert(selected == MAX_CONTACTS - 1);
     for (i = 1; i < MAX_CONTACTS; ++i) app_key(11);
-    assert(selected == 0 && view == 1 && contacts[0].unread); /* pointing opens nothing */
-    app_key(13); assert(view == 0 && contacts[0].unread == 0);
+    assert(selected == 0 && view == 1 && contacts[0].chat.unread); /* pointing opens nothing */
+    app_key(13); assert(view == 0 && contacts[0].chat.unread == 0);
     type("1568csf");
-    assert(!strcmp(contacts[0].draft, "borrador de Ada1568csf"));
+    assert(!strcmp(contacts[0].chat.draft, "borrador de Ada1568csf"));
     for (i = 0; i < 7; ++i) app_key(12);
     /* Cursor movement and mid-line insert/delete (SpecTalkZX editor). */
-    assert(!strcmp(contacts[0].draft, "borrador de Ada") && draft_cursor[0] == 15);
+    assert(!strcmp(contacts[0].chat.draft, "borrador de Ada") && draft_cursor[0] == 15);
     app_key(8); app_key(8); app_key(8);
     assert(draft_cursor[0] == 12);
     type("gran ");
-    assert(!strcmp(contacts[0].draft, "borrador de gran Ada") && draft_cursor[0] == 17);
+    assert(!strcmp(contacts[0].chat.draft, "borrador de gran Ada") && draft_cursor[0] == 17);
     for (i = 0; i < 5; ++i) app_key(12);
-    assert(!strcmp(contacts[0].draft, "borrador de Ada") && draft_cursor[0] == 12);
+    assert(!strcmp(contacts[0].chat.draft, "borrador de Ada") && draft_cursor[0] == 12);
     for (i = 0; i < 10; ++i) app_key(9);
     assert(draft_cursor[0] == 15);
     /* Direct scroll keys (CS+3/4, SS+Q/W/E/I) and Fast-Reply TAB (CS+2 = 6). */
     app_linked(2); assert(app_receive(2, 1, "Urgente desde Extra"));
-    assert(contacts[2].unread == 1);
+    assert(contacts[2].chat.unread == 1);
     app_key(6);
-    assert(view == 2 && selected == 2 && contacts[2].unread == 0);
+    assert(view == 2 && selected == 2 && contacts[2].chat.unread == 0);
     app_key(6);
     assert(view == 0 && selected == 0);
     app_key(10); app_key(13); assert(view == 1);
     n = chat_renders; previous = chat_scrolls;
-    app_key(128); assert(contacts[1].scroll == 1);
-    app_key(131); assert(contacts[1].scroll == 2);
-    app_key(129); assert(contacts[1].scroll == 1);
-    app_key(132); assert(contacts[1].scroll == 0);
-    app_key(128); app_key(128); assert(contacts[1].scroll == 2);
+    app_key(128); assert(contacts[1].chat.scroll == 1);
+    app_key(131); assert(contacts[1].chat.scroll == 2);
+    app_key(129); assert(contacts[1].chat.scroll == 1);
+    app_key(132); assert(contacts[1].chat.scroll == 0);
+    app_key(128); app_key(128); assert(contacts[1].chat.scroll == 2);
     /* One-row steps move the panel (ui_chat_scroll); only LIVE redraws the chat. */
     assert(chat_scrolls == previous + 6 && chat_renders == n);
-    app_key(130); assert(contacts[1].scroll == 0 && chat_renders == n + 1);
-    app_key(128); assert(contacts[1].scroll == 1);
-    app_key(133); assert(contacts[1].scroll == 0);
+    app_key(130); assert(contacts[1].chat.scroll == 0 && chat_renders == n + 1);
+    app_key(128); assert(contacts[1].chat.scroll == 1);
+    app_key(133); assert(contacts[1].chat.scroll == 0);
     app_key(11); app_key(13); assert(view == 0);
-    n = contacts[0].history_count;
+    n = contacts[0].chat.history_count;
     memset(text, 'a', TEXT_MAX); text[TEXT_MAX] = 0;
-    assert(app_receive(0, 1, text) && contacts[0].history_count == n + 4);
+    assert(app_receive(0, 1, text) && contacts[0].chat.history_count == n + 4);
     app_peer_state(0, 3, 1); app_peer_state(MAX_CONTACTS, 0, 1);
-    assert(contacts[0].state == 0);
+    assert(contacts[0].peer.state == 0);
     app_disconnect("Corte");
-    assert(!connected && !contacts[0].online && !contacts[1].online);
-    assert(!strcmp(contacts[0].draft, "borrador de Ada"));
+    assert(!connected && !contacts[0].peer.online && !contacts[1].peer.online);
+    assert(!strcmp(contacts[0].chat.draft, "borrador de Ada"));
     assert(!app_receive(0, 1, "Offline"));
     assert(closes && connects);
     partial_receive();

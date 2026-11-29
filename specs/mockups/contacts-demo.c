@@ -35,17 +35,17 @@ void main(void)
     app_init();
     for (i = 0; i < ITEMS(roster); ++i) {
         Contact *c = contact_at(i);
-        c->id = i + 1;
-        strcpy(c->name, roster[i].name);
-        c->online = roster[i].state != 3;
-        c->state = c->online ? roster[i].state : 0;
-        c->favorite = roster[i].favorite;
+        c->peer.id = i + 1;
+        strcpy(c->peer.name, roster[i].name);
+        c->peer.online = roster[i].state != 3;
+        c->peer.state = c->peer.online ? roster[i].state : 0;
+        c->peer.favorite = roster[i].favorite;
         trust[i] = i == 8 ? TRUST_BLOCKED : TRUST_ACCEPTED;
     }
     felissa = contact_at(0);
-    felissa->history_count = ITEMS(conversation);
-    strcpy(felissa->draft, "Brilliant! I've got the same tape here. Shall we load it together?");
-    felissa->draft_len = draft_cursor[0] = (uint8_t)strlen(felissa->draft);
+    felissa->chat.history_count = ITEMS(conversation);
+    strcpy(felissa->chat.draft, "Brilliant! I've got the same tape here. Shall we load it together?");
+    felissa->chat.draft_len = draft_cursor[0] = (uint8_t)strlen(felissa->chat.draft);
     view = selected = 0;
     app_ready("Demo");
     app_time(14, 23, 9);
@@ -73,6 +73,7 @@ uint8_t history_init(void) { return 1; }
 uint8_t history_write(uint16_t key, const char *text) __z88dk_callee
 { (void)key; (void)text; return 0; }
 
+char *net_identify(void) { return 0; }
 void net_connect(void) {}
 void net_close(void) {}
 void net_poll(void) {}

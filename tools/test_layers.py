@@ -24,13 +24,13 @@ def includes(source):
 def check_layers():
     ui = {"ui.h", "view.h", "app.h"}
     storage = {"saved.h", "history.h", "storage_read.h", "spxf.h"}
-    transport = {"net.h", "communication.h", "connection.h", "match_api.h"}
+    transport = {"net.h", "communication.h", "peer_directory.h", "match_api.h"}
     forbidden = {
-        "ui.c": transport | {"app.h", "saved.h", "history.h", "contacts.h", "conversation.h"},
-        "contacts.c": ui | transport | {"conversation.h"},
-        "conversation.c": ui | {"connection.h", "match_api.h", "communication.h", "saved.h"},
-        "communication.c": ui | storage | {"contacts.h", "conversation.h", "match_api.h"},
-        "net.c": ui | storage | {"conversation.h"},
+        "ui.c": transport | storage | {"app.h", "client_types.h", "contacts.h", "conversation.h", "session_events.h"},
+        "contacts.c": ui | storage | {"net.h", "communication.h", "match_api.h", "conversation.h", "session_events.h"},
+        "conversation.c": ui | transport | {"contacts.h", "client_types.h", "saved.h", "session_events.h"},
+        "communication.c": ui | storage | {"contacts.h", "client_types.h", "conversation.h", "net.h", "peer_directory.h", "session_events.h", "match_api.h"},
+        "net.c": ui | storage | {"client_types.h", "conversation.h", "contacts.h"},
         "match_api.c": ui | storage | {"contacts.h", "conversation.h", "communication.h"},
         "saved.c": ui | transport | {"contacts.h", "conversation.h"},
         "history.c": ui | transport | {"contacts.h", "conversation.h"},

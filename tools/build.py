@@ -97,10 +97,10 @@ def main():
                "-pragma-define:CRT_ORG_BSS=-1", "-pragma-define:CRT_INITIALIZE_BSS=1",
                # The first 8.7 KB load in contended RAM: the network and the SDK wrappers, not the
                # UI nor (T-36) the MATCH parser, which loops over every byte of a reply.
-               "-Wall", "-Isdk", "-Iconfig", "../src/main.c", "../src/net.c", "../src/communication.c", "../src/saved.c", "sdk/spxinfo.c",
+               "-Wall", "-Isdk", "-Iconfig", "../src/main.c", "../src/net.c", "../src/communication.c", "../src/link_notices.c", "../src/saved.c", "sdk/spxinfo.c",
                "sdk/spxresolve.c", "sdk/spxtls.c", "sdk/spxn_stream.c", "sdk/spxn.c", "sdk/spxf.c",
-               "../src/match_api.c", "../src/ui.c", "../src/app.c", "../src/contacts.c", "../src/conversation.c", "../src/codec.c", "../src/history.c",
-               "../src/ui_render.asm", "sdk/spxn_rom.asm", "sdk/spxudp.c",
+               "../src/match_api.c", "../src/ui.c", "../src/app.c", "../src/app_ports.c", "../src/contacts.c", "../src/conversation.c", "../src/codec.c", "../src/history.c",
+               "../src/ui_render.asm", "../src/resident_ports.asm", "sdk/spxn_rom.asm", "sdk/spxudp.c",
                "sdk/spxf_replace.asm", "-DSPXINFO_STRING_ONLY",
                "-DSPXN_OMIT_STATUS", "-DSPXN_OMIT_ACCEPT", "-m", "-o", "OuijaZX", "-create-app"]
     prepare_v40(ROOT / "assets/ui-v40.screen", build)

@@ -215,7 +215,7 @@ uint8_t ui_menu_key(uint8_t key) __z88dk_fastcall
     if (key == 7) {
         on = (connected && !local_state) | favorites_only << 3;
         if (selected < MAX_CONTACTS) {
-            if (contact_at(selected)->favorite) on |= 2;
+            if (view_peer(selected)->favorite) on |= 2;
             if (trust[selected] == TRUST_BLOCKED) on |= 4;
         }
         ui_menu_toggle(on); taboption_key(0x90); return 1;
@@ -234,7 +234,7 @@ uint8_t ui_menu_key(uint8_t key) __z88dk_fastcall
 
 static void draw_context(void)
 {
-    const Contact *c = !saved_list && view < MAX_CONTACTS ? contact_at(view) : 0;
+    const ContactProfile *c = !saved_list && view < MAX_CONTACTS ? view_peer(view) : 0;
     const char *s = saved_list ? (saved_list == 1 ? "FRIENDS" : "BLOCKED") : c ? (const char *)c->name : "";
     char name[13]; uint8_t i = 0;
     while (s[i] && i < 12) { name[i] = upper(s[i]); ++i; } name[i] = 0;
@@ -285,7 +285,7 @@ static void draw_row(uint8_t index, uint8_t slot)
     static const uint8_t square[] = {0, 0, 120, 120, 120, 120, 0, 0};
     static const uint8_t question[] = {0, 56, 40, 24, 16, 0, 16, 0};
     static const uint8_t cross[] = {0, 68, 40, 16, 40, 68, 0, 0};
-    const Contact *c = slot < MAX_CONTACTS ? contact_at(slot) : 0;
+    const ContactProfile *c = slot < MAX_CONTACTS ? view_peer(slot) : 0;
     LobbyRow *lc = lobby_cache + index;
     uint8_t row = 5 + index, state = 4, attr, ink = 7, marker, unread = 0;
     uint8_t mono = current_theme == 2 || current_theme == 4;
@@ -299,7 +299,7 @@ static void draw_row(uint8_t index, uint8_t slot)
         else shape = c->favorite ? square : ring;
         if (blink_on) {
             if (trust[slot] == TRUST_REQUEST) { shape = question; state = 6; }
-            else if (c->unread) {
+            else if (view_chat(slot)->unread) {
                 unread = 1;
                 if (!mono) shape = square;
             }
@@ -338,7 +338,7 @@ static void draw_lobby(void)
     uint8_t scan, cell, *p;
     char count[8] = "(00/00)";
     for (slot = 0; slot < MAX_CONTACTS; ++slot) {
-        all += contact_at(slot)->id != 0;
+        all += view_peer(slot)->id != 0;
         if (!contact_listed(slot)) continue;
         if (slot == selected) rank = listed;
         ++listed;
@@ -384,7 +384,7 @@ static void chat_arrows(void)
     static const uint8_t up[] = {0, 0, 0x10, 0x38, 0x7C, 0, 0, 0};
     static const uint8_t down[] = {0, 0, 0x3E, 0x1C, 0x08, 0, 0, 0};
     static uint8_t arrows;
-    const Contact *c = !saved_list && view < MAX_CONTACTS ? contact_at(view) : 0;
+    const ConversationState *c = !saved_list && view < MAX_CONTACTS ? view_chat(view) : 0;
     uint8_t bits = c ? (c->history_count > CHAT_ROWS + c->scroll) | ((c->scroll != 0) << 1) : 0;
     /* The frame clears them; ui_render invalidates this cache on a full draw. */
     if (bits != arrows || context_cache[37] == (char)255) {
@@ -396,7 +396,7 @@ static void chat_arrows(void)
 
 void ui_chat_row(uint8_t index, const char *line)
 {
-    const Contact *c = view < MAX_CONTACTS ? contact_at(view) : 0;
+    const ContactProfile *c = view < MAX_CONTACTS ? view_peer(view) : 0;
     uint8_t kind = line[0], incoming = kind == '>' || kind == 'i';
     uint8_t outgoing = kind == '+' || kind == '?' || kind == '!' || kind == 'o';
     uint8_t first = kind == '>' || kind == '+' || kind == '?' || kind == '!';
@@ -446,22 +446,20 @@ void ui_chat_row(uint8_t index, const char *line)
 
 static void draw_saved(void)
 {
-    uint8_t i, slot, row = 1;
-    const char *id;
+    uint8_t i, row = 1;
+    const char *id, *name;
     char line[44];
     ui_chat_row(0, saved_list == 1 ? "  Saved friends" : "  Saved blocked contacts");
     for (i = 0; i < SAVED_LIMIT; ++i) {
-        id = saved_entry(saved_list - 1, i);
+        id = view_saved_entry(saved_list - 1, i);
         if (!id) continue;
         line[0] = line[1] = ' '; line[2] = i == saved_index ? '>' : ' '; line[3] = ' ';
         strcpy(line + 4, id);
-        for (slot = 0; slot < MAX_CONTACTS; ++slot) {
-            const Contact *c = contact_at(slot);
-            if (c->id && !strcmp(c->serial, id)) { line[20] = ' '; strcpy(line + 21, c->name); break; }
-        }
+        name = view_saved_name(id);
+        if (name) { line[20] = ' '; strcpy(line + 21, name); }
         ui_chat_row(row++, line);
     }
-    if (row == 1) ui_chat_row(row++, saved_ready(saved_list - 1) ? "  No saved entries" : "  List unavailable; reconnect");
+    if (row == 1) ui_chat_row(row++, view_saved_ready(saved_list - 1) ? "  No saved entries" : "  List unavailable; reconnect");
     while (row < 9) ui_chat_row(row++, "");
     ui_chat_row(9, saved_list == 1 ? "  CS+6/7: select  ENTER: remove" : "  CS+6/7: select  ENTER: unblock");
     ui_chat_row(10, saved_list == 1 ? "  TAB: blocked contacts" : "  TAB: friends");
@@ -470,7 +468,7 @@ static void draw_saved(void)
 
 static void draw_chat(uint8_t first, uint8_t end)
 {
-    const Contact *c = view < MAX_CONTACTS ? contact_at(view) : 0;
+    const ConversationState *c = view < MAX_CONTACTS ? view_chat(view) : 0;
     uint8_t count = c && c->scroll <= c->history_count ? c->history_count - c->scroll : 0;
     uint8_t start = count > CHAT_ROWS ? count - CHAT_ROWS : 0, i, r;
     const char *line;
@@ -481,7 +479,7 @@ static void draw_chat(uint8_t first, uint8_t end)
         if (start + i < count) {
             r = (c->history_head + start + i) & (HISTORY_ROWS - 1);
             if (dirty_row < HISTORY_ROWS) { if (r == dirty_row) ui_chat_row(i, dirty); continue; }
-            line = history_read((uint16_t)view * HISTORY_ROWS + r);
+            line = view_history(view, r);
         } else if (dirty_row < HISTORY_ROWS) continue;
         else line = "";
         ui_chat_row(i, line ? line : history_missing);
@@ -504,7 +502,7 @@ static void repaint_chat(void)
 
 static void draw_input(void)
 {
-    const Contact *c = !saved_list && view < MAX_CONTACTS ? contact_at(view) : 0;
+    const ConversationState *c = !saved_list && view < MAX_CONTACTS ? view_chat(view) : 0;
     uint8_t i, n = c ? c->draft_len : 0, cur = c ? draft_cursor[view] : 0, ch, pos;
     uint8_t scan, mask, *p, old_window = input_window, old_break = input_break;
     uint8_t first = 0, last = INPUT_VIEW, first_len, offset;
@@ -596,7 +594,7 @@ void ui_render(uint8_t flags) __z88dk_fastcall
 
 uint8_t ui_chat_room(uint8_t rows) __z88dk_fastcall
 {
-    uint8_t n = contact_at(view)->history_count;
+    uint8_t n = view_chat(view)->history_count;
     if (n > CHAT_ROWS) n = CHAT_ROWS;
     n += rows;
     if (n > CHAT_ROWS) { (void)scroll_main_zone(n - CHAT_ROWS); n = CHAT_ROWS; }

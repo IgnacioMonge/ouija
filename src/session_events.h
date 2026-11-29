@@ -3,8 +3,6 @@
 #define OUIJA_SESSION_EVENTS_H
 #include "abi.h"
 
-extern uint8_t connected; /* Updated by the application on ready/disconnect. */
-
 uint8_t app_peer(const char *serial, const char *name, uint8_t online) __z88dk_callee;
 void app_ready(const char *name) __z88dk_fastcall;
 void app_peer_state(uint8_t slot, uint8_t state, uint8_t online) __z88dk_callee;
@@ -24,6 +22,4 @@ void app_disconnect(const char *reason) __z88dk_fastcall;
 void app_notice(const char *message) __z88dk_fastcall;
 /* Yield one display frame while the cartridge send is blocked. */
 void app_idle(void);
-/* Before UDP opens, reuse its packet buffer to read the saved lists. */
-uint8_t app_prepare_storage(char *scratch) __z88dk_fastcall;
 #endif

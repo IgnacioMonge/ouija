@@ -1,11 +1,15 @@
 /* State the renderer reads from the running session. GPL-2.0-only. */
 #ifndef OUIJA_VIEW_H
 #define OUIJA_VIEW_H
-#include "client_types.h"
-#include "storage_read.h"
+#include "contact_profile.h"
+#include "conversation_state.h"
 
-Contact *contact_at(uint8_t slot) __z88dk_fastcall;
-extern char self_name[13];
+const ContactProfile *view_peer(uint8_t slot) __z88dk_fastcall;
+const ConversationState *view_chat(uint8_t slot) __z88dk_fastcall;
+const char *view_saved_name(const char *serial) __z88dk_fastcall;
+const char *view_history(uint8_t slot, uint8_t row) __z88dk_callee;
+const char *view_saved_entry(uint8_t list, uint8_t index) __z88dk_callee;
+uint8_t view_saved_ready(uint8_t list) __z88dk_fastcall;
 extern uint8_t connected, local_state, selected, view;
 extern uint8_t clock_valid, clock_hour, clock_minute, clock_second;
 extern uint8_t draft_cursor[MAX_CONTACTS], dirty_row;

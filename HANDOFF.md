@@ -1,5 +1,7 @@
 # Continuación de OuijaZX
 
+T-48. Cada capa tiene una prueba ejecutable con sustitutos de sus vecinas. Contratos, recorrido de un mensaje y pruebas reproducibles en [§20 del dossier](specs/ouijazx.md#20-independencia-funcional-de-las-capas-t-48).
+
 T-47. Responsabilidades de las seis capas, contratos entre módulos y verificación del cliente y la demo en [§19 del dossier](specs/ouijazx.md#19-capas-del-cliente-del-cartucho-t-47).
 
 T-46. Terminal y Alto muestran los cuatro estados de presencia con el relleno de un único icono. El círculo identifica contactos normales y el cuadrado a los favoritos. Cliente, demo y medidas en [§18 del dossier](specs/ouijazx.md#18-presencia-en-terminal-y-alto-t-46).

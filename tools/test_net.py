@@ -20,10 +20,13 @@ for custom_name in ("", "Ignacio"):
     text = re.sub(r'(?m)^#define OUIJA_NAME .*', f'#define OUIJA_NAME "{custom_name}"', config)
     (fixture / "client_config.h").write_text(text, encoding="ascii")
     exe = build / f"test_net_{tag}.exe"
-    subprocess.run([*flags, "-I" + str(fixture), "tests/test_net.c", "src/codec.c", "-o", str(exe)], cwd=ROOT, check=True)
+    subprocess.run([*flags, "-I" + str(fixture), "tests/test_net.c", "src/codec.c", "src/link_notices.c", "-o", str(exe)], cwd=ROOT, check=True)
     subprocess.run([str(exe)], cwd=ROOT, check=True)
-for name in ("match_api", "history"):
+    exe = build / f"test_connection_{tag}.exe"
+    subprocess.run([*flags, "-I" + str(fixture), "tests/test_connection.c", "src/codec.c", "-o", str(exe)], cwd=ROOT, check=True)
+    subprocess.run([str(exe)], cwd=ROOT, check=True)
+for name in ("match_api", "history", "saved"):
     exe = build / f"test_{name}.exe"
-    extra = ["src/codec.c"] if name == "match_api" else []
+    extra = ["src/codec.c"] if name in ("match_api", "saved") else []
     subprocess.run([*flags, f"src/{name}.c", f"tests/test_{name}.c", *extra, "-o", str(exe)], cwd=ROOT, check=True)
     subprocess.run([str(exe)], cwd=ROOT, check=True)

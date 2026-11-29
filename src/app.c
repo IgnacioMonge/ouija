@@ -6,8 +6,11 @@
 #include "history.h"
 #include "contacts.h"
 #include "conversation.h"
+#include "conversation_ports.h"
+#include "roster_prefs.h"
 #include "saved.h"
 #include "session_events.h"
+#include "link_events.h"
 #include <string.h>
 
 uint8_t connected, selected, view;
@@ -15,7 +18,7 @@ uint8_t dirty_row = 255;
 uint8_t saved_list, saved_index;
 char dirty_mark;
 static uint8_t last_unread, prev_view;
-static char row[64];
+#define row conversation_scratch
 uint8_t clock_valid, clock_hour, clock_minute, clock_second;
 static uint8_t clock_ticks, help_page;
 static const char blocks_unsaved[] = "Blocks not saved";
@@ -23,36 +26,26 @@ static const char blocked_notice[] = "Blocked (USER > UNBLCK)";
 static void close_chat(void);
 static void settle(void);
 
-void app_notice(const char *message) __z88dk_fastcall { ui_notify(message); }
 void app_idle(void) { frame_wait(); ui_tick(); }
+uint8_t app_is_ready(void) { return connected; }
 void app_pump(void) { net_poll(); app_tick(); ui_tick(); }
 
-void app_mark_delivery(uint8_t slot, uint8_t at, char marker) __z88dk_callee
+void conversation_marked(uint8_t slot, uint8_t at, char marker) __z88dk_callee
 {
-    uint16_t key = slot * HISTORY_ROWS + at;
-    const char *saved = history_read(key);
-    if (saved) {
-        strcpy(row, saved);
-        row[0] = marker;
-        if (history_write(key, row)) {
-            if (view == slot) {
-                dirty_row = at;
-                dirty_mark = marker;
-                ui_render(UI_CHAT);
-                dirty_row = 255;
-            }
-            return;
-        }
+    if (view == slot) {
+        dirty_row = at;
+        dirty_mark = marker;
+        ui_render(UI_CHAT);
+        dirty_row = 255;
     }
-    ui_notify("Could not update history");
 }
 
-void app_conversation_input(uint8_t slot) __z88dk_fastcall
+void conversation_input(uint8_t slot) __z88dk_fastcall
 {
     if (view == slot) ui_render(UI_INPUT);
 }
 
-void app_history_scroll(uint8_t slot) __z88dk_fastcall
+void conversation_redraw(uint8_t slot) __z88dk_fastcall
 {
     if (view == slot) ui_render(UI_CHAT);
 }
@@ -67,45 +60,37 @@ void app_disconnect(const char *reason) __z88dk_fastcall
     ui_render(UI_LOBBY | UI_STATUS);
 }
 
-/* SpecTalkZX wrapping rule: break at the last space; hard-cut a long word. Builds the
-   next row of text in row; returns where the row after it starts. */
-static const char *wrap_row(const char *text, char kind, uint8_t width)
+uint8_t conversation_visible(uint8_t slot) __z88dk_fastcall
 {
-    uint8_t n = 0, space = 0;
-    while (text[n] && n < width) { if (text[n] == ' ') space = n; n++; }
-    if (text[n] && text[n] != ' ' && space) n = space;
-    row[0] = kind; row[1] = ' ';
-    memcpy(row + 2, text, n);
-    row[n + 2] = 0;
-    for (text += n; *text == ' '; ++text) {}
-    return text;
+    return !saved_list && view == slot && !conversation_state(slot)->scroll;
 }
 
-uint8_t app_store_message(uint8_t slot, const char *text, uint8_t *offset, char marker) __z88dk_callee
+#ifdef OUIJA_HOST
+/* The cartridge binds these identical ABIs directly in resident_ports.asm. */
+void app_notice(const char *message) __z88dk_fastcall { ui_notify(message); }
+uint8_t conversation_room(uint8_t count) __z88dk_fastcall { return ui_chat_room(count); }
+void conversation_row(uint8_t screen, const char *text) { ui_chat_row(screen, text); }
+uint8_t conversation_transmit(uint8_t slot, uint16_t id, const char *text) __z88dk_callee
 {
-    const char *p = text + *offset, *next;
-    uint8_t showing = !saved_list && view == slot && !contact_at(slot)->scroll;
-    uint8_t count = 0, screen = 0;
-    uint8_t first_width = marker == '>' ? 38 - (uint8_t)strlen(contact_at(slot)->name) : 35;
-    char continuation = marker == '>' ? 'i' : 'o';
-    /* Prefixes consume the first row; every continuation has 40 columns. Make room once,
-       including a resumed receive whose first rows were already committed. */
-    if (showing) {
-        for (next = p; *next; next = wrap_row(next, 0, next == text ? first_width : CHAT_WIDTH)) ++count;
-        screen = ui_chat_room(count);
-    }
-    while (*p) {
-        next = wrap_row(p, *offset ? continuation : marker, *offset ? CHAT_WIDTH : first_width);
-        if (conversation_append(slot, row) == HISTORY_ROWS) {
-            if (showing) ui_render(UI_CHAT); /* the room was made for rows not saved */
-            return 0;
-        }
-        if (showing) ui_chat_row(screen++, row);
-        p = next;
-        *offset = (uint8_t)(p - text);
-    }
-    return 1;
+    return net_send_message(slot, id, text);
 }
+void conversation_cancel(void) { net_cancel_send(); }
+void app_reset_receive(uint8_t slot) __z88dk_fastcall { conversation_reset_receive(slot); }
+void app_receipt(uint8_t slot, uint16_t seq) __z88dk_callee { conversation_receipt(slot, seq); }
+#endif
+void conversation_renew(void) { net_close(); app_disconnect("Reconnect to renew the session"); }
+void conversation_notice(uint8_t notice) __z88dk_fastcall
+{
+    static const char *const text[] = {
+        "Could not save history", "Could not update history", "Wait for the previous ACK",
+        "Partial receive; wait or reconnect", "Send failed; draft kept", "No ACK; check before resending"
+    };
+    ui_notify(text[notice]);
+}
+uint8_t app_receive(uint8_t slot, uint16_t seq, const char *text) __z88dk_callee
+{ return connected ? conversation_receive(slot, seq, text) : 0; }
+void app_send_failed(const char *reason) __z88dk_fastcall
+{ conversation_failed(); if (reason) ui_notify(reason); }
 
 void app_init(void)
 {
@@ -122,12 +107,14 @@ void app_init(void)
 
 void app_connect(void)
 {
+    char *scratch;
     net_close();
     app_disconnect(0);
     conversation_new_session();
-    net_connect();
+    scratch = net_identify();
+    if (scratch && app_prepare_storage(scratch)) net_connect();
     if (saved_ready(0) && saved_ready(1)) {
-        contacts_refresh_saved();
+        roster_refresh_saved();
         if (view < MAX_CONTACTS && trust[view] == TRUST_BLOCKED) close_chat();
         settle();
     }
@@ -154,6 +141,7 @@ uint8_t app_peer(const char *serial, const char *name, uint8_t online) __z88dk_c
 {
     uint8_t changed, slot = contacts_peer(serial, name, online, &changed);
     if (slot == MAX_CONTACTS || !changed) return slot;
+    if (changed == 2) roster_restore_slot(slot);
     /* The cursor waits on the first contact; an open menu keeps its target. */
     if (changed == 2 && selected >= MAX_CONTACTS && !ui_menu_visible && contact_listed(slot)) selected = slot;
     ui_render(UI_LOBBY | UI_STATUS);
@@ -162,7 +150,7 @@ uint8_t app_peer(const char *serial, const char *name, uint8_t online) __z88dk_c
 
 void app_peer_state(uint8_t slot, uint8_t state, uint8_t online) __z88dk_callee
 {
-    if (slot >= MAX_CONTACTS || !contact_at(slot)->id || state > 2 || online > 1) return;
+    if (slot >= MAX_CONTACTS || !contact_at(slot)->peer.id || state > 2 || online > 1) return;
     if (!online) app_reset_receive(slot);
     if (contacts_state(slot, state, online)) ui_render(UI_LOBBY | UI_STATUS);
 }
@@ -174,8 +162,7 @@ static uint8_t asking(void) { return selected < MAX_CONTACTS && trust[selected] 
 /* At the newest row with nothing unread: the envelope goes. */
 static void mark_read(uint8_t slot) __z88dk_fastcall
 {
-    Contact *c = contact_at(slot);
-    c->scroll = c->unread = 0;
+    conversation_read(slot);
     if (last_unread == slot) last_unread = VIEW_LOBBY;
 }
 
@@ -196,7 +183,7 @@ void app_request(uint8_t slot) __z88dk_fastcall
 {
     contacts_consent(slot, TRUST_REQUEST);
     if (view == slot) close_chat();
-    notify_join("Chat request from ", contact_at(slot)->name);
+    notify_join("Chat request from ", contact_at(slot)->peer.name);
     ui_ask(asking());
     ui_render(UI_LOBBY);
 }
@@ -210,15 +197,11 @@ void app_request_gone(uint8_t slot) __z88dk_fastcall
     ui_render(UI_LOBBY);
 }
 
-void app_message_arrived(uint8_t slot) __z88dk_fastcall
+void conversation_arrived(uint8_t slot) __z88dk_fastcall
 {
-    Contact *c = contact_at(slot);
-    if (saved_list || view != slot || c->scroll) {
-        if (c->unread < 99) c->unread++;
-        last_unread = slot;
-        notify_join("New message from ", c->name);
-        ui_render(UI_LOBBY | UI_STATUS);
-    }
+    last_unread = slot;
+    notify_join("New message from ", conversation_peer_name(slot));
+    ui_render(UI_LOBBY | UI_STATUS);
 }
 
 void app_time(uint8_t hour, uint8_t minute, uint8_t second) __z88dk_callee
@@ -239,11 +222,11 @@ static void point(uint8_t slot) __z88dk_fastcall
 
 static void select_contact(uint8_t slot) __z88dk_fastcall
 {
-    Contact *c = contact_at(slot);
+    const ConversationState *c = view_chat(slot);
     prev_view = view;
     view = selected = slot;
-    if (!c->scroll) c->unread = 0;
-    if (last_unread == slot && !c->unread) last_unread = VIEW_LOBBY;
+    if (!c->scroll) mark_read(slot);
+    else if (last_unread == slot && !c->unread) last_unread = VIEW_LOBBY;
     ui_render(UI_LOBBY | UI_STATUS | UI_CHAT | UI_INPUT); ui_ask(0);
 }
 
@@ -260,7 +243,7 @@ static void activate(uint8_t slot) __z88dk_fastcall
 
 void app_answer(uint8_t slot, const char *text) __z88dk_callee
 {
-    notify_join(contact_at(slot)->name, text);
+    notify_join(contact_at(slot)->peer.name, text);
 }
 
 void app_linked(uint8_t slot) __z88dk_fastcall
@@ -302,7 +285,7 @@ static void fast_reply(void)
 {
     uint8_t i, slot = last_unread < MAX_CONTACTS ? last_unread : 0;
     for (i = 0; i < MAX_CONTACTS; ++i, slot = (slot + 1) & (MAX_CONTACTS - 1)) {
-        if (contact_listed(slot) && contact_at(slot)->unread && slot != view) {
+        if (contact_listed(slot) && contact_at(slot)->chat.unread && slot != view) {
             activate(slot);
             return;
         }
@@ -312,15 +295,9 @@ static void fast_reply(void)
 
 static void scroll_chat(uint8_t down) __z88dk_fastcall
 {
-    Contact *c;
-    uint8_t limit;
-    if (view >= MAX_CONTACTS) return;
-    c = contact_at(view);
-    limit = c->history_count > CHAT_ROWS ? c->history_count - CHAT_ROWS : 0;
-    if (down) { if (!c->scroll) return; --c->scroll; }
-    else { if (c->scroll >= limit) return; ++c->scroll; }
+    if (view >= MAX_CONTACTS || !conversation_scroll(view, down)) return;
     ui_chat_scroll(!down);
-    if (!c->scroll) { mark_read(view); ui_render(UI_LOBBY); }
+    if (!view_chat(view)->scroll) { mark_read(view); ui_render(UI_LOBBY); }
 }
 
 static void saved_first(void)
@@ -333,13 +310,13 @@ static void saved_first(void)
 static void saved_close(void)
 {
     saved_list = 0;
-    if (view < MAX_CONTACTS && !contact_at(view)->scroll) mark_read(view);
+    if (view < MAX_CONTACTS && !contact_at(view)->chat.scroll) mark_read(view);
     ui_render(UI_CHAT | UI_INPUT | UI_STATUS | UI_LOBBY);
 }
 
 static void saved_key(uint8_t key) __z88dk_fastcall
 {
-    uint8_t i, slot = MAX_CONTACTS;
+    uint8_t i, slot;
     const char *id;
     if (key == 3 || key == 27) { saved_close(); return; }
     if (key == 6 || key == 8 || key == 9) {
@@ -355,8 +332,7 @@ static void saved_key(uint8_t key) __z88dk_fastcall
     } else if (key == 13) {
         id = saved_entry(saved_list - 1, saved_index);
         if (!id) return;
-        for (i = 0; i < MAX_CONTACTS; ++i)
-            if (contact_at(i)->id && !strcmp(contact_at(i)->serial, id)) { slot = i; break; }
+        slot = contacts_find(id);
         if (!saved_remove(saved_list - 1, saved_index)) { ui_notify("Saved list not changed"); return; }
         if (slot < MAX_CONTACTS) {
             contacts_saved_removed(slot, saved_list);
@@ -370,8 +346,8 @@ static void saved_key(uint8_t key) __z88dk_fastcall
 
 void app_key(uint8_t key) __z88dk_fastcall
 {
-    Contact *c;
-    uint8_t cur, len, old;
+    const Contact *c;
+    uint8_t cur, old;
     if (asking()) { /* only Y, N and BREAK answer a selected request */
         /* Y also asks for the link: if the PAIR went before the next reply, our SELECT takes over. */
         if ((key | 32) == 'y') {
@@ -400,33 +376,17 @@ void app_key(uint8_t key) __z88dk_fastcall
     if (view >= MAX_CONTACTS) return;
     if (selected != view) point(view); /* typing goes to the open chat: so does the cursor */
     c = contact_at(view);
-    len = c->draft_len;
     cur = draft_cursor[view];
-    if (cur > len) cur = len;
+    if (cur > c->chat.draft_len) cur = c->chat.draft_len;
     old = cur;
     if (key == 13) {
-        if (!len) return;
-        if (!connected || !c->online) ui_notify("Contact offline; draft kept");
+        if (!c->chat.draft_len) return;
+        if (!connected || !c->peer.online) ui_notify("Contact offline; draft kept");
         else conversation_send(view);
         return;
     }
-    if (key == 8) {
-        if (!cur) return;
-        --cur;
-    } else if (key == 9) {
-        if (cur >= len) return;
-        ++cur;
-    } else if (key == 12) {
-        if (!cur) return;
-        --cur;
-        c->draft_len = --len;
-        memmove(c->draft + cur, c->draft + cur + 1, len - cur + 1);
-    } else if (key >= 32 && key <= 126 && len < TEXT_MAX) {
-        memmove(c->draft + cur + 1, c->draft + cur, len - cur + 1);
-        c->draft[cur++] = key;
-        c->draft_len = ++len;
-    } else return;
-    draft_cursor[view] = cur;
+    if (!conversation_edit(view, key)) return;
+    cur = draft_cursor[view];
     /* Nothing before the edit or the cursor changes; a cursor move leaves the text in place. */
     input_from = old < cur ? old : cur;
     if (key == 8 || key == 9) input_to = (old > cur ? old : cur) + 1;
@@ -473,7 +433,7 @@ void app_menu_block(void)
     uint8_t slot = settled_target(), on;
     if (slot >= MAX_CONTACTS) return;
     on = trust[slot] != TRUST_BLOCKED;
-    if (!contacts_block(slot, on)) { ui_notify(blocks_unsaved); return; }
+    if (!roster_save_block(slot, on)) { ui_notify(blocks_unsaved); return; }
     if (on) {
         net_forget(slot); app_reset_receive(slot);
         mark_read(slot);
@@ -492,6 +452,7 @@ static void set_local_state(uint8_t state) __z88dk_fastcall
 {
     if (!connected) { contacts_local_state(state); app_connect(); return; }
     if (net_set_state(state)) {
+        contacts_local_state(state);
         ui_render(UI_STATUS | UI_LOBBY);
     }
 }
@@ -509,11 +470,11 @@ void app_menu_state_busy(void) { set_local_state(2); }
 void app_menu_favorite(void)
 {
     uint8_t slot = selected, on;
-    Contact *c;
+    const Contact *c;
     if (slot >= MAX_CONTACTS) return;
     c = contact_at(slot);
-    on = !c->favorite;
-    if (!contacts_favorite(slot, on)) { ui_notify("Favourites not saved"); return; }
+    on = !c->peer.favorite;
+    if (!roster_save_favorite(slot, on)) { ui_notify("Favourites not saved"); return; }
     settle(); /* it may leave the list while only favourites show */
 }
 void app_menu_filter(void)

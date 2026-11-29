@@ -11,7 +11,11 @@ uint8_t net_request(uint8_t slot) __z88dk_fastcall;
 /* Tells a ringing requester no and releases its PAIR. */
 void net_reject(uint8_t slot) __z88dk_fastcall;
 void net_forget(uint8_t slot) __z88dk_fastcall;
+/* Schedule presence for the next polls. The caller commits the accepted state. */
 uint8_t net_set_state(uint8_t state) __z88dk_fastcall;
+/* Detect the cartridge and identify the session. The caller may borrow its
+   packet scratch until net_connect starts DNS and UDP. NULL means detection failed. */
+char *net_identify(void);
 void net_connect(void);
 void net_close(void);
 void net_poll(void);
