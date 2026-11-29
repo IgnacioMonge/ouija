@@ -6,7 +6,7 @@ Cambios relevantes de OuijaZX. El proyecto todavía no tiene una versión public
 
 ### Added
 
-- TAP de prueba para FuseX con los 16 contactos de ejemplo y la navegación del cliente v40. Caps Shift+6/7 recorre las 12 filas visibles y F alterna entre los cuatro favoritos y la lista completa. EDIT abre el mismo menú que en el cliente.
+- TAP de prueba para FuseX con los 16 contactos de ejemplo y la navegación del cliente v40. Caps Shift+6/7 recorre las 12 filas visibles y F alterna entre los cuatro favoritos y la lista completa. EDIT abre el mismo menú que en el cliente. El usuario verificó los iconos en FuseX con Terminal y Alto.
 
 - CONFIG muestra las ocho entradas guardadas de amigos (favoritos) y bloqueados, incluso ausentes del lobby, por serial completo y nombre conocido. Permite quitar favoritos y desbloquear sin ocupar ranuras de conversación; conserva borradores, recepción y avisos de no leídos. TAB alterna listas, CS+6/7 selecciona, ENTER elimina y BREAK vuelve al chat. Y sigue siendo consentimiento en RAM, sin crear un favorito.
 - Menú inferior Ikkle4 con seis grupos, oculto hasta pulsar EDIT. Cada apertura marca STATUS. Las flechas horizontales cambian de grupo y las verticales recorren sus acciones. STATUS conecta o cambia la presencia, USER agrupa favoritos, bloqueos, filtros e historial, THEME elige paleta y CONFIG gestiona las listas guardadas. HELP muestra atajos y ABOUT los créditos. La selección se indica en vídeo inverso.

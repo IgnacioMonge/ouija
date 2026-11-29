@@ -585,6 +585,10 @@ El icono toma la tinta y el papel de la fila. Un mensaje sin leer los invierte e
 
 El 2026-11-29 pasaron 36 comprobaciones del cliente Z80. La prueba comprueba los ocho dibujos en cada tema monocromo, con la fila seleccionada y sin seleccionar, y las dos fases del aviso de no leídos. La demo pasó la prueba de arranque desde el TAP, el cambio de tema desde EDIT y el recorrido de los 16 contactos. También pasaron las pruebas host de aplicación, red, MATCH e historial y las 11 pruebas de archivado.
 
+El 2026-11-29 el usuario probó la demo de 16 contactos en FuseX con los temas Terminal y Alto y confirmó que los iconos se veían correctamente en ambos.
+
+- [ ] **Prioridad baja** — Rediseñar los iconos de presencia de los contactos.
+
 | Medida | Cliente | Demo de 16 contactos |
 |---|---:|---:|
 | TAP | 32.102 B | 18.811 B |
