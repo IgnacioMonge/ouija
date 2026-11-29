@@ -200,8 +200,8 @@ int main(void)
         assert(response(200, pair, i) == 1);
         r = match_api_reply();
         assert(r->status == 200 && r->type == MATCH_REPLY_PAIR && !strcmp(r->name, "Ada Lab"));
-        assert(!strcmp(r->device, "fedcba9876543210") && r->address.port == 65535);
-        assert(r->address.ip4be[0] == 192 && r->address.ip4be[3] == 42 && !r->address.local_port);
+        assert(!strcmp(r->device, "fedcba9876543210") && r->u.pair.address.port == 65535);
+        assert(r->u.pair.address.ip4be[0] == 192 && r->u.pair.address.ip4be[3] == 42 && !r->u.pair.address.local_port);
         assert(closes == 1 && match_api_poll() == 1);
     }
     assert(strstr(sent, "POST /match HTTP/1.1\r\nHost: match.spectranext.net\r\n"));
@@ -216,15 +216,15 @@ int main(void)
                               "\"unknown\":{\"array\":[null,true,false,-2.5e+3,{\"ok\":0}]}}", 1) == 1);
     r = match_api_reply();
     assert(r->type == MATCH_REPLY_PEERS && r->count == 1);
-    assert(!strcmp(r->peers[0].name, "A\"B\\C"));
+    assert(!strcmp(r->u.peers[0].name, "A\"B\\C"));
 
     n = (unsigned)sprintf(json, "{\"peers\":[");
     for (i = 0; i < 18; ++i)
         n += (unsigned)sprintf(json + n, "%s{\"device\":\"0123456789abcd%02x\",\"name\":\"P%u\"}", i ? "," : "", i, i);
     strcpy(json + n, "]}");
     assert(response(200, json, 3) == 1 && match_api_reply()->count == 16);
-    assert(!strcmp(match_api_reply()->peers[15].device, "0123456789abcd0f") &&
-           !strcmp(match_api_reply()->peers[15].name, "P15"));
+    assert(!strcmp(match_api_reply()->u.peers[15].device, "0123456789abcd0f") &&
+           !strcmp(match_api_reply()->u.peers[15].name, "P15"));
     strcpy(json + strlen(json) - 2, ",false]}");
     invalid(json); /* Even ignored overflow rows must validate. */
 
@@ -261,7 +261,7 @@ int main(void)
         "{\"device\":\"fedcba9876543210\",\"name\":\"0|Ada\",\"note\":\"caf\\u00e9\"}"
         "]}", 1) == 1);
     r = match_api_reply();
-    assert(r->type == MATCH_REPLY_PEERS && r->count == 1 && !strcmp(r->peers[0].name, "0|Ada"));
+    assert(r->type == MATCH_REPLY_PEERS && r->count == 1 && !strcmp(r->u.peers[0].name, "0|Ada"));
     invalid("{\"peers\":[{\"device\":\"0123456789abcdef\",\"name\":\"bad\nname\"}]}");
     invalid("{\"peers\":[{\"device\":\"0123456789abcdef\",\"name\":\"bad\\xname\"}]}");
     invalid("{\"connection\":\"12345678-abcd-4567-8910-123456789abc\","

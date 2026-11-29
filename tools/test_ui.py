@@ -12,7 +12,6 @@ from build import ROOT, sha256, symbols
 BUILD = ROOT / "build"
 TABLE = symbols(BUILD / "OuijaZX.map")
 FONT = (ROOT / "assets/font64.bin").read_bytes()
-THEMES = (ROOT / "assets/themes.bin").read_bytes()
 
 
 def screen_address(x, y):
@@ -169,9 +168,13 @@ def rows(machine, first, last):
 
 
 def contact(machine, slot, offset, size=1):
-    # SDCC byte-packed Contact; assert the linked array size before using offsets.
-    at = TABLE["_contacts"] + slot * 161 + offset
-    return bytes(machine.memory[at:at + size])
+    # Split storage: ContactEntry (35 B = peer 18 B + serial 17 B) and ConversationState (126 B).
+    entry = TABLE["_contacts"] + slot * 35
+    chat = TABLE["_conversation_states"] + slot * 126
+    full = (bytes(machine.memory[entry:entry + 18])
+            + bytes(machine.memory[chat:chat + 126])
+            + bytes(machine.memory[entry + 18:entry + 35]))
+    return full[offset:offset + size]
 
 
 def cstring(data):
@@ -518,12 +521,14 @@ def full_roster_test():
     assert not writes, "unchanged full roster repainted VRAM"
     counts["roster unchanged"] = len(writes)
 
-    before = bytes(machine.memory[TABLE["_contacts"]:TABLE["_contacts"] + 16 * 161])
+    before = (bytes(machine.memory[TABLE["_contacts"]:TABLE["_contacts"] + 16 * 35]),
+              bytes(machine.memory[TABLE["_conversation_states"]:TABLE["_conversation_states"] + 16 * 126]))
     machine.set_memory_block(0x2200, b"000000000000ffff\0")
     machine.set_memory_block(0x2220, b"Overflow\0")
     call(machine, "_app_peer", stack_args=struct.pack("<HHB", 0x2200, 0x2220, 1))
     assert machine.hl & 255 == 16 and not writes
-    assert bytes(machine.memory[TABLE["_contacts"]:TABLE["_contacts"] + 16 * 161]) == before
+    assert (bytes(machine.memory[TABLE["_contacts"]:TABLE["_contacts"] + 16 * 35]),
+            bytes(machine.memory[TABLE["_conversation_states"]:TABLE["_conversation_states"] + 16 * 126])) == before
 
     # The highest live slot owns actual history keys 480..511, not an 8-bit alias.
     for seq in range(1, 33): receive(machine, 15, seq, f"High row {seq}")
@@ -604,20 +609,20 @@ def history_wrap_test():
         machine.memory[local("_loaded")] = machine.memory[0x2000] = 0
         machine.set_memory_block(local("_next"), first.to_bytes(2, "little"))
 
-    # The original low page plus a high page: two eight-row transfers, no extra seek.
+    # The original low page plus a high page: two six-row transfers, no extra seek.
     for first in (48, 300):
         start(first)
-        for key in range(first, first + 15):
+        for key in range(first, first + 12):
             call(machine, "_history_read", key)
-            assert machine.hl == window + (key - first) % 8 * 64, ("row pointer", key, hex(machine.hl))
+            assert machine.hl == window + (key - first) % 6 * 64, ("row pointer", key, hex(machine.hl))
         assert machine.memory[0x2000] == 2, ("spxf_read calls for a page", first, machine.memory[0x2000])
-        assert int.from_bytes(machine.memory[local("_next"):local("_next") + 2], "little") == first + 16
+        assert int.from_bytes(machine.memory[local("_next"):local("_next") + 2], "little") == first + 12
     start(255)
-    for key in range(255, 263):
+    for key in range(255, 261):
         call(machine, "_history_read", key)
         assert machine.hl == window + (key - 255) * 64
     assert machine.memory[0x2000] == 1, "cache crossing 255/256 reread the window"
-    assert int.from_bytes(machine.memory[local("_next"):local("_next") + 2], "little") == 263
+    assert int.from_bytes(machine.memory[local("_next"):local("_next") + 2], "little") == 261
     start(511)
     call(machine, "_history_read", 511)
     assert machine.hl == window and machine.memory[0x2000] == 1
@@ -716,8 +721,8 @@ def match_api_test():
             b'"name":"0|Ada_lab","address":{%%s"ip":"192.0.2.42","port":65535}}}' % connection)
     result, reply = http(pair % b"")
     assert result == 1 and word(reply) == 200 and machine.memory[reply + 2] == 2
-    assert text(reply + 660) == b"fedcba9876543210" and text(reply + 677) == b"0|Ada_lab" and text(reply + 701) == connection
-    assert list(machine.memory[reply + 738:reply + 742]) == [192, 0, 2, 42] and word(reply + 742) == 65535
+    assert text(reply + 660) == b"fedcba9876543210" and text(reply + 677) == b"0|Ada_lab" and text(reply + 4) == connection
+    assert list(machine.memory[reply + 41:reply + 45]) == [192, 0, 2, 42] and word(reply + 45) == 65535
     rows = b",".join(b'{"device":"%016x","name":"User_%d"}' % (i + 10, i) for i in range(17))
     result, reply = http(b'{"peers":[%s]}' % rows)
     assert result == 1 and machine.memory[reply + 2] == 1 and machine.memory[reply + 3] == 16
@@ -850,8 +855,10 @@ def main():
         assert sha256(BUILD / name) == digest, ("stale artifact", name)
     layout = stubbed_client()
     for slot in range(16):
-        call(layout, "_contact_at", slot)
-        assert layout.hl == TABLE["_contacts"] + 161 * slot, ("Contact ABI", slot)
+        call(layout, "_contacts_profile", slot)
+        assert layout.hl == TABLE["_contacts"] + 35 * slot, ("ContactEntry ABI", slot)
+        call(layout, "_conversation_state", slot)
+        assert layout.hl == TABLE["_conversation_states"] + 126 * slot, ("ConversationState ABI", slot)
     for part in ("visible", "focus", "item"):
         assert TABLE[f"taboption_{part}_addr"] == TABLE[f"_ui_menu_{part}"]
     assert TABLE["taboption_cache"] == TABLE["timer_roll_buffer"] + 5
@@ -933,7 +940,6 @@ def main():
         assert machine.memory[TABLE["_current_theme"]] == theme
         assert machine.history_reads == reads, "theme change must not read history"
         same_as_redraw(f"theme {theme}")
-        assert bytes(machine.memory[TABLE["_theme_attrs"]:TABLE["_theme_attrs"] + 20]) == THEMES[(theme - 1) * 25:(theme - 1) * 25 + 20]
         measured("theme repeated", lambda: call(machine, "_ui_key", ord(str(theme))), set(), 0)
         call(machine, "_ui_notify", 0x2220)
         measured("notification", lambda: tick(8), notice | lobby)
@@ -1017,12 +1023,12 @@ def main():
     theme_marks("pending")
     assert contact(machine, 0, 140) == b"\0"
     machine.history_rows[32] = b"+ Confirmado".ljust(64, b"\0")
-    machine.memory[TABLE["_contacts"] + 161 + 141] = 1
+    machine.memory[TABLE["_conversation_states"] + 126 + 123] = 1
     key(machine, 10); key(machine, 13); call(machine, "_app_linked", 1)
     assert machine.memory[0x58A1] == 0x43
     key(machine, 11); key(machine, 13)
     assert machine.memory[0x58A1] == 0x43
-    del machine.history_rows[32]; machine.memory[TABLE["_contacts"] + 161 + 141] = 0
+    del machine.history_rows[32]; machine.memory[TABLE["_conversation_states"] + 126 + 123] = 0
     measured("stale ACK", lambda: (receipt(machine, 1, 1), receipt(machine, 0, 2)), set(), 0)
     reads = machine.history_reads
     measured("ACK", lambda: receipt(machine, 0, 1), cells(5, 5, 3, 4), 9)
@@ -1140,7 +1146,8 @@ def main():
     assert machine.memory[TABLE["_view"]] == 255 and machine.memory[TABLE["_selected"]] == 1
     menu_choose(machine, 1, 2)
     assert machine.memory[TABLE["_view"]] == machine.memory[TABLE["_selected"]] == 255
-    assert all(byte == 0 for byte in machine.memory[TABLE["_contacts"]:TABLE["_contacts"] + 16 * 161])
+    assert all(byte == 0 for byte in machine.memory[TABLE["_contacts"]:TABLE["_contacts"] + 16 * 35])
+    assert all(byte == 0 for byte in machine.memory[TABLE["_conversation_states"]:TABLE["_conversation_states"] + 16 * 126])
     checks += ["bounded notices replace prior notices and expire without damaging other zones",
                "STATUS reconnect, CLEAR partial-receive reset and FORGET pending-ACK protection retain semantics"]
 

@@ -22,6 +22,7 @@ def main():
         "src/contacts.c",
         "src/conversation.c",
         "src/ui.c",
+        "src/frame.asm",
         "src/ui_render.asm",
         "src/resident_ports.asm",
     ]
@@ -35,7 +36,6 @@ def main():
         "src/conversation_state.h",
         "src/roster_prefs.h",
         "src/abi.h",
-        "src/client_types.h",
         "src/contacts.h",
         "src/conversation.h",
         "src/frame.h",
@@ -48,7 +48,6 @@ def main():
         "src/ui.h",
         "assets/ui-v40.screen",
         "assets/font64.bin",
-        "assets/themes.bin",
         "tools/v40_assets.py",
         "tools/build.py",
         "tools/build_contacts_demo.py",

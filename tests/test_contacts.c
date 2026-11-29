@@ -17,19 +17,17 @@ int main(void)
     assert(peer_presence(slot) == (PEER_KNOWN | PEER_ONLINE));
     assert(contacts_state(slot, 2, 1) && peer_state(slot) == 2);
     contacts_restore(slot, 1, 1);
-    assert(contact_at(slot)->peer.favorite && !(peer_presence(slot) & PEER_ACCEPTED));
+    assert(contacts_profile(slot)->favorite && !(peer_presence(slot) & PEER_ACCEPTED));
     contacts_block(slot, 0);
     assert(peer_presence(slot) & PEER_ACCEPTED);
     contacts_favorite(slot, 0);
-    assert(!contact_at(slot)->peer.favorite && (peer_presence(slot) & PEER_ACCEPTED));
+    assert(!contacts_profile(slot)->favorite && (peer_presence(slot) & PEER_ACCEPTED));
     contacts_offline();
     assert(peer_presence(slot) == (PEER_KNOWN | PEER_ACCEPTED));
     assert(!contacts_state(MAX_CONTACTS, 0, 0));
-    strcpy(contact_at(slot)->chat.draft, "other owner");
     contacts_forget(slot);
     assert(contacts_find(serial) == MAX_CONTACTS);
     assert(!peer_presence(slot) && !*peer_serial(slot));
-    assert(!strcmp(contact_at(slot)->chat.draft, "other owner"));
     puts("PASS: standalone directory, presence, consent and slot ownership");
     return 0;
 }

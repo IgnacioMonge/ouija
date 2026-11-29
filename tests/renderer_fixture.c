@@ -11,8 +11,7 @@ static const ConversationState chat = {0, "DRAFT", 5, 2, 0, 0};
 static const ConversationState empty_chat = {0};
 static const char * const history[] = {"> HELLO FROM ALICE", "> SECOND MESSAGE"};
 uint8_t connected, local_state, selected, view, clock_valid, clock_hour, clock_minute, clock_second;
-uint8_t draft_cursor[MAX_CONTACTS], dirty_row, trust[MAX_CONTACTS], favorites_only, saved_list, saved_index;
-char dirty_mark;
+uint8_t draft_cursor[MAX_CONTACTS], trust[MAX_CONTACTS], favorites_only, saved_list, saved_index;
 uint8_t fixture_populated, fixture_menu_intent, fixture_pumps;
 
 const ContactProfile *view_peer(uint8_t slot) __z88dk_fastcall
@@ -29,18 +28,21 @@ const char *view_saved_entry(uint8_t list, uint8_t index) __z88dk_callee
 uint8_t view_saved_ready(uint8_t list) __z88dk_fastcall { (void)list; return 1; }
 
 /* Existing menu ABI emits intents; this fixture records them without application code. */
-void app_pump(void) { ++fixture_pumps; }
-#define INTENT(name, value) void app_menu_##name(void) { fixture_menu_intent = value; }
-INTENT(state_online, 1) INTENT(state_away, 2) INTENT(state_busy, 3)
-INTENT(favorite, 4) INTENT(block, 5) INTENT(forget, 6) INTENT(clear, 7) INTENT(filter, 8)
-INTENT(theme1, 9) INTENT(theme2, 10) INTENT(theme3, 11) INTENT(theme4, 12)
-INTENT(config, 13) INTENT(help, 14) INTENT(about, 15)
+void ui_yield(void) { ++fixture_pumps; }
+uint8_t fixture_menu_key(uint8_t key) __z88dk_fastcall
+{
+    uint8_t action;
+    if (key == 7) ui_menu_toggle(1);
+    action = ui_menu_key(key);
+    if (action != UI_MENU_NONE && action != UI_MENU_CONSUMED) fixture_menu_intent = action;
+    return action;
+}
 
 void fixture_setup(uint8_t populated) __z88dk_fastcall
 {
     fixture_populated = populated; connected = clock_valid = populated;
     selected = view = populated ? 0 : VIEW_LOBBY;
-    local_state = favorites_only = saved_list = 0; dirty_row = saved_index = VIEW_LOBBY;
+    local_state = favorites_only = saved_list = 0; saved_index = VIEW_LOBBY;
     clock_hour = 14; clock_minute = 23; clock_second = 9;
     trust[0] = populated ? TRUST_ACCEPTED : TRUST_NONE; draft_cursor[0] = populated ? 5 : 0;
     fixture_menu_intent = fixture_pumps = 0;

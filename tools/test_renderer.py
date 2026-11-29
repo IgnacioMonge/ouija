@@ -18,11 +18,11 @@ def compile_renderer():
     compiler = shutil.which("zcc")
     if not compiler:
         raise SystemExit("z88dk zcc must be on PATH")
-    inputs = [ROOT / "tests/renderer_fixture.c", ROOT / "src/ui.c", ROOT / "src/ui_render.asm",
+    inputs = [ROOT / "tests/renderer_fixture.c", ROOT / "src/ui.c", ROOT / "src/frame.asm", ROOT / "src/ui_render.asm",
               *[ROOT / "src" / name for name in ("view.h", "ui.h", "abi.h", "frame.h",
                  "contact_profile.h", "conversation_state.h", "client_limits.h")],
               *[ROOT / "tools" / name for name in ("test_renderer.py", "test_v40.py", "v40_assets.py", "build.py")],
-              *[ROOT / "assets" / name for name in ("ui-v40.screen", "font64.bin", "themes.bin")]]
+              *[ROOT / "assets" / name for name in ("ui-v40.screen", "font64.bin")]]
     digests = {path.relative_to(ROOT).as_posix(): sha256(path) for path in inputs}
     prepare(ROOT / "assets/ui-v40.screen", OUT)
     command = [compiler, "+zx", "-vn", "-SO3", "-startup=31", "-compiler=sdcc", "-clib=sdcc_iy",
@@ -30,7 +30,7 @@ def compile_renderer():
                "-pragma-define:CRT_ENABLE_STDIO=0", "-pragma-define:CLIB_MALLOC_HEAP_SIZE=0",
                "-pragma-define:CLIB_STDIO_HEAP_SIZE=0", "-pragma-define:CRT_ORG_BSS=-1",
                "-pragma-define:CRT_INITIALIZE_BSS=1", "-I../../src", "-Ca-I../../src",
-               "../../tests/renderer_fixture.c", "../../src/ui.c", "../../src/ui_render.asm",
+               "../../tests/renderer_fixture.c", "../../src/ui.c", "../../src/frame.asm", "../../src/ui_render.asm",
                "-m", "-o", "Renderer"]
     result = subprocess.run(command, cwd=OUT, capture_output=True, text=True)
     log = result.stdout + result.stderr
@@ -47,7 +47,7 @@ def address(x, y):
 
 def invoke(machine, table, name, arg=0):
     facts = ("connected", "local_state", "selected", "view", "clock_valid", "clock_hour", "clock_minute",
-             "clock_second", "dirty_row", "dirty_mark", "favorites_only", "saved_list", "saved_index")
+             "clock_second", "favorites_only", "saved_list", "saved_index")
     spans = [(table["_" + fact], 1) for fact in facts] + [(table["_trust"], 16), (table["_draft_cursor"], 16)]
     before = [bytes(machine.memory[start:start + size]) for start, size in spans]
     machine.set_memory_block(0x1000, b"\xcd" + table[name].to_bytes(2, "little"))
@@ -108,14 +108,14 @@ def verify_renderer(table):
         for scan in range(8):
             assert not any(empty.memory[address(8, row * 8 + scan):address(176, row * 8 + scan)]), "empty chat"
     results = {"empty": screen(empty), "populated": screen(populated)}
-    invoke(populated, table, "_ui_menu_key", 7)
+    invoke(populated, table, "_fixture_menu_key", 7)
     assert populated.memory[table["_ui_menu_visible"]] == 1
     reference = pixels((ROOT / "assets/ui-v40.screen").read_bytes())
     assert pixels(screen(populated))[184 * 256:] == reference[184 * 256:], "approved v40 menu rail"
     results["menu"] = screen(populated)
-    invoke(populated, table, "_ui_menu_key", 13)  # STATUS actions
-    invoke(populated, table, "_ui_menu_key", ord("6"))  # AWAY
-    invoke(populated, table, "_ui_menu_key", 13)
+    invoke(populated, table, "_fixture_menu_key", 13)  # STATUS actions
+    invoke(populated, table, "_fixture_menu_key", ord("6"))  # AWAY
+    invoke(populated, table, "_fixture_menu_key", 13)
     assert populated.memory[table["_fixture_menu_intent"]] == 2
     assert not populated.memory[table["_ui_menu_visible"]]
     assert populated.memory[table["_local_state"]] == 0, "renderer must emit, not apply, the intent"
@@ -156,7 +156,7 @@ def compare_client(results):
     native.clock(model, 14, 23, 9)
     native.call(model, "_ui_init"); native.call(model, "_ui_render", 16)
     assert screen(model) == results["populated"], "populated renderer/native SCREEN$ mismatch"
-    native.call(model, "_ui_menu_key", 7)
+    native.key(model, 7)
     assert screen(model) == results["menu"], "menu renderer/native SCREEN$ mismatch"
     return {"empty": 6912, "populated": 6912, "menu": 6912}
 
@@ -166,7 +166,7 @@ def main():
     parser.add_argument("--compare-client", action="store_true", help="compare against final native app build via test_ui")
     args = parser.parse_args()
     table, digests, command = compile_renderer()
-    forbidden = ("_net_", "_communication_", "_conversation_", "_contacts_", "_spxn_", "_spxf_")
+    forbidden = ("_app_", "_net_", "_communication_", "_conversation_", "_contacts_", "_spxn_", "_spxf_")
     assert not any(name.startswith(forbidden) for name in table), "live module linked into renderer fixture"
     assert not {"_history_read", "_history_write", "_history_init", "_saved_load_all"} & table.keys()
     results = verify_renderer(table)

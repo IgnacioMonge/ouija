@@ -12,11 +12,9 @@ const char *view_saved_entry(uint8_t list, uint8_t index) __z88dk_callee;
 uint8_t view_saved_ready(uint8_t list) __z88dk_fastcall;
 extern uint8_t connected, local_state, selected, view;
 extern uint8_t clock_valid, clock_hour, clock_minute, clock_second;
-extern uint8_t draft_cursor[MAX_CONTACTS], dirty_row;
-extern uint8_t input_from, input_to;
+extern uint8_t draft_cursor[MAX_CONTACTS];
 /* The cursor (selected) only points at a row; ENTER activates it. view is the open chat. */
 extern uint8_t trust[MAX_CONTACTS];
-extern char dirty_mark;
 /* USERS > FAVS: the lobby lists only favourites while set. */
 extern uint8_t favorites_only;
 /* CONFIG manages persistent entries without consuming live contact slots. */

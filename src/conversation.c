@@ -1,17 +1,23 @@
 /* Copyright (C) 2026 M. Ignacio Monge Garcia; GPL-2.0-only. */
 #include "conversation.h"
 #include "conversation_ports.h"
-#include "history.h"
 #include <string.h>
 
+OUIJA_STATIC_ASSERT(conv_state_size, sizeof(ConversationState) == 126u);
+
+ConversationState conversation_states[MAX_CONTACTS];
 uint8_t draft_cursor[MAX_CONTACTS];
-char conversation_scratch[64];
-#define row conversation_scratch
+static char row[64];
 static uint16_t next_id, pending_id, pending_ticks;
 static uint8_t pending_contact, pending_row;
 /* Retransmission copy: the input line empties as soon as a send starts. */
 static char pending_text[TEXT_MAX + 1];
 static struct { uint16_t seq; uint8_t offset, length; } receiving[MAX_CONTACTS];
+
+ConversationState *conversation_state(uint8_t slot) __z88dk_fastcall
+{
+    return conversation_states + slot;
+}
 
 static void delivery(char marker) __z88dk_fastcall
 {
@@ -19,11 +25,11 @@ static void delivery(char marker) __z88dk_fastcall
     const char *saved;
     if (!pending_id || pending_row >= HISTORY_ROWS) return;
     key = pending_contact * HISTORY_ROWS + pending_row;
-    saved = history_read(key);
+    saved = conversation_history_read(key);
     if (saved) {
         strcpy(row, saved);
         row[0] = marker;
-        if (history_write(key, row)) {
+        if (conversation_history_write(key, row)) {
             conversation_marked(pending_contact, pending_row, marker);
             return;
         }
@@ -64,7 +70,7 @@ static uint8_t append(uint8_t slot, const char *text) __z88dk_callee
 {
     ConversationState *c = conversation_state(slot);
     uint8_t at = (c->history_head + c->history_count) & (HISTORY_ROWS - 1);
-    if (!history_write(slot * HISTORY_ROWS + at, text)) {
+    if (!conversation_history_write(slot * HISTORY_ROWS + at, text)) {
         conversation_notice(CONVERSATION_SAVE_FAILED);
         return HISTORY_ROWS;
     }
@@ -97,7 +103,8 @@ static uint8_t store_message(uint8_t slot, const char *text, uint8_t *offset, ch
     const char *p = text + *offset, *next;
     uint8_t showing = conversation_visible(slot);
     uint8_t count = 0, screen = 0;
-    uint8_t first_width = marker == '>' ? 38 - (uint8_t)strlen(conversation_peer_name(slot)) : 35;
+    uint8_t name_len = (uint8_t)strlen(conversation_peer_name(slot));
+    uint8_t first_width = marker == '>' ? 38u - (name_len > 12u ? 12u : name_len) : 35u;
     char continuation = marker == '>' ? 'i' : 'o';
     /* Count only the uncommitted tail; make screen room once, without history reads. */
     if (showing) {

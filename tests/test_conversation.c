@@ -1,32 +1,29 @@
 /* The production conversation engine with memory storage and inert UX/link ports. */
 #include "conversation.h"
 #include "conversation_ports.h"
-#include "history.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 
-static ConversationState state[MAX_CONTACTS];
 static char rows[MAX_CONTACTS * HISTORY_ROWS][64];
 static char sent[TEXT_MAX + 1];
 static unsigned writes, reads, fail_at, sends, arrivals, cancels, renewals, marks, notices;
 static uint16_t sent_id;
 static uint8_t sent_slot, send_ok = 1, visible;
 
-ConversationState *conversation_state(uint8_t slot) { assert(slot < MAX_CONTACTS); return &state[slot]; }
 const char *conversation_peer_name(uint8_t slot) { assert(slot < MAX_CONTACTS); return "Ada"; }
-uint8_t history_write(uint16_t key, const char *text)
+uint8_t conversation_history_write(uint16_t key, const char *text)
 {
     assert(key < MAX_CONTACTS * HISTORY_ROWS && strlen(text) < 64);
     if (++writes == fail_at) return 0;
     strcpy(rows[key], text);
     return 1;
 }
-const char *history_read(uint16_t key) { assert(key < MAX_CONTACTS * HISTORY_ROWS); ++reads; return rows[key]; }
+const char *conversation_history_read(uint16_t key) { assert(key < MAX_CONTACTS * HISTORY_ROWS); ++reads; return rows[key]; }
 uint8_t conversation_transmit(uint8_t slot, uint16_t id, const char *text)
 {
     /* Every outgoing row must exist before the link receives its stable text. */
-    assert(state[slot].history_count && rows[slot * HISTORY_ROWS][0] == '?');
+    assert(conversation_state(slot)->history_count && rows[slot * HISTORY_ROWS][0] == '?');
     ++sends; sent_slot = slot; sent_id = id; strcpy(sent, text);
     return send_ok;
 }
@@ -35,7 +32,7 @@ void conversation_renew(void) { ++renewals; conversation_disconnect(); }
 void conversation_notice(uint8_t notice) { assert(notice <= CONVERSATION_TIMEOUT); ++notices; }
 uint8_t conversation_visible(uint8_t slot) { assert(slot < MAX_CONTACTS); return visible; }
 uint8_t conversation_room(uint8_t count) { assert(count > 0 && count <= 4); return 0; }
-void conversation_row(uint8_t screen, const char *text) { (void)screen; (void)text; }
+void conversation_row(uint8_t screen, const char *text) __z88dk_callee { (void)screen; (void)text; }
 void conversation_redraw(uint8_t slot) { (void)slot; }
 void conversation_marked(uint8_t slot, uint8_t at, char marker)
 {
@@ -43,16 +40,17 @@ void conversation_marked(uint8_t slot, uint8_t at, char marker)
     assert(rows[slot * HISTORY_ROWS + at][0] == marker); ++marks;
 }
 void conversation_input(uint8_t slot) { (void)slot; }
-void conversation_arrived(uint8_t slot) { assert(state[slot].history_count); ++arrivals; }
+void conversation_arrived(uint8_t slot) { assert(conversation_state(slot)->history_count); ++arrivals; }
 
 static void reset(void)
 {
-    memset(state, 0xa5, sizeof state);
+    uint8_t s;
+    for (s = 0; s < MAX_CONTACTS; ++s) memset(conversation_state(s), 0xa5, sizeof(ConversationState));
     memset(rows, 0, sizeof rows);
     writes = reads = fail_at = sends = arrivals = cancels = renewals = marks = notices = 0;
     send_ok = 1; visible = 0;
     conversation_init();
-    assert(!state[15].draft_len && !state[15].history_count && !state[15].unread);
+    assert(!conversation_state(15)->draft_len && !conversation_state(15)->history_count && !conversation_state(15)->unread);
 }
 static void type(uint8_t slot, const char *text)
 { while (*text) assert(conversation_edit(slot, *text++)); }
@@ -61,15 +59,15 @@ static void storing_without_ux(void)
 {
     reset();
     assert(conversation_receive(15, 1, "one two three four five six seven eight nine ten eleven twelve"));
-    assert(arrivals == 1 && state[15].history_count == 2 && reads == 0);
-    assert(state[15].unread == 1 && !conversation_scroll(15, 0));
+    assert(arrivals == 1 && conversation_state(15)->history_count == 2 && reads == 0);
+    assert(conversation_state(15)->unread == 1 && !conversation_scroll(15, 0));
     conversation_read(15);
-    assert(!state[15].unread);
+    assert(!conversation_state(15)->unread);
     assert(!strcmp(rows[480], "> one two three four five six seven"));
     assert(!strcmp(rows[481], "i eight nine ten eleven twelve"));
     visible = 1; /* Even enabled inert observers cannot prevent the commit. */
     assert(conversation_receive(0, 1, "also stored") && !strcmp(rows[0], "> also stored"));
-    assert(!state[0].unread && arrivals == 1);
+    assert(!conversation_state(0)->unread && arrivals == 1);
     assert(!conversation_receive(MAX_CONTACTS, 1, "invalid slot"));
 }
 
@@ -80,7 +78,7 @@ static void partial_retry(void)
     memset(text, 'x', TEXT_MAX); text[TEXT_MAX] = 0;
     fail_at = 3;
     assert(!conversation_receive(15, 8, text));
-    assert(state[15].history_count == 2 && arrivals == 0);
+    assert(conversation_state(15)->history_count == 2 && arrivals == 0);
     assert(strlen(rows[480]) == 37 && strlen(rows[481]) == 42);
     assert(!conversation_receive(15, 7, "old"));
     assert(!conversation_receive(15, 8, "changed length"));
@@ -88,11 +86,11 @@ static void partial_retry(void)
     assert(sends == 0 && !conversation_busy(15));
     fail_at = 0;
     assert(conversation_receive(15, 8, text));
-    assert(state[15].history_count == 4 && arrivals == 1 && reads == 0);
+    assert(conversation_state(15)->history_count == 4 && arrivals == 1 && reads == 0);
     assert(rows[482][0] == 'i' && !strcmp(rows[483], "i xxxxx"));
     /* Failure on the first row leaves no partial transaction to block a new send. */
     reset(); fail_at = 1;
-    assert(!conversation_receive(0, 9, "failed") && !state[0].history_count);
+    assert(!conversation_receive(0, 9, "failed") && !conversation_state(0)->history_count);
     type(0, "send"); conversation_send(0);
     assert(sends == 1 && conversation_busy(0));
 }
@@ -102,19 +100,19 @@ static void unread_and_scroll(void)
     uint16_t seq;
     reset();
     for (seq = 1; seq <= 100; ++seq) assert(conversation_receive(0, seq, "new"));
-    assert(state[0].unread == 99 && state[0].history_count == HISTORY_ROWS);
+    assert(conversation_state(0)->unread == 99 && conversation_state(0)->history_count == HISTORY_ROWS);
     for (seq = 0; seq < HISTORY_ROWS - CHAT_ROWS; ++seq) assert(conversation_scroll(0, 0));
-    assert(state[0].scroll == HISTORY_ROWS - CHAT_ROWS && !conversation_scroll(0, 0));
-    assert(conversation_scroll(0, 1) && state[0].unread == 99);
+    assert(conversation_state(0)->scroll == HISTORY_ROWS - CHAT_ROWS && !conversation_scroll(0, 0));
+    assert(conversation_scroll(0, 1) && conversation_state(0)->unread == 99);
     conversation_read(0);
-    assert(!state[0].unread && !state[0].scroll && !conversation_scroll(0, 1));
+    assert(!conversation_state(0)->unread && !conversation_state(0)->scroll && !conversation_scroll(0, 1));
 }
 
 static void acknowledgements(void)
 {
     reset(); type(15, "outgoing"); conversation_send(15);
     assert(sent_slot == 15 && !strcmp(sent, "outgoing") && conversation_busy(15));
-    assert(!state[15].draft_len && !strcmp(rows[480], "? outgoing"));
+    assert(!conversation_state(15)->draft_len && !strcmp(rows[480], "? outgoing"));
     conversation_receipt(0, sent_id);
     conversation_receipt(15, sent_id + 1);
     assert(conversation_busy(15) && marks == 0 && reads == 0);
@@ -129,33 +127,33 @@ static void failures_restore_drafts(void)
     unsigned i;
     reset(); type(0, "restore me"); conversation_send(0);
     for (i = 0; i < 1499; ++i) conversation_tick();
-    assert(conversation_busy(0) && !state[0].draft_len && cancels == 0);
+    assert(conversation_busy(0) && !conversation_state(0)->draft_len && cancels == 0);
     conversation_tick();
-    assert(!conversation_busy(0) && cancels == 1 && !strcmp(state[0].draft, "restore me"));
+    assert(!conversation_busy(0) && cancels == 1 && !strcmp(conversation_state(0)->draft, "restore me"));
     assert(draft_cursor[0] == 10 && rows[0][0] == '?');
     conversation_receipt(0, sent_id); assert(rows[0][0] == '?');
     reset(); type(0, "older"); conversation_send(0); type(0, "newer");
     conversation_failed();
-    assert(!strcmp(state[0].draft, "newer") && rows[0][0] == '!');
+    assert(!strcmp(conversation_state(0)->draft, "newer") && rows[0][0] == '!');
     reset(); send_ok = 0; type(0, "link failed"); conversation_send(0);
-    assert(!conversation_busy(0) && !strcmp(state[0].draft, "link failed") && rows[0][0] == '!');
+    assert(!conversation_busy(0) && !strcmp(conversation_state(0)->draft, "link failed") && rows[0][0] == '!');
     reset(); type(0, "disconnect"); conversation_send(0); conversation_disconnect();
-    assert(!conversation_busy(0) && !strcmp(state[0].draft, "disconnect") && rows[0][0] == '?');
+    assert(!conversation_busy(0) && !strcmp(conversation_state(0)->draft, "disconnect") && rows[0][0] == '?');
     reset(); type(0, "one row"); fail_at = 1; conversation_send(0);
-    assert(sends == 0 && !conversation_busy(0) && !strcmp(state[0].draft, "one row"));
+    assert(sends == 0 && !conversation_busy(0) && !strcmp(conversation_state(0)->draft, "one row"));
 }
 
 static void edits_and_clear(void)
 {
     reset(); type(0, "abc");
     assert(conversation_edit(0, 8)); assert(conversation_edit(0, 'X'));
-    assert(!strcmp(state[0].draft, "abXc"));
-    assert(conversation_edit(0, 12) && !strcmp(state[0].draft, "abc"));
+    assert(!strcmp(conversation_state(0)->draft, "abXc"));
+    assert(conversation_edit(0, 12) && !strcmp(conversation_state(0)->draft, "abc"));
     assert(conversation_edit(0, 9) && !conversation_edit(0, 9));
     conversation_send(0); conversation_clear(0);
     conversation_receipt(0, sent_id); assert(marks == 0 && reads == 0);
     type(0, "forget"); conversation_forget(0);
-    assert(!state[0].draft_len && !state[0].history_count && !draft_cursor[0]);
+    assert(!conversation_state(0)->draft_len && !conversation_state(0)->history_count && !draft_cursor[0]);
 }
 
 int main(void)

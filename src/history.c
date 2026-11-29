@@ -8,13 +8,13 @@
 static uint8_t active, handle;
 /* T-27: next is the record at the file position, NO_ROW when unknown. Each XFS call
    costs far more than its 64 bytes, and a chat page reads consecutive rows.
-   T-36: one read fills up to WINDOW rows from base, so a page of 15 costs a seek and two
-   reads, not 16 calls. Any write drops the window before its I/O. */
+   T-36: one read fills up to WINDOW rows from base, so a page of 12 costs a seek and two
+   reads, not 12 calls. Any write drops the window before its I/O. */
 #define NO_ROW 0xFFFFu
-#define WINDOW 8u
+#define WINDOW 6u
 static uint16_t allocated, next, base;
 static uint8_t loaded; /* base + loaded <= allocated <= 512 */
-static char window[WINDOW * 64u], write_row[64];
+static char window[WINDOW * 64u];
 
 #ifdef OUIJA_HOST
 void history_close(void)
@@ -36,12 +36,12 @@ static uint8_t seek_row(uint16_t key) SPXN_FASTCALL
            position == offset;
 }
 
-static uint8_t write_record(void)
+static uint8_t write_record(const char *buf) SPXN_FASTCALL
 {
     uint8_t done = 0;
     int16_t n;
     while (done < 64u) {
-        n = spxf_write(handle, write_row + done, (uint16_t)(64u - done));
+        n = spxf_write(handle, buf + done, (uint16_t)(64u - done));
         if (n <= 0 || n > (int16_t)(64u - done)) return 0;
         done = (uint8_t)(done + n);
     }
@@ -99,6 +99,7 @@ const char *history_read(uint16_t key) SPXN_FASTCALL
 
 uint8_t history_write(uint16_t key, const char *text) SPXN_CALLEE
 {
+    char write_row[64];
     uint8_t n = 0;
     char first;
     if (!text || key > 511u) return 0;
@@ -110,14 +111,14 @@ uint8_t history_write(uint16_t key, const char *text) SPXN_CALLEE
     if (!seek_row(allocated < key ? allocated : key)) return 0;
     memset(write_row, 0, sizeof write_row);
     while (allocated < key) {
-        if (!write_record()) return 0;
+        if (!write_record(write_row)) return 0;
         ++allocated;
     }
     memcpy(write_row, text, n);
     /* Byte 0 is committed last: an interrupted transfer reads as unavailable, never mixed. */
     first = write_row[0];
     write_row[0] = 1;
-    if (!write_record()) return 0;
+    if (!write_record(write_row)) return 0;
     if (key == allocated) ++allocated;
     if (!seek_row(key)) return 0;
     write_row[0] = first;

@@ -4,6 +4,7 @@
 #include "conversation_state.h"
 
 extern uint8_t draft_cursor[MAX_CONTACTS];
+ConversationState *conversation_state(uint8_t slot) __z88dk_fastcall;
 void conversation_init(void);
 void conversation_new_session(void);
 void conversation_disconnect(void);

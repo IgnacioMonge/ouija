@@ -33,7 +33,7 @@ static struct {
     uint8_t failed, framing, cr, length;
 } x;
 
-static char line[128], rx[64], body[MATCH_API_BODY_MAX + 1u];
+static char line[128], body[MATCH_API_BODY_MAX + 1u];
 static const char *p;
 static char *w;
 static uint16_t num, seen, allowed;
@@ -264,7 +264,7 @@ static void ip(void)
     p = line;
     for (x.length = 0; x.length < 4; ++x.length) {
         if (x.length) must('.');
-        x.reply.address.ip4be[x.length] = (uint8_t)bounded(255u);
+        x.reply.u.pair.address.ip4be[x.length] = (uint8_t)bounded(255u);
     }
     end_or(0);
     p = json;
@@ -285,7 +285,7 @@ static void known(uint8_t id) SPXN_FASTCALL
         break;
     case K_CONNECTION:
         string();
-        if (hexid(uuid_runs)) keep_line(x.reply.connection);
+        if (hexid(uuid_runs)) keep_line(x.reply.u.pair.connection);
         else bad();
         break;
     case K_PEER:
@@ -317,8 +317,8 @@ static void known(uint8_t id) SPXN_FASTCALL
         break;
     case K_PORT:
         ws();
-        x.reply.address.port = bounded(65535u);
-        if (!x.reply.address.port) bad();
+        x.reply.u.pair.address.port = bounded(65535u);
+        if (!x.reply.u.pair.address.port) bad();
     }
 }
 
@@ -355,7 +355,7 @@ static void array(void)
     do {
         if (nest) value();
         else if (row() && x.reply.count < MATCH_API_PEERS_MAX)
-            memcpy(&x.reply.peers[x.reply.count++], x.reply.device, sizeof(MatchPeer));
+            memcpy(&x.reply.u.peers[x.reply.count++], x.reply.device, sizeof(MatchPeer));
     } while (eat(','));
     expect(']');
 }
@@ -525,14 +525,13 @@ failed:
     bad();
 }
 
-int8_t match_api_poll(void)
+static uint8_t drain_rx(void)
 {
-    static uint8_t flags, left;
-    static const char *q;
+    char rx[64];
+    const char *q;
+    uint8_t flags = (uint8_t)spxn_poll(), left = 0;
     int16_t n;
 
-    if (state < ST_STATUS) return (int8_t)(state + state - 1);
-    flags = (uint8_t)spxn_poll(); /* left is 0 here: the loop below always drains it. */
     /* Bit 7 is POLLNVAL and is also set in every negative SPXN_* code. */
     if (flags & SPXN_POLLNVAL) {
         bad();
@@ -550,7 +549,7 @@ int8_t match_api_poll(void)
         if (state == ST_RAW) {
             uint8_t step = left;
             if ((uint16_t)(num - 1u) < step) step = (uint8_t)num;
-            if (w > body + MATCH_API_BODY_MAX - step) { bad(); left = 0; break; } /* left is static: drop the rest */
+            if (w > body + MATCH_API_BODY_MAX - step) { bad(); break; }
             memcpy(w, q, step);
             w += step; q += step; left -= step;
             if (!(num -= step)) state = x.framing + 1;
@@ -559,6 +558,15 @@ int8_t match_api_poll(void)
             --left;
         }
     }
+    return flags;
+}
+
+int8_t match_api_poll(void)
+{
+    uint8_t flags;
+
+    if (state < ST_STATUS) return (int8_t)(state + state - 1);
+    flags = drain_rx();
     if (state == ST_DONE) {
         if (!x.reply.type) parse();
         if (!x.failed) {

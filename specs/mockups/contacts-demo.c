@@ -4,6 +4,7 @@
 #include "session_events.h"
 #include "net.h"
 #include "contacts.h"
+#include "conversation.h"
 #include "saved.h"
 #include "history.h"
 #include "ui.h"
@@ -29,23 +30,23 @@ static const char *const conversation[] = {
 
 void main(void)
 {
-    uint8_t i, key;
-    Contact *felissa;
+    uint8_t i, key, changed;
+    char serial[17];
+    ConversationState *felissa;
     intrinsic_di();
     app_init();
+    strcpy(serial, "0000000000000000");
     for (i = 0; i < ITEMS(roster); ++i) {
-        Contact *c = contact_at(i);
-        c->peer.id = i + 1;
-        strcpy(c->peer.name, roster[i].name);
-        c->peer.online = roster[i].state != 3;
-        c->peer.state = c->peer.online ? roster[i].state : 0;
-        c->peer.favorite = roster[i].favorite;
-        trust[i] = i == 8 ? TRUST_BLOCKED : TRUST_ACCEPTED;
+        serial[15] = '0' + (i >= 10 ? i + 7 : i);
+        contacts_peer(serial, roster[i].name, roster[i].state != 3, &changed);
+        if (roster[i].state != 3) contacts_state(i, roster[i].state, 1);
+        contacts_favorite(i, roster[i].favorite);
+        contacts_consent(i, i == 8 ? TRUST_BLOCKED : TRUST_ACCEPTED);
     }
-    felissa = contact_at(0);
-    felissa->chat.history_count = ITEMS(conversation);
-    strcpy(felissa->chat.draft, "Brilliant! I've got the same tape here. Shall we load it together?");
-    felissa->chat.draft_len = draft_cursor[0] = (uint8_t)strlen(felissa->chat.draft);
+    felissa = conversation_state(0);
+    felissa->history_count = ITEMS(conversation);
+    strcpy(felissa->draft, "Brilliant! I've got the same tape here. Shall we load it together?");
+    felissa->draft_len = draft_cursor[0] = (uint8_t)strlen(felissa->draft);
     view = selected = 0;
     app_ready("Demo");
     app_time(14, 23, 9);

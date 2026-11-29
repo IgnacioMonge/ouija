@@ -100,13 +100,13 @@ def main():
                "-Wall", "-Isdk", "-Iconfig", "../src/main.c", "../src/net.c", "../src/communication.c", "../src/link_notices.c", "../src/saved.c", "sdk/spxinfo.c",
                "sdk/spxresolve.c", "sdk/spxtls.c", "sdk/spxn_stream.c", "sdk/spxn.c", "sdk/spxf.c",
                "../src/match_api.c", "../src/ui.c", "../src/app.c", "../src/app_ports.c", "../src/contacts.c", "../src/conversation.c", "../src/codec.c", "../src/history.c",
-               "../src/ui_render.asm", "../src/resident_ports.asm", "sdk/spxn_rom.asm", "sdk/spxudp.c",
+               "../src/frame.asm", "../src/ui_render.asm", "../src/resident_ports.asm", "sdk/spxn_rom.asm", "sdk/spxudp.c",
                "sdk/spxf_replace.asm", "-DSPXINFO_STRING_ONLY",
                "-DSPXN_OMIT_STATUS", "-DSPXN_OMIT_ACCEPT", "-m", "-o", "OuijaZX", "-create-app"]
     prepare_v40(ROOT / "assets/ui-v40.screen", build)
     sources = [*sorted((ROOT / "src").glob("*")), ROOT / "assets/font64.bin",
                ROOT / "assets/ui-v40.screen", ROOT / "tools/v40_assets.py",
-               ROOT / "assets/themes.bin", Path(__file__).resolve()]
+               Path(__file__).resolve()]
     source_hashes = {p.relative_to(ROOT).as_posix(): sha256(p) for p in sources}
     result = subprocess.run(command, cwd=build, capture_output=True, text=True)
     log = result.stdout + result.stderr

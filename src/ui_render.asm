@@ -2,16 +2,14 @@
 ; Rendering instructions retained; font/theme data now embedded and scratch is BSS.
 SECTION code_user
 PUBLIC _print_str64_char
-PUBLIC _ikkle_draw, _frame_wait
+PUBLIC _ikkle_draw
 PUBLIC _ui_reset_cache
 PUBLIC _scroll_main_zone, _chat_cache
-PUBLIC _rom_frames
-defc _rom_frames = 0x5C78  ; FRAMES: the ROM ISR counts each frame_wait
+EXTERN _frame_wait
 EXTERN _g_ps64_y, _g_ps64_col, _g_ps64_attr, _current_theme
 EXTERN ___sdcc_enter_ix
-defc CHAT_CACHE_ROWS = 12     ; client_types.h CHAT_ROWS
-defc CHAT_CACHE_WIDTH = 43    ; client_types.h CHAT_WIDTH + 3: marker, text and its kind
-defc _frame_wait = frame_wait_plain
+defc CHAT_CACHE_ROWS = 12     ; client_limits.h CHAT_ROWS
+defc CHAT_CACHE_WIDTH = 43    ; client_limits.h CHAT_WIDTH + 3: marker, text and its kind
 _ui_reset_cache:
     ld a, 255
     ld (cache_row_y), a
@@ -133,7 +131,12 @@ _compute_screen_base:
 ; Input: A = row (0-23). Output: HL. Clobbers: DE.
 _compute_attr_base:
     ld l, a
-    call _l_mul32           ; HL = A * 32
+    ld h, 0
+    add hl, hl
+    add hl, hl
+    add hl, hl
+    add hl, hl
+    add hl, hl
     ld de, 0x5800
     add hl, de
     ret
@@ -466,15 +469,7 @@ ib_odd_pair:
     inc h
     ret
 
-; HL = L * 32.
-_l_mul32:
-    ld h, 0x00
-    add hl, hl
-    add hl, hl
-    add hl, hl
-    add hl, hl
-    add hl, hl
-    ret
+; HL = L * 32 was inlined into _compute_attr_base.
 
 ; Move only the 21 interior chat cells on rows 5..16, bitmap and attributes.
 ; L > 0 scrolls up by L display rows; L = 0 scrolls down by one.
@@ -572,18 +567,13 @@ smz_cache_down:
 
 ; NetChessZX 66150ddd taboption.asm + timer_roll.asm, GPL-2.0-only.
 ; Original descriptor, callback dispatch, focus and four-phase Ikkle rolling.
-; Adaptations: resident BSS/font, five Ouija tabs with 6-character labels (T-25;
-; CONFIG and ABOUT are direct tabs; the C side rewrites binary labels in RAM before
-; each EDIT), tabs every eight columns, row-2 renderer, cooperative Ouija network
-; pump; omit chess/about dependencies and clock entries.
+; Adaptations: resident BSS/font, six Ouija tabs with 6-character labels; menu
+; selection returns UI_ACTION_* intents (1..15) rather than calling app_menu_*,
+; and cooperative network pumping yields through _ui_yield.
 PUBLIC _taboption_init, _taboption_key, _taboption_hide, _ui_menu_counts
 PUBLIC _ui_menu_toggle
-EXTERN _spectrum_render_menu, _ui_menu_tabs, _ui_menu_labels
-EXTERN _app_pump
-EXTERN _app_menu_state_online, _app_menu_state_away, _app_menu_state_busy
-EXTERN _app_menu_favorite, _app_menu_block, _app_menu_forget, _app_menu_clear, _app_menu_filter
-EXTERN _app_menu_theme1, _app_menu_theme2, _app_menu_theme3, _app_menu_theme4
-EXTERN _app_menu_config, _app_menu_help, _app_menu_about
+EXTERN _spectrum_render_menu, _ui_menu_labels
+EXTERN _ui_yield
 DEFC TABOPTION_WIDTH = 6
 DEFC taboption_cache = timer_roll_buffer + 5
 DEFC timer_roll_strip = taboption_cache + TABOPTION_WIDTH
@@ -669,16 +659,10 @@ taboption_label_ptr:                ; HL = labels + 6 * A (A <= 42)
     add a,a
     add a,e
     add a,a
-    ld hl,taboption_menu
-    inc hl
-    inc hl
-    inc hl
-    ld c,(hl)
-    inc hl
-    ld h,(hl)
+    ld bc,_ui_menu_labels
     add a,c
     ld l,a
-    adc a,h
+    adc a,b
     sub l
     ld h,a
     ret
@@ -691,7 +675,7 @@ _taboption_key:
 taboption_key_visible:
     ld a,(taboption_visible_addr)
     or a
-    ret z
+    jr z,taboption_key_zero
     ld a,l
     cp 0x81
     jr c,taboption_key_enter_test
@@ -803,7 +787,7 @@ taboption_key_roll_phase:
     jr z,taboption_key_roll_done
     push hl
     call _spectrum_frame_wait
-    call _app_pump
+    call _ui_yield
     pop hl
     ld a,(taboption_visible_addr)   ; a request under the cursor closed the menu
     or a                            ; inside the pump: paint and store nothing more
@@ -828,21 +812,12 @@ tke_action:
     dec a
 tke_idx:
     add a,e
-    add a,a
-    add a,b
-    add a,5
-    ld e,a
-    ld d,0
-    ld hl,taboption_menu
-    add hl,de
-    ld e,(hl)
-    inc hl
-    ld d,(hl)
-    push de
+    inc a                   ; 1..15 = UI_ACTION_*
+    push af
     call _spectrum_gui_hide_menu
-    ld hl,taboption_key_zero
-    ex (sp),hl
-    jp (hl)
+    pop af
+    ld l,a
+    ret
 
 taboption_select_root:
     call taboption_focus_info
@@ -860,11 +835,9 @@ tsr_set:
 ;   D = root_label_id of focused tab
 ;   E = base callback index of focused tab
 taboption_focus_info:
-    ld hl,taboption_menu
-    ld b,(hl)
-    ld de,5
-    add hl,de
-    ld e,d
+    ld hl,_ui_menu_counts
+    ld b,6
+    ld de,0
     ld a,(taboption_focus_addr)
     cp b
     jr c,tfi_focus_ok
@@ -1053,16 +1026,8 @@ tr_blank_row:
     djnz tr_blank_row
     ret
 
-taboption_menu:
-    defb 6
-    defw _ui_menu_tabs
-    defw _ui_menu_labels
-_ui_menu_counts:                    ; options per tab; 0 = direct tab, one callback
+_ui_menu_counts:                    ; options per tab; 0 = direct tab
     defb 3, 5, 4, 0, 0, 0
-    defw _app_menu_state_online, _app_menu_state_away, _app_menu_state_busy
-    defw _app_menu_favorite, _app_menu_block, _app_menu_forget, _app_menu_clear, _app_menu_filter
-    defw _app_menu_theme1, _app_menu_theme2, _app_menu_theme3, _app_menu_theme4
-    defw _app_menu_config, _app_menu_help, _app_menu_about
 ; Label ids: STATUS 0, ONLINE 1, AWAY 2, BUSY 3; USERS 4, ADDFAV 5, BLOCK 6, FORGET 7,
 ; CLEAR 8, FAVS 9; THEME 10..14. Flag bits: 0 ONLINE|DISCNT, 1 ADDFAV|REMFAV,
 ; 2 BLOCK|UNBLCK, 3 FAVS|ALL. Short labels are centred with spaces.
@@ -1356,7 +1321,6 @@ rk_repeat:
     ret z
 
     ; if (k == KEY_BACKSPACE) debounce_zero = 8
-    ld a, b
     cp RK_KEY_BS
     jr nz, rk_rep_timer
     ld a, 8
@@ -1400,25 +1364,13 @@ rk_rep_emit:
     ld l, b
     ret
 
-
-frame_wait_plain:
-    push iy
-    ld iy, 0x5C3A      ; ROM ISR expects IY = system variables
-    ei
-    halt                ; wait for next frame interrupt (exact 50Hz)
-    di
-    pop iy              ; restore IY for SDCC
-    ret
-
 SECTION rodata_user
-PUBLIC _font64_packed, _theme_raw
+PUBLIC _font64_packed
 _font64_packed:
 font64_packed:
     BINARY "../assets/font64.bin"
     ; 128, 129: solid triangles for the chat marks (received, sent); never in message text.
     defb 0x08, 0xCE, 0xC8, 0x02, 0x6E, 0x62
-_theme_raw:
-    BINARY "../assets/themes.bin"
 
 SECTION bss_user
 cache_scr_base: defs 2

@@ -1,12 +1,12 @@
 /* Contact directory, presence and local consent; GPL-2.0-only. */
 #ifndef OUIJA_CONTACTS_H
 #define OUIJA_CONTACTS_H
-#include "client_types.h"
+#include "contact_profile.h"
 
-extern Contact contacts[MAX_CONTACTS];
 extern char self_name[13];
 extern uint8_t local_state, trust[MAX_CONTACTS], favorites_only;
-Contact *contact_at(uint8_t slot) __z88dk_fastcall;
+const ContactProfile *contacts_profile(uint8_t slot) __z88dk_fastcall;
+void contacts_toggle_favorites(void);
 uint8_t contact_listed(uint8_t slot) __z88dk_fastcall;
 void contacts_init(void);
 void contacts_offline(void);

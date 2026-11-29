@@ -61,7 +61,7 @@ int16_t spxf_write(uint8_t fd, const void *data, uint16_t n)
 }
 int16_t spxf_read(uint8_t fd, void *data, uint16_t n)
 {
-    assert(fd == 7 && is_open && n && n <= 8 * 64); /* one read fills the 8-row window */
+    assert(fd == 7 && is_open && n && n <= 6 * 64); /* one read fills the 6-row window */
     ++reads;
     if (bad_read) return -1;
     if (zero_io) return 0;
@@ -121,16 +121,16 @@ int main(void)
     assert(!strcmp(history_read(34), "ndary one"));
     assert(!strcmp(history_read(31), "boundary one"));
     assert(!strcmp(history_read(32), "boundary two"));
-    /* A chat page: one seek, then each read fills eight rows and the next continues. */
+    /* A chat page: one seek, then each read fills six rows and the next continues. */
     reads = seeks = 0;
-    for (i = 48; i < 63; ++i) assert(history_read(i));
+    for (i = 48; i < 60; ++i) assert(history_read(i));
     assert(seeks == 1 && reads == 2);
-    assert(history_read(60) && seeks == 1 && reads == 2); /* still in the window */
+    assert(history_read(58) && seeks == 1 && reads == 2); /* still in the window */
     assert(!strcmp(history_read(32), "boundary two") && seeks == 2 && reads == 3);
-    /* A page across the ring's end (rows 56..63, then 32..38): two windows. */
+    /* A page across the ring's end (rows 58..63, then 32..37): two windows. */
     reads = seeks = 0;
-    for (i = 56; i < 64; ++i) assert(history_read(i));
-    for (i = 32; i < 39; ++i) assert(history_read(i));
+    for (i = 58; i < 64; ++i) assert(history_read(i));
+    for (i = 32; i < 38; ++i) assert(history_read(i));
     assert(seeks == 2 && reads == 2);
     assert(history_write(33, "page edit") && !strcmp(history_read(33), "page edit"));
     /* Nothing follows the last row: the next read seeks, whichever it is. */

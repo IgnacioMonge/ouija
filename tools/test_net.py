@@ -23,7 +23,7 @@ for custom_name in ("", "Ignacio"):
     subprocess.run([*flags, "-I" + str(fixture), "tests/test_net.c", "src/codec.c", "src/link_notices.c", "-o", str(exe)], cwd=ROOT, check=True)
     subprocess.run([str(exe)], cwd=ROOT, check=True)
     exe = build / f"test_connection_{tag}.exe"
-    subprocess.run([*flags, "-I" + str(fixture), "tests/test_connection.c", "src/codec.c", "-o", str(exe)], cwd=ROOT, check=True)
+    subprocess.run([*flags, "-I" + str(fixture), "src/net.c", "tests/test_connection.c", "src/codec.c", "-o", str(exe)], cwd=ROOT, check=True)
     subprocess.run([str(exe)], cwd=ROOT, check=True)
 for name in ("match_api", "history", "saved"):
     exe = build / f"test_{name}.exe"

@@ -21,10 +21,6 @@ void app_menu_filter(void);   /* FAVS | ALL */
 void app_menu_state_online(void); /* ONLINE | DISCNT */
 void app_menu_state_away(void);
 void app_menu_state_busy(void);
-void app_menu_theme1(void);
-void app_menu_theme2(void);
-void app_menu_theme3(void);
-void app_menu_theme4(void);
 void app_menu_config(void);
 void app_menu_about(void);
 void app_menu_help(void);

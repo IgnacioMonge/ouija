@@ -2,8 +2,9 @@
 #ifndef OUIJA_CONVERSATION_PORTS_H
 #define OUIJA_CONVERSATION_PORTS_H
 #include "conversation_state.h"
-ConversationState *conversation_state(uint8_t slot) __z88dk_fastcall;
 const char *conversation_peer_name(uint8_t slot) __z88dk_fastcall;
+const char *conversation_history_read(uint16_t key) __z88dk_fastcall;
+uint8_t conversation_history_write(uint16_t key, const char *text) __z88dk_callee;
 uint8_t conversation_transmit(uint8_t slot, uint16_t id, const char *text) __z88dk_callee;
 void conversation_cancel(void);
 void conversation_renew(void);
@@ -16,12 +17,10 @@ void conversation_notice(uint8_t notice) __z88dk_fastcall;
    after storage succeeds. A headless binding may report hidden and ignore drawing. */
 uint8_t conversation_visible(uint8_t slot) __z88dk_fastcall;
 uint8_t conversation_room(uint8_t count) __z88dk_fastcall;
-void conversation_row(uint8_t screen, const char *text);
+void conversation_row(uint8_t screen, const char *text) __z88dk_callee;
 void conversation_redraw(uint8_t slot) __z88dk_fastcall;
 void conversation_marked(uint8_t slot, uint8_t row, char marker) __z88dk_callee;
 void conversation_input(uint8_t slot) __z88dk_fastcall;
 /* An unseen message was committed and counted as unread. */
 void conversation_arrived(uint8_t slot) __z88dk_fastcall;
-/* The application also borrows this single temporary for joined notices. */
-extern char conversation_scratch[64];
 #endif

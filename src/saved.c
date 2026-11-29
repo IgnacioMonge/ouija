@@ -5,7 +5,8 @@
 #include "spxn_rom.h"
 #include <string.h>
 
-#define LIST_BYTES 141u
+#define LIST_BYTES SAVED_LIST_BYTES
+OUIJA_STATIC_ASSERT(saved_list_layout, 4u + SAVED_LIMIT * 17u + 1u == SAVED_LIST_BYTES);
 static const char *const list_files[] = {"/OUIJAZX.FAV", "/OUIJAZX.FTMP", "/OUIJAZX.BLK", "/OUIJAZX.BTMP"};
 static const char list_magic[2][5] = {"OZF1", "OZB1"}; /* SDCC keeps one copy per literal use */
 static char favorites[LIST_BYTES], blocked[LIST_BYTES];
@@ -53,7 +54,7 @@ uint8_t saved_load_all(char *scratch) __z88dk_fastcall
     return lists_ready[0] && lists_ready[1];
 }
 
-static uint8_t list_has(uint8_t l, const char *id)
+static uint8_t list_has(uint8_t l, const char *id) __z88dk_callee
 {
     uint8_t i; const char *entry = LIST(l) + 4;
     if (!lists_ready[l]) return 0;
@@ -68,7 +69,7 @@ static uint8_t list_save(uint8_t l) __z88dk_fastcall
     memcpy(list, list_magic[l], 4); list[140] = list_checksum(list);
     return spxf_replace_atomic(list_files[l << 1], list_files[(l << 1) + 1], list, LIST_BYTES) == SPXN_OK;
 }
-static uint8_t list_change(uint8_t l, uint8_t at, const char *id)
+static uint8_t list_change(uint8_t l, uint8_t at, const char *id) __z88dk_callee
 {
     char old[17], *list = LIST(l), *entry = list + 4 + at * 17;
     memcpy(old, entry, 17);
@@ -90,7 +91,7 @@ uint8_t saved_remove(uint8_t l, uint8_t index) __z88dk_callee
     if (!saved_entry(l, index)) return 0;
     return list_change(l, index, 0);
 }
-static uint8_t list_set(uint8_t l, const char *id, uint8_t value)
+static uint8_t list_set(uint8_t l, const char *id, uint8_t value) __z88dk_callee
 {
     uint8_t i, at = SAVED_LIMIT; char *list = LIST(l), *entry;
     if (!lists_ready[l] || !id || !valid_serial(id)) return 0;

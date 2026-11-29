@@ -4,9 +4,8 @@
 #include "abi.h"
 #include "frame.h"
 
-extern uint8_t current_theme, theme_attrs[20];
+extern uint8_t current_theme;
 extern uint8_t g_ps64_y, g_ps64_col, g_ps64_attr;
-extern const uint8_t theme_raw[100];
 extern void print_str64_char(uint8_t c) __z88dk_fastcall;
 extern void v40_frame(void);
 extern void v40_clock_char(uint8_t c) __z88dk_fastcall;
@@ -21,11 +20,20 @@ extern uint8_t scroll_main_zone(uint8_t rows) __z88dk_fastcall; /* rows up; 0: o
 extern uint8_t ui_menu_visible, ui_menu_focus, ui_menu_item;
 extern const uint8_t ui_menu_counts[]; /* options per tab; 0 = direct tab */
 extern void taboption_init(void);
-extern void taboption_key(uint8_t key) __z88dk_fastcall;
+extern uint8_t taboption_key(uint8_t key) __z88dk_fastcall;
 extern void taboption_hide(void);
 /* Rewrites the binary labels in RAM: bit 0 ONLINE|DISCNT, 1 ADDFAV|REMFAV, 2 BLOCK|UNBLCK,
    3 FAVS|ALL. */
 extern void ui_menu_toggle(uint8_t flags) __z88dk_fastcall;
+void ui_yield(void);
+
+enum {
+    UI_MENU_NONE = 0,
+    UI_ACTION_STATE_ONLINE = 1, UI_ACTION_STATE_AWAY, UI_ACTION_STATE_BUSY,
+    UI_ACTION_FAVORITE, UI_ACTION_BLOCK, UI_ACTION_FORGET, UI_ACTION_CLEAR, UI_ACTION_FILTER,
+    UI_ACTION_CONFIG, UI_ACTION_HELP, UI_ACTION_ABOUT,
+    UI_MENU_CONSUMED = 255
+};
 
 #define UI_LOBBY 1
 #define UI_STATUS 2
@@ -36,8 +44,10 @@ extern void ui_menu_toggle(uint8_t flags) __z88dk_fastcall;
 
 /* UI reads this model; no network or model mutation in render functions. */
 void ui_render(uint8_t flags) __z88dk_fastcall;
+void ui_input_dirty(uint8_t spec) __z88dk_fastcall;
+void ui_chat_mark(uint8_t row, char marker) __z88dk_callee;
 uint8_t ui_chat_room(uint8_t rows) __z88dk_fastcall;
-void ui_chat_row(uint8_t index, const char *line);
+void ui_chat_row(uint8_t index, const char *line) __z88dk_callee;
 void ui_chat_scroll(uint8_t older) __z88dk_fastcall;
 void ui_init(void);
 void ui_key(uint8_t key) __z88dk_fastcall;

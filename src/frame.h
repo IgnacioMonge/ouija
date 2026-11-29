@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 void frame_wait(void);
-/* Low byte of ROM FRAMES ($5C78). */
+/* Low byte and word of ROM FRAMES ($5C78). */
 extern volatile uint8_t rom_frames;
+extern volatile uint16_t rom_frames16;
 #endif

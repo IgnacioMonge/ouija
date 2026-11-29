@@ -1,9 +1,11 @@
 /* Shared scripted cartridge/MATCH and application boundary; no production layers. */
-Contact contacts[MAX_CONTACTS];
-Contact *contact_at(uint8_t slot) { return contacts + slot; }
-char self_name[13];
-void contacts_local_state(uint8_t state) { local_state = state; }
-uint8_t connected, local_state, selected, view;
+#include "contact_profile.h"
+static struct {
+    ContactProfile peer;
+    char serial[17];
+} contacts[MAX_CONTACTS];
+static uint8_t connected, local_state;
+static void contacts_local_state(uint8_t state) { local_state = state; }
 uint8_t app_is_ready(void) { return connected; }
 uint8_t trust[MAX_CONTACTS];
 #ifndef OUIJA_CONNECTION_ONLY
@@ -242,8 +244,8 @@ static void pair_answer(const char *id, const char *uuid, const struct spxudp_en
     memset(&api_answer, 0, sizeof api_answer);
     api_answer.type = MATCH_REPLY_PAIR; api_answer.status = 200;
     strcpy(api_answer.device, id); strcpy(api_answer.name, "1|Ada");
-    strcpy(api_answer.connection, uuid);
-    api_answer.address = *endpoint; answer_api();
+    strcpy(api_answer.u.pair.connection, uuid);
+    api_answer.u.pair.address = *endpoint; answer_api();
 }
 static void next_api(void)
 {
@@ -262,7 +264,7 @@ static void reset(void)
 #endif
     memcpy(peer_session, "\1\2\3\4", COMM_SESSION);
     memset(receive_resets, 0, sizeof receive_resets);
-    connected = local_state = selected = view = queued = 0;
+    connected = local_state = queued = 0;
     sent_count = udp_opens = udp_closes = api_starts = api_closes = 0;
     ready_count = received_count = receive_calls = receipt_count = failed_count = times = 0;
     notifications = 0; notification[0] = 0; mapped_port = 54321;

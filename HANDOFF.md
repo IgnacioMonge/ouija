@@ -1,5 +1,9 @@
 # Continuación de OuijaZX
 
+T-50 (2026-11-29, rama `codex/layer-integrity-decoupling`). Pasada `shrink-z80` medida por pasos sobre T-49 (`history.c` `WINDOW=6` y `write_row` en pila, `match_api.c` unión `MatchReply.u` y `rx` en pila en `drain_rx()`, `net.c` `packet[148]`, `ui.c`/`ui_render.asm` sin `ui_menu_tabs`/`taboption_menu` e iconos de 6 scanlines, `__z88dk_fastcall`/`__z88dk_callee` y retirada de `strncmp`; `TAP` 32.060 B, residente 31.980 B, BSS 8.065 B hasta `$FA2D`, margen **811 B** y **699 B** en peor caso, pila 172 B app/UI y 93 B parser). Detalle y medidas en [§22 del dossier](specs/ouijazx.md#22-reducción-shrink-z80-tras-t-49-t-50). Prueba física pendiente (`HW PENDING`).
+
+T-49 (2026-11-29, rama `codex/layer-integrity-decoupling`). Endurecimiento e independencia real de las seis capas, retirada de `themes.bin`/`theme_attrs` del cliente y verificación completa en host y Z80 (`TAP` 32.227 B, residente 32.147 B, BSS 8.442 B hasta `$FC4D`, margen 267 B y 155 B en peor caso). Detalle y medidas en [§21 del dossier](specs/ouijazx.md#21-integridad-y-desacople-de-capas-t-49). Prueba física pendiente (`HW PENDING`).
+
 T-48. Cada capa tiene una prueba ejecutable con sustitutos de sus vecinas. Contratos, recorrido de un mensaje y pruebas reproducibles en [§20 del dossier](specs/ouijazx.md#20-independencia-funcional-de-las-capas-t-48).
 
 T-47. Responsabilidades de las seis capas, contratos entre módulos y verificación del cliente y la demo en [§19 del dossier](specs/ouijazx.md#19-capas-del-cliente-del-cartucho-t-47).

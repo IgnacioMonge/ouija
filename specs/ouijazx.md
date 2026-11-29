@@ -665,3 +665,55 @@ El criterio de aceptación es poder sustituir las vecinas de una capa, ejecutar 
 | Overlays | 0 | 0 |
 
 El parser ejercitó 69 B de pila. La reserva de 512 B se mantiene también al compilar con servicio MATCH de 32 caracteres y host STUN de 63, con 40 B libres antes de la pila en esa configuración. Los manifiestos vinculan las fuentes al SHA256 del TAP del cliente (`d587926eebd55e6c625badcbb5d06c2dd59d1443635f76259eec696829fdc70a`) y al de la demo (`acd2464c734c9bbd7260746b76512d07363f0278ecf372761e7094f882156177`). Prueba en cartucho físico pendiente (**HW PENDING**).
+
+## 21. Integridad y desacople de capas T-49
+
+La auditoría de integridad e independencia de las seis capas detectó seis acoplamientos estructurales y puntos ciegos en el contrato entre módulos: `view.h` exponía variables mutadas por `app.c` y `ui.c` (`input_from`/`input_to`, `dirty_row`/`dirty_mark`), `ui_render.asm` importaba `_app_pump` y los 15 `_app_menu_*`, `net.c` dependía en enlace de `ui_render.asm` para `frame_wait`/`rom_frames`, `client_types.h` fusionaba `ContactProfile` y `ConversationState` en un único registro `Contact` de 161 B, `conversation.c` incluía `history.h` directamente y compartía `conversation_scratch[64]` con `app.c`, y `test_connection.c` incluía `src/net.c` con stubs `assert(0)` en lugar de enlazarlo como unidad separada. Además, el binario seguía enlazando `assets/themes.bin` (`theme_raw[100]` + `theme_attrs[20]`) solo para leer el color de borde.
+
+**Endurecimiento y desacople realizados.**
+- **Frontera de solo lectura en `view.h`.** Salen `input_from`, `input_to`, `dirty_row` y `dirty_mark`; `ui.c` los encapsula tras `ui_input_dirty()` (codificado en 1 byte `__z88dk_fastcall`) y `ui_chat_mark()`.
+- **Temporización de frame separada.** `frame_wait`, `rom_frames` y `rom_frames16` pasan de `ui_render.asm` a `src/frame.asm`, eliminando la dependencia de enlace de `net.c` respecto al renderer y sustituyendo el acceso literal `*(volatile uint16_t *)23672` por `rom_frames16`.
+- **Retirada del residuo heredado de `themes.bin`.** Salen `theme_raw[100]` y `theme_attrs[20]` del cliente, la demo y el renderer aislado; `ui_key()` calcula el borde desde `palette->ink[0]`. `assets/themes.bin` permanece intacto para la maqueta histórica.
+- **Almacenamiento disjunto de Contactos y Conversaciones.** Se elimina `src/client_types.h`. `contacts.c` gestiona `ContactEntry` (35 B: `ContactProfile` + `serial[17]`, con `OUIJA_STATIC_ASSERT` de desplazamiento 0 y tamaño en Z80) tras `contacts_profile()` y `contacts_toggle_favorites()`; `conversation.c` gestiona `ConversationState` (126 B) mediante `conversation_state()` y acota la longitud del nombre en `store_message()` para evitar subdesbordamientos en pruebas aisladas.
+- **Puerto de almacenamiento y sin alias de scratch.** `conversation.c` sustituye `#include "history.h"` por `conversation_history_read`/`conversation_history_write` en `conversation_ports.h` (enlazados por `defc` en `resident_ports.asm` y wrappers en `app_ports.c`). `row[64]` pasa a `static` en `conversation.c` y `notify_join()` usa un búfer local en pila en `app.c`. CONFIG elimina entradas mediante `roster_remove_saved()` en `roster_prefs.h`.
+- **Intents del menú y yield del renderer.** `ui_render.asm` sustituye los 15 `EXTERN _app_menu_*` y su tabla de 30 B por códigos de retorno `1..15` de `taboption_key()` (`ui_menu_key` resuelve temas `9..12` localmente y devuelve `UI_ACTION_*` `1..11` a `app.c`), y sustituye `_app_pump` por el puerto `_ui_yield` (enlazado a `_app_pump` en `resident_ports.asm`). Las reglas de `menu_toggle_flags()` salen de `ui.c` hacia `app.c`.
+- **Guardias estáticas y cobertura de pruebas.** `src/abi.h` define `OUIJA_STATIC_ASSERT` (C99) y `src/client_limits.h` fija `SAVED_LIST_BYTES` (`141u`), comprobado contra `saved.c` y `sizeof(packet)` en `net.c`. `tests/test_connection.c` enlaza `src/net.c` como unidad de traducción separada con mocks activos del protocolo `communication_*`. `tools/test_layers.py` verifica ahora los 13 ficheros `.c` de `src/`, prohíbe `client_types.h`, exige una lista blanca estricta de `EXTERN` en `ui_render.asm` y comprueba la paridad de ABI y tipos de todos los `defc` de `resident_ports.asm` frente a las cabeceras `.h`. `tools/test_renderer.py` añade `_app_` a los símbolos prohibidos en el renderer aislado.
+
+**Verificación del 2026-11-29.** Todas las suites pasaron tras el último cambio sin avisos del compilador: `tools/test_layers.py`, `tools/test_client.py` (4 binarios host), `tools/test_net.py` (2 configuraciones de `net` y `connection` en TU separada, `match_api`, `history`, `saved`), `tools/test_ui.py` (36 comprobaciones Z80, 0 escrituras en reposo), `tools/test_renderer.py --compare-client` (3 SCREEN$ de 6.912 B idénticos al cliente y cero `_app_*` en `Renderer.map`), `tools/archive.py native`, `tools/test_archive.py` (11 pruebas) y `tools/build_contacts_demo.py` + `tools/test_contacts_demo.py`.
+
+| Medida | Cliente | Peor caso (`--service` 32 / `--stun` 63) | Demo de 16 contactos |
+|---|---:|---:|---:|
+| TAP | 32.227 B | 32.317 B | 18.541 B |
+| Residente | 32.147 B | 32.237 B | 18.461 B |
+| BSS / final | 8.442 B / `$FC4D` | `$FCBD` | 3.906 B / `$B51F` |
+| Margen antes de la pila | 267 B | 155 B | 18.489 B |
+| Pila reservada / ejercitada | 512 / 174 B | 512 B / — | 512 / 187 B |
+| Overlays | 0 | 0 | 0 |
+
+El parser MATCH ejercitó 69 B de pila. El archivo nativo final recompilado tras la prueba de peor caso vincula las fuentes al SHA256 del TAP del cliente (`f18f3e9db0fc9d0c0e540e0b573b302c52a114afe2e54761a77d0a0e9fc5b0e4`) y al de la demo (`77cc83c11bf11143db586d8db58c8128175be4e4cc2ffa5bbfad6ffd9484d5ad`). Prueba en cartucho físico pendiente (**HW PENDING**).
+
+## 22. Reducción `shrink-z80` tras T-49 (T-50)
+
+Con el margen nativo de T-49 en 267 B (155 B en peor caso), una auditoría `shrink-z80` medida por pasos sobre `codex/layer-integrity-decoupling` recupera **544 B** de margen hasta la pila (377 B BSS y 167 B residente), triplicando la holgura sin perder contratos de capa ni alterar la interfaz visual.
+
+**Cambios conservados y medida incremental en `OuijaZX.map`.**
+- **Sin coste de pila (`+305 B` exactos, margen `267 -> 572 B`):** `history.c` reduce la caché `WINDOW` de 8 a 6 filas (`-128 B BSS`; `CHAT_ROWS == 12` conserva exactamente 2 `spxf_read` por página); `ui.c` + `ui_render.asm` eliminan el literal muerto `_ui_menu_tabs` (`-43 B rodata`), suprimen la cabecera `taboption_menu`, inlinean `_l_mul32` y retiran un `ld a, b` redundante en `rk_repeat` (`-17 B code_user`); `match_api.h`/`.c`/`net.c` superponen `peers[16]` y `{connection, address}` en la unión `MatchReply.u` (`-45 B BSS`); `net.c` ajusta `packet` de 192 a 148 B (`-44 B BSS`, frente al máximo real `'M'` de 147 B y `SAVED_LIST_BYTES = 141 B`); `ui.c` ajusta `context_cache[12]` e `input_cache[INPUT_VIEW]` (`-28 B BSS`).
+- **Temporales a pila (`+80 B` netos, margen `572 -> 652 B`):** `write_row[64]` en `history_write()` (`-64 B BSS` / `+28 B CODE`, `+36 B` netos) y `rx[64]` + temporales en `match_api.c:drain_rx()` (`-68 B BSS` / `+24 B CODE`, `+44 B` netos), retornando antes de `parse()` para no solapar la recursión JSON (`parser stack`: `69 -> 93 B`).
+- **Convenciones de llamada, `strncmp` y tablas de iconos (`+159 B`, margen `652 -> 811 B`):** `__z88dk_fastcall`/`__z88dk_callee` en los helpers internos de `ui.c`, `net.c`, `saved.c` y en el puerto `ui_chat_row`/`conversation_row` (`-89 B CODE`, margen `-> 741 B`); sustitución de `strncmp` en `contacts.c:contacts_peer()` por copia acotada local + `strcmp` (`-48 B CODE`, margen `-> 789 B`); iconos de 6 scanlines en `ui.c` con las filas 0 y 7 escritas por `icon()` (`-22 B` netos en residente, margen `-> 811 B`).
+
+**Descartados tras medir en Z80 (no aplicados).**
+- Mover `row[64]` de `conversation.c` a pila (`S9`): redujo 64 B de BSS pero SDCC añadió +54 B de código (`+10 B` netos, bajo el umbral de 30 B) y elevó la pila ejercitada a 213 B. Revertido.
+- Sustituir `memmove` en `conversation.c:conversation_edit()` por bucles en C (`S10a`): ahorró `memmove` en `code_string` pero SDCC generó +108 B en bucles sobre `c->draft[]` (`-66 B` netos). Revertido, manteniendo el reemplazo de `strncmp` en `contacts.c`.
+
+**Verificación del 2026-11-29.** Todas las suites pasaron tras el último cambio sin avisos: `tools/test_layers.py`, `tools/test_client.py` (4 binarios host), `tools/test_net.py` (6 binarios host), `tools/build.py` (defecto + peor caso + re-compilación defecto), `tools/test_ui.py` (36 comprobaciones Z80, 0 escrituras en reposo), `tools/test_renderer.py --compare-client` (3 SCREEN$ de 6.912 B idénticos al cliente y cero `_app_*` en `Renderer.map`), `tools/archive.py native`, `tools/test_archive.py` (11 pruebas) y `tools/build_contacts_demo.py` + `tools/test_contacts_demo.py`.
+
+| Medida | Cliente (T-49 -> T-50) | Peor caso (`--service` 32 / `--stun` 63) | Demo `Contactos16` |
+|---|---:|---:|---:|
+| TAP | 32.227 -> **32.060 B** | 32.317 -> **32.150 B** | 18.541 -> **18.378 B** |
+| Residente | 32.147 -> **31.980 B** | 32.237 -> **32.070 B** | 18.461 -> **18.298 B** |
+| BSS / final | 8.442 -> **8.065 B** / **`$FA2D`** | `$FCBD` -> **`$FA9D`** | 3.906 -> **3.878 B** / **`$B460`** |
+| Margen antes de la pila | 267 -> **811 B** | 155 -> **699 B** | 18.489 -> **18.680 B** |
+| Pila reservada / ejercitada | 512 / **172 B** | 512 B / — | 512 / **185 B** |
+| Overlays | 0 | 0 | 0 |
+
+El parser MATCH ejercitó **93 B** de pila (< 256 B límite). El archivo nativo final vincula las fuentes al SHA256 del TAP del cliente (`b3feaafcc90b77991a07ba106c2f82fc99294aae699975a4a175f2440ba64e9b`) y al de la demo (`1fdc26fdf9b06d9b357d8f93491f7c1a2c2129c51f4cbb88a0d1ab25bd4a3150`). Prueba en cartucho físico pendiente (**HW PENDING**).

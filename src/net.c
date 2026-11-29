@@ -33,14 +33,15 @@ static Link *link_at(uint8_t i) __z88dk_fastcall { return links + i; }
 static const char hex_digits[] = "0123456789abcdef";
 static struct spxudp_socket udp;
 static struct spxudp_endpoint stun, public_address, source, ntp;
-static uint8_t packet[192];
+static uint8_t packet[148];
+OUIJA_STATIC_ASSERT(packet_fits_saved_list, sizeof(packet) >= SAVED_LIST_BYTES);
 /* STUN retries finish before MATCH starts; HTTP retries retain the original JSON.
    COMPLETE needs 159 bytes for its fixed fields, plus the service and its NUL. */
 static union {
     uint8_t stun[20];
     char json[159u + sizeof(OUIJA_SERVICE)];
 } discovery_request;
-static char serial[17], name[13], instance[33], pair_id[sizeof(((MatchReply *)0)->connection)];
+static char serial[17], name[13], instance[33], pair_id[sizeof(((MatchReply *)0)->u.pair.connection)];
 static uint32_t random_state;
 static uint16_t ticks, request_id, due, started;
 static uint16_t listed[MAX_CONTACTS];
@@ -75,7 +76,7 @@ static void new_instance(void)
     }
     instance[32] = 0; request_id = 0;
 }
-static uint8_t same_endpoint(const struct spxudp_endpoint *a, const struct spxudp_endpoint *b)
+static uint8_t same_endpoint(const struct spxudp_endpoint *a, const struct spxudp_endpoint *b) __z88dk_callee
 {
     return a->port == b->port && !memcmp(a->ip4be, b->ip4be, 4);
 }
@@ -115,7 +116,7 @@ void net_close(void)
    Compare the endpoint value, because handle_reply can rewrite a slot in place before app_key. */
 static struct spxudp_endpoint udp_to;
 static uint8_t udp_frame;
-static int16_t udp_send(const void *data, uint16_t size, const struct spxudp_endpoint *to)
+static int16_t udp_send(const void *data, uint16_t size, const struct spxudp_endpoint *to) __z88dk_callee
 {
     int16_t sent;
     if (!same_endpoint(to, &udp_to)) { if (rom_frames == udp_frame) frame_wait(); udp_to = *to; }
@@ -124,7 +125,7 @@ static int16_t udp_send(const void *data, uint16_t size, const struct spxudp_end
     return sent;
 }
 
-static uint8_t connection_send_peer(uint8_t slot, uint8_t type, uint16_t id, uint8_t size)
+static uint8_t connection_send_peer(uint8_t slot, uint8_t type, uint16_t id, uint8_t size) __z88dk_callee
 {
     if (slot >= MAX_CONTACTS || !link_at(slot)->stage) return 0;
     memcpy(packet, "OZ1", 3); packet[3] = type;
@@ -220,7 +221,7 @@ static void issue_request(void)
     phase = 2;
     if (match_api_start(discovery_request.json, instance, request_id) < 0) { phase = 3; started = ticks; }
 }
-static void peer_name(const char *advertised, const char **out, uint8_t *state)
+static void peer_name(const char *advertised, const char **out, uint8_t *state) __z88dk_callee
 {
     *state = 0; *out = advertised;
     if (advertised[0] >= '0' && advertised[0] <= '2' && advertised[1] == '|') {
@@ -277,9 +278,9 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
         notified = 0;
         for (i = 0; i < reply->count; i++) {
             /* Blocked devices stay listed so USERS > UNBLCK can reach them; their PAIR is dropped. */
-            if (!strcmp(reply->peers[i].device, serial)) continue;
-            peer_name(reply->peers[i].name, &display, &state);
-            slot = app_peer(reply->peers[i].device, display, 1);
+            if (!strcmp(reply->u.peers[i].device, serial)) continue;
+            peer_name(reply->u.peers[i].name, &display, &state);
+            slot = app_peer(reply->u.peers[i].device, display, 1);
             if (slot < MAX_CONTACTS) { listed[slot] = ticks; app_peer_state(slot, state, 1); }
         }
         if (!app_is_ready()) app_ready(name);
@@ -297,12 +298,12 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
         listed[slot] = ticks; app_peer_state(slot, state, 1);
         if (!app_is_ready()) app_ready(name);
         link = link_at(slot);
-        decode_token(reply->connection, link->token);
-        link->endpoint = reply->address;
+        decode_token(reply->u.pair.connection, link->token);
+        link->endpoint = reply->u.pair.address;
         /* Two crossed ENTERs: this PAIR is the one this client asked for, whoever opened it. */
         if ((action != SELECT || slot != select_slot) && wanted != slot && !(peer_presence(slot) & PEER_ACCEPTED)) {
             /* Hold the request: ACEPT or a reply within RING completes this same PAIR. */
-            if (strcmp(pair_id, reply->connection)) { strcpy(pair_id, reply->connection); ring = 0; app_request(slot); }
+            if (strcmp(pair_id, reply->u.pair.connection)) { strcpy(pair_id, reply->u.pair.connection); ring = 0; app_request(slot); }
             else if (++ring >= RING) { new_instance(); return; }
             ring_slot = slot; return;
         }
@@ -311,7 +312,7 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
         if (wanted == slot) wanted = NO_PEER;
         link->stage = 1;
         link->seen = ticks; link->sent = ticks - COMM_RETRY;
-        pair_slot = slot; strcpy(pair_id, reply->connection);
+        pair_slot = slot; strcpy(pair_id, reply->u.pair.connection);
     }
 }
 static void udp_poll(void)
@@ -406,7 +407,7 @@ char *net_identify(void)
         name[i] = 0;
     }
 #ifndef OUIJA_HOST
-    frame_seed = *(volatile uint16_t *)23672;
+    frame_seed = rom_frames16;
 #endif
     random_state = 0x4f5a3101UL ^ frame_seed;
     mix_entropy((const uint8_t *)serial);

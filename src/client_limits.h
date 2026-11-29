@@ -4,6 +4,7 @@
 #include "abi.h"
 #define MAX_CONTACTS 16
 #define SAVED_LIMIT 8 /* Entries in each persistent OZF1/OZB1 list. */
+#define SAVED_LIST_BYTES 141u
 #define HISTORY_ROWS 32
 #define TEXT_MAX 120
 #if (MAX_CONTACTS & (MAX_CONTACTS - 1)) || (HISTORY_ROWS & (HISTORY_ROWS - 1))
