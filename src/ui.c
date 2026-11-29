@@ -1,7 +1,6 @@
 /* OuijaZX v40 live UI; GPL-2.0-only. See THIRD_PARTY.md. */
 #include "ui.h"
-#include "app.h"
-#include "history.h"
+#include "view.h"
 #include <string.h>
 #include <arch/zx.h>
 
@@ -235,7 +234,7 @@ uint8_t ui_menu_key(uint8_t key) __z88dk_fastcall
 
 static void draw_context(void)
 {
-    Contact *c = !saved_list && view < MAX_CONTACTS ? contact_at(view) : 0;
+    const Contact *c = !saved_list && view < MAX_CONTACTS ? contact_at(view) : 0;
     const char *s = saved_list ? (saved_list == 1 ? "FRIENDS" : "BLOCKED") : c ? (const char *)c->name : "";
     char name[13]; uint8_t i = 0;
     while (s[i] && i < 12) { name[i] = upper(s[i]); ++i; } name[i] = 0;
@@ -286,7 +285,7 @@ static void draw_row(uint8_t index, uint8_t slot)
     static const uint8_t square[] = {0, 0, 120, 120, 120, 120, 0, 0};
     static const uint8_t question[] = {0, 56, 40, 24, 16, 0, 16, 0};
     static const uint8_t cross[] = {0, 68, 40, 16, 40, 68, 0, 0};
-    Contact *c = slot < MAX_CONTACTS ? contact_at(slot) : 0;
+    const Contact *c = slot < MAX_CONTACTS ? contact_at(slot) : 0;
     LobbyRow *lc = lobby_cache + index;
     uint8_t row = 5 + index, state = 4, attr, ink = 7, marker, unread = 0;
     uint8_t mono = current_theme == 2 || current_theme == 4;
@@ -385,7 +384,7 @@ static void chat_arrows(void)
     static const uint8_t up[] = {0, 0, 0x10, 0x38, 0x7C, 0, 0, 0};
     static const uint8_t down[] = {0, 0, 0x3E, 0x1C, 0x08, 0, 0, 0};
     static uint8_t arrows;
-    Contact *c = !saved_list && view < MAX_CONTACTS ? contact_at(view) : 0;
+    const Contact *c = !saved_list && view < MAX_CONTACTS ? contact_at(view) : 0;
     uint8_t bits = c ? (c->history_count > CHAT_ROWS + c->scroll) | ((c->scroll != 0) << 1) : 0;
     /* The frame clears them; ui_render invalidates this cache on a full draw. */
     if (bits != arrows || context_cache[37] == (char)255) {
@@ -397,7 +396,7 @@ static void chat_arrows(void)
 
 void ui_chat_row(uint8_t index, const char *line)
 {
-    Contact *c = view < MAX_CONTACTS ? contact_at(view) : 0;
+    const Contact *c = view < MAX_CONTACTS ? contact_at(view) : 0;
     uint8_t kind = line[0], incoming = kind == '>' || kind == 'i';
     uint8_t outgoing = kind == '+' || kind == '?' || kind == '!' || kind == 'o';
     uint8_t first = kind == '>' || kind == '+' || kind == '?' || kind == '!';
@@ -452,17 +451,17 @@ static void draw_saved(void)
     char line[44];
     ui_chat_row(0, saved_list == 1 ? "  Saved friends" : "  Saved blocked contacts");
     for (i = 0; i < SAVED_LIMIT; ++i) {
-        id = net_saved_entry(saved_list - 1, i);
+        id = saved_entry(saved_list - 1, i);
         if (!id) continue;
         line[0] = line[1] = ' '; line[2] = i == saved_index ? '>' : ' '; line[3] = ' ';
         strcpy(line + 4, id);
         for (slot = 0; slot < MAX_CONTACTS; ++slot) {
-            Contact *c = contact_at(slot);
+            const Contact *c = contact_at(slot);
             if (c->id && !strcmp(c->serial, id)) { line[20] = ' '; strcpy(line + 21, c->name); break; }
         }
         ui_chat_row(row++, line);
     }
-    if (row == 1) ui_chat_row(row++, net_saved_ready(saved_list - 1) ? "  No saved entries" : "  List unavailable; reconnect");
+    if (row == 1) ui_chat_row(row++, saved_ready(saved_list - 1) ? "  No saved entries" : "  List unavailable; reconnect");
     while (row < 9) ui_chat_row(row++, "");
     ui_chat_row(9, saved_list == 1 ? "  CS+6/7: select  ENTER: remove" : "  CS+6/7: select  ENTER: unblock");
     ui_chat_row(10, saved_list == 1 ? "  TAB: blocked contacts" : "  TAB: friends");
@@ -471,7 +470,7 @@ static void draw_saved(void)
 
 static void draw_chat(uint8_t first, uint8_t end)
 {
-    Contact *c = view < MAX_CONTACTS ? contact_at(view) : 0;
+    const Contact *c = view < MAX_CONTACTS ? contact_at(view) : 0;
     uint8_t count = c && c->scroll <= c->history_count ? c->history_count - c->scroll : 0;
     uint8_t start = count > CHAT_ROWS ? count - CHAT_ROWS : 0, i, r;
     const char *line;
@@ -505,7 +504,7 @@ static void repaint_chat(void)
 
 static void draw_input(void)
 {
-    Contact *c = !saved_list && view < MAX_CONTACTS ? contact_at(view) : 0;
+    const Contact *c = !saved_list && view < MAX_CONTACTS ? contact_at(view) : 0;
     uint8_t i, n = c ? c->draft_len : 0, cur = c ? draft_cursor[view] : 0, ch, pos;
     uint8_t scan, mask, *p, old_window = input_window, old_break = input_break;
     uint8_t first = 0, last = INPUT_VIEW, first_len, offset;

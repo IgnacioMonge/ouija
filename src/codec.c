@@ -1,7 +1,8 @@
 /* Shared wire-format primitives, GPL-2.0-only. */
 #include "codec.h"
+#include <string.h>
 
-uint8_t hex_value(uint8_t c) SPXN_FASTCALL
+uint8_t hex_value(uint8_t c) __z88dk_fastcall
 {
     if (c >= '0' && c <= '9') return c - '0';
     c |= 32; /* only 'A'..'F' fold onto 'a'..'f' */
@@ -9,8 +10,16 @@ uint8_t hex_value(uint8_t c) SPXN_FASTCALL
     return 255;
 }
 
+uint8_t valid_serial(const char *s) __z88dk_fastcall
+{
+    uint8_t i;
+    if (strlen(s) != 16) return 0;
+    for (i = 0; i < 16; i++) if (hex_value(s[i]) > 15) return 0;
+    return 1;
+}
+
 /* Highest power first by subtraction: no 16-bit / and % per digit, no reversal buffer. */
-char *decimal_digits(char *out, uint16_t value) SPXN_CALLEE
+char *decimal_digits(char *out, uint16_t value) __z88dk_callee
 {
     static const uint16_t powers[] = {10000u, 1000u, 100u, 10u};
     uint8_t i, lead = 1;
@@ -28,7 +37,7 @@ char *decimal_digits(char *out, uint16_t value) SPXN_CALLEE
 /* T-36: time of day with 16-bit sums only, so no division routine is linked. In units of
    128 s a day is 675 and 2^16 = 97 * 675 + 61; the rest of the day goes in quarters of a
    second (21600 a day). */
-void day_time(uint32_t seconds, uint16_t shift, uint8_t *hms) SPXN_CALLEE
+void day_time(uint32_t seconds, uint16_t shift, uint8_t *hms) __z88dk_callee
 {
     uint16_t high = (uint16_t)(seconds >> 16), units = ((uint16_t)seconds >> 7) | (high << 9), quarters;
     uint8_t n;

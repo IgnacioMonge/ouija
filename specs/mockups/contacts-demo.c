@@ -1,5 +1,10 @@
 /* Offline fixture for exercising the cartridge roster on a 48K Spectrum. GPL-2.0-only. */
 #include "app.h"
+#include "view.h"
+#include "session_events.h"
+#include "net.h"
+#include "contacts.h"
+#include "saved.h"
 #include "history.h"
 #include "ui.h"
 #include <intrinsic.h>
@@ -59,12 +64,13 @@ void main(void)
 }
 
 /* The native app/UI ABI stays available, with the sample history stored in the TAP. */
-const char *history_read(uint16_t key) SPXN_FASTCALL
+const char *history_read(uint16_t key) __z88dk_fastcall
 {
     return key < ITEMS(conversation) ? conversation[key] : "";
 }
+uint8_t saved_load_all(char *scratch) __z88dk_fastcall { (void)scratch; return 1; }
 uint8_t history_init(void) { return 1; }
-uint8_t history_write(uint16_t key, const char *text) SPXN_CALLEE
+uint8_t history_write(uint16_t key, const char *text) __z88dk_callee
 { (void)key; (void)text; return 0; }
 
 void net_connect(void) {}
@@ -75,14 +81,14 @@ void net_forget(uint8_t slot) __z88dk_fastcall { (void)slot; }
 void net_reject(uint8_t slot) __z88dk_fastcall { (void)slot; }
 uint8_t net_request(uint8_t slot) __z88dk_fastcall { (void)slot; return 0; }
 uint8_t net_set_state(uint8_t state) __z88dk_fastcall { (void)state; return 0; }
-uint8_t net_is_favorite(const char *id) __z88dk_fastcall { (void)id; return 0; }
-uint8_t net_is_blocked(const char *id) __z88dk_fastcall { (void)id; return 0; }
-uint8_t net_set_favorite(uint8_t slot, uint8_t on) __z88dk_callee { (void)slot; (void)on; return 0; }
-uint8_t net_set_blocked(uint8_t slot, uint8_t on) __z88dk_callee { (void)slot; (void)on; return 0; }
-uint8_t net_saved_ready(uint8_t list) __z88dk_fastcall { (void)list; return 0; }
-const char *net_saved_entry(uint8_t list, uint8_t index) __z88dk_callee
+uint8_t saved_is_favorite(const char *id) __z88dk_fastcall { (void)id; return 0; }
+uint8_t saved_is_blocked(const char *id) __z88dk_fastcall { (void)id; return 0; }
+uint8_t saved_set_favorite(const char *id, uint8_t on) __z88dk_callee { (void)id; (void)on; return 0; }
+uint8_t saved_set_blocked(const char *id, uint8_t on) __z88dk_callee { (void)id; (void)on; return 0; }
+uint8_t saved_ready(uint8_t list) __z88dk_fastcall { (void)list; return 0; }
+const char *saved_entry(uint8_t list, uint8_t index) __z88dk_callee
 { (void)list; (void)index; return 0; }
-uint8_t net_saved_remove(uint8_t list, uint8_t index) __z88dk_callee
+uint8_t saved_remove(uint8_t list, uint8_t index) __z88dk_callee
 { (void)list; (void)index; return 0; }
 uint8_t net_send_message(uint8_t slot, uint16_t id, const char *text) __z88dk_callee
 { (void)slot; (void)id; (void)text; return 0; }

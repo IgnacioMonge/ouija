@@ -1,5 +1,10 @@
 /* Exercise the production P2P application model against a scripted network boundary. */
 #include "app.h"
+#include "view.h"
+#include "session_events.h"
+#include "net.h"
+#include "saved.h"
+#include "contacts.h"
 #include "ui.h"
 #include "history.h"
 #include <assert.h>
@@ -8,9 +13,10 @@
 
 static char sent[TEXT_MAX + 1], favorite_serial[17];
 static unsigned draws, chat_renders, chat_scrolls, closes, connects, sends, cancels, favorites, forgets;
-static uint8_t sent_slot, sent_state, favorite_slot, favorite_value;
+static uint8_t sent_slot, sent_state, favorite_value;
 static uint16_t sent_seq;
 static int send_failure, state_failure, favorite_failure, history_failure;
+static int lists_fail, history_init_fails;
 static unsigned history_writes, history_fail_at;
 static char history_rows[MAX_CONTACTS * HISTORY_ROWS][64];
 static unsigned clock_updates, notices, net_requests, rejects;
@@ -18,7 +24,8 @@ static uint8_t request_slot, reject_slot;
 static int request_failure;
 static char last_notice[64];
 static const char ada[] = "aaaaaaaaaaaaaaaa", bruno[] = "bbbbbbbbbbbbbbbb";
-uint8_t history_init(void) { memset(history_rows, 0, sizeof history_rows); return 1; }
+uint8_t saved_load_all(char *scratch) __z88dk_fastcall { assert(scratch); return !lists_fail; }
+uint8_t history_init(void) { memset(history_rows, 0, sizeof history_rows); return !history_init_fails; }
 const char *history_read(uint16_t key) { return key < MAX_CONTACTS * HISTORY_ROWS ? history_rows[key] : 0; }
 uint8_t history_write(uint16_t key, const char *text) {
     if (++history_writes == history_fail_at) return 0;
@@ -50,32 +57,37 @@ void net_reject(uint8_t slot) { rejects++; reject_slot = slot; }
 uint8_t net_send_message(uint8_t slot, uint16_t seq, const char *text) {
     sends++; sent_slot = slot; sent_seq = seq; strcpy(sent, text); return !send_failure;
 }
-uint8_t net_set_state(uint8_t state) { sent_state = state; return !state_failure; }
-uint8_t net_set_favorite(uint8_t slot, uint8_t value) {
-    favorites++; favorite_slot = slot; favorite_value = value;
-    if (!favorite_failure) strcpy(favorite_serial, value ? contacts[slot].serial : "");
+uint8_t net_set_state(uint8_t state) {
+    sent_state = state;
+    if (state_failure) return 0;
+    contacts_local_state(state);
+    return 1;
+}
+uint8_t saved_set_favorite(const char *serial, uint8_t value) {
+    favorites++; favorite_value = value;
+    if (!favorite_failure) strcpy(favorite_serial, value ? serial : "");
     return !favorite_failure;
 }
-uint8_t net_is_favorite(const char *serial) { return !strcmp(serial, favorite_serial); }
+uint8_t saved_is_favorite(const char *serial) { return !strcmp(serial, favorite_serial); }
 static unsigned blocks, unblocks;
 static int block_failure;
 static char blocked_serial[17];
-uint8_t net_set_blocked(uint8_t slot, uint8_t value) {
-    assert(slot < MAX_CONTACTS && contacts[slot].id);
+uint8_t saved_set_blocked(const char *serial, uint8_t value) {
+    assert(serial && serial[0]);
     if (value) blocks++; else unblocks++;
-    if (!block_failure) strcpy(blocked_serial, value ? contacts[slot].serial : "");
+    if (!block_failure) strcpy(blocked_serial, value ? serial : "");
     return !block_failure;
 }
-uint8_t net_is_blocked(const char *serial) { return !strcmp(serial, blocked_serial); }
+uint8_t saved_is_blocked(const char *serial) { return !strcmp(serial, blocked_serial); }
 static char saved_entries[2][SAVED_LIMIT][17];
 static uint8_t saved_unavailable[2];
-const char *net_saved_entry(uint8_t list, uint8_t index) {
+const char *saved_entry(uint8_t list, uint8_t index) {
     return list < 2 && index < SAVED_LIMIT && !saved_unavailable[list] && saved_entries[list][index][0]
         ? saved_entries[list][index] : 0;
 }
-uint8_t net_saved_ready(uint8_t list) { return list < 2 && !saved_unavailable[list]; }
-uint8_t net_saved_remove(uint8_t list, uint8_t index) {
-    const char *id = net_saved_entry(list, index);
+uint8_t saved_ready(uint8_t list) { return list < 2 && !saved_unavailable[list]; }
+uint8_t saved_remove(uint8_t list, uint8_t index) {
+    const char *id = saved_entry(list, index);
     if (!id || (list ? block_failure : favorite_failure)) return 0;
     if (!strcmp(id, list ? blocked_serial : favorite_serial)) (list ? blocked_serial : favorite_serial)[0] = 0;
     saved_entries[list][index][0] = 0;
@@ -558,7 +570,7 @@ int main(void) {
     previous = chat_renders; assert(app_receive(1, 31, "Tope de anillo lleno"));
     assert(contacts[1].scroll == HISTORY_ROWS - CHAT_ROWS && chat_renders == previous + 1);
     app_menu_favorite();
-    assert(favorites == 1 && favorite_slot == 1 && favorite_value == 1 && contacts[1].favorite);
+    assert(favorites == 1 && !strcmp(favorite_serial, contacts[1].serial) && favorite_value == 1 && contacts[1].favorite);
     favorite_failure = 1; app_menu_favorite();
     assert(contacts[1].favorite && !strcmp(last_notice, "Favourites not saved")); favorite_failure = 0;
     connected = 0; app_menu_favorite();
@@ -651,6 +663,15 @@ int main(void) {
     favorites_filter();
     saved_management();
     sixteen_contacts();
+    {
+        char scratch[141];
+        lists_fail = history_init_fails = 1;
+        assert(!app_prepare_storage(scratch) && !strcmp(last_notice, "Saved lists unreadable; retry ONLINE"));
+        lists_fail = 0;
+        assert(!app_prepare_storage(scratch) && !strcmp(last_notice, "Cannot open the XFS history"));
+        history_init_fails = 0;
+        assert(app_prepare_storage(scratch));
+    }
     puts("PASS: 16 P2P contacts, slot15 drafts/receipts/history511, eight-entry saved lists, events/retries/requests/clock/idle");
     return 0;
 }

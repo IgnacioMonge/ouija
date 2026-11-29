@@ -11,9 +11,7 @@ void main(void)
     for (;;) {
         uint8_t key;
         frame_wait();
-        net_poll();
-        app_tick();
-        ui_tick();
+        app_pump();
         key = read_key();
         if (key) app_key(key);
     }

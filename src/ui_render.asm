@@ -1,17 +1,16 @@
 ; Adapted from SpecTalkZX, GPL-2.0-only. See THIRD_PARTY.md.
 ; Rendering instructions retained; font/theme data now embedded and scratch is BSS.
 SECTION code_user
-PUBLIC _clear_line, _clear_zone, _print_str64_char, _print_big_str
-PUBLIC _ikkle_draw, _draw_badge, _draw_logo, _draw_divider, _frame_wait
+PUBLIC _print_str64_char
+PUBLIC _ikkle_draw, _frame_wait
 PUBLIC _ui_reset_cache
 PUBLIC _scroll_main_zone, _chat_cache
 PUBLIC _rom_frames
 defc _rom_frames = 0x5C78  ; FRAMES: the ROM ISR counts each frame_wait
-EXTERN _g_ps64_y, _g_ps64_col, _g_ps64_attr, _current_theme, _theme_attrs
+EXTERN _g_ps64_y, _g_ps64_col, _g_ps64_attr, _current_theme
 EXTERN ___sdcc_enter_ix
-defc TA_MAIN_BG = 5
-defc CHAT_CACHE_ROWS = 12     ; app.h CHAT_ROWS
-defc CHAT_CACHE_WIDTH = 43    ; app.h CHAT_WIDTH + 3: marker, text and its kind
+defc CHAT_CACHE_ROWS = 12     ; client_types.h CHAT_ROWS
+defc CHAT_CACHE_WIDTH = 43    ; client_types.h CHAT_WIDTH + 3: marker, text and its kind
 defc _frame_wait = frame_wait_plain
 _ui_reset_cache:
     ld a, 255
@@ -139,47 +138,6 @@ _compute_attr_base:
     add hl, de
     ret
 
-; =============================================================================
-; GLYPH DECOMPRESSOR
-; Input: A = char (ASCII 32-127).
-; Output: HL = glyph_buffer, containing 6 rows
-;         with each 4px pattern copied into both nibbles.
-; Preserves: BC, IX, IY.
-; Destroys: AF, DE, HL.
-; =============================================================================
-unpack_glyph:
-    ld de, glyph_buffer
-unpack_glyph_de:
-    push bc
-    push de
-    call packed_glyph_addr
-    ld b, 3
-
-ug_unpack_loop:
-    ; byte = U:L. With t = byte ^ swapped(byte), both nibbles of t are U^L.
-    ld a, (hl)
-    rrca
-    rrca
-    rrca
-    rrca
-    xor (hl)
-    ld c, a
-    and 0x0F
-    xor (hl)            ; U:U
-    ld (de), a
-    inc de
-    ld a, c
-    and 0xF0
-    xor (hl)            ; L:L
-    ld (de), a
-    inc de
-    inc hl
-    djnz ug_unpack_loop
-
-    pop hl
-    pop bc
-    ret
-
 ; A=ASCII32..127, HL=three packed row pairs. Clobbers BC, preserves DE/IX/IY.
 packed_glyph_addr:
     ld l, a
@@ -190,94 +148,6 @@ packed_glyph_addr:
     add hl, bc
     ld bc, font64_packed - 96
     add hl, bc
-    ret
-
-; =============================================================================
-; GRAPHICS SYSTEM - FUNCTIONS
-; =============================================================================
-
-; -----------------------------------------------------------------------------
-; Internal routine for clear_line/clear_zone
-; input: A = line Y, C = attribute
-; Preserves: IX, IY (already preserved by the caller)
-; -----------------------------------------------------------------------------
-cli_internal:
-    push bc
-    push de
-    push hl
-    push af
-
-    ; Compute the screen address
-    call _compute_screen_base
-    ld d, h
-    ld e, l
-
-    ; Borrar 8 scanlines
-    ld b, 8
-cli_px_loop:
-    push de
-    push bc
-    ld h, d
-    ld l, e
-    ld (hl), 0
-    inc e
-    ld bc, 31
-    ldir
-    pop bc
-    pop de
-    inc d
-    djnz cli_px_loop
-
-    ; Attributes via lookup table (keeps A for the clear_zone caller)
-    pop af
-    call _compute_attr_base
-
-    ld (hl), c
-    ld d, h
-    ld e, l
-    inc de
-    ld bc, 31
-    ldir
-
-    pop hl
-    pop de
-    pop bc
-    ret
-
-; -----------------------------------------------------------------------------
-; void clear_line(uint8_t y, uint8_t attr) __z88dk_callee
-; Stack: [ret][y][attr]
-; -----------------------------------------------------------------------------
-_clear_line:
-    pop de              ; return
-    pop hl              ; L = y, H = attr
-    push de             ; restore return address
-    ld a, l
-    ld c, h
-    jp cli_internal
-
-; -----------------------------------------------------------------------------
-; void clear_zone(uint8_t start, uint8_t lines, uint8_t attr) __z88dk_callee
-; Stack: [ret][start][lines][attr] (sdcc_iy byte-packed)
-; -----------------------------------------------------------------------------
-_clear_zone:
-    pop de              ; return
-    pop bc              ; C = start, B = lines
-    pop hl              ; L = attr (1B param, reads one byte past args)
-    dec sp              ; compensate the byte over-read
-    push de             ; restore return address
-    ld a, c             ; start
-    ld c, l             ; attr
-
-    ; If lines == 0, leave. inc/dec keeps B and sets Z without touching A.
-    inc b
-    dec b
-    ret z
-
-cz_loop:
-    call cli_internal
-    inc a
-    djnz cz_loop
     ret
 
 ; =============================================================================
@@ -438,105 +308,7 @@ p64_space_loop:
     djnz p64_space_loop
     jr p64_set_attr
 
-; -----------------------------------------------------------------------------
-; -----------------------------------------------------------------------------
-; void draw_big_char(uint8_t ch) __z88dk_fastcall
-; Double-height 4px character renderer for banner.
-; Input: L = char. Uses: _g_ps64_y (top row), _g_ps64_col, _g_ps64_attr
-; Destroys: AF, BC, DE, HL. Preserves: IY
-_draw_big_char:
-    ld a, l
-    cp 32
-    jr c, dbc_force_space
-    cp 128
-    jr c, dbc_valid
-dbc_force_space:
-    ld a, 32
-dbc_valid:
-    call unpack_glyph
-    ex de, hl
-    ld a, (_g_ps64_y)
-    push af
-    call _compute_screen_base
-    call dbc_add_col
-    call dbc_render_top
-    pop af
-    inc a
-    call _compute_screen_base
-    call dbc_add_col
-    call dbc_render_bot
-    ; Attribute cells cover both 4px halves, so set the touched physical cell
-    ; for both rows after the bitmap write.
-    ld a, (_g_ps64_y)
-    call _compute_attr_base
-    call dbc_add_col
-    ld a, (_g_ps64_attr)
-    call banner_top_attr
-    ld (hl), a
-    and 0xBF
-    ld de, 32
-    add hl, de
-    ld (hl), a
-    ret
-
-; HIGH keeps both halves at normal brightness; other themes retain the gradient.
-banner_top_attr:
-    push bc
-    ld b, a
-    ld a, (_current_theme)
-    cp 4
-    ld a, b
-    pop bc
-    jr z, bta_alto
-    or 0x40
-    ret
-bta_alto:
-    and 0xBF
-    ret
-
-; Six open stripes and an inset square, confined to the existing 16px banner.
-PUBLIC _draw_alto_stripes
-_draw_alto_stripes:
-    ld hl, 0x4200          ; y=2
-    ld b, 11              ; y=2..12
-alto_scanline:
-    push bc
-    push hl
-    bit 0, h
-    jr nz, alto_vertical
-    ex de, hl
-    ld hl, alto_stripe
-    ld bc, 32
-    ldir
-    jr alto_next
-alto_vertical:
-    ld (hl), 0x04         ; x=5
-    inc l
-    ld (hl), 0x01         ; x=15
-alto_next:
-    pop hl
-    pop bc
-    inc h
-    ld a, h
-    cp 0x48
-    jr nz, alto_row_ready
-    ld h, 0x40
-    ld l, 32              ; y=8
-alto_row_ready:
-    djnz alto_scanline
-    ld hl, 0xFFE7         ; square top/bottom, x=5..15
-    ld (0x4200), hl
-    ld (0x4420), hl
-    ret
-; The 74px gap x=91..164 fits the centered logo.
-alto_stripe:
-    defb 0xE4,0x01,0x3F,0xFF,0xFF,0xFF,0xFF,0xFF
-    defb 0xFF,0xFF,0xFF,0xE0,0,0,0,0
-    defb 0,0,0,0,0x07,0xFF,0xFF,0xFF
-    defb 0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF
-
 ; Shared: HL += col/2, and B = col (for parity test by caller).
-; Caller draw_big_char ignores B post-call (dbc_render_top/bot reload `ld b, 3`).
 ; Caller _print_str64_char needs B = col for `bit 0, b`.
 dbc_add_col:
     ld a, (_g_ps64_col)
@@ -546,60 +318,6 @@ dbc_add_col:
     add a, l
     ld l, a
     ret
-
-; Copy B glyph bytes, each to two scanlines, keeping only the C nibble of each.
-dbc_core:
-    ld a, (de)
-    xor (hl)
-    and c
-    xor (hl)
-    ld (hl), a
-    inc h
-    ld a, (de)
-    xor (hl)
-    and c
-    xor (hl)
-    ld (hl), a
-    inc h
-    inc de
-    djnz dbc_core
-    ret
-
-; Clear the C nibble on 2 scanlines, advance HL.
-; Trailing inc h is harmless for bot callers (HL not used after ret).
-dbc_mask_2sc:
-    ld a, c
-    cpl
-    and (hl)
-    ld (hl), a
-    inc h
-    ld a, c
-    cpl
-    and (hl)
-    ld (hl), a
-    inc h
-    ret
-
-; C = nibble owned by the current column: high for even, low for odd.
-dbc_take_mask:
-    ld a, (_g_ps64_col)
-    rra
-    ld c, 0xF0
-    ret nc
-    ld c, 0x0F
-    ret
-
-dbc_render_top:
-    call dbc_take_mask
-    call dbc_mask_2sc
-    ld b, 3
-    jr dbc_core
-
-dbc_render_bot:
-    call dbc_take_mask
-    ld b, 3
-    call dbc_core
-    jr dbc_mask_2sc
 
 ; =============================================================================
 ; IKKLE-4 FONT DATA (nibble-packed, 128 bytes, uppercase only)
@@ -748,203 +466,6 @@ ib_odd_pair:
     inc h
     ret
 
-; =============================================================================
-; void draw_logo(void): 80x16 mask, left-aligned or centered in ALTOX's gap.
-; OR preserves the stripes in the outer three pixels; attributes come from clear_line.
-; Clobbers AF, BC, DE, HL; preserves IX/IY and interrupt state.
-_draw_logo:
-    ld hl, logo_bitmap
-    ld de, 0x4000
-    ld a, (_current_theme)
-    cp 4
-    jr nz, logo_start
-    ld e, 11
-logo_start:
-    ld c, 16
-logo_scan:
-    push de
-    ld b, 10
-logo_byte:
-    ld a, (de)
-    or (hl)
-    ld (de), a
-    inc hl
-    inc e
-    djnz logo_byte
-    pop de
-    inc d
-    ld a, d
-    cp 0x48
-    jr nz, logo_next
-    ld d, 0x40
-    ld a, e
-    add a, 32
-    ld e, a
-logo_next:
-    dec c
-    jr nz, logo_scan
-    ret
-logo_bitmap:
-    BINARY "../assets/logo.bin"
-
-; void draw_badge(void)
-; Spectranext stripe badge from assets/badge-spectranext.scr (T-21): ten cells
-; alternate two bitmaps under fixed attributes; banner row 1 repeats row 0 one
-; cell to the left. T-25 moves it one cell right: row 0 uses cells 23..31 and
-; loses its tenth cell at the screen edge, row 1 uses cells 22..31.
-; Clobbers AF, BC, DE, HL.
-; =============================================================================
-_draw_badge:
-    ld hl, 0x4017
-    call badge_row
-    ld hl, 0x4036
-badge_row:
-    ld de, badge_attrs
-    ld b, 10
-badge_cell:
-    ld a, l
-    and 0x1F
-    ret z                   ; past cell 31: clip without changing B's bitmap parity
-    push bc
-    push hl
-    ld a, (de)
-    inc de
-    push de
-    ld h, 0x58              ; banner rows 0..1: attribute low byte = bitmap low byte
-    ld (hl), a
-    ld h, 0x40
-    ld de, badge_bitmap
-    bit 0, b                ; B = 10, 8, ... selects the first bitmap
-    jr z, badge_scan_start
-    ld de, badge_bitmap + 8
-badge_scan_start:
-    ld b, 8
-badge_scan:
-    ld a, (de)
-    ld (hl), a
-    inc de
-    inc h
-    djnz badge_scan
-    pop de
-    pop hl
-    inc l
-    pop bc
-    djnz badge_cell
-    ret
-
-badge_bitmap:
-    defb 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFD, 0xFE, 0xF5
-    defb 0x05, 0x2B, 0x17, 0xAF, 0x5F, 0xBF, 0x7F, 0xFF
-badge_attrs:
-    defb 0x50, 0x42, 0x72, 0x56, 0x66, 0x74, 0x6C, 0x65, 0x45, 0x68
-
-; void draw_divider(void)
-; Vertical rule x=76, y=26..167, in cell 9 of rows 3..20, down to the status bar; it
-; crosses the full-width rule at y=33 (row 4, scanline 1), whose cell 9 it restores.
-_draw_divider:
-    ld a, (_current_theme)
-    cp 4
-    ld a, (_theme_attrs + 14)
-    jr nz, divider_base
-    ld a, (_theme_attrs + TA_MAIN_BG)
-divider_base:
-    ld hl, 0x5869           ; row 3, cell 9
-    ld de, 32
-    ld b, 18
-divider_attr_row:
-    ld (hl), a
-    add hl, de
-    djnz divider_attr_row
-    ld hl, 0x4069           ; y=24, cell 9
-    ld b, 24
-divider_line:
-    ld a, b
-    sub 26
-    cp 168 - 26
-    ld a, 0
-    jr nc, divider_put      ; y=24..25 stay clear
-    ld a, 0x08              ; x=76
-divider_put:
-    ld (hl), a
-    inc h
-    ld a, h
-    and 7
-    jr nz, divider_next
-    ld a, l
-    add a, 32
-    ld l, a
-    jr c, divider_next
-    ld a, h
-    sub 8
-    ld h, a
-divider_next:
-    inc b
-    ld a, b
-    cp 168
-    jr nz, divider_line
-    ld a, 0xFF
-    ld (0x4189), a          ; the crossing: y=33, cell 9
-    ret
-
-; void print_big_str(uint8_t y, uint8_t col, const char *s, uint8_t attr) __z88dk_callee
-; Sets g_ps64_y, g_ps64_col, g_ps64_attr, then loops calling draw_big_char per char.
-; Stack: [ret 2B] [y 1B] [col 1B] [s 2B] [attr 1B] = 7 bytes
-_print_big_str:
-    pop de              ; DE = return addr
-    pop bc              ; C = y, B = col (two uint8_t, byte-packed in one pop)
-    pop hl              ; HL = s (pointer, 2B)
-    ld a, c
-    ld (_g_ps64_y), a
-    ld a, b
-    ld (_g_ps64_col), a
-    ; attr is 1 byte remaining on stack
-    pop bc              ; C = attr (1B param, reads 1B extra from caller)
-    dec sp              ; FIX: compensate extra byte consumed by pop
-    push de             ; push return addr back
-    ld a, c
-    ld (_g_ps64_attr), a
-pbs_loop:
-    ld a, (hl)
-    or a
-    ret z               ; null -> done, ret to caller
-    push hl             ; save string pointer
-    ld l, a             ; fastcall arg for draw_big_char
-    call _draw_big_char
-    ld hl, _g_ps64_col
-    inc (hl)            ; g_ps64_col++
-    pop hl              ; restore string pointer
-    inc hl              ; next char
-    jr pbs_loop
-
-; SpecTalkZX bounded status string helper.
-PUBLIC _sb_append
-_sb_append:
-    pop af                  ; return
-    pop hl                  ; dst
-    pop de                  ; src
-    pop bc                  ; limit
-    push af                 ; callee-cleaned stack now has only return
-
-sba_loop:
-    ; 1. Check the limit: if (dst >= limit) exit
-    ; Compare HL with BC through a temporary subtraction
-    push hl
-    or a                    ; Clear carry
-    sbc hl, bc              ; HL = dst - limit
-    pop hl
-    ret nc                  ; No carry: dst >= limit, leave
-
-    ; 2. Read the source
-    ld a, (de)
-    or a
-    ret z                   ; NULL: end of the string
-
-    ; 3. Copiar
-    ld (hl), a
-    inc hl
-    inc de
-    jr sba_loop
-
 ; HL = L * 32.
 _l_mul32:
     ld h, 0x00
@@ -1055,11 +576,10 @@ smz_cache_down:
 ; CONFIG and ABOUT are direct tabs; the C side rewrites binary labels in RAM before
 ; each EDIT), tabs every eight columns, row-2 renderer, cooperative Ouija network
 ; pump; omit chess/about dependencies and clock entries.
-PUBLIC _taboption_init, _taboption_key, _taboption_hide, _taboption_cursor, _ui_menu_counts
-PUBLIC _tab_shift
+PUBLIC _taboption_init, _taboption_key, _taboption_hide, _ui_menu_counts
 PUBLIC _ui_menu_toggle
 EXTERN _spectrum_render_menu, _ui_menu_tabs, _ui_menu_labels
-EXTERN _net_poll, _app_tick, _ui_tick
+EXTERN _app_pump
 EXTERN _app_menu_state_online, _app_menu_state_away, _app_menu_state_busy
 EXTERN _app_menu_favorite, _app_menu_block, _app_menu_forget, _app_menu_clear, _app_menu_filter
 EXTERN _app_menu_theme1, _app_menu_theme2, _app_menu_theme3, _app_menu_theme4
@@ -1076,72 +596,6 @@ _taboption_init:
     ld (_ui_menu_focus), a
     ld (_ui_menu_item), a
     ret
-_spectrum_uart_background_pump:
-    call _net_poll
-    call _app_tick
-    jp _ui_tick
-
-; NetChessZX panel_draw.inc draw_menu_cursor: preserve attributes.
-_taboption_cursor:
-    ld a, l
-    call taboption_find_tab
-    ret nc
-    ; Tabs start on even columns (text column 0, eight per tab). Invert
-    ; x = 4*col .. 4*col + 4*len + 2: T-27 draws the glyphs one pixel right of their
-    ; cells, so two blank pixels before them and two after.
-    srl c
-    srl b
-    sbc a, a
-    and 0x1e
-    or 0xe0
-    ld e, a
-    set 6, c
-    ld h, 0x41
-dmc_scan_loop:
-    ld l, c
-    push bc
-dmc_mid_loop:
-    ld a, (hl)
-    cpl
-    ld (hl), a
-    inc l
-    djnz dmc_mid_loop
-    pop bc
-    ld a, (hl)
-    xor e
-    ld (hl), a
-    inc h
-    ld a, h
-    cp 0x47
-    jr nz, dmc_scan_loop
-    ret
-
-; T-27: moves a tab name drawn by ikkle_draw (row 2, scanlines 2..5, bytes 4*L..+2)
-; one pixel right; the last glyph's edge pixel becomes bit 7 of the blank gap byte.
-_tab_shift:
-    ld a, l
-    add a, a
-    add a, a
-    or 0x40
-    ld l, a
-    ld h, 0x42
-    ld b, 4
-ts_scan:
-    ld e, l
-    srl (hl)
-    inc l
-    rr (hl)
-    inc l
-    rr (hl)
-    inc l
-    sbc a, a
-    and 0x80
-    ld (hl), a
-    ld l, e
-    inc h
-    djnz ts_scan
-    ret
-
 _taboption_hide:
 _spectrum_gui_hide_menu:
     ld hl,taboption_visible_addr
@@ -1349,7 +803,7 @@ taboption_key_roll_phase:
     jr z,taboption_key_roll_done
     push hl
     call _spectrum_frame_wait
-    call _spectrum_uart_background_pump
+    call _app_pump
     pop hl
     ld a,(taboption_visible_addr)   ; a request under the cursor closed the menu
     or a                            ; inside the pump: paint and store nothing more
@@ -1967,7 +1421,6 @@ _theme_raw:
     BINARY "../assets/themes.bin"
 
 SECTION bss_user
-glyph_buffer: defs 6
 cache_scr_base: defs 2
 cache_atr_base: defs 2
 cache_row_y: defs 1

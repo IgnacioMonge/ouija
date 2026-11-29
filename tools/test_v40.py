@@ -295,7 +295,7 @@ def check_v40():
         ]
     ):
         m.set_memory_block(
-            TABLE["_net_is_blocked"], bytes((0x2E, int(name == "Pixel"), 0xC9))
+            TABLE["_saved_is_blocked"], bytes((0x2E, int(name == "Pixel"), 0xC9))
         )
         peer(m, slot, name, presence, favourite)
     peer_state(m, 4, 0, 0)

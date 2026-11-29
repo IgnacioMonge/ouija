@@ -4,7 +4,7 @@ import json
 import shutil
 import subprocess
 
-from build import ROOT, SDK_REVISION, STACK_BYTES, STACK_TOP, sha256, symbols
+from build import ROOT, STACK_BYTES, STACK_TOP, sha256, symbols
 from v40_assets import prepare
 
 
@@ -14,33 +14,32 @@ def main():
     compiler = shutil.which("zcc")
     if not compiler:
         raise SystemExit("z88dk zcc must be on PATH")
-    # history.h uses the calling conventions from the pinned SDK header.
-    (out / "spxn.h").write_bytes(
-        subprocess.check_output(
-            [
-                "git",
-                "-C",
-                str(ROOT.parent / "SpectraNext"),
-                "show",
-                f"{SDK_REVISION}:driver/spxn.h",
-            ]
-        )
-    )
     prepare(ROOT / "assets/ui-v40.screen", out)
     sources = [
         "specs/mockups/contacts-demo.c",
         "src/app.c",
+        "src/contacts.c",
+        "src/conversation.c",
         "src/ui.c",
         "src/ui_render.asm",
     ]
     inputs = sources + [
         "src/app.h",
+        "src/abi.h",
+        "src/client_types.h",
+        "src/contacts.h",
+        "src/conversation.h",
+        "src/frame.h",
+        "src/net.h",
+        "src/saved.h",
+        "src/storage_read.h",
+        "src/session_events.h",
+        "src/view.h",
         "src/history.h",
         "src/ui.h",
         "assets/ui-v40.screen",
         "assets/font64.bin",
         "assets/themes.bin",
-        "assets/logo.bin",
         "tools/v40_assets.py",
         "tools/build.py",
         "tools/build_contacts_demo.py",
@@ -89,8 +88,6 @@ def main():
         )
     report = dict(
         source_sha256=digests,
-        sdk_header_sha256=sha256(out / "spxn.h"),
-        sdk_revision=SDK_REVISION,
         resident_bytes=(out / "Contactos16_CODE.bin").stat().st_size,
         bss_bytes=end - table["__BSS_head"],
         bss_end=end,

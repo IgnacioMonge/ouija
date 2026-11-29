@@ -599,3 +599,37 @@ El 2026-11-29 el usuario probó la demo de 16 contactos en FuseX con los temas T
 | Overlays | 0 | 0 |
 
 El parser ejercitó 69 B de pila. Los manifiestos de compilación vinculan las fuentes con el SHA256 de cada TAP. Cliente `b90d507b1b570a603850278c69ff005460ffd960fcff9d7266f87bd69ee2643e`. Demo `ea8dbb2c2524888b200ab47b8ab2ef777936a5bb50a787427bbb9d5d63b158ad`. **HW PENDING**.
+
+## 19. Capas del cliente del cartucho T-47
+
+La aplicación coordina seis capas mediante llamadas directas. Cada capa mantiene el estado que necesita para tomar sus decisiones. El bucle de `main.c` sigue atendiendo la red, la aplicación, la pantalla y el teclado en cada frame, también cuando el usuario tiene abierta una conversación.
+
+| Capa | Responsabilidad y contrato | Implementación |
+|---|---|---|
+| Conexión y descubrimiento | Abre y cierra la sesión, anuncia presencia en MATCH, descubre el extremo público con STUN y empareja contactos. Es dueña del socket, los destinos, los tokens y los temporizadores del enlace. Entrega a Comunicación los bytes recibidos del par identificado. | `src/net.c`, `src/match_api.c` |
+| Comunicación entre pares | Mantiene el envío pendiente, la sesión del emisor y el último mensaje aceptado por contacto. Valida el texto, decide cuándo retransmitir y cuándo procede un acuse. Un reintento de un mensaje ya guardado obtiene otro acuse sin duplicar el historial. | `src/communication.c` |
+| Contactos y presencia | Asocia cada número de serie de MATCH a una ranura del lobby. Mantiene nombre, estado anunciado, relación de favorito, bloqueo y consentimiento local. La presencia, el permiso para conversar y la existencia del enlace son tres estados distintos. | `src/contacts.c` |
+| Conversaciones | Mantiene el envío que espera confirmación, el progreso de una recepción parcial y las filas de historial de cada contacto. Un fallo o un plazo agotado puede devolver el texto al borrador. La conversación informa del resultado antes de que Comunicación confirme la recepción. | `src/conversation.c` |
+| Persistencia | Guarda favoritos y bloqueos por número de serie en XFS y conserva el formato de los archivos. El historial usa filas de 64 B y dura una sesión. La lectura del historial devuelve una fila prestada hasta la siguiente lectura. | `src/saved.c`, `src/history.c` |
+| UX | Interpreta teclado y menú, distingue el cursor del contacto abierto y presenta chat, avisos y presencia con el diseño v40. El renderer consulta el modelo y la parte de solo lectura del almacenamiento. | `src/app.c` para las acciones y la navegación, `src/ui.c` y `src/ui_render.asm` para pantalla y teclado |
+
+**Recorrido de un mensaje.** ENTER sobre el borrador pide un envío a Conversaciones. Comunicación conserva una referencia estable al texto mientras espera el acuse. Conexión lo transmite al par y mantiene el lobby activo. En el receptor, Conversaciones guarda las filas y puede retomar una escritura parcial. Solo tras aceptar el mensaje completo se devuelve el acuse. En el emisor, la UX actualiza la marca de entrega.
+
+**Límites de memoria.** Las capas comparten los números de ranura y el registro `Contact` de 161 B para los 16 contactos. La red presta su buffer durante el arranque para validar las listas guardadas y durante la recepción para consumir el mensaje de forma síncrona. `app.c` coordina el ajuste de líneas y el repintado incremental con un único temporal de 64 B. La demo enlaza las capas de contactos, conversaciones y UX con sustitutos locales de red y almacenamiento.
+
+**Contratos entre capas.** El renderer consulta `view.h`. Una tecla o una acción de menú pasa por la aplicación. Los eventos de conexión y entrega entran por `session_events.h`. El protocolo toma prestada la zona de datos de un paquete para preparar una retransmisión, y el adaptador de conexión añade la cabecera y el destino. Persistencia recibe números de serie o números de fila. Así se puede probar una conversación con almacenamiento en memoria y el protocolo con un enlace simulado.
+
+`tools/test_layers.py` comprueba las dependencias directas e indirectas de los módulos y las llamadas externas del renderer ASM. `tools/test_client.py` ejecuta esa comprobación y enlaza el protocolo por separado. En esa prueba se ejercitan el desbordamiento del contador de frames, los acuses de otra ranura u otro mensaje, el fallo de almacenamiento y la retransmisión tras una reconexión.
+
+Verificación del 2026-11-29. Las 36 comprobaciones del cliente Z80 pasaron. Se compararon cinco SCREEN$ con los del TAP de T-46 (`91129b5`): las cuatro paletas y la lista desplazada coincidieron byte por byte, incluidos los atributos. La demo arrancó desde cinta y recorrió los 16 contactos mediante la matriz de teclado emulada. También pasaron las pruebas host de aplicación, protocolo aislado, MATCH, UDP y XFS y las 11 de archivado.
+
+| Medida | Cliente | Demo de 16 contactos |
+|---|---:|---:|
+| TAP | 31.990 B | 18.496 B |
+| Residente | 31.910 B | 18.416 B |
+| BSS / final | 8.572 B / `$FBE2` | 3.926 B / `$B506` |
+| Margen antes de la pila | 374 B | 18.514 B |
+| Pila reservada / ejercitada | 512 / 186 B | 512 / 179 B |
+| Overlays | 0 | 0 |
+
+El parser ejercitó 69 B de pila. Se excluyeron del residente las rutinas de dibujo del banner y del menú anteriores a la v40. El cliente recupera 118 B de margen frente a T-46. Los manifiestos vinculan las fuentes al TAP del cliente (`d936fb108da357ff19dbda5b8733ed277234a1522d2797c7ee58597d136ff1d8`) y al de la demo (`fbec5491a9ce1aa73e79847742d22317f28744ee11d5a3aa7ae7793cd61ade11`). Prueba en cartucho físico de T-47 pendiente (**HW PENDING**).

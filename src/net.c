@@ -1,16 +1,17 @@
 /* Public MATCH discovery + persistent peer UDP. GPL-2.0-only. */
-#include "app.h"
-#include "ui.h"
+#include "contacts.h"
+#include "net.h"
+#include "frame.h"
+#include "session_events.h"
+#include "communication.h"
+#include "connection.h"
 #include "client_config.h"
 #include "match_api.h"
 #include "codec.h"
-#include "history.h"
 #include "spxn.h"
-#include "spxn_rom.h"
 #include "spxn_stream.h"
 #include "spxudp.h"
 #include "spxinfo.h"
-#include "spxf.h"
 #include <string.h>
 
 #define NO_PEER 255u
@@ -18,8 +19,6 @@
 #define SELECT 2u
 #define COMPLETE 3u
 #define HEADER 22
-#define SESSION 4 /* 'M' payload: sender session nonce, then text */
-#define RETRY 25u
 #define DEADLINE 1500u
 #define RING 8 /* advertise replies a request rings if its initiator never cancels */
 
@@ -30,28 +29,18 @@ typedef struct {
 } Link;
 static Link links[MAX_CONTACTS];
 static Link *link_at(uint8_t i) __z88dk_fastcall { return links + i; } /* as contact_at in app.c */
-/* Last delivery per contact; kept across re-pairs and our reconnects. */
-static uint16_t prev_id[MAX_CONTACTS];
-static uint8_t prev_session[MAX_CONTACTS][SESSION];
-static uint32_t session;
-static const char *message_text; /* caller keeps it until ACK or cancel */
 static const char hex_digits[] = "0123456789abcdef";
-#define LIST_BYTES 141u
-static const char *const list_files[] = {"/OUIJAZX.FAV", "/OUIJAZX.FTMP", "/OUIJAZX.BLK", "/OUIJAZX.BTMP"};
-static const char list_magic[2][5] = {"OZF1", "OZB1"}; /* SDCC keeps one copy per literal use */
 static struct spxudp_socket udp;
 static struct spxudp_endpoint stun, public_address, source, ntp;
 static uint8_t packet[192], transaction[20];
 /* body fits the longest request: COMPLETE with a 32-character service. */
 static char serial[17], name[13], instance[33], body[192], info[65];
-static char favorites[LIST_BYTES], blocked[LIST_BYTES];
-static uint8_t lists_ready[2];
 static uint32_t random_state;
-static uint16_t ticks, request_id, due, started, message_id, message_sent;
+static uint16_t ticks, request_id, due, started;
 static uint16_t listed[MAX_CONTACTS];
 static uint8_t active, phase, action, retry, stun_attempts, pair_slot = NO_PEER;
 static uint8_t wanted; /* ENTER asked for a link: its SELECT has not been answered yet */
-static uint8_t outgoing = NO_PEER, select_slot = NO_PEER, message_wire, notified, ring_slot = NO_PEER;
+static uint8_t select_slot = NO_PEER, notified, ring_slot = NO_PEER;
 static uint8_t ring;
 static uint8_t clock_request[48];
 static uint8_t ntp_available;
@@ -71,13 +60,6 @@ static void mix_entropy(const uint8_t *bytes) __z88dk_fastcall
     uint8_t i;
     for (i = 0; i < 16; i++) { random_state ^= bytes[i]; random_word(); }
 }
-static uint8_t valid_serial(const char *s) __z88dk_fastcall
-{
-    uint8_t i;
-    if (strlen(s) != 16) return 0;
-    for (i = 0; i < 16; i++) if (hex_value(s[i]) > 15) return 0;
-    return 1;
-}
 static void new_instance(void)
 {
     uint8_t i; uint32_t value = 0;
@@ -94,110 +76,16 @@ static uint8_t same_endpoint(const struct spxudp_endpoint *a, const struct spxud
 static void fail(const char *message) __z88dk_fastcall
 {
     /* A chat request does not outlive the failure, and it is always told. */
-    if (!notified || wanted != NO_PEER) { ui_notify(message); notified = 1; }
+    if (!notified || wanted != NO_PEER) { app_notice(message); notified = 1; }
     wanted = NO_PEER;
     phase = 0; due = 100;
 }
 
-static uint8_t list_checksum(const char *list) __z88dk_fastcall
-{
-    uint8_t result = 0, i;
-    for (i = 0; i < 140; i++) result ^= list[i];
-    return result;
-}
-/* List 0 = favourites, 1 = blocked devices: magic, eight NUL-terminated serials, XOR. */
-#define LIST(l) ((l) ? blocked : favorites)
-static void load_list(uint8_t l) __z88dk_fastcall
-{
-    char *list = (char *)packet, *entry;
-    int16_t fd, n; uint8_t i = 0, done = 0, ok;
-    /* Connection setup owns packet until UDP starts; validate before replacing known RAM. */
-    memset(list, 0, LIST_BYTES);
-    /* Without slot 0 the file state is unknown: refuse writes that would replace it.
-       Only ENOENT is an empty list; any other failed open or read keeps the file read-only. */
-    ok = spxf_select_slot(0) == SPXN_OK;
-    spxn_rom_error_clear();
-    fd = ok ? spxf_open(list_files[l << 1], SPXF_RDONLY, 0) : -1;
-    if (fd >= 0) {
-        while (done < LIST_BYTES) {
-            n = spxf_read((uint8_t)fd, list + done, LIST_BYTES - done);
-            if (n <= 0 || n > (int16_t)(LIST_BYTES - done)) { ok = 0; break; }
-            done += (uint8_t)n;
-        }
-        spxf_close((uint8_t)fd);
-        if (ok && !memcmp(list, list_magic[l], 4) && list_checksum(list) == (uint8_t)list[140])
-            for (entry = list + 4; i < SAVED_LIMIT && !entry[16] && (!entry[0] || valid_serial(entry)); ++i)
-                entry += 17;
-        if (i < SAVED_LIMIT) ok = 0;
-    } else if (ok && spxn_rom_error() == ROM_ERR_ENOENT) {
-        memcpy(list, list_magic[l], 4); list[140] = list_checksum(list);
-    } else ok = 0;
-    if (ok) memcpy(LIST(l), list, LIST_BYTES);
-    lists_ready[l] = ok;
-}
-static uint8_t list_has(uint8_t l, const char *id)
-{
-    uint8_t i; const char *entry = LIST(l) + 4;
-    if (!lists_ready[l]) return 0;
-    for (i = 0; i < SAVED_LIMIT; i++, entry += 17)
-        if (!strcmp(entry, id)) return 1;
-    return 0;
-}
-/* Write the list atomically; the caller restores RAM if this fails. */
-static uint8_t list_save(uint8_t l) __z88dk_fastcall
-{
-    char *list = LIST(l);
-    memcpy(list, list_magic[l], 4); list[140] = list_checksum(list);
-    return spxf_replace_atomic(list_files[l << 1], list_files[(l << 1) + 1], list, LIST_BYTES) == SPXN_OK;
-}
-static uint8_t list_change(uint8_t l, uint8_t at, const char *id)
-{
-    char old[17], *list = LIST(l), *entry = list + 4 + at * 17;
-    memcpy(old, entry, 17);
-    if (id) strcpy(entry, id); else memset(entry, 0, 17);
-    if (list_save(l)) return 1;
-    memcpy(entry, old, 17); list[140] = list_checksum(list);
-    return 0;
-}
-uint8_t net_saved_ready(uint8_t l) __z88dk_fastcall { return l < 2 && lists_ready[l]; }
-const char *net_saved_entry(uint8_t l, uint8_t index) __z88dk_callee
-{
-    const char *entry;
-    if (!net_saved_ready(l) || index >= SAVED_LIMIT) return 0;
-    entry = LIST(l) + 4 + index * 17;
-    return *entry ? entry : 0;
-}
-uint8_t net_saved_remove(uint8_t l, uint8_t index) __z88dk_callee
-{
-    if (!net_saved_entry(l, index)) return 0;
-    return list_change(l, index, 0);
-}
-static uint8_t list_set(uint8_t l, uint8_t slot, uint8_t value)
-{
-    uint8_t i, at = NO_PEER; char *list = LIST(l), *entry; const char *id;
-    if (!lists_ready[l] || slot >= MAX_CONTACTS) return 0;
-    id = contact_at(slot)->serial;
-    if (!id[0]) return 0;
-    for (i = 0; i < SAVED_LIMIT; i++) {
-        entry = list + 4 + i * 17;
-        if (!strcmp(entry, id)) { at = i; break; }
-        if (!entry[0] && at == NO_PEER) at = i;
-    }
-    if (at == NO_PEER) return !value;
-    return list_change(l, at, value ? id : 0);
-}
-uint8_t net_is_favorite(const char *id) __z88dk_fastcall { return list_has(0, id); }
-uint8_t net_set_favorite(uint8_t slot, uint8_t value) __z88dk_callee { return list_set(0, slot, value); }
-/* Blocking matches the serial MATCH reports; MATCH does not authenticate it. */
-uint8_t net_is_blocked(const char *id) __z88dk_fastcall { return list_has(1, id); }
-uint8_t net_set_blocked(uint8_t slot, uint8_t value) __z88dk_callee { return list_set(1, slot, value); }
-void net_cancel_send(void) { outgoing = NO_PEER; message_wire = 0; }
 void net_forget(uint8_t slot) __z88dk_fastcall
 {
     if (slot >= MAX_CONTACTS) return;
-    memset(link_at(slot), 0, sizeof(Link)); prev_id[slot] = 0;
+    memset(link_at(slot), 0, sizeof(Link)); communication_forget(slot);
     listed[slot] = ticks; /* a row that stays (N, BLOCK) is not offline */
-    memset(prev_session[slot], 0, SESSION);
     if (pair_slot == slot) pair_slot = NO_PEER;
     if (wanted == slot) wanted = NO_PEER;
     /* A pending discovery reply may name this contact before the slot is reused. */
@@ -229,20 +117,21 @@ static int16_t udp_send(const void *data, uint16_t size, const struct spxudp_end
     return sent;
 }
 
-static uint8_t send_peer(uint8_t slot, uint8_t type, uint16_t id, const char *text)
+uint8_t connection_send_peer(uint8_t slot, uint8_t type, uint16_t id, uint8_t size)
 {
-    uint16_t size = 0;
     if (slot >= MAX_CONTACTS || !link_at(slot)->stage) return 0;
     memcpy(packet, "OZ1", 3); packet[3] = type;
     memcpy(packet + 4, link_at(slot)->token, 16);
     packet[20] = id; packet[21] = id >> 8;
-    if (text) {
-        size = strlen(text); if (size > TEXT_MAX) return 0;
-        memcpy(packet + HEADER, &session, SESSION); memcpy(packet + HEADER + SESSION, text, size);
-        size += SESSION;
-    }
-    else if (type != 'A') packet[HEADER + size++] = local_state;
+    if (type != 'M' && type != 'A') packet[HEADER + size++] = local_state;
     return udp_send(packet, HEADER + size, &link_at(slot)->endpoint) == (int16_t)(HEADER + size);
+}
+uint32_t connection_nonce(uint8_t slot) __z88dk_fastcall
+{
+    /* First transmission has the real pairing token; retries keep this session. */
+    random_state ^= ((uint32_t)ticks << 16) ^ public_address.port;
+    mix_entropy(link_at(slot)->token);
+    return random_word() | 1;
 }
 uint8_t net_set_state(uint8_t state) __z88dk_fastcall
 {
@@ -251,14 +140,13 @@ uint8_t net_set_state(uint8_t state) __z88dk_fastcall
     /* The model applies the state before this returns. T-36: each linked contact hears it in
        the 'K' of its own next poll, one per poll, so no frame is waited for here (with 8
        contacts the 'P' broadcast held the UI for 7..8 frames). Peers read 'K' as 'P'. */
-    local_state = state;
+    contacts_local_state(state);
     for (i = 0; i < MAX_CONTACTS; i++) if (link_at(i)->stage == 2) link_at(i)->sent = ticks - 249u + j++;
     due = 0; return 1;
 }
 uint8_t net_send_message(uint8_t slot, uint16_t id, const char *text) __z88dk_callee
 {
-    if (!active || slot >= MAX_CONTACTS || outgoing != NO_PEER || !id || !text[0] || strlen(text) > TEXT_MAX) return 0;
-    outgoing = slot; message_id = id; message_text = text; message_sent = ticks - RETRY; message_wire = 0;
+    if (!active || !communication_queue(slot, id, text, ticks)) return 0;
     if (!link_at(slot)->stage) due = 0;
     return 1;
 }
@@ -344,7 +232,7 @@ static void decode_token(const char *uuid, uint8_t *out)
     }
 }
 /* The pairing with this contact is over without a link; a new instance releases MATCH. */
-static void end_pair(uint8_t slot) __z88dk_fastcall
+static void connection_end_pair(uint8_t slot) __z88dk_fastcall
 {
     link_at(slot)->stage = 0;
     if (pair_slot == slot) {
@@ -370,8 +258,8 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
         if (reply->status == 409) {
             if (held == NO_PEER) { pair_slot = NO_PEER; new_instance(); } /* a new one would release the ring */
             /* Our send's SELECT is refused now, ringing or not: no 30 s wait for its ACK. */
-            if (action == SELECT && outgoing != NO_PEER && outgoing == select_slot &&
-                !link_at(outgoing)->stage && !message_wire) {
+            if (action == SELECT && communication_outgoing != NO_PEER && communication_outgoing == select_slot &&
+                !link_at(communication_outgoing)->stage && !communication_wire) {
                 net_cancel_send(); app_send_failed("Contact busy; draft kept"); return;
             }
             /* The initiator gave up: MATCH answers 409 peer_cancelled once, then lists again. */
@@ -390,12 +278,12 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
             if (slot < MAX_CONTACTS) { listed[slot] = ticks; app_peer_state(slot, state, 1); }
         }
         if (!connected) app_ready(name);
-        if (wanted != NO_PEER || (outgoing != NO_PEER && !link_at(outgoing)->stage)) due = 1;
+        if (wanted != NO_PEER || (communication_outgoing != NO_PEER && !link_at(communication_outgoing)->stage)) due = 1;
     } else if (reply->type == MATCH_REPLY_PAIR) {
         if (!strcmp(reply->device, serial)) { new_instance(); fail("MATCH returned this device"); return; }
         /* An uncompleted PAIR stays at MATCH (others then get 409 peer_busy) and returns on
            every advertise until this client re-registers; a new instance releases it. */
-        if (list_has(1, reply->device)) { new_instance(); return; }
+        if (contacts_blocked_serial(reply->device)) { new_instance(); return; }
         peer_name(reply->name, &display, &state);
         slot = app_peer(reply->device, display, 1);
         if (slot == MAX_CONTACTS) {
@@ -417,7 +305,7 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
         app_reset_receive(slot);
         if (wanted == slot) wanted = NO_PEER;
         link->stage = 1;
-        link->seen = ticks; link->sent = ticks - RETRY;
+        link->seen = ticks; link->sent = ticks - COMM_RETRY;
         pair_slot = slot; strcpy(info, reply->connection);
     }
 }
@@ -451,31 +339,20 @@ static void udp_poll(void)
     if (i == MAX_CONTACTS) return;
     link = link_at(i);
     type = packet[3]; id = packet[20] | ((uint16_t)packet[21] << 8);
-    /* Minimum sizes only: RECVFROM may join the datagrams queued behind this one (T-29).
-       'M' keeps its bounds, as it has no length field to cut at. */
+    /* RECVFROM can join queued datagrams: controls accept the first valid prefix. */
     if ((type == 'H' || type == 'R' || type == 'K' || type == 'P') && size > HEADER && packet[HEADER] <= 2) {
         link->seen = ticks; link->stage = 2;
         app_peer_state(i, packet[HEADER], 1);
         app_linked(i);
-        if (type == 'H') send_peer(i, 'R', 0, 0);
-    } else if (type == 'M' && id && size > HEADER + SESSION && size <= HEADER + SESSION + TEXT_MAX) {
-        uint8_t at, repeat;
-        for (at = HEADER + SESSION; at < size; ++at) if (packet[at] < 32 || packet[at] > 126) return;
-        packet[size] = 0;
-        /* (session, id) names one delivery: ids rise within a sender session and a
-           restarted sender draws a new session, so equal ids or texts cannot collide. */
-        repeat = !memcmp(packet + HEADER, prev_session[i], SESSION) && id <= prev_id[i];
-        if (repeat || app_receive(i, id, (const char *)packet + HEADER + SESSION)) {
-            if (!repeat) { memcpy(prev_session[i], packet + HEADER, SESSION); prev_id[i] = id; }
-            link->seen = ticks;
-            send_peer(i, 'A', id, 0);
-        }
-    } else if (type == 'A' && outgoing == i && message_id == id) {
-        link->seen = ticks; net_cancel_send(); app_receipt(i, id);
+        if (type == 'H') connection_send_peer(i, 'R', 0, 0);
+    } else if (type == 'M' && communication_accept(i, id, packet + HEADER, size - HEADER)) {
+        link->seen = ticks;
+        connection_send_peer(i, 'A', id, 0);
+    } else if (type == 'A' && communication_ack(i, id)) {
+        link->seen = ticks;
     } else if (type == 'X' && link->stage == 1) {
-        /* No exact size: RECVFROM may join the repeats queued behind this one. */
-        end_pair(i);
-        if (outgoing == i) { net_cancel_send(); app_send_failed(0); }
+        connection_end_pair(i);
+        if (communication_outgoing == i) { net_cancel_send(); app_send_failed(0); }
         app_answer(i, " rejected your request");
     }
 }
@@ -490,12 +367,12 @@ void net_reject(uint8_t slot) __z88dk_fastcall
     uint8_t i;
     /* The requester is calling this address: it hears the answer through its own hole. */
     link_at(slot)->stage = 1;
-    for (i = 0; i < 3; ++i) send_peer(slot, 'X', 0, 0);
+    for (i = 0; i < 3; ++i) connection_send_peer(slot, 'X', 0, 0);
     net_forget(slot);
 }
 void spxn_send_idle(void)
 {
-    frame_wait(); ui_tick();
+    app_idle();
     /* Never re-enters MATCH (phase is 2/3 here). UDP may store, render or close the
        stream; a closed stream fails the stalled send with SPXN_EBADSTATE. */
     if (active && udp.open) udp_poll();
@@ -520,11 +397,7 @@ void net_connect(void)
 #endif
     random_state = 0x4f5a3101UL ^ frame_seed;
     mix_entropy((const uint8_t *)serial);
-    load_list(0); load_list(1);
-    if (!lists_ready[0] || !lists_ready[1]) {
-        app_disconnect("Saved lists unreadable; retry ONLINE"); return;
-    }
-    if (!history_init()) { app_disconnect("Cannot open the XFS history"); return; }
+    if (!app_prepare_storage((char *)packet)) return;
     ntp_available = spxn_resolve("time.google.com", ntp.ip4be) == SPXN_OK;
     ntp.port = 123; ntp.local_port = 0; clock_due = 1;
     memset(clock_request, 0, sizeof clock_request); clock_request[0] = 0x23;
@@ -533,7 +406,7 @@ void net_connect(void)
         app_disconnect("Cannot start UDP STUN"); return;
     }
     stun.port = OUIJA_STUN_PORT; stun.local_port = 0;
-    active = 1; ticks = request_id = 0; pair_slot = outgoing = wanted = NO_PEER; session = 0; info[0] = 0;
+    active = 1; ticks = request_id = 0; pair_slot = wanted = NO_PEER; communication_reset(); info[0] = 0;
     memset(links, 0, sizeof links); memset(listed, 0, sizeof listed);
     action = ADVERTISE; retry = notified = 0; start_stun();
 }
@@ -547,28 +420,20 @@ void net_poll(void)
     }
     for (i = 0; i < MAX_CONTACTS; i++) {
         Link *link = link_at(i);
-        Contact *c = contact_at(i);
+        const Contact *c = contact_at(i);
         if (link->stage) {
             if (elapsed(link->seen) >= DEADLINE) {
                 if (link->stage == 1) app_answer(i, " did not answer");
-                end_pair(i); app_peer_state(i, c->state, 0);
-            } else if (elapsed(link->sent) >= (link->stage == 1 ? RETRY : 250)) {
-                send_peer(i, link->stage == 1 ? 'H' : 'K', 0, 0); link->sent = ticks;
+                connection_end_pair(i); app_peer_state(i, c->state, 0);
+            } else if (elapsed(link->sent) >= (link->stage == 1 ? COMM_RETRY : 250)) {
+                connection_send_peer(i, link->stage == 1 ? 'H' : 'K', 0, 0); link->sent = ticks;
             }
         } else if (c->id && c->online && elapsed(listed[i]) >= 3000)
             app_peer_state(i, c->state, 0);
     }
-    if (outgoing != NO_PEER && link_at(outgoing)->stage == 2 && elapsed(message_sent) >= RETRY) {
-        if (!session) {
-            /* First transmission has the real pairing token; retries keep this session. */
-            random_state ^= ((uint32_t)ticks << 16) ^ public_address.port;
-            mix_entropy(link_at(outgoing)->token); session = random_word() | 1;
-        }
-        if (send_peer(outgoing, 'M', message_id, message_text)) message_wire = 1;
-        message_sent = ticks;
-    }
+    if (communication_outgoing != NO_PEER && link_at(communication_outgoing)->stage == 2) communication_poll(ticks, packet + HEADER);
     if (phase == 1) {
-        if (elapsed(started) >= RETRY) {
+        if (elapsed(started) >= COMM_RETRY) {
             if (++stun_attempts > 4) { fail("No STUN reply; retrying"); return; }
             udp_send(transaction, sizeof transaction, &stun); started = ticks;
         }
@@ -598,7 +463,7 @@ void net_poll(void)
             action = COMPLETE;
         } else {
             /* Replying to a ringing request takes its PAIR from the next advertise. */
-            i = wanted != NO_PEER ? wanted : outgoing;
+            i = wanted != NO_PEER ? wanted : communication_outgoing;
             action = i != NO_PEER && !link_at(i)->stage && i != ring_slot ? SELECT : ADVERTISE;
             if (action == SELECT) select_slot = i;
         }

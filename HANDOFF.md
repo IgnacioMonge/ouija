@@ -1,5 +1,7 @@
 # Continuación de OuijaZX
 
+T-47. Responsabilidades de las seis capas, contratos entre módulos y verificación del cliente y la demo en [§19 del dossier](specs/ouijazx.md#19-capas-del-cliente-del-cartucho-t-47).
+
 T-46. Terminal y Alto muestran los cuatro estados de presencia con el relleno de un único icono. El círculo identifica contactos normales y el cuadrado a los favoritos. Cliente, demo y medidas en [§18 del dossier](specs/ouijazx.md#18-presencia-en-terminal-y-alto-t-46).
 
 T-45 (2026-11-29). Paletas TERMNL, COMNDR y ALTOX corregidas en el cartucho y en la demo de 16 contactos. El Z80 reproduce la geometría de la v40 con las tres paletas y recupera el SCREEN$ aprobado al volver a SPCTNX. Comparativa en `build/ui-v40-paletas.png`. TAP, cobertura y medidas en [§17 del dossier](specs/ouijazx.md#17-paletas-de-la-pantalla-v40-t-45). Prueba física pendiente.

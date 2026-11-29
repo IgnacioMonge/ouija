@@ -131,7 +131,7 @@ def peer(machine, slot, name, state=0, favorite=0):
     serial = f"{slot + 10:016x}"
     machine.set_memory_block(0x2200, serial.encode("ascii") + b"\0")
     machine.set_memory_block(0x2220, name.encode("ascii") + b"\0")
-    machine.set_memory_block(TABLE["_net_is_favorite"], bytes((0x2E, favorite, 0xC9)))
+    machine.set_memory_block(TABLE["_saved_is_favorite"], bytes((0x2E, favorite, 0xC9)))
     call(machine, "_app_peer", stack_args=struct.pack("<HHB", 0x2200, 0x2220, 1))
     assert machine.hl & 255 == slot
     peer_state(machine, slot, state)
@@ -390,9 +390,10 @@ def stubbed_client():
     machine.set_breakpoint(TABLE["_history_read"]); machine.set_breakpoint(TABLE["_history_write"])
     machine.set_memory_block(TABLE["_history_init"], b"\x2E\x01\xC9")
     machine.set_memory_block(TABLE["_net_send_message"], b"\xC1" + b"\x33" * 5 + b"\xC5\x2E\x01\xC9")
-    machine.set_memory_block(TABLE["_net_set_favorite"], b"\xC1\xD1\xC5\x2E\x01\xC9")
-    machine.set_memory_block(TABLE["_net_set_blocked"], b"\xC1\xD1\xC5\x2E\x01\xC9")
-    machine.set_memory_block(TABLE["_net_set_state"], b"\x2E\x01\xC9")
+    machine.set_memory_block(TABLE["_saved_set_favorite"], b"\xC1\xD1\x33\xC5\x2E\x01\xC9")
+    machine.set_memory_block(TABLE["_saved_set_blocked"], b"\xC1\xD1\x33\xC5\x2E\x01\xC9")
+    # The transport applies a successful local presence change before returning.
+    machine.set_memory_block(TABLE["_net_set_state"], b"\xCD" + TABLE["_contacts_local_state"].to_bytes(2, "little") + b"\x2E\x01\xC9")
     machine.set_memory_block(TABLE["_net_request"], b"\x2E\x01\xC9")
     for symbol in ("_net_cancel_send", "_net_close", "_net_forget", "_net_reject", "_frame_wait"):
         machine.set_memory_block(TABLE[symbol], b"\xC9")
@@ -846,7 +847,10 @@ def main():
         assert sha256(ROOT / name) == digest, ("stale source", name)
     for name, digest in report["artifact_sha256"].items():
         assert sha256(BUILD / name) == digest, ("stale artifact", name)
-    assert TABLE["_self_name"] - TABLE["_contacts"] == 16 * 161, "Contact ABI changed"
+    layout = stubbed_client()
+    for slot in range(16):
+        call(layout, "_contact_at", slot)
+        assert layout.hl == TABLE["_contacts"] + 161 * slot, ("Contact ABI", slot)
     for part in ("visible", "focus", "item"):
         assert TABLE[f"taboption_{part}_addr"] == TABLE[f"_ui_menu_{part}"]
     assert TABLE["taboption_cache"] == TABLE["timer_roll_buffer"] + 5
