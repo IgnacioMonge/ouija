@@ -23,7 +23,7 @@ OUIJA_STATIC_ASSERT(state_and_trust_fit, TRUST_BLOCKED <= 3);
 
 static uint8_t facts[MAX_CONTACTS], hashes[MAX_CONTACTS];
 static uint8_t order_clean; /* the display order below is current */
-static uint8_t names;       /* changes whenever a row's displayed name may have changed */
+static uint8_t names;       /* changes when a name is written: a new contact or a rename */
 /* The expanded slot: valid until a call expands another one. */
 static ContactProfile shown;
 static uint8_t shown_slot = MAX_CONTACTS;
@@ -48,7 +48,6 @@ static void set_facts(uint8_t slot, uint8_t value) __z88dk_callee
 {
     /* Only listing, presence and favourite move a row: a state or trust change keeps the order. */
     if ((facts[slot] ^ value) & (KNOWN | ONLINE | FAVORITE)) order_clean = 0;
-    if ((facts[slot] ^ value) & KNOWN) ++names;
     facts[slot] = value;
     if (slot == shown_slot) expand(slot);
 }
@@ -141,7 +140,7 @@ uint8_t contacts_peer(const char *serial, const char *name, uint8_t online, uint
         *changed = 2;
         memory_write(MEMORY_DIRECTORY, SERIAL_AT(slot), &record, sizeof record);
         hashes[slot] = serial_hash(record.serial);
-        ++known_count;
+        ++known_count; ++names;   /* a row may still show this slot's previous contact */
         f = KNOWN;
     } else {
         memory_read(MEMORY_DIRECTORY, NAME_AT(slot), stored, sizeof stored);

@@ -294,7 +294,7 @@ static const uint8_t mono_presence[2][4][6] = {
     }
 };
 
-/* Returns 1 when it drew the name, the costly part (about 25k T for twelve glyphs). */
+/* Returns 1 when it drew or re-read the name, the costly part (up to about 30k T). */
 static uint8_t draw_row(uint8_t index, uint8_t slot) __z88dk_callee
 {
     static const uint8_t ring[] = {56, 68, 68, 68, 56, 0};
@@ -364,7 +364,7 @@ static uint8_t draw_row(uint8_t index, uint8_t slot) __z88dk_callee
         icon(row, 24, shape, icon_attr);
         lc->state = marker;
     }
-    return drawn;
+    return drawn | recheck;
 }
 
 static const uint8_t arrow_up[] = {0, 0x10, 0x38, 0x7C, 0, 0};
