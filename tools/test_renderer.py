@@ -96,7 +96,8 @@ def verify_renderer(table):
     empty = machine_for(table, 0)
     populated = machine_for(table, 1)
     assert screen(empty) != screen(populated)
-    expect_text(populated, "ALICE", 200, 40)
+    expect_text(populated, "BOB", 200, 40)  # the online favourite leads (T-53)
+    expect_text(populated, "ALICE", 200, 48)
     expect_text(populated, "ALICE < HELLO FROM ALICE", 12, 40)
     expect_text(populated, "ALICE < SECOND MESSAGE", 12, 48)
     expect_text(populated, "DRAFT", 16, 160)
@@ -117,9 +118,10 @@ def verify_renderer(table):
     assert populated.memory[table["_fixture_local_state"]] == 0, "renderer must emit, not apply, the intent"
     for theme in (2, 4):
         invoke(populated, table, "_ui_key", ord(str(theme)))
-        for slot, (favorite, state) in enumerate(((0, 0), (1, 1), (0, 2), (0, 3))):
-            glyph = bytes(populated.memory[address(192, (5 + slot) * 8 + dy)] for dy in range(8))
-            assert glyph == mono_marker(favorite, state), ("presence", theme, slot)
+        # Rows in display order: BOB (favourite), ALICE, CAROL, then DAVE offline.
+        for row, (favorite, state) in enumerate(((1, 1), (0, 0), (0, 2), (0, 3))):
+            glyph = bytes(populated.memory[address(192, (5 + row) * 8 + dy)] for dy in range(8))
+            assert glyph == mono_marker(favorite, state), ("presence", theme, row)
         results[f"theme-{theme}"] = screen(populated)
     for name, data in results.items():
         (OUT / f"{name}.scr").write_bytes(data)
@@ -144,7 +146,8 @@ def compare_client(results):
     native.peer_state(model, 3, 0, 0)
     model.set_memory_block(native.TABLE["_selected"], b"\0")
     model.set_memory_block(native.TABLE["_view"], b"\0")
-    model.set_memory_block(native.trust_at(0), b"\2")
+    facts = native.TABLE["_facts"]  # trust 2 in bits 5-6 of slot 0's resident byte
+    model.memory[facts] = model.memory[facts] & 0x9F | 2 << 5
     native.receive(model, 0, 1, "HELLO FROM ALICE")
     native.receive(model, 0, 2, "SECOND MESSAGE")
     for char in "DRAFT":

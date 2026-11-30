@@ -15,41 +15,14 @@ _ui_reset_cache:
     ld (cache_row_y), a
     ret
 
-PUBLIC _v40_frame, _v40_theme_attrs, _v40_palettes, _v40_menu_root, _v40_clock_char
+PUBLIC _v40_palettes, _v40_menu_root, _v40_clock_char
 EXTERN asm_dzx0_standard
-; Expand the empty reference frame into the ULA display file once on full redraw.
-_v40_frame:
-    ld hl,v40_frame_data
-    ld de,0x4000
-    jp asm_dzx0_standard
-
-; Expand only the selected colour plane (rows 0..22), preserving all bitmap bytes.
-_v40_theme_attrs:
-    dec l                   ; theme 1..4
-    ld h,0
-    add hl,hl
-    ld de,v40_attr_planes
-    add hl,de
-    ld e,(hl)
-    inc hl
-    ld d,(hl)
-    ex de,hl
-    ld de,0x5800
-    jp asm_dzx0_standard
+; The empty reference frame is cold data in cartridge SRAM: view_frame expands it.
 
 ; Restore the six exact root labels and highlight one 40px slot by attributes.
+; view_menu has drawn the labels, and the reference rail, from the cold page.
 _v40_menu_root:
     push hl
-    ld hl,v40_menu_strip
-    ld de,0x52e1            ; row 23, scanline 2, cell 1
-    ld a,4
-v40_menu_scan:
-    ld bc,30
-    ldir
-    ld e,0xe1
-    inc d
-    dec a
-    jr nz,v40_menu_scan
     ld a,(_ui_menu_visible)
     or a
     jr nz,v40_menu_visible
@@ -62,9 +35,6 @@ v40_menu_visible:
     pop hl                  ; alternate palettes paint their own rail and focus
     jr v40_menu_action
 v40_menu_reference_attrs:
-    ld de,0x5ae0
-    ld bc,32                ; include the cyan rounded ends
-    ldir
     pop hl
     ld a,l
     or a
@@ -122,22 +92,8 @@ v40_clock_scan:
     ret
 
 SECTION rodata_user
-v40_frame_data:
-    BINARY "v40-frame.zx0"
-v40_menu_strip:
-    BINARY "v40-menu.bin"
 _v40_palettes:
     BINARY "v40-palettes.bin"
-v40_attr_planes:
-    defw v40_attrs1, v40_attrs2, v40_attrs3, v40_attrs4
-v40_attrs1:
-    BINARY "v40-attrs-1.zx0"
-v40_attrs2:
-    BINARY "v40-attrs-2.zx0"
-v40_attrs3:
-    BINARY "v40-attrs-3.zx0"
-v40_attrs4:
-    BINARY "v40-attrs-4.zx0"
 SECTION code_user
 
 _compute_screen_base:
@@ -1164,7 +1120,7 @@ tr_blank_row:
 _ui_menu_counts:                    ; options per tab; 0 = direct tab
     defb 3, 5, 4, 0, 0, 0
 ; Label ids: STATUS 0, ONLINE 1, AWAY 2, BUSY 3; USERS 4, ADDFAV 5, BLOCK 6, FORGET 7,
-; CLEAR 8, FAVS 9; THEME 10..14. Flag bits: 0 ONLINE|DISCNT, 1 ADDFAV|REMFAV,
+; CLOSE 8, FAVS 9; THEME 10..14. Flag bits: 0 ONLINE|DISCNT, 1 ADDFAV|REMFAV,
 ; 2 BLOCK|UNBLCK, 3 FAVS|ALL. Short labels are centred with spaces.
 ui_menu_toggles:
     defb 1 * TABOPTION_WIDTH
@@ -1271,6 +1227,12 @@ ik_ignore_shift:
     ld hl, 0
     ret
 
+; uint8_t key_down(void): the key read_key last saw, 0 once released.
+_key_down:
+    ld a, (_last_k)
+    ld l, a
+    ret
+
 ; --- Translation table: 120 bytes (unshifted + CAPS + SYM) ---
 ; Row order: 0=$FEFE(CS,Z,X,C,V) 1=$FDFE(A,S,D,F,G) 2=$FBFE(Q,W,E,R,T)
 ;            3=$F7FE(1,2,3,4,5) 4=$EFFE(0,9,8,7,6) 5=$DFFE(P,O,I,U,Y)
@@ -1314,7 +1276,7 @@ ik_keytable:
 ; Uses globals: last_k, repeat_timer, debounce_zero, shortcut_k
 ; Calls: in_inkey()
 ; =============================================================================
-PUBLIC _read_key
+PUBLIC _read_key, _key_down
 
 DEFC RK_KEY_LEFT = 8
 DEFC RK_KEY_RIGHT = 9

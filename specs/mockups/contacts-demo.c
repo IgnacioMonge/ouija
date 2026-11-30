@@ -42,7 +42,7 @@ void main(void)
     app_init();
     strcpy(serial, "0000000000000000");
     for (i = 0; i < ITEMS(roster); ++i) {
-        serial[15] = '0' + (i >= 10 ? i + 7 : i);
+        serial[15] = '0' + (i >= 10 ? i + 39 : i);  /* lowercase hex, as MATCH sends it */
         contacts_peer(serial, roster[i].name, roster[i].state != 3, &changed);
         if (roster[i].state != 3) contacts_state(i, roster[i].state, 1);
         contacts_favorite(i, roster[i].favorite);
@@ -54,9 +54,11 @@ void main(void)
        the row count matters: two full messages wrap to 4 rows each and a 72-character one to
        3, so the 11 sample rows cost three arrivals. */
     memset(filler, 'x', TEXT_MAX); filler[TEXT_MAX] = 0;
+    conversation_open(0);  /* her chat, as her link would take it */
     conversation_receive(0, 1, filler); conversation_receive(0, 2, filler);
     filler[72] = 0; conversation_receive(0, 3, filler);
-    app_key(10);  /* cursor onto FELISSA, then open her chat */
+    /* Cursor onto FELISSA, below the online favourites, then open her chat. */
+    while (app->selected != 0) app_key(10);
     app_key(13);
     /* The draft goes straight to Conversations: one input redraw below instead of one per key. */
     while (*draft) conversation_edit(0, (uint8_t)*draft++);
@@ -80,7 +82,7 @@ const char *history_read(uint16_t key) __z88dk_fastcall
 {
     return key < ITEMS(conversation) ? conversation[key] : "";
 }
-uint8_t saved_load_all(char *scratch) __z88dk_fastcall { (void)scratch; return 1; }
+uint8_t saved_load_all(void) { return 1; }
 uint8_t history_init(void) { return 1; }
 /* Received rows are acknowledged; their text is the read-only sample above. */
 uint8_t history_write(uint16_t key, const char *text) __z88dk_callee
@@ -94,6 +96,7 @@ void net_cancel_send(void) {}
 void net_forget(uint8_t slot) __z88dk_fastcall { (void)slot; }
 void net_reject(uint8_t slot) __z88dk_fastcall { (void)slot; }
 uint8_t net_request(uint8_t slot) __z88dk_fastcall { (void)slot; return 0; }
+uint8_t net_hold(uint8_t slot) __z88dk_fastcall { (void)slot; return 0; }
 uint8_t net_set_state(uint8_t state) __z88dk_fastcall { (void)state; return 0; }
 uint8_t saved_is_favorite(const char *id) __z88dk_fastcall { (void)id; return 0; }
 uint8_t saved_is_blocked(const char *id) __z88dk_fastcall { (void)id; return 0; }

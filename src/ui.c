@@ -1,6 +1,7 @@
 /* OuijaZX v40 live UI; GPL-2.0-only. See THIRD_PARTY.md. */
 #include "ui_internal.h"
 #include "view.h"
+#include "messages.h"
 #include <string.h>
 #include <arch/zx.h>
 
@@ -109,23 +110,23 @@ static void changed_ikkle(uint8_t row, uint8_t col, char *s, uint8_t width,
 #define NOTICE_COLS 36
 #define INPUT_VIEW 118
 OUIJA_STATIC_ASSERT(v40_chat_limits, CHAT_WIDTH == 40u && CHAT_ROWS == 12u);
+OUIJA_STATIC_ASSERT(lobby_count_digits, MAX_CONTACTS < 200);
 uint8_t current_theme = 1;
 uint8_t g_ps64_y, g_ps64_col, g_ps64_attr;
 static uint8_t input_from, input_to, dirty_row = 255;
 static char dirty_mark;
 static char input_cache[INPUT_VIEW], footer_cache[NOTICE_COLS], clock_cache[8];
-static char context_cache[12], status_cache[8], count_cache[7];
+static char context_cache[12], status_cache[8], count_cache[8];
 static uint8_t input_window, input_end, input_break, blink_ticks, blink_on, ask_on, status_led;
 static char notif_buf[NOTICE_COLS + 1];
 static uint8_t notif_slide_len, notif_slide_pos;
 static uint16_t notif_timeout;
-typedef struct { char name[12]; uint8_t state, attr, slot; } LobbyRow;
+typedef struct { char name[12]; uint8_t state, attr, slot, names, bits, look; } LobbyRow;
 static LobbyRow lobby_cache[LOBBY_ROWS];
-static uint8_t lobby_top, lobby_last_top, lobby_arrows;
-static const char ask_text[] = "Accept chat request? Y/N";
-static const char history_missing[] = "  History unavailable";
+static uint8_t lobby_top, lobby_last_top, lobby_arrows, lobby_pending, lobby_from, lobby_drawn_top, lobby_selected = 255, lobby_order;
+#define LOBBY_NAMES 1u /* lobby names drawn per frame: one is about 30k T */
 char ui_menu_labels[] = "STATUSONLINE AWAY  BUSY "
-                        "USER  ADDFAVBLOCK FORGETCLEAR  FAVS "
+                        "USER  ADDFAVBLOCK FORGETCLOSE  FAVS "
                         "THEME SPCTNXTERMNLCOMNDRALTOX ";
 
 static uint8_t *bitmap(uint8_t row, uint8_t cell)
@@ -210,7 +211,7 @@ static void notice_text(void)
     char text[NOTICE_COLS + 1];
     const char *s = notif_buf + notif_slide_len - notif_slide_pos;
     uint8_t n = notif_timeout ? notif_slide_pos : 0;
-    if (ask_on) { s = ask_text; n = sizeof ask_text - 1; }
+    if (ask_on) { s = view_text(MSG(ASK)); n = strlen(s); }
     { uint8_t i; for (i = 0; i < n; ++i) text[i] = upper(s[i]); } text[n] = 0;
     changed_ikkle(18, 3, text, NOTICE_COLS, palette->chat_bar, footer_cache);
 }
@@ -227,6 +228,13 @@ void spectrum_render_menu(void)
     if (!ui_menu_visible) {
         memset((void *)0x5AE0, palette->ink[0], 32);
     }
+    /* Scanlines 0 and 7 of the rail: the focused, inverted tab keeps them in the rail colour. */
+    memset((void *)0x50E1, 0, 30); memset((void *)0x57E1, 0, 30);
+    if (ui_menu_visible) {
+        memset((uint8_t *)0x50E1 + ui_menu_focus * 5, 255, 5);
+        memset((uint8_t *)0x57E1 + ui_menu_focus * 5, 255, 5);
+    }
+    view_menu(ui_menu_visible && current_theme == 1);
     v40_menu_root(ui_menu_focus);
     if (ui_menu_visible && current_theme != 1) {
         attr = palette->chat_bar;
@@ -315,18 +323,29 @@ static const uint8_t mono_presence[2][4][6] = {
     }
 };
 
-static void draw_row(uint8_t index, uint8_t slot) __z88dk_callee
+/* Returns 1 when it drew or re-read the name, the costly part (up to about 30k T). */
+static uint8_t draw_row(uint8_t index, uint8_t slot) __z88dk_callee
 {
     static const uint8_t ring[] = {56, 68, 68, 68, 56, 0};
     static const uint8_t square[] = {0, 120, 120, 120, 120, 0};
     static const uint8_t question[] = {56, 40, 24, 16, 0, 16};
     static const uint8_t cross[] = {68, 40, 16, 40, 68, 0};
-    const ContactProfile *c = slot < MAX_CONTACTS ? view_peer(slot) : 0;
+    /* The facts first, without the name: a row whose slot, name and paper are unchanged
+       reads nothing from SRAM. Cursor moves and blinks repaint only what differs. */
+    const ContactProfile *c;
     LobbyRow *lc = lobby_cache + index;
+    uint8_t names = view_names(), bits = slot < MAX_CONTACTS ? view_bits(slot) : 0, look;
     uint8_t row = 5 + index, state = 4, attr, ink = 7, marker, unread = 0;
     uint8_t mono = current_theme == 2 || current_theme == 4;
     const uint8_t *shape = 0;
-    char name[13]; uint8_t i = 0;
+    char name[13]; uint8_t i = 0, drawn = 0, recheck = 0;
+    /* Same slot, name, facts, selection, unread and, for a row that blinks, blink phase: the
+       row on screen is right. A blink costs only the rows that blink. */
+    look = slot == S->selected ? 2 : 0;
+    if (bits && view_chat(slot)->unread) look += 12 + blink_on;
+    else if (bits && view_asking(slot)) look += 8 + blink_on;
+    if (lc->slot == slot && lc->names == names && lc->bits == bits && lc->look == look) return 0;
+    c = bits ? view_status(slot) : 0;
     if (c) {
         state = c->trust == TRUST_BLOCKED ? 5 : !c->online ? 3 : c->state;
         ink = state == 0 ? 4 : state == 1 ? 6 : state == 2 ? 2 : 7;
@@ -343,14 +362,26 @@ static void draw_row(uint8_t index, uint8_t slot) __z88dk_callee
     }
     marker = state | (unread << 3) | (c && c->favorite ? 16 : 0);
     attr = c && slot == S->selected ? palette->selection : palette->ink[7];
-    if (lc->slot != slot) { lc->state = 255; lc->slot = slot; }
+    /* A new slot re-reads the name, and changed_text repaints only the glyphs that differ
+       from the row's previous contact. So does a names change (some row was renamed, added
+       or forgotten). */
+    if (lc->slot != slot) { lc->state = 255; lc->slot = slot; recheck = 1; }
+    if (lc->names != names) { lc->names = names; recheck = 1; }
+    lc->bits = bits; lc->look = look;
     if (lc->attr != attr) {
+        /* The paper is the attributes alone: the name's pixels stay, only the icon's ink follows. */
         memset((void *)(0x5800u + (uint16_t)row * 32u + 24), attr, 7);
         lc->state = 255; lc->attr = attr;
     }
-    if (c) while (c->name[i] && i < 12) { name[i] = upper(c->name[i]); ++i; }
-    name[i] = 0;
-    changed_text(row, 50, name, 12, attr, lc->name);
+    if (lc->name[0] == (char)255) drawn = 1;
+    if (drawn || recheck) {
+        if (c) {
+            c = view_peer(slot);
+            while (c->name[i] && i < 12) { name[i] = upper(c->name[i]); ++i; }
+        }
+        name[i] = 0;
+        changed_text(row, 50, name, 12, attr, lc->name);
+    }
     if (lc->state != marker) {
         uint8_t icon_attr = palette->ink[ink];
         if (mono) {
@@ -364,6 +395,7 @@ static void draw_row(uint8_t index, uint8_t slot) __z88dk_callee
         icon(row, 24, shape, icon_attr);
         lc->state = marker;
     }
+    return drawn | recheck;
 }
 
 static const uint8_t arrow_up[] = {0, 0x10, 0x38, 0x7C, 0, 0};
@@ -379,17 +411,14 @@ static void draw_lobby_arrows(void)
     }
 }
 
-static void draw_lobby(void)
+static void draw_lobby(uint8_t names) __z88dk_fastcall
 {
-    uint8_t index, slot, listed = 0, all = 0, rank = 255, visible;
-    uint8_t scan, cell, *p, slots[MAX_CONTACTS];
-    char count[8] = "(00/00)";
-    for (slot = 0; slot < MAX_CONTACTS; ++slot) {
-        all += view_peer(slot)->id != 0;
-        if (!view_listed(slot)) continue;
-        if (slot == S->selected) rank = listed;
-        slots[listed++] = slot;
-    }
+    uint8_t index, listed, all, rank, visible;
+    uint8_t scan, cell, *p;
+    char count[9] = "(00/00) ";
+    all = view_count();
+    listed = view_listed();
+    rank = view_rank(S->selected);
     if (listed <= LOBBY_ROWS) lobby_top = 0;
     else {
         if (lobby_top > listed - LOBBY_ROWS) lobby_top = listed - LOBBY_ROWS;
@@ -400,13 +429,25 @@ static void draw_lobby(void)
     }
     visible = listed - lobby_top;
     if (visible > LOBBY_ROWS) visible = LOBBY_ROWS;
-    for (index = 0; index < LOBBY_ROWS; ++index)
-        draw_row(index, index < visible ? slots[lobby_top + index] : MAX_CONTACTS);
-    two_digits(count + 1, visible); two_digits(count + 4, all);
-    if (memcmp(count, count_cache, 7)) {
-        changed_ikkle(18, 51, count, 7, palette->contacts_bar, count_cache);
-        /* Ikkle advances in 4px steps; a 2px shift centres 28px within the 56px panel. */
-        for (scan = 2; scan < 6; ++scan) {
+    /* At most LOBBY_NAMES names a frame: a page or a list that shifts finishes over the next
+       frames from ui_tick, which resumes at the first row not drawn, and the keys keep their
+       frame. */
+    if (lobby_top != lobby_drawn_top) lobby_from = 0;
+    lobby_drawn_top = lobby_top; lobby_selected = S->selected; lobby_order = view_order();
+    lobby_pending = 0;
+    for (index = lobby_from; index < LOBBY_ROWS; ++index) {
+        if (!names) { lobby_pending = 1; break; }
+        names -= draw_row(index, view_at(lobby_top + index));
+    }
+    lobby_from = lobby_pending ? index : 0;
+    /* "(12/64)" or, from 100 rows, "(12/128)": MAX_CONTACTS stays below 200. */
+    two_digits(count + 1, visible);
+    if (all < 100) two_digits(count + 4, all);
+    else { count[4] = '1'; two_digits(count + 5, all - 100); count[7] = ')'; }
+    if (memcmp(count, count_cache, 8)) {
+        changed_ikkle(18, 51, count, 8, palette->contacts_bar, count_cache);
+        /* Ikkle advances in 4px steps: 32px start centred at column 51; 28px need a 2px shift. */
+        if (all < 100) for (scan = 2; scan < 6; ++scan) {
             p = bitmap(18, 25) + ((uint16_t)scan << 8);
             p[4] = p[3] << 6;
             for (cell = 3; cell; --cell) p[cell] = (p[cell] >> 2) | (p[cell - 1] << 6);
@@ -415,6 +456,33 @@ static void draw_lobby(void)
     }
     lobby_last_top = listed - visible;
     draw_lobby_arrows();
+}
+
+/* The cursor moved and nothing else did: inside the same window only its old and new rows
+   change paper. One row past either edge scrolls the panel's pixels by a row and draws the row
+   that enters. Anything else (a page, a new order or names, rows still pending) takes the whole
+   lobby. */
+static void draw_cursor(void)
+{
+    uint8_t old, up, rank = view_rank(S->selected);
+    if (lobby_pending || view_order() != lobby_order || view_names() != lobby_cache[0].names || rank == 255)
+        goto whole;
+    if (rank + 1 == lobby_top || rank == lobby_top + LOBBY_ROWS) {
+        /* The entering row keeps its old pixels and cache entry: draw_row diffs against them. */
+        up = rank != lobby_top - 1;
+        scroll_lobby_pixels(up);
+        memmove(lobby_cache + !up, lobby_cache + up, (LOBBY_ROWS - 1) * sizeof *lobby_cache);
+        lobby_top += up ? 1 : 255;
+        lobby_drawn_top = lobby_top;
+    } else if (rank < lobby_top || rank >= lobby_top + LOBBY_ROWS) goto whole;
+    old = view_rank(lobby_selected);
+    if (old != 255 && old >= lobby_top && old < lobby_top + LOBBY_ROWS) draw_row(old - lobby_top, lobby_selected);
+    draw_row(rank - lobby_top, S->selected);
+    lobby_selected = S->selected;
+    draw_lobby_arrows();
+    return;
+whole:
+    lobby_from = 0; draw_lobby(LOBBY_NAMES);
 }
 
 static void chat_arrows(void)
@@ -430,8 +498,9 @@ static void chat_arrows(void)
     }
 }
 
-void ui_chat_row(uint8_t index, const char *line) __z88dk_callee
+void ui_chat_row(uint8_t index, const char *row_text) __z88dk_callee
 {
+    const char *line = view_text(row_text); /* a catalogue row of the saved lists */
     const ContactProfile *c = S->open < MAX_CONTACTS ? view_peer(S->open) : 0;
     uint8_t kind = line[0], incoming = kind == ROW_IN_FIRST || kind == ROW_IN_NEXT;
     uint8_t outgoing = kind == ROW_OUT_ACKED || kind == ROW_OUT_PENDING || kind == ROW_OUT_FAILED || kind == ROW_OUT_NEXT;
@@ -482,26 +551,31 @@ void ui_chat_row(uint8_t index, const char *line) __z88dk_callee
     chat_arrows();
 }
 
+#define SAVED_ROWS 8
 static void draw_saved(void)
 {
-    uint8_t i, row = 1;
+    uint8_t i, row = 1, seen = 0, skip = 0;
     const char *id, *name;
     char line[44];
-    ui_chat_row(0, S->saved_list == 1 ? "  Saved friends" : "  Saved blocked contacts");
-    for (i = 0; i < SAVED_LIMIT; ++i) {
+    ui_chat_row(0, MSG_IF(S->saved_list == 1, SAVED_FRIENDS, SAVED_BLOCKED));
+    /* Eight rows show the entries around the selected one: skip those above it past seven. */
+    for (i = 0; i < S->saved_index && i < SAVED_LIMIT; ++i) if (view_saved_entry(S->saved_list - 1, i)) ++seen;
+    if (seen > SAVED_ROWS - 1) skip = seen - (SAVED_ROWS - 1);
+    for (i = 0; i < SAVED_LIMIT && row <= SAVED_ROWS; ++i) {
         id = view_saved_entry(S->saved_list - 1, i);
         if (!id) continue;
+        if (skip) { --skip; continue; }
         line[0] = line[1] = ' '; line[2] = i == S->saved_index ? '>' : ' '; line[3] = ' ';
         strcpy(line + 4, id);
         name = view_saved_name(id);
         if (name) { line[20] = ' '; strcpy(line + 21, name); }
         ui_chat_row(row++, line);
     }
-    if (row == 1) ui_chat_row(row++, view_saved_ready(S->saved_list - 1) ? "  No saved entries" : "  List unavailable; reconnect");
-    while (row < 9) ui_chat_row(row++, "");
-    ui_chat_row(9, S->saved_list == 1 ? "  CS+6/7: select  ENTER: remove" : "  CS+6/7: select  ENTER: unblock");
-    ui_chat_row(10, S->saved_list == 1 ? "  TAB: blocked contacts" : "  TAB: friends");
-    ui_chat_row(11, "  BREAK: return to chat");
+    if (row == 1) ui_chat_row(row++, MSG_IF(view_saved_ready(S->saved_list - 1), SAVED_EMPTY, SAVED_UNAVAILABLE));
+    while (row <= SAVED_ROWS) ui_chat_row(row++, "");
+    ui_chat_row(9, MSG_IF(S->saved_list == 1, SAVED_KEYS_FRIENDS, SAVED_KEYS_BLOCKED));
+    ui_chat_row(10, MSG_IF(S->saved_list == 1, SAVED_TAB_BLOCKED, SAVED_TAB_FRIENDS));
+    ui_chat_row(11, MSG(SAVED_BREAK));
 }
 
 static void draw_chat(uint8_t first, uint8_t end) __z88dk_callee
@@ -520,7 +594,7 @@ static void draw_chat(uint8_t first, uint8_t end) __z88dk_callee
             line = view_history(S->open, r);
         } else if (dirty_row < HISTORY_ROWS) continue;
         else line = "";
-        ui_chat_row(i, line ? line : history_missing);
+        ui_chat_row(i, line ? line : MSG(HISTORY_MISSING));
     }
 }
 
@@ -543,7 +617,7 @@ static void repaint_theme(void)
 {
     uint8_t *cell;
     uint8_t attr, i, kind, prefix_cells;
-    v40_theme_attrs(current_theme);
+    view_theme(current_theme);
     for (i = 0; i < CHAT_ROWS; ++i) {
         kind = chat_cache[i][42];
         attr = palette->ink[kind == ROW_OUT_ACKED || kind == ROW_OUT_PENDING ||
@@ -555,26 +629,27 @@ static void repaint_theme(void)
             prefix_cells = ((uint8_t)chat_cache[i][41] + 1u) >> 1;
             memset(cell, palette->ink[kind == ROW_IN_FIRST ? 5 : 3], prefix_cells);
         }
-        lobby_cache[i].attr = lobby_cache[i].state = 255;
+        lobby_cache[i].attr = lobby_cache[i].state = lobby_cache[i].look = 255;
     }
     memset((void *)0x5861, palette->chat_bar, 7); /* context: columns 3..14 */
     memset((void *)0x583A, palette->ink[5], 4);   /* status: columns 52..59 */
     status_led = 255;
     spectrum_render_menu();
-    draw_lobby(); draw_status();
+    lobby_from = 0; draw_lobby(LOBBY_ROWS); draw_status();
 }
 
-static uint8_t find_break(const ConversationState *c, uint8_t n) __z88dk_callee
+static uint8_t find_break(const char *draft, uint8_t n) __z88dk_callee
 {
     uint8_t i;
     if (n <= (uint8_t)(input_window + 58u)) return 58u;
-    for (i = 57u; i && c->draft[input_window + i] != ' '; --i) {}
+    for (i = 57u; i && draft[input_window + i] != ' '; --i) {}
     return i ? (uint8_t)(i + 1u) : 58u;
 }
 
 static void draw_input(void)
 {
     const ConversationState *c = !S->saved_list && S->open < MAX_CONTACTS ? view_chat(S->open) : 0;
+    const char *draft = c ? view_draft(S->open) : "";
     uint8_t i, n = c ? c->draft_len : 0, cur = c ? c->cursor : 0, ch, pos;
     uint8_t scan, mask, *p, old_window = input_window, old_break = input_break;
     uint8_t first = 0, last = INPUT_VIEW, first_len, offset;
@@ -582,14 +657,14 @@ static void draw_input(void)
     if (cur < input_window) input_window = cur;
     if (n < INPUT_VIEW) input_window = 0;
     if (!input_break || old_window != input_window || (!input_to && input_from <= input_window + 58)) {
-        input_break = find_break(c, n);
+        input_break = find_break(draft, n);
     }
     if (cur >= input_window + input_break + 60) {
         input_window = cur - input_break - 60 + 1;
-        input_break = find_break(c, n);
+        input_break = find_break(draft, n);
         if (cur >= input_window + input_break + 60) {
             input_window = cur - 59;
-            input_break = find_break(c, n);
+            input_break = find_break(draft, n);
         }
     }
     first_len = input_break < 58 ? input_break - 1 : 58;
@@ -612,7 +687,7 @@ static void draw_input(void)
     for (i = first; i < last; ++i) {
         pos = input_window + (i < 58 ? i : input_break + i - 58);
         /* SDCC 4.5 can drop a following ch |= 0x80; keep cursor and glyph in one store. */
-        ch = (pos < n && (i >= 58 || i < first_len) ? upper(c->draft[pos]) : ' ') |
+        ch = (pos < n && (i >= 58 || i < first_len) ? upper(draft[pos]) : ' ') |
              (c && pos == cur && (i >= 58 || i <= first_len) ? 0x80u : 0u);
         if ((uint8_t)input_cache[i] == ch) continue;
         g_ps64_y = i < 58 ? 20 : 21; g_ps64_col = i < 58 ? i + 4 : i - 56;
@@ -627,36 +702,12 @@ static void draw_input(void)
     input_from = input_to = 0;
 }
 
-static void draw_selection(void)
-{
-    uint8_t selected, i;
-    for (selected = 0; selected < LOBBY_ROWS; ++selected)
-        if (lobby_cache[selected].slot == S->selected) break;
-    if (selected == LOBBY_ROWS) {
-        /* An arrow just past the highlighted edge exposes one new contact. */
-        uint8_t up = S->selected > lobby_cache[LOBBY_ROWS - 1].slot;
-        uint8_t edge = up ? LOBBY_ROWS - 1 : 0;
-        if (lobby_cache[edge].attr != palette->selection) { draw_lobby(); return; }
-        scroll_lobby_pixels(up);
-        memmove(lobby_cache + !up, lobby_cache + up, (LOBBY_ROWS - 1) * sizeof *lobby_cache);
-        lobby_top += up ? 1 : -1;
-        i = up ? edge - 1 : 1;
-        draw_row(i, lobby_cache[i].slot);
-        draw_row(edge, S->selected);
-        draw_lobby_arrows();
-        return;
-    }
-    for (i = 0; i < LOBBY_ROWS; ++i)
-        if (i == selected || lobby_cache[i].attr == palette->selection)
-            draw_row(i, lobby_cache[i].slot);
-}
-
 void ui_render(uint8_t flags) __z88dk_fastcall
 {
     if ((flags & UI_THEME) && !(flags & UI_ALL)) repaint_theme();
     if (flags & UI_ALL) {
-        v40_frame();
-        if (current_theme != 1) v40_theme_attrs(current_theme);
+        view_frame();
+        if (current_theme != 1) view_theme(current_theme);
         memset(chat_cache, 255, sizeof(chat_cache));
         memset(input_cache, 255, sizeof(input_cache));
         memset(lobby_cache, 255, sizeof(lobby_cache)); memset(context_cache, 255, sizeof(context_cache));
@@ -667,8 +718,9 @@ void ui_render(uint8_t flags) __z88dk_fastcall
         chat_arrows(); notice_text();
         flags |= UI_LOBBY | UI_INPUT | UI_STATUS;
     }
-    if (flags & UI_LOBBY) draw_lobby();
-    else if (flags & UI_SELECTION) draw_selection();
+    /* A full redraw draws every name at once; any other at most LOBBY_NAMES a frame. */
+    if (flags & UI_LOBBY) { lobby_from = 0; draw_lobby(flags & UI_ALL ? LOBBY_ROWS : LOBBY_NAMES); }
+    else if (flags & UI_CURSOR) draw_cursor();
     if (flags & (UI_CHAT | UI_STATUS)) { chat_arrows(); draw_context(); }
     if (flags & (UI_CHAT | UI_ALL)) draw_chat(0, CHAT_ROWS);
     if (flags & UI_INPUT) draw_input();
@@ -700,6 +752,7 @@ void ui_init(void)
 
 void ui_notify(const char *message) __z88dk_fastcall
 {
+    message = view_text(message);
     if (!strcmp(notif_buf, message)) return;
     strncpy(notif_buf, message, NOTICE_COLS); notif_buf[NOTICE_COLS] = 0;
     notif_slide_len = strlen(notif_buf); notif_slide_pos = 0; notif_timeout = 250;
@@ -713,6 +766,7 @@ void ui_tick(void)
         blink_ticks = 0; blink_on ^= 1;
         for (i = 0; i < LOBBY_ROWS; ++i) draw_row(i, lobby_cache[i].slot);
     }
+    if (lobby_pending) draw_lobby(LOBBY_NAMES);
     if (!notif_timeout) return;
     if (notif_slide_pos < notif_slide_len) {
         notif_slide_pos += 6;

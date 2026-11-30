@@ -5,6 +5,7 @@
 #include "spxn_stream.h"
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static char incoming[8192], sent[4096];
@@ -41,8 +42,13 @@ int16_t spxn_recv(void *data, uint16_t maximum)
 }
 void spxn_close(void) { ++closes; }
 
+/* Streamed lobby elements, in delivery order. */
+static char got_device[80][17], got_name[80][24];
+static unsigned got;
+
 static void reset(void)
 {
+    got = 0;
     match_api_close();
     offset = length = sent_used = closes = connects = 0;
     fail_send = fail_connect = bad_poll = 0;
@@ -54,8 +60,17 @@ static void reset(void)
 static int run(void)
 {
     int r;
-    unsigned limit = 1600;
-    do { r = match_api_poll(); } while (!r && --limit);
+    unsigned limit = 20000;
+    do {
+        r = match_api_poll();
+        if (r == MATCH_API_PEER) {
+            assert(got < 80);
+            strcpy(got_device[got], match_api_reply()->device);
+            strcpy(got_name[got++], match_api_reply()->name);
+            assert(match_api_reply()->count == (got < 255 ? got : 255));
+            r = 0;
+        }
+    } while (!r && --limit);
     assert(limit);
     return r;
 }
@@ -198,6 +213,69 @@ static void strictness(void)
     assert(response(200, any_initiator, 1) == 1 && match_api_reply()->type == MATCH_REPLY_PAIR);
 }
 
+/* The public lobby is one body with every peer (2026-11-30: 47 peers in 3,160 B). It streams
+   through the window, whatever its size, framing or fragmentation. */
+static unsigned lobby_json(char *json, unsigned peers, unsigned name_len)
+{
+    unsigned i, n = (unsigned)sprintf(json, "{\"peers\":[");
+    char name[24];
+    for (i = 0; i < peers; ++i) {
+        memset(name, 'X', sizeof name);
+        sprintf(name, "0|P%02u", i);
+        name[strlen(name)] = 'X';
+        name[name_len] = 0;
+        n += (unsigned)sprintf(json + n, "%s{\"device\":\"%016x\",\"name\":\"%s\",\"requires_code\":false}",
+                               i ? "," : "", i + 0x1000u, name);
+    }
+    return n + (unsigned)sprintf(json + n, "]}");
+}
+
+static void lobby(void)
+{
+    static char json[8192];
+    static const unsigned splits[] = {1, 7, 64};
+    unsigned i, j, n;
+    n = lobby_json(json, 47, 5);
+    assert(n > 3000 && n > MATCH_API_WINDOW * 7);
+    for (i = 0; i < 3; ++i) {
+        assert(response(200, json, splits[i]) == 1);
+        assert(match_api_reply()->type == MATCH_REPLY_PEERS && got == 47 && match_api_reply()->count == 47);
+        for (j = 0; j < 47; ++j) assert(strtoul(got_device[j], 0, 16) == (unsigned long)j + 0x1000u);
+        assert(!strcmp(got_name[46], "0|P46"));
+    }
+    n = lobby_json(json, 80, 23); /* longest accepted names: 85 B a peer */
+    reset(); fragment = 13;
+    length = (unsigned)sprintf(incoming, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n");
+    for (i = 0; i < n; i += 1000) { /* chunks larger than the window */
+        j = n - i < 1000 ? n - i : 1000;
+        length += (unsigned)sprintf(incoming + length, "%x\r\n%.*s\r\n", j, (int)j, json + i);
+    }
+    length += (unsigned)sprintf(incoming + length, "0\r\n\r\n");
+    assert(length < sizeof incoming);
+    assert(run() == 1 && got == 80 && !strcmp(got_name[79], "0|P79XXXXXXXXXXXXXXXXXX"));
+    /* Unusable rows are skipped, not delivered, as before. */
+    assert(response(200, "{\"peers\":[{\"device\":\"bad\",\"name\":\"x\"},{\"device\":\"0123456789abcdef\"}]}", 2) == 1);
+    assert(got == 1 && !strcmp(got_name[0], "0123456789abcdef"));
+    /* Whitespace around the prefix still streams. */
+    assert(response(200, " { \"peers\" : [ {\"device\":\"0123456789abcdef\",\"name\":\"Ada\"} , {\"device\":\"fedcba9876543210\"} ] } ", 1) == 1);
+    assert(got == 2);
+    /* A lobby that is not the first key cannot stream and fails rather than lose its rows. */
+    invalid("{\"note\":1,\"peers\":[{\"device\":\"0123456789abcdef\"}]}");
+    assert(response(200, "{\"note\":1,\"peers\":[]}", 1) == 1 && got == 0);
+    /* An element larger than the window fails the reply; the rows before it were delivered. */
+    n = (unsigned)sprintf(json, "{\"peers\":[{\"device\":\"0123456789abcdef\"},{\"device\":\"fedcba9876543210\",\"pad\":\"");
+    memset(json + n, 'p', MATCH_API_WINDOW); n += MATCH_API_WINDOW;
+    strcpy(json + n, "\"}]}");
+    assert(response(200, json, 64) == -1 && got == 1);
+    /* Malformed after valid rows: the reply fails, the delivered rows stand. */
+    invalid("{\"peers\":[{\"device\":\"0123456789abcdef\"},]}");
+    invalid("{\"peers\":[,{\"device\":\"0123456789abcdef\"}]}");
+    invalid("{\"peers\":[{\"device\":\"0123456789abcdef\"}{\"device\":\"fedcba9876543210\"}]}");
+    /* Strings may hold brackets and braces. */
+    assert(response(200, "{\"peers\":[{\"device\":\"0123456789abcdef\",\"name\":\"a}]\\\"{[\"}]}", 1) == 1);
+    assert(got == 1 && !strcmp(got_name[0], "a}]\"{["));
+}
+
 static void codec_tests(void)
 {
     static const uint16_t values[] = {0, 1, 9, 10, 99, 100, 999, 1000, 9999, 10000, 65535};
@@ -257,15 +335,14 @@ int main(void)
                               "\"unknown\":{\"array\":[null,true,false,-2.5e+3,{\"ok\":0}]}}", 1) == 1);
     r = match_api_reply();
     assert(r->type == MATCH_REPLY_PEERS && r->count == 1);
-    assert(!strcmp(r->u.peers[0].name, "A\"B\\C"));
+    assert(got == 1 && !strcmp(got_name[0], "A\"B\\C"));
 
     n = (unsigned)sprintf(json, "{\"peers\":[");
     for (i = 0; i < 18; ++i)
         n += (unsigned)sprintf(json + n, "%s{\"device\":\"0123456789abcd%02x\",\"name\":\"P%u\"}", i ? "," : "", i, i);
     strcpy(json + n, "]}");
-    assert(response(200, json, 3) == 1 && match_api_reply()->count == 16);
-    assert(!strcmp(match_api_reply()->u.peers[15].device, "0123456789abcd0f") &&
-           !strcmp(match_api_reply()->u.peers[15].name, "P15"));
+    assert(response(200, json, 3) == 1 && match_api_reply()->count == 18 && got == 18);
+    assert(!strcmp(got_device[15], "0123456789abcd0f") && !strcmp(got_name[15], "P15"));
     strcpy(json + strlen(json) - 2, ",false]}");
     invalid(json); /* Even ignored overflow rows must validate. */
 
@@ -302,7 +379,7 @@ int main(void)
         "{\"device\":\"fedcba9876543210\",\"name\":\"0|Ada\",\"note\":\"caf\\u00e9\"}"
         "]}", 1) == 1);
     r = match_api_reply();
-    assert(r->type == MATCH_REPLY_PEERS && r->count == 1 && !strcmp(r->u.peers[0].name, "0|Ada"));
+    assert(r->type == MATCH_REPLY_PEERS && r->count == 1 && !strcmp(got_name[0], "0|Ada"));
     invalid("{\"peers\":[{\"device\":\"0123456789abcdef\",\"name\":\"bad\nname\"}]}");
     invalid("{\"peers\":[{\"device\":\"0123456789abcdef\",\"name\":\"bad\\xname\"}]}");
     invalid("{\"connection\":\"12345678-abcd-4567-8910-123456789abc\","
@@ -389,17 +466,17 @@ int main(void)
     length = (unsigned)strlen(incoming);
     assert(run() == -1);
 
-    /* A full-capacity body validates; the walk's closing NUL takes byte 1537 of the buffer. */
+    /* A full-window body validates; the walk's closing NUL takes the byte after the window. */
     strcpy(json, "{}");
-    memset(json + 2, ' ', MATCH_API_BODY_MAX - 2u);
-    json[MATCH_API_BODY_MAX] = 0;
+    memset(json + 2, ' ', MATCH_API_WINDOW - 2u);
+    json[MATCH_API_WINDOW] = 0;
     assert(response(200, json, 64) == 1);
     assert(response(200, json, 1) == 1);
     reset();
     n = (unsigned)sprintf(packet, "HTTP/1.1 200 OK\r\n\r\n");
     memcpy(incoming, packet, n);
-    memset(incoming + n, ' ', MATCH_API_BODY_MAX + 1u);
-    length = n + MATCH_API_BODY_MAX + 1u;
+    memset(incoming + n, ' ', MATCH_API_WINDOW + 1u);
+    length = n + MATCH_API_WINDOW + 1u;
     assert(run() == -1);
     /* The rejected bytes are gone: a silent poll of the next request reads nothing. */
     offset = length = 0; hangup = 0;
@@ -422,6 +499,7 @@ int main(void)
     assert(match_api_start(0, "safe", 1) == -1);
     persistent();
     strictness();
+    lobby();
     puts("MATCH HTTP/JSON scripted driver PASS");
     return 0;
 }

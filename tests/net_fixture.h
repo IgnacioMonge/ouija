@@ -1,5 +1,6 @@
 /* Shared scripted cartridge/MATCH and application boundary; no production layers. */
 #include "contact_profile.h"
+#include "memory.h"
 static struct {
     ContactProfile peer;
     char serial[17];
@@ -108,12 +109,28 @@ int8_t match_api_start(const char *text, const char *identity, uint16_t request)
     api_result = 0; ++api_starts;
     return 0;
 }
-int8_t match_api_poll(void) { int8_t result = api_result; api_result = 0; return result; }
+/* The production parser streams lobby rows through MATCH_API_PEER; the fake does too. */
+typedef struct { char device[17], name[24]; } FakePeer;
+static FakePeer fake_peers[MAX_CONTACTS];
+static uint8_t fake_peer_count, fake_peer_next;
+int8_t match_api_poll(void)
+{
+    int8_t result;
+    if (api_result == 1 && api_answer.type == MATCH_REPLY_PEERS && fake_peer_next < fake_peer_count) {
+        strcpy(api_answer.device, fake_peers[fake_peer_next].device);
+        strcpy(api_answer.name, fake_peers[fake_peer_next].name);
+        api_answer.count = ++fake_peer_next;
+        return MATCH_API_PEER;
+    }
+    result = api_result; api_result = 0;
+    if (result) fake_peer_next = fake_peer_count = 0;
+    return result;
+}
 const MatchReply *match_api_reply(void) { return &api_answer; }
 void match_api_close(void) { ++api_closes; }
 uint8_t history_init(void) { return 1; }
 void app_disconnect(const char *reason)
-{ strncpy(disconnect_reason, reason ? reason : "", sizeof disconnect_reason - 1); connected = 0; }
+{ strncpy(disconnect_reason, reason ? memory_text(reason) : "", sizeof disconnect_reason - 1); connected = 0; }
 void app_ready(const char *display) { assert(!strcmp(display, expected_name)); connected = 1; ++ready_count; }
 uint8_t app_peer(const char *id, const char *display, uint8_t online)
 {
@@ -132,6 +149,9 @@ uint8_t app_peer(const char *id, const char *display, uint8_t online)
 }
 void app_peer_state(uint8_t slot, uint8_t state, uint8_t online)
 { assert(slot < MAX_CONTACTS); contacts[slot].peer.state = state; contacts[slot].peer.online = online; }
+static unsigned lobby_completes, chats_full;
+void app_lobby_complete(void) { ++lobby_completes; }
+uint8_t app_link_allowed(uint8_t slot) { assert(slot < MAX_CONTACTS); return !chats_full; }
 void app_request(uint8_t slot)
 { assert(slot < MAX_CONTACTS); ++requests; request_slot = slot; trust[slot] = TRUST_REQUEST; }
 static unsigned gones;
@@ -142,7 +162,7 @@ static uint8_t linked_slot;
 static char answer_text[32];
 void app_linked(uint8_t slot) { assert(slot < MAX_CONTACTS); ++linked; linked_slot = slot; }
 void app_answer(uint8_t slot, const char *text)
-{ assert(slot < MAX_CONTACTS); ++answers; strncpy(answer_text, text, sizeof answer_text - 1); }
+{ assert(slot < MAX_CONTACTS); ++answers; strncpy(answer_text, memory_text(text), sizeof answer_text - 1); }
 void app_reset_receive(uint8_t slot)
 { assert(slot < MAX_CONTACTS); ++receive_resets[slot]; }
 uint8_t app_receive(uint8_t slot, uint16_t seq, const char *text)
@@ -155,17 +175,17 @@ uint8_t app_receive(uint8_t slot, uint16_t seq, const char *text)
 void app_receipt(uint8_t slot, uint16_t seq)
 { ++receipt_count; receipt_slot = slot; receipt_seq = seq; }
 void app_send_failed(const char *reason)
-{ ++failed_count; strncpy(failed_reason, reason ? reason : "", sizeof failed_reason - 1); }
+{ ++failed_count; strncpy(failed_reason, reason ? memory_text(reason) : "", sizeof failed_reason - 1); }
 void app_time(uint8_t h, uint8_t m, uint8_t s)
 { ++times; time_h = h; time_m = m; time_s = s; }
 void app_notice(const char *s)
-{ ++notifications; strncpy(notification, s, sizeof notification - 1); notification[sizeof notification - 1] = 0; }
+{ ++notifications; strncpy(notification, memory_text(s), sizeof notification - 1); notification[sizeof notification - 1] = 0; }
 #ifndef OUIJA_CONNECTION_ONLY
 /* The composition answers blocks from the saved list, as app_ports.c does. */
 uint8_t peer_blocked(const char *serial) { return saved_is_blocked(serial); }
-uint8_t app_prepare_storage(char *scratch)
+uint8_t app_prepare_storage(void)
 {
-    if (!saved_load_all(scratch)) {
+    if (!saved_load_all()) {
         app_disconnect("Saved lists unreadable; retry ONLINE"); return 0;
     }
     if (!history_init()) { app_disconnect("Cannot open the XFS history"); return 0; }
@@ -173,12 +193,11 @@ uint8_t app_prepare_storage(char *scratch)
 }
 #else
 uint8_t peer_blocked(const char *serial) { (void)serial; return 0; }
-uint8_t app_prepare_storage(char *scratch) { assert(scratch); return 1; }
+uint8_t app_prepare_storage(void) { return 1; }
 #endif
 static void start_session(void)
 {
-    char *scratch = net_identify();
-    if (scratch && app_prepare_storage(scratch)) net_connect();
+    if (net_identify() && app_prepare_storage()) net_connect();
 }
 
 const char *peer_serial(uint8_t slot) { return contacts[slot].serial; }
@@ -227,8 +246,14 @@ static void answer_stun(void)
     uint8_t response[32];
     stun_response(response); queue(response, sizeof response, &stun); net_poll();
 }
+static unsigned answered_starts;
 static void answer_api(void)
-{ api_result = 1; net_poll(); }
+{
+    /* net_poll takes LOBBY_PEERS rows a frame: poll until the reply itself is taken. */
+    uint8_t frames = 0;
+    answered_starts = api_starts; api_result = 1;
+    do net_poll(); while (api_result && ++frames < 100);
+}
 static uint8_t peer_session[COMM_SESSION] = {1, 2, 3, 4};
 static void wire(const struct spxudp_endpoint *endpoint, const uint8_t *token,
                  uint8_t type, uint16_t seq, const void *payload, unsigned size)
@@ -251,9 +276,13 @@ static void pair_answer(const char *id, const char *uuid, const struct spxudp_en
 static void next_api(void)
 {
     unsigned old = api_starts, limit = 300;
-    while (phase != 1 && --limit) net_poll();
+    /* Up to the next request. A fresh STUN answer is reused, so it may already be out, or go
+       out without a STUN round. */
+    if (phase == 2 && api_starts > answered_starts) return;
+    while (phase != 1 && api_starts == old && --limit) net_poll();
     assert(limit);
-    answer_stun(); assert(api_starts == old + 1);
+    if (phase == 1) answer_stun();
+    assert(phase == 2 && api_starts == old + 1);
 }
 static void reset(void)
 {
@@ -266,7 +295,7 @@ static void reset(void)
     memcpy(peer_session, "\1\2\3\4", COMM_SESSION);
     memset(receive_resets, 0, sizeof receive_resets);
     connected = local_state = queued = 0;
-    sent_count = udp_opens = udp_closes = api_starts = api_closes = 0;
+    sent_count = udp_opens = udp_closes = api_starts = api_closes = answered_starts = 0;
     ready_count = received_count = receive_calls = receipt_count = failed_count = times = 0;
     notifications = 0; notification[0] = 0; mapped_port = 54321;
     api_result = 0; receive_ok = 1;

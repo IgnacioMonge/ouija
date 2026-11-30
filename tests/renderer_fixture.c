@@ -8,7 +8,7 @@ static const ContactProfile profiles[] = {
     {3, "CAROL", 1, 2, 0, TRUST_NONE}, {4, "DAVE", 0, 0, 0, TRUST_NONE}
 };
 static const ContactProfile empty_peer = {0};
-static const ConversationState chat = {0, "DRAFT", 5, 5, 2, 0, 0};
+static const ConversationState chat = {0, 5, 5, 2, 0, 0};
 static const ConversationState empty_chat = {0};
 static const char * const history[] = {"> HELLO FROM ALICE", "> SECOND MESSAGE"};
 AppView fixture_view;
@@ -18,9 +18,53 @@ const AppView *view_app(void) { return &fixture_view; }
 uint8_t view_local_state(void) { return fixture_local_state; }
 const ContactProfile *view_peer(uint8_t slot) __z88dk_fastcall
 { return fixture_populated && slot < 4 ? profiles + slot : &empty_peer; }
+const ContactProfile *view_status(uint8_t slot) __z88dk_fastcall { return view_peer(slot); }
+uint8_t view_names(void) { return fixture_populated; }
+/* The fixture's profiles can change under the renderer: no byte stands for them, so rows always redraw. */
+static uint8_t fixture_bits;
+uint8_t view_bits(uint8_t slot) __z88dk_fastcall { (void)slot; return ++fixture_bits | 1; }
+uint8_t view_asking(uint8_t slot) __z88dk_fastcall { return view_peer(slot)->trust == TRUST_REQUEST; }
 const ConversationState *view_chat(uint8_t slot) __z88dk_fastcall
 { return fixture_populated && !slot ? &chat : &empty_chat; }
-uint8_t view_listed(uint8_t slot) __z88dk_fastcall { return view_peer(slot)->id != 0; }
+const char *view_draft(uint8_t slot) __z88dk_fastcall { return fixture_populated && !slot ? "DRAFT" : ""; }
+uint8_t view_count(void) { return fixture_populated ? 4 : 0; }
+const char *view_text(const char *text) __z88dk_fastcall { return text; }
+/* Contactos' display order over the synthetic roster: online favourites, other online, offline. */
+static uint8_t group(uint8_t slot) __z88dk_fastcall
+{
+    const ContactProfile *c = view_peer(slot);
+    return c->online ? !c->favorite : 2;
+}
+uint8_t view_next(uint8_t slot) __z88dk_fastcall
+{
+    uint8_t g = 0, i = 0;
+    if (slot < MAX_CONTACTS) { g = group(slot); i = slot + 1; }
+    for (; g < 3; ++g, i = 0)
+        for (; i < MAX_CONTACTS; ++i)
+            if (view_peer(i)->id && group(i) == g) return i;
+    return MAX_CONTACTS;
+}
+uint8_t view_listed(void)
+{
+    uint8_t n = 0, slot;
+    for (slot = view_next(255); slot < MAX_CONTACTS; slot = view_next(slot)) ++n;
+    return n;
+}
+/* The fixture's order can change under the renderer: every read is a new order. */
+static uint8_t fixture_order;
+uint8_t view_order(void) { return ++fixture_order; }
+uint8_t view_rank(uint8_t slot) __z88dk_fastcall
+{
+    uint8_t n = 0, s;
+    for (s = view_next(255); s < MAX_CONTACTS; s = view_next(s), ++n) if (s == slot) return n;
+    return 255;
+}
+uint8_t view_at(uint8_t rank) __z88dk_fastcall
+{
+    uint8_t slot = view_next(255);
+    while (rank-- && slot < MAX_CONTACTS) slot = view_next(slot);
+    return slot;
+}
 const char *view_history(uint8_t slot, uint8_t row) __z88dk_callee
 { return fixture_populated && !slot && row < 2 ? history[row] : 0; }
 const char *view_saved_name(const char *serial) __z88dk_fastcall { (void)serial; return 0; }
