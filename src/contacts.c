@@ -23,6 +23,7 @@ OUIJA_STATIC_ASSERT(state_and_trust_fit, TRUST_BLOCKED <= 3);
 
 static uint8_t facts[MAX_CONTACTS], hashes[MAX_CONTACTS];
 static uint8_t order_clean; /* the display order below is current */
+static uint8_t names;       /* changes whenever a row's displayed name may have changed */
 /* The expanded slot: valid until a call expands another one. */
 static ContactProfile shown;
 static uint8_t shown_slot = MAX_CONTACTS;
@@ -46,6 +47,7 @@ static void expand(void)
 static void set_facts(uint8_t slot, uint8_t value) __z88dk_callee
 {
     if (facts[slot] != value) order_clean = 0;
+    if ((facts[slot] ^ value) & KNOWN) ++names;
     facts[slot] = value;
     if (slot == shown_slot) expand();
 }
@@ -60,6 +62,16 @@ const ContactProfile *contacts_profile(uint8_t slot) __z88dk_fastcall
     expand();
     return &shown;
 }
+/* The facts alone, with no SRAM read: name is not valid, and the next contacts_profile reads it. */
+const ContactProfile *contacts_status(uint8_t slot) __z88dk_fastcall
+{
+    if (slot >= MAX_CONTACTS) return &no_contact;
+    if (slot != shown_slot) {
+        shown_slot = slot; expand(); shown_slot = MAX_CONTACTS;
+    } else expand();
+    return &shown;
+}
+uint8_t contacts_names(void) { return names; }
 uint8_t contacts_filtered(void) { return favorites_only; }
 void contacts_toggle_favorites(void) { favorites_only ^= 1; order_clean = 0; }
 uint8_t contacts_local(void) { return local_state; }
@@ -71,7 +83,7 @@ void contacts_init(void)
 {
     memset(facts, 0, sizeof facts);
     memset(seen, 0, sizeof seen);
-    shown_slot = MAX_CONTACTS;
+    shown_slot = MAX_CONTACTS; ++names;
     local_state = favorites_only = known_count = order_clean = 0;
 }
 
@@ -134,7 +146,10 @@ uint8_t contacts_peer(const char *serial, const char *name, uint8_t online, uint
         memory_read(MEMORY_DIRECTORY, NAME_AT(slot), stored, sizeof stored);
         if (!strcmp(stored, record.name) && ((f & ONLINE) != 0) == online) return slot;
         *changed = 1;
-        if (strcmp(stored, record.name)) memory_write(MEMORY_DIRECTORY, NAME_AT(slot), record.name, sizeof record.name);
+        if (strcmp(stored, record.name)) {
+            memory_write(MEMORY_DIRECTORY, NAME_AT(slot), record.name, sizeof record.name);
+            ++names;
+        }
     }
     if (slot == shown_slot) memcpy(shown.name, record.name, sizeof record.name);
     set_facts(slot, online ? f | ONLINE : f & (uint8_t)~ONLINE);

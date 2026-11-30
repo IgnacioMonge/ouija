@@ -6,6 +6,10 @@
 /* Read-only profile, borrowed until a call reads another slot: the name is in cartridge SRAM.
    Changes to the same slot show through it. Contactos alone changes it through the calls below. */
 const ContactProfile *contacts_profile(uint8_t slot) __z88dk_fastcall;
+/* The same facts without the name (no SRAM read); borrowed like contacts_profile. */
+const ContactProfile *contacts_status(uint8_t slot) __z88dk_fastcall;
+/* Changes whenever any row's name may have changed. */
+uint8_t contacts_names(void);
 uint8_t contacts_count(void);   /* known rows, listed or not */
 uint8_t contact_listed(uint8_t slot) __z88dk_fastcall;
 /* Listed rows in display order: online favourites, other online, offline. 255 starts the walk;

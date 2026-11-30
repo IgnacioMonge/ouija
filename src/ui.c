@@ -120,7 +120,7 @@ static uint8_t input_window, input_end, input_break, blink_ticks, blink_on, ask_
 static char notif_buf[NOTICE_COLS + 1];
 static uint8_t notif_slide_len, notif_slide_pos;
 static uint16_t notif_timeout;
-typedef struct { char name[12]; uint8_t state, attr, slot; } LobbyRow;
+typedef struct { char name[12]; uint8_t state, attr, slot, names; } LobbyRow;
 static LobbyRow lobby_cache[LOBBY_ROWS];
 static uint8_t lobby_top, lobby_arrows;
 static const char ask_text[] = "Accept chat request? Y/N";
@@ -299,8 +299,11 @@ static void draw_row(uint8_t index, uint8_t slot) __z88dk_callee
     static const uint8_t square[] = {0, 120, 120, 120, 120, 0};
     static const uint8_t question[] = {56, 40, 24, 16, 0, 16};
     static const uint8_t cross[] = {68, 40, 16, 40, 68, 0};
-    const ContactProfile *c = slot < MAX_CONTACTS ? view_peer(slot) : 0;
+    /* The facts first, without the name: a row whose slot, name and paper are unchanged
+       reads nothing from SRAM. Cursor moves and blinks repaint only what differs. */
+    const ContactProfile *c = slot < MAX_CONTACTS ? view_status(slot) : 0;
     LobbyRow *lc = lobby_cache + index;
+    uint8_t names = view_names();
     uint8_t row = 5 + index, state = 4, attr, ink = 7, marker, unread = 0;
     uint8_t mono = current_theme == 2 || current_theme == 4;
     const uint8_t *shape = 0;
@@ -321,15 +324,20 @@ static void draw_row(uint8_t index, uint8_t slot) __z88dk_callee
     }
     marker = state | (unread << 3) | (c && c->favorite ? 16 : 0);
     attr = c && slot == S->selected ? palette->selection : palette->ink[7];
-    if (lc->slot != slot) { memset(lc, 255, sizeof *lc); lc->slot = slot; }
+    if (lc->slot != slot || lc->names != names) { memset(lc, 255, sizeof *lc); lc->slot = slot; lc->names = names; }
     if (lc->attr != attr) {
         memset((void *)(0x5800u + (uint16_t)row * 32u + 24), attr, 7);
         memset(lc->name, 255, sizeof lc->name);
         lc->state = 255; lc->attr = attr;
     }
-    if (c) while (c->name[i] && i < 12) { name[i] = upper(c->name[i]); ++i; }
-    name[i] = 0;
-    changed_text(row, 50, name, 12, attr, lc->name);
+    if (lc->name[0] == (char)255) {
+        if (c) {
+            c = view_peer(slot);
+            while (c->name[i] && i < 12) { name[i] = upper(c->name[i]); ++i; }
+        }
+        name[i] = 0;
+        changed_text(row, 50, name, 12, attr, lc->name);
+    }
     if (lc->state != marker) {
         uint8_t icon_attr = palette->ink[ink];
         if (mono) {

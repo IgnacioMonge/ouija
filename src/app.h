@@ -10,6 +10,8 @@ void app_key(uint8_t key) __z88dk_fastcall;
 void app_action(uint8_t action) __z88dk_fastcall;
 void app_tick(void);
 void app_pump(void);
+/* Draws what network events left pending; app_pump calls it once per frame. */
+void app_flush(void);
 void app_connect(void);
 /* Called during startup, with the connection's borrowed scratch. */
 uint8_t app_prepare_storage(void);

@@ -15,6 +15,8 @@ void view_frame(void) { memory_unpack(MEMORY_FRAME_AT, (void *)0x4000); }
 #ifdef OUIJA_HOST
 /* The cartridge binds these identical ABIs directly in resident_ports.asm. */
 const ContactProfile *view_peer(uint8_t slot) __z88dk_fastcall { return contacts_profile(slot); }
+const ContactProfile *view_status(uint8_t slot) __z88dk_fastcall { return contacts_status(slot); }
+uint8_t view_names(void) { return contacts_names(); }
 uint8_t view_next(uint8_t slot) __z88dk_fastcall { return contact_next(slot); }
 uint8_t view_count(void) { return contacts_count(); }
 const char *view_draft(uint8_t slot) __z88dk_fastcall { return conversation_draft(slot); }

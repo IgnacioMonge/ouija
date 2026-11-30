@@ -192,6 +192,7 @@ def peer(machine, slot, name, state=0, favorite=0):
 
 def peer_state(machine, slot, state, online=1):
     call(machine, "_app_peer_state", stack_args=bytes((slot, state, online)))
+    call(machine, "_app_flush")  # network news draws once per frame, in app_pump
 
 
 def link(machine, slot):
@@ -629,6 +630,27 @@ def full_roster_test():
     writes.clear(); call(machine, "_ui_render", 1)
     assert not writes, "unchanged full roster repainted VRAM"
     counts["roster unchanged"] = len(writes)
+    # An unchanged redraw and a blink read no names from SRAM.
+    copies = machine.sram_copies
+    call(machine, "_ui_render", 1)
+    for _ in range(25): call(machine, "_ui_tick")
+    assert machine.sram_copies == copies, ("unchanged rows read SRAM", machine.sram_copies - copies)
+    # A cursor move repaints the two rows whose paper changes and reads only their names.
+    writes.clear(); copies = machine.sram_copies
+    key(machine, 10)
+    assert machine.memory[TABLE["_selected"]] == 1
+    assert set(writes) <= cells(5, 6, 24, 31), ("cursor move outside its two rows", set(writes) - cells(5, 6, 24, 31))
+    assert machine.sram_copies - copies <= 2, ("cursor move read SRAM", machine.sram_copies - copies)
+    counts["cursor move"] = len(writes)
+    # Right/left page twelve rows while no chat is open; the list follows the cursor.
+    key(machine, 9)
+    assert machine.memory[TABLE["_selected"]] == 13 and machine.memory[TABLE["_lobby_top"]] == 2
+    key(machine, 9); key(machine, 8)
+    assert machine.memory[TABLE["_selected"]] == 13
+    key(machine, 8); key(machine, 8)
+    assert machine.memory[TABLE["_selected"]] == 0 and machine.memory[TABLE["_lobby_top"]] == 0
+    key(machine, 8)
+    assert machine.memory[TABLE["_selected"]] == 0
 
     def directory_state():
         return (bytes(machine.memory[TABLE["_facts"]:TABLE["_facts"] + CONTACTS]), region(machine, DIRECTORY),

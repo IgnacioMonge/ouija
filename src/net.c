@@ -21,6 +21,7 @@
 #define COMPLETE 3u
 #define HEADER 22
 #define DEADLINE 750u /* 15 s: three keepalives lost */
+#define LOBBY_PEERS 2u /* MATCH rows processed per frame */
 #define POLL 50u      /* frames between lobby replies and the next request */
 #define STUN_EVERY 1000u /* 20 s: the public address is reused, and the NAT mapping kept */
 #define RING 8 /* advertise replies a request rings if its initiator never cancels */
@@ -544,8 +545,13 @@ void net_poll(void)
         }
     } else if (phase == 2) {
         int8_t result;
-        while ((result = match_api_poll()) == MATCH_API_PEER) lobby_row(match_api_reply());
-        if (result > 0) {
+        /* LOBBY_PEERS rows a frame at most: the rest wait in match_api, and the keys and the
+           screen keep their frame however long the lobby is. */
+        for (i = LOBBY_PEERS; (result = match_api_poll()) == MATCH_API_PEER; ) {
+            lobby_row(match_api_reply());
+            if (!--i) break;
+        }
+        if (result == 1) {
             i = ring_slot;
             handle_reply(match_api_reply());
             if (ring_slot != i) app_request_gone(i); /* this reply ended that ring */

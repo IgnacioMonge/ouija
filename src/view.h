@@ -27,6 +27,10 @@ AppView *app_test_session(void); /* host tests only: set the cursor or connectio
 #endif
 /* Borrowed until the next view_peer of another slot. */
 const ContactProfile *view_peer(uint8_t slot) __z88dk_fastcall;
+/* view_peer without the name: cheap, for rows whose name is already on screen. */
+const ContactProfile *view_status(uint8_t slot) __z88dk_fastcall;
+/* Changes whenever a row's name may have changed. */
+uint8_t view_names(void);
 uint8_t view_count(void);   /* known rows, listed or not */
 /* The next listed row in display order (255 starts); MAX_CONTACTS after the last. */
 uint8_t view_next(uint8_t slot) __z88dk_fastcall;

@@ -35,7 +35,14 @@ AppView *app_test_session(void) { return &app_facts; }
 
 void app_idle(void) { frame_wait(); ui_tick(); }
 uint8_t app_is_ready(void) { return app_facts.connected; }
-void app_pump(void) { net_poll(); app_tick(); ui_tick(); }
+/* Lobby news from the network repaints once per frame, however many rows it touched. */
+static uint8_t pending;
+static void later(uint8_t flags) __z88dk_fastcall { pending |= flags; }
+void app_flush(void)
+{
+    if (pending) { ui_render(pending); pending = 0; }
+}
+void app_pump(void) { net_poll(); app_tick(); app_flush(); ui_tick(); }
 
 void conversation_marked(uint8_t slot, uint8_t at, char marker) __z88dk_callee
 {
@@ -146,7 +153,7 @@ uint8_t app_peer(const char *serial, const char *name, uint8_t online) __z88dk_c
     if (changed == 2) roster_restore_slot(slot);
     /* The cursor waits on the first contact; an open menu keeps its target. */
     if (changed == 2 && app_facts.selected >= MAX_CONTACTS && !ui_menu_shown() && contact_listed(slot)) app_facts.selected = slot;
-    ui_render(UI_LOBBY | UI_STATUS);
+    later(UI_LOBBY | UI_STATUS);
     return slot;
 }
 
@@ -154,7 +161,7 @@ void app_peer_state(uint8_t slot, uint8_t state, uint8_t online) __z88dk_callee
 {
     if (slot >= MAX_CONTACTS || !contacts_profile(slot)->id || state > 2 || online > 1) return;
     if (!online) app_reset_receive(slot);
-    if (contacts_state(slot, state, online)) ui_render(UI_LOBBY | UI_STATUS);
+    if (contacts_state(slot, state, online)) later(UI_LOBBY | UI_STATUS);
 }
 
 uint8_t app_link_allowed(uint8_t slot) __z88dk_fastcall { return conversation_open(slot); }
@@ -180,7 +187,7 @@ void app_lobby_complete(void)
             gone = 1;
         }
     }
-    if (gone) { settle(); ui_render(UI_LOBBY | UI_STATUS); }
+    if (gone) { settle(); later(UI_LOBBY | UI_STATUS); }
 }
 
 /* A pairing this client did not start, from a contact not yet accepted. */
