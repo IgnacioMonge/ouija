@@ -54,6 +54,7 @@ void main(void)
        the row count matters: two full messages wrap to 4 rows each and a 72-character one to
        3, so the 11 sample rows cost three arrivals. */
     memset(filler, 'x', TEXT_MAX); filler[TEXT_MAX] = 0;
+    conversation_open(0);  /* her chat, as her link would take it */
     conversation_receive(0, 1, filler); conversation_receive(0, 2, filler);
     filler[72] = 0; conversation_receive(0, 3, filler);
     app_key(10);  /* cursor onto FELISSA, then open her chat */
