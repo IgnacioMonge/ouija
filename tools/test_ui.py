@@ -735,25 +735,44 @@ def match_api_test():
                 return result, machine.hl
         raise AssertionError("no reply")
 
+    def lobby(body):
+        """Streamed rows as (device, name), then the final result."""
+        run("_match_api_close")
+        wire["data"], wire["at"] = b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body), 0
+        assert run("_match_api_start", struct.pack("<HHH", 0x2000, 0x2003, 42)) == 0
+        rows = []
+        for _ in range(20000):
+            result = run("_match_api_poll")
+            if result == 2:
+                run("_match_api_reply")
+                rows.append((text(machine.hl + DEVICE), text(machine.hl + NAME)))
+            elif result:
+                run("_match_api_reply")
+                return rows, result, machine.hl
+        raise AssertionError("no reply")
+
     def http(body, status=b"200 OK"):
         run("_match_api_close")
         wire["data"], wire["at"] = b"HTTP/1.1 %s\r\nContent-Length: %d\r\n\r\n%s" % (status, len(body), body), 0
         assert run("_match_api_start", struct.pack("<HHH", 0x2000, 0x2003, 42)) == 0
         return poll_reply()
 
+    DEVICE, NAME = 49, 66  # MatchReply: status, type, count, pair{connection[37], endpoint[8]}, device, name
     machine.set_memory_block(0xFD58, b"\xA5" * 512)
     connection = b"12345678-abcd-4567-8910-123456789abc"
     pair = (b'{"connection":"%s","initiator":"0123456789abcdef","peer":{"device":"fedcba9876543210",'
             b'"name":"0|Ada_lab","address":{%%s"ip":"192.0.2.42","port":65535}}}' % connection)
     result, reply = http(pair % b"")
     assert result == 1 and word(reply) == 200 and machine.memory[reply + 2] == 2
-    assert text(reply + 660) == b"fedcba9876543210" and text(reply + 677) == b"0|Ada_lab" and text(reply + 4) == connection
+    assert text(reply + DEVICE) == b"fedcba9876543210" and text(reply + NAME) == b"0|Ada_lab" and text(reply + 4) == connection
     assert list(machine.memory[reply + 41:reply + 45]) == [192, 0, 2, 42] and word(reply + 45) == 65535
-    rows = b",".join(b'{"device":"%016x","name":"User_%d"}' % (i + 10, i) for i in range(17))
-    result, reply = http(b'{"peers":[%s]}' % rows)
-    assert result == 1 and machine.memory[reply + 2] == 1 and machine.memory[reply + 3] == 16
-    for i in range(16):
-        assert text(reply + 4 + 41 * i) == b"%016x" % (i + 10) and text(reply + 21 + 41 * i) == b"User_%d" % i
+    # The lobby streams: 80 rows with the longest names MATCH accepts (5.6 KB) all arrive.
+    names = [b"0|" + (b"U%02d" % i) * 7 for i in range(80)]
+    rows = b",".join(b'{"device":"%016x","name":"%s","address":{"ip":"192.0.2.1","port":1}}' % (i + 10, n)
+                     for i, n in enumerate(names))
+    got, result, reply = lobby(b'{"peers":[%s]}' % rows)
+    assert result == 1 and machine.memory[reply + 2] == 1 and machine.memory[reply + 3] == 80, (result, len(got))
+    assert got == [(b"%016x" % (i + 10), n) for i, n in enumerate(names)]
     result, reply = http(b'{"error":"peer_busy"}', b"409 Conflict")
     assert result == 1 and word(reply) == 409 and machine.memory[reply + 2] == 4
     # 255 is -1: the whole response fails, whatever came before the error.
