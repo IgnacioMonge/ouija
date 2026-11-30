@@ -144,7 +144,7 @@ def run_hw(args):
         for line in (f'%mount {SLOT},"{tnfs_url(ip, args.port)}"', f"%fs {SLOT}", '%load "DEVBOOT.zx"',
                      "%fs 0", '%save "boot.zx" LINE 10', '%chmod "boot.zx",32768'):
             print(f"  {line}")
-        print("This replaces an existing boot.zx; on a flash file already committed, skip %chmod.")
+        print("Always %chmod: %save over a committed boot.zx only writes RAM, lost at power-off (Q15).")
         print("Without a committed boot.zx, type the first two lines and %load \"DEV.zx\".\n")
     if args.no_serve:
         return
