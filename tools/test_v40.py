@@ -49,6 +49,13 @@ def mono_marker(favourite, state):
     return bytes(glyph)
 
 
+def row_slot(machine, row):
+    """The slot the renderer drew on lobby row `row` (its LobbyRow cache: name[12], state, attr, slot)."""
+    from test_ui import TABLE
+
+    return machine.memory[TABLE["_lobby_cache"] + 15 * row + 14]
+
+
 def check_palette(reference, screen, theme, machine, top):
     """Check the recoloured v40 and the single monochrome presence cell per contact."""
     from test_ui import TABLE, contact, screen_address, trust_at
@@ -66,7 +73,7 @@ def check_palette(reference, screen, theme, machine, top):
         selected = machine.memory[TABLE["_selected"]]
         assert top == machine.memory[TABLE["_lobby_top"]]
         for index in range(12):
-            slot, row = top + index, 5 + index
+            slot, row = row_slot(machine, index), 5 + index
             online, state, favourite, unread = contact(machine, slot, 15, 4)
             trust = machine.memory[trust_at(slot)]
             glyph = mono_marker(favourite, state if online else 3)
@@ -203,6 +210,7 @@ def check_roster():
 
 def check_mono_presence():
     from test_ui import (
+        TABLE,
         call,
         key,
         peer,
@@ -220,19 +228,25 @@ def check_mono_presence():
     peer(m, 1, "Favourite", favorite=1)
 
     def check_icon(slot, state, attr):
-        row = 5 + slot
+        # The favourite leads while online (T-53): find the row that shows this slot.
+        row = 5 + [row_slot(m, 0), row_slot(m, 1)].index(slot)
         glyph = bytes(m.memory[screen_address(192, row * 8 + y)] for y in range(8))
         assert glyph == mono_marker(slot == 1, state), (theme, slot, state, glyph)
         assert m.memory[0x5800 + row * 32 + 24] == attr, (theme, slot, state, attr)
 
     for theme, normal, inverse in ((2, 0x04, 0x20), (4, 0x38, 0x07)):
         call(m, "_ui_key", ord(str(theme)))
-        for selected in (0, 1):
-            key(m, 10 if selected else 11)
+        seen = set()
+        for step in (10, 10):  # online the favourite leads, offline slot order: 0, then 1
+            key(m, step)
+            selected = m.memory[TABLE["_selected"]]
+            seen.add(selected)
             for state in range(4):
                 for slot in range(2):
                     peer_state(m, slot, state if state < 3 else 0, int(state < 3))
+                for slot in range(2):
                     check_icon(slot, state, inverse if slot == selected else normal)
+        assert seen == {0, 1}, seen
 
     for slot in range(2):
         peer_state(m, slot, 1)
@@ -301,6 +315,11 @@ def check_v40():
         peer(m, slot, name, presence, favourite)
     peer_state(m, 4, 0, 0)
     peer_state(m, 10, 0, 0)
+    # T-53 lists online favourites, other online rows, then offline ones. With the four
+    # contacts below v40's twelve rows offline, the visible rows are v40's in that order.
+    for slot in (12, 13, 14, 15):
+        peer_state(m, slot, 0, 0)
+    order = [1, 5, 9, 0, 2, 3, 6, 7, 8, 11, 4, 10, 12, 13, 14, 15]
     call(m, "_app_request", 3)
     link(m, 0)
     clock(m, 14, 23, 9)
@@ -343,6 +362,11 @@ def check_v40():
         expected[pos + 160 : pos + 176] = bytes([13]) * 16
         expected[pos + 192 : pos + 240] = bytes([9]) * 48
         expected[pos + 206 : pos + 234] = design[pos + 196 : pos + 224]
+    for row in range(12):  # each v40 contact row moves, whole, to its new place
+        assert row_slot(m, row) == order[row], ("display order", row)
+        for y in range(8):
+            to, frm = (40 + row * 8 + y) * 256, (40 + order[row] * 8 + y) * 256
+            expected[to + 192 : to + 256] = design[frm + 192 : frm + 256]
     raw = bytes(m.memory[0x4000:0x5B00])
     actual = pixels(raw)
     snapshot(m, "ui-v40-live")
@@ -392,7 +416,7 @@ def check_v40():
     call(m, "_app_request_gone", 3)
     for _ in range(12):
         key(m, 10)
-    assert m.memory[TABLE["_selected"]] == 12 and m.memory[TABLE["_view"]] == 0
+    assert m.memory[TABLE["_selected"]] == order[15] and m.memory[TABLE["_view"]] == 0
     snapshot(m, "ui-v40-contacts-scroll")
     # Reach both ends of the real chat window and check the 5x3 arrows against the design.
     for j in range(4):
@@ -415,7 +439,7 @@ def check_v40():
         call(m, "_ui_key", ord(theme))
         screen = bytes(m.memory[0x4000:0x5B00])
         if theme != "1":
-            check_palette(scrolled, screen, int(theme), m, 1)
+            check_palette(scrolled, screen, int(theme), m, 4)
         colours = pixels(screen)
         attr = screen[6144 + 2 * 32 + 8]
         ink, paper = attr & 7, (attr >> 3) & 7
