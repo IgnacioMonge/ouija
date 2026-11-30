@@ -5,6 +5,7 @@
 #include "spxn_stream.h"
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static char incoming[8192], sent[4096];
@@ -199,7 +200,7 @@ static void lobby(void)
     for (i = 0; i < 3; ++i) {
         assert(response(200, json, splits[i]) == 1);
         assert(match_api_reply()->type == MATCH_REPLY_PEERS && got == 47 && match_api_reply()->count == 47);
-        for (j = 0; j < 47; ++j) assert(strtoul(got_device[j], 0, 16) == j + 0x1000u);
+        for (j = 0; j < 47; ++j) assert(strtoul(got_device[j], 0, 16) == (unsigned long)j + 0x1000u);
         assert(!strcmp(got_name[46], "0|P46"));
     }
     n = lobby_json(json, 80, 23); /* longest accepted names: 85 B a peer */
