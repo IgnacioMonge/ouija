@@ -8,9 +8,10 @@ void app_link_event(uint8_t slot, uint8_t event) __z88dk_callee
     static const char *const text[] = {
         "MATCH unavailable; retrying",
         "MATCH returned this device",
-        "No room for another chat",
+        "Contact list full",
         "No STUN reply; retrying",
         "No MATCH reply; retrying",
+        "8 chats open: USER > CLOSE one",
         " is not available",
         " rejected your request",
         " did not answer",
@@ -21,7 +22,7 @@ void app_link_event(uint8_t slot, uint8_t event) __z88dk_callee
         "Firmware has no MATCH identity",
         "Cannot start UDP STUN",
     };
-    if (event <= NET_EVENT_MATCH_NO_REPLY) app_notice(text[event]);
+    if (event <= NET_EVENT_CHATS_FULL) app_notice(text[event]);
     else if (event <= NET_EVENT_PEER_TIMEOUT) app_answer(slot, text[event]);
     else if (event <= NET_EVENT_SEND_REJECTED) app_send_failed(text[event]);
     else app_disconnect(text[event]);

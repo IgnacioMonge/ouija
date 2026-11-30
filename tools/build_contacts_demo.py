@@ -20,6 +20,7 @@ def main():
         "src/app.c",
         "src/app_ports.c",
         "src/contacts.c",
+        "src/codec.c",
         "src/conversation.c",
         "src/ui.c",
         "src/frame.asm",

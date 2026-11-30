@@ -5,7 +5,12 @@
 #include <stdio.h>
 #include <string.h>
 
-static unsigned char file[32768];
+/* The file holds HISTORY_KEYS rows of 64 B. */
+#define KEYS HISTORY_KEYS
+#define LAST (KEYS - 1u)
+#define MID (KEYS / 2u)
+
+static unsigned char file[KEYS * 64u];
 static unsigned position, length, reads, writes, seeks, opens, closes;
 static unsigned limit = 512, calls_left; /* XFS transfers up to 32767 B per call */
 static int detect = 1, selected, is_open, bad_open, bad_seek, wrong_position;
@@ -38,7 +43,7 @@ int16_t spxf_close(uint8_t fd)
 int16_t spxf_seek(uint8_t fd, int32_t offset, uint8_t whence, uint32_t *out)
 {
     assert(fd == 7 && is_open && whence == SPXF_SEEK_SET);
-    assert(offset >= 0 && offset <= 32704 && !(offset & 63));
+    assert(offset >= 0 && offset <= (int32_t)(LAST * 64u) && !(offset & 63));
     ++seeks;
     if (bad_seek) return -1;
     position = (unsigned)offset;
@@ -87,34 +92,34 @@ int main(void)
     assert(!history_init() && opens == 1 && !is_open);
     bad_open = 0;
     assert(history_init() && is_open && !writes && !length);
-    assert(!history_write(512, "invalid") && !history_write(65535, "invalid"));
+    assert(!history_write(KEYS, "invalid") && !history_write(65535, "invalid"));
     assert(!writes && !length && !seeks);
-    assert(!strcmp(history_read(511), "") && !reads && !seeks);
+    assert(!strcmp(history_read(LAST), "") && !reads && !seeks);
     count_down = 1; calls_left = 2;
-    assert(!history_write(511, "final slot") && length == 128);
+    assert(!history_write(LAST, "final slot") && length == 128);
     old = writes;
-    assert(!history_write(512, "invalid") && !history_write(65535, "invalid"));
+    assert(!history_write(KEYS, "invalid") && !history_write(65535, "invalid"));
     assert(writes == old && length == 128);
     count_down = 0;
-    assert(history_write(511, "final slot") && length == 32768);
-    for (i = 0; i < 511 * 64; ++i) assert(!file[i]);
-    assert(!strcmp(history_read(511), "final slot"));
+    assert(history_write(LAST, "final slot") && length == KEYS * 64u);
+    for (i = 0; i < LAST * 64; ++i) assert(!file[i]);
+    assert(!strcmp(history_read(LAST), "final slot"));
     assert(history_write(0, "first slot"));
     old = opens;
     assert(history_init() && opens == old);
     assert(!strcmp(history_read(0), "first slot"));
-    assert(!strcmp(history_read(511), "final slot"));
-    assert(history_write(255, "low boundary") && history_write(256, "high boundary"));
-    assert(!strcmp(history_read(255), "low boundary"));
-    assert(!strcmp(history_read(256), "high boundary"));
+    assert(!strcmp(history_read(LAST), "final slot"));
+    assert(history_write(MID - 1, "low boundary") && history_write(MID, "high boundary"));
+    assert(!strcmp(history_read(MID - 1), "low boundary"));
+    assert(!strcmp(history_read(MID), "high boundary"));
     assert(!strcmp(history_read(0), "first slot"));
-    assert(!strcmp(history_read(256), "high boundary"));
+    assert(!strcmp(history_read(MID), "high boundary"));
     {
         unsigned old_reads = reads, old_seeks = seeks;
         old = writes;
-        assert(!history_write(512, "invalid") && !history_write(65535, "invalid"));
-        assert(!strcmp(history_read(256), "high boundary"));
-        assert(reads == old_reads && seeks == old_seeks && writes == old && length == 32768);
+        assert(!history_write(KEYS, "invalid") && !history_write(65535, "invalid"));
+        assert(!strcmp(history_read(MID), "high boundary"));
+        assert(reads == old_reads && seeks == old_seeks && writes == old && length == KEYS * 64u);
     }
     assert(history_write(31, "boundary one") && history_write(32, "boundary two"));
     assert(history_write(34, history_read(31) + 3));
@@ -134,7 +139,7 @@ int main(void)
     assert(seeks == 2 && reads == 2);
     assert(history_write(33, "page edit") && !strcmp(history_read(33), "page edit"));
     /* Nothing follows the last row: the next read seeks, whichever it is. */
-    assert(history_read(511)); old = seeks;
+    assert(history_read(LAST)); old = seeks;
     assert(!strcmp(history_read(0), "first slot") && seeks == old + 1);
 
     limit = 3;
@@ -162,7 +167,7 @@ int main(void)
     assert(!history_write(100, "unsafe\nrow") && !history_write(100, "unsafe\x7f"));
     assert(!history_write(100, "unsafe\xc3\xa9") && !history_write(100, 0));
     old = seeks;
-    assert(!history_read(512) && !history_write(65535, "bad key") && seeks == old);
+    assert(!history_read(KEYS) && !history_write(65535, "bad key") && seeks == old);
     bad_seek = 1;
     assert(!history_read(0) && !history_write(0, "bad seek"));
     bad_seek = 0; wrong_position = 1;
@@ -187,7 +192,7 @@ int main(void)
     history_close();
     assert(closes == old && !history_read(0) && !history_write(0, "closed"));
     limit = 1;
-    assert(history_init() && !strcmp(history_read(511), ""));
+    assert(history_init() && !strcmp(history_read(LAST), ""));
     assert(history_write(0, "first") && history_write(1, "borrowed"));
     {
         const char *borrowed;

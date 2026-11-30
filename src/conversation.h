@@ -3,7 +3,12 @@
 #define OUIJA_CONVERSATION_H
 #include "conversation_state.h"
 
+/* A slot without a chat reads as an empty state. Opening takes one of MAX_CHATS chats: 0 when
+   all are taken. Forgetting frees it with its history, draft and reception. */
 const ConversationState *conversation_state(uint8_t slot) __z88dk_fastcall;
+uint8_t conversation_open(uint8_t slot) __z88dk_fastcall;
+uint8_t conversation_has(uint8_t slot) __z88dk_fastcall;
+uint8_t conversation_available(uint8_t slot) __z88dk_fastcall;   /* has one, or one is free */
 /* Row index of the chat in display order, 0 the oldest kept. Borrowed until the next read. */
 const char *conversation_line(uint8_t slot, uint8_t index) __z88dk_callee;
 void conversation_init(void);

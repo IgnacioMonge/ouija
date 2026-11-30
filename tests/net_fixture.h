@@ -148,6 +148,9 @@ uint8_t app_peer(const char *id, const char *display, uint8_t online)
 }
 void app_peer_state(uint8_t slot, uint8_t state, uint8_t online)
 { assert(slot < MAX_CONTACTS); contacts[slot].peer.state = state; contacts[slot].peer.online = online; }
+static unsigned lobby_completes, chats_full;
+void app_lobby_complete(void) { ++lobby_completes; }
+uint8_t app_link_allowed(uint8_t slot) { assert(slot < MAX_CONTACTS); return !chats_full; }
 void app_request(uint8_t slot)
 { assert(slot < MAX_CONTACTS); ++requests; request_slot = slot; trust[slot] = TRUST_REQUEST; }
 static unsigned gones;

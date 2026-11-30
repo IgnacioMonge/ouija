@@ -23,13 +23,32 @@
 #define DEADLINE 1500u
 #define RING 8 /* advertise replies a request rings if its initiator never cancels */
 
+/* A link belongs to a directory slot (owner = slot + 1) and needs a chat, so MAX_CHATS of them
+   carry traffic; the spare one holds the PAIR of a ringing request. An entry at stage 0 is free
+   to take. A slot without an entry reads as no_link, which stays all zero. */
+#define LINKS (MAX_CHATS + 1)
 typedef struct {
     struct spxudp_endpoint endpoint;
-    uint8_t token[16], stage;
+    uint8_t token[16], stage, owner;
     uint16_t seen, sent;
 } Link;
-static Link links[MAX_CONTACTS];
-static Link *link_at(uint8_t i) __z88dk_fastcall { return links + i; }
+static Link links[LINKS], no_link;
+static Link *link_at(uint8_t slot) __z88dk_fastcall
+{
+    Link *link = links;
+    uint8_t i;
+    for (++slot, i = LINKS; i; --i, ++link) if (link->owner == slot) return link;
+    return &no_link;
+}
+static Link *link_take(uint8_t slot) __z88dk_fastcall
+{
+    Link *link = link_at(slot);
+    uint8_t i;
+    if (link != &no_link) return link;
+    for (link = links, i = LINKS; i; --i, ++link)
+        if (!link->stage) { memset(link, 0, sizeof *link); link->owner = slot + 1; return link; }
+    return &no_link; /* unreachable: at most MAX_CHATS links carry traffic */
+}
 static const char hex_digits[] = "0123456789abcdef";
 static struct spxudp_socket udp;
 static struct spxudp_endpoint stun, public_address, source, ntp;
@@ -44,7 +63,6 @@ static union {
 static char serial[17], name[13], instance[33], pair_id[sizeof(((MatchReply *)0)->u.pair.connection)];
 static uint32_t random_state;
 static uint16_t ticks, request_id, due, started;
-static uint16_t listed[MAX_CONTACTS];
 static uint8_t active, phase, action, retry, stun_attempts, pair_slot = NO_PEER;
 static uint8_t wanted; /* ENTER asked for a link: its SELECT has not been answered yet */
 static uint8_t select_slot = NO_PEER, notified, ring_slot = NO_PEER;
@@ -92,7 +110,6 @@ void net_forget(uint8_t slot) __z88dk_fastcall
 {
     if (slot >= MAX_CONTACTS) return;
     memset(link_at(slot), 0, sizeof(Link)); communication_forget(slot);
-    listed[slot] = ticks; /* a row that stays (N, BLOCK) is not offline */
     if (pair_slot == slot) pair_slot = NO_PEER;
     if (wanted == slot) wanted = NO_PEER;
     /* A pending discovery reply may name this contact before the slot is reused. */
@@ -127,12 +144,13 @@ static int16_t udp_send(const void *data, uint16_t size, const struct spxudp_end
 
 static uint8_t connection_send_peer(uint8_t slot, uint8_t type, uint16_t id, uint8_t size) __z88dk_callee
 {
-    if (slot >= MAX_CONTACTS || !link_at(slot)->stage) return 0;
+    const Link *link = link_at(slot);
+    if (!link->stage) return 0;
     memcpy(packet, "OZ1", 3); packet[3] = type;
-    memcpy(packet + 4, link_at(slot)->token, 16);
+    memcpy(packet + 4, link->token, 16);
     packet[20] = id; packet[21] = id >> 8;
     if (type != 'M' && type != 'A') packet[HEADER + size++] = peer_local_state();
-    return udp_send(packet, HEADER + size, &link_at(slot)->endpoint) == (int16_t)(HEADER + size);
+    return udp_send(packet, HEADER + size, &link->endpoint) == (int16_t)(HEADER + size);
 }
 static uint32_t connection_nonce(uint8_t slot) __z88dk_fastcall
 {
@@ -147,7 +165,7 @@ uint8_t net_set_state(uint8_t state) __z88dk_fastcall
     if (state > 2) return 0;
     /* Schedule a 'K' per poll. The controller commits the approved state to the
        directory before the next poll reads it. No frame wait on the key path. */
-    for (i = 0; i < MAX_CONTACTS; i++) if (link_at(i)->stage == 2) link_at(i)->sent = ticks - 249u + j++;
+    for (i = 0; i < LINKS; i++) if (links[i].stage == 2) links[i].sent = ticks - 249u + j++;
     due = 0; return 1;
 }
 uint8_t net_send_message(uint8_t slot, uint16_t id, const char *text) __z88dk_callee
@@ -257,7 +275,7 @@ static void lobby_row(const MatchReply *reply) __z88dk_fastcall
     if (!strcmp(reply->device, serial)) return;
     peer_name(reply->name, &display, &state);
     slot = app_peer(reply->device, display, 1);
-    if (slot < MAX_CONTACTS) { listed[slot] = ticks; app_peer_state(slot, state, 1); }
+    if (slot < MAX_CONTACTS) app_peer_state(slot, state, 1);
 }
 static void handle_reply(const MatchReply *reply) __z88dk_fastcall
 {
@@ -288,6 +306,7 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
     if (reply->type == MATCH_REPLY_PEERS) {
         notified = 0;
         if (!app_is_ready()) app_ready(name);
+        app_lobby_complete(); /* the whole lobby arrived: whoever it left out has gone */
         i = communication_slot();
         if (wanted != NO_PEER || (i != NO_PEER && !link_at(i)->stage)) due = 1;
     } else if (reply->type == MATCH_REPLY_PAIR) {
@@ -301,9 +320,9 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
         if (slot == MAX_CONTACTS) {
             new_instance(); fail(NET_EVENT_DIRECTORY_FULL); return;
         }
-        listed[slot] = ticks; app_peer_state(slot, state, 1);
+        app_peer_state(slot, state, 1);
         if (!app_is_ready()) app_ready(name);
-        link = link_at(slot);
+        link = link_take(slot);
         decode_token(reply->u.pair.connection, link->token);
         link->endpoint = reply->u.pair.address;
         /* Two crossed ENTERs: this PAIR is the one this client asked for, whoever opened it. */
@@ -313,9 +332,11 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
             else if (++ring >= RING) { new_instance(); return; }
             ring_slot = slot; return;
         }
+        if (wanted == slot) wanted = NO_PEER;
+        /* A link needs a chat: with all MAX_CHATS taken, MATCH releases the PAIR. */
+        if (!app_link_allowed(slot)) { new_instance(); app_link_event(slot, NET_EVENT_CHATS_FULL); return; }
         notified = 0;
         app_reset_receive(slot);
-        if (wanted == slot) wanted = NO_PEER;
         link->stage = 1;
         link->seen = ticks; link->sent = ticks - COMM_RETRY;
         pair_slot = slot; strcpy(pair_id, reply->u.pair.connection);
@@ -346,10 +367,10 @@ static void udp_poll(void)
         return;
     }
     if (size < HEADER || memcmp(packet, "OZ1", 3)) return;
-    for (i = 0; i < MAX_CONTACTS; i++)
-        if (link_at(i)->stage && same_endpoint(&source, &link_at(i)->endpoint) && !memcmp(packet + 4, link_at(i)->token, 16)) break;
-    if (i == MAX_CONTACTS) return;
-    link = link_at(i);
+    for (link = links, i = LINKS; i; --i, ++link)
+        if (link->stage && same_endpoint(&source, &link->endpoint) && !memcmp(packet + 4, link->token, 16)) break;
+    if (!i) return;
+    i = link->owner - 1;
     type = packet[3]; id = packet[20] | ((uint16_t)packet[21] << 8);
     /* RECVFROM can join queued datagrams: controls accept the first valid prefix. */
     if ((type == 'H' || type == 'R' || type == 'K' || type == 'P') && size > HEADER && packet[HEADER] <= 2) {
@@ -375,6 +396,11 @@ static void udp_poll(void)
         app_link_event(i, NET_EVENT_PEER_REJECTED);
     }
 }
+uint8_t net_hold(uint8_t slot) __z88dk_fastcall
+{
+    if (link_at(slot)->stage) return NET_LINKED;
+    return slot == wanted || slot == select_slot || slot == pair_slot || slot == ring_slot ? NET_HELD : 0;
+}
 uint8_t net_request(uint8_t slot) __z88dk_fastcall
 {
     if (!active || slot >= MAX_CONTACTS || !(peer_presence(slot) & PEER_ONLINE) || (wanted != NO_PEER && wanted != slot)) return 0;
@@ -384,9 +410,12 @@ uint8_t net_request(uint8_t slot) __z88dk_fastcall
 void net_reject(uint8_t slot) __z88dk_fastcall
 {
     uint8_t i;
+    Link *link = link_at(slot);
     /* The requester is calling this address: it hears the answer through its own hole. */
-    link_at(slot)->stage = 1;
-    for (i = 0; i < 3; ++i) connection_send_peer(slot, 'X', 0, 0);
+    if (link != &no_link) {
+        link->stage = 1;
+        for (i = 0; i < 3; ++i) connection_send_peer(slot, 'X', 0, 0);
+    }
     net_forget(slot);
 }
 void spxn_send_idle(void)
@@ -430,12 +459,12 @@ void net_connect(void)
     }
     stun.port = OUIJA_STUN_PORT; stun.local_port = 0;
     active = 1; ticks = request_id = 0; pair_slot = wanted = NO_PEER; communication_reset(); pair_id[0] = 0;
-    memset(links, 0, sizeof links); memset(listed, 0, sizeof listed);
+    memset(links, 0, sizeof links);
     action = ADVERTISE; retry = notified = 0; start_stun();
 }
 void net_poll(void)
 {
-    uint8_t i, size; uint16_t id;
+    uint8_t i, j, size; uint16_t id;
     if (!active) return;
     ++ticks; udp_poll(); if (!active) return;
     if (ntp_available && !--clock_due) {
@@ -444,8 +473,9 @@ void net_poll(void)
         memcpy(packet + 40, clock_cookie, sizeof clock_cookie);
         udp_send(packet, 48, &ntp); clock_due = 6000;
     }
-    for (i = 0; i < MAX_CONTACTS; i++) {
-        Link *link = link_at(i);
+    for (j = 0; j < LINKS; j++) {
+        Link *link = links + j;
+        i = link->owner - 1;
         if (link->stage) {
             if (elapsed(link->seen) >= DEADLINE) {
                 if (link->stage == 1) app_link_event(i, NET_EVENT_PEER_TIMEOUT);
@@ -453,8 +483,7 @@ void net_poll(void)
             } else if (elapsed(link->sent) >= (link->stage == 1 ? COMM_RETRY : 250)) {
                 connection_send_peer(i, link->stage == 1 ? 'H' : 'K', 0, 0); link->sent = ticks;
             }
-        } else if (elapsed(listed[i]) >= 3000 && (peer_presence(i) & (PEER_KNOWN | PEER_ONLINE)) == (PEER_KNOWN | PEER_ONLINE))
-            app_peer_state(i, peer_state(i), 0);
+        }
     }
     i = communication_slot();
     if (i != NO_PEER && link_at(i)->stage == 2) {

@@ -11,6 +11,11 @@ uint8_t net_request(uint8_t slot) __z88dk_fastcall;
 /* Tells a ringing requester no and releases its PAIR. */
 void net_reject(uint8_t slot) __z88dk_fastcall;
 void net_forget(uint8_t slot) __z88dk_fastcall;
+/* NET_LINKED: a link answers for the contact's presence. NET_HELD: a request or pairing
+   names it, so its row must stay. 0: the lobby alone speaks for it. */
+#define NET_HELD 1
+#define NET_LINKED 2
+uint8_t net_hold(uint8_t slot) __z88dk_fastcall;
 /* Schedule presence for the next polls. The caller commits the accepted state. */
 uint8_t net_set_state(uint8_t state) __z88dk_fastcall;
 /* Detect the cartridge and identify the session. The caller may borrow its

@@ -1069,7 +1069,7 @@ tr_blank_row:
 _ui_menu_counts:                    ; options per tab; 0 = direct tab
     defb 3, 5, 4, 0, 0, 0
 ; Label ids: STATUS 0, ONLINE 1, AWAY 2, BUSY 3; USERS 4, ADDFAV 5, BLOCK 6, FORGET 7,
-; CLEAR 8, FAVS 9; THEME 10..14. Flag bits: 0 ONLINE|DISCNT, 1 ADDFAV|REMFAV,
+; CLOSE 8, FAVS 9; THEME 10..14. Flag bits: 0 ONLINE|DISCNT, 1 ADDFAV|REMFAV,
 ; 2 BLOCK|UNBLCK, 3 FAVS|ALL. Short labels are centred with spaces.
 ui_menu_toggles:
     defb 1 * TABOPTION_WIDTH

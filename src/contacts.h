@@ -31,4 +31,6 @@ void contacts_favorite(uint8_t slot, uint8_t value) __z88dk_callee;
 void contacts_block(uint8_t slot, uint8_t value) __z88dk_callee;
 void contacts_saved_removed(uint8_t slot, uint8_t list) __z88dk_callee;
 void contacts_forget(uint8_t slot) __z88dk_fastcall;
+/* 1 when the lobby reply that just ended left the slot out; each call starts the next one. */
+uint8_t contacts_missed(uint8_t slot) __z88dk_fastcall;
 #endif

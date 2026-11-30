@@ -125,7 +125,7 @@ static uint8_t lobby_top, lobby_arrows;
 static const char ask_text[] = "Accept chat request? Y/N";
 static const char history_missing[] = "  History unavailable";
 char ui_menu_labels[] = "STATUSONLINE AWAY  BUSY "
-                        "USER  ADDFAVBLOCK FORGETCLEAR  FAVS "
+                        "USER  ADDFAVBLOCK FORGETCLOSE  FAVS "
                         "THEME SPCTNXTERMNLCOMNDRALTOX ";
 
 static uint8_t *bitmap(uint8_t row, uint8_t cell)

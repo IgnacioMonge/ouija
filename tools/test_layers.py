@@ -36,7 +36,7 @@ SYSTEM = {"string.h", "stddef.h", "stdint.h", "intrinsic.h", "arch/zx.h"}
 # Persistencia (history, saved), UX (ui). app*, link_notices and main compose them.
 MODULES = {
     "ui.c": {"ui.h", "ui_internal.h", "view.h"},
-    "contacts.c": {"contacts.h", "peer_directory.h"},
+    "contacts.c": {"contacts.h", "peer_directory.h", "codec.h"},
     "conversation.c": {"conversation.h", "conversation_ports.h", "history_row.h"},
     "communication.c": {"communication.h"},
     "net.c": {"peer_directory.h", "client_limits.h", "net.h", "frame.h", "session_events.h",

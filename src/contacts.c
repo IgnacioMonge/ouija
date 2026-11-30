@@ -1,20 +1,25 @@
 /* Copyright (C) 2026 M. Ignacio Monge Garcia; GPL-2.0-only. */
 #include "contacts.h"
 #include "peer_directory.h"
+#include "codec.h"
 #include <stddef.h>
 #include <string.h>
 
+/* The serial is kept as its 8 bytes: 64 rows save 576 B over the hex text. */
 typedef struct {
     ContactProfile peer;
-    char serial[17];
+    uint8_t serial[8];
 } ContactEntry;
 
 OUIJA_STATIC_ASSERT(peer_at_zero, offsetof(ContactEntry, peer) == 0);
 #ifndef OUIJA_HOST
-OUIJA_STATIC_ASSERT(contact_entry_size, sizeof(ContactEntry) == 36u);
+OUIJA_STATIC_ASSERT(contact_entry_size, sizeof(ContactEntry) == 27u);
 #endif
 
 static ContactEntry contacts[MAX_CONTACTS];
+static char serial_text[17];
+/* One bit per slot: listed by the lobby reply under way. */
+static uint8_t seen[MAX_CONTACTS / 8];
 static uint8_t local_state, favorites_only;
 /* One call per site: SDCC otherwise expands the 36-byte index multiply at each of them. */
 static ContactEntry *entry_at(uint8_t slot) __z88dk_fastcall { return contacts + slot; }
@@ -38,29 +43,47 @@ void contacts_offline(void)
     for (i = 0; i < MAX_CONTACTS; ++i) entry_at(i)->peer.online = 0;
 }
 
-static uint8_t find_slot(const char *serial, uint8_t allow_new) __z88dk_callee
+/* 16 lowercase hex digits into 8 bytes; 0 for anything else. */
+static uint8_t pack(const char *serial, uint8_t *out) __z88dk_callee
+{
+    uint8_t i, hi, lo;
+    if (!serial) return 0;
+    for (i = 0; i < 8; ++i, serial += 2) {
+        hi = hex_value((uint8_t)serial[0]); lo = hex_value((uint8_t)serial[1]);
+        if (hi > 15 || lo > 15 || (uint8_t)(serial[0] - 'A') < 6 || (uint8_t)(serial[1] - 'A') < 6) return 0;
+        out[i] = (uint8_t)(hi << 4 | lo);
+    }
+    return !*serial;
+}
+
+static uint8_t find_slot(const uint8_t *key, uint8_t allow_new) __z88dk_callee
 {
     uint8_t i, empty = MAX_CONTACTS;
     const ContactEntry *c = contacts;
     for (i = 0; i < MAX_CONTACTS; ++i, ++c) {
         if (c->peer.id) {
-            if (!strcmp(c->serial, serial)) return i;
+            if (!memcmp(c->serial, key, 8)) return i;
         } else if (empty == MAX_CONTACTS) empty = i;
     }
     return allow_new ? empty : MAX_CONTACTS;
 }
-uint8_t contacts_find(const char *serial) __z88dk_fastcall { return find_slot(serial, 0); }
+uint8_t contacts_find(const char *serial) __z88dk_fastcall
+{
+    uint8_t key[8];
+    return pack(serial, key) ? find_slot(key, 0) : MAX_CONTACTS;
+}
 
 uint8_t contacts_peer(const char *serial, const char *name, uint8_t online, uint8_t *changed) __z88dk_callee
 {
-    uint8_t slot;
+    uint8_t slot, key[8];
     ContactEntry *c;
     char clean[13];
     *changed = 0;
     /* match_api accepts only 16 lowercase hex digits; this guards ContactEntry.serial. */
-    if (!serial || online > 1 || strlen(serial) != 16) return MAX_CONTACTS;
-    slot = find_slot(serial, 1);
+    if (online > 1 || !pack(serial, key)) return MAX_CONTACTS;
+    slot = find_slot(key, 1);
     if (slot == MAX_CONTACTS) return slot;
+    seen[slot >> 3] |= (uint8_t)(1 << (slot & 7));
     c = entry_at(slot);
     name = name && *name ? name : serial;
     strncpy(clean, name, 12);
@@ -68,7 +91,7 @@ uint8_t contacts_peer(const char *serial, const char *name, uint8_t online, uint
     if (!c->peer.id) {
         *changed = 2;
         c->peer.id = slot + 1;
-        strcpy(c->serial, serial);
+        memcpy(c->serial, key, 8);
     } else {
         if (!strcmp(c->peer.name, clean) && c->peer.online == online) return slot;
         *changed = 1;
@@ -146,6 +169,14 @@ void contacts_saved_removed(uint8_t slot, uint8_t list) __z88dk_callee
 void contacts_forget(uint8_t slot) __z88dk_fastcall
 {
     memset(entry_at(slot), 0, sizeof(ContactEntry));
+    (void)contacts_missed(slot);
+}
+
+uint8_t contacts_missed(uint8_t slot) __z88dk_fastcall
+{
+    uint8_t *b = seen + (slot >> 3), m = (uint8_t)(1 << (slot & 7)), missed = !(*b & m);
+    *b &= (uint8_t)~m;
+    return missed;
 }
 
 uint8_t contact_listed(uint8_t slot) __z88dk_fastcall
@@ -154,7 +185,18 @@ uint8_t contact_listed(uint8_t slot) __z88dk_fastcall
     return c->id && (!favorites_only || c->favorite);
 }
 
-const char *peer_serial(uint8_t slot) __z88dk_fastcall { return entry_at(slot)->serial; }
+/* Borrowed until the next call. */
+const char *peer_serial(uint8_t slot) __z88dk_fastcall
+{
+    static const char digits[] = "0123456789abcdef";
+    const ContactEntry *c = entry_at(slot);
+    uint8_t i;
+    char *s = serial_text;
+    if (!c->peer.id) return "";
+    for (i = 0; i < 8; ++i) { *s++ = digits[c->serial[i] >> 4]; *s++ = digits[c->serial[i] & 15]; }
+    *s = 0;
+    return serial_text;
+}
 uint8_t peer_state(uint8_t slot) __z88dk_fastcall { return contacts_profile(slot)->state; }
 
 uint8_t peer_presence(uint8_t slot) __z88dk_fastcall
