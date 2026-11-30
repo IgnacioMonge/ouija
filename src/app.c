@@ -312,8 +312,9 @@ static void fast_reply(void)
 {
     uint8_t i, slot = last_unread < MAX_CONTACTS ? last_unread : 0;
     for (i = 0; i < MAX_CONTACTS; ++i, slot = (slot + 1) & (MAX_CONTACTS - 1)) {
+        /* Unread rows mean the chat exists: show it, whatever the contact's trust is now. */
         if (contact_listed(slot) && conversation_state(slot)->unread && slot != app_facts.open) {
-            activate(slot);
+            select_contact(slot);
             return;
         }
     }
