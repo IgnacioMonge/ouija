@@ -122,7 +122,7 @@ static uint8_t notif_slide_len, notif_slide_pos;
 static uint16_t notif_timeout;
 typedef struct { char name[12]; uint8_t state, attr, slot, names, bits, look; } LobbyRow;
 static LobbyRow lobby_cache[LOBBY_ROWS];
-static uint8_t lobby_top, lobby_arrows, lobby_pending;
+static uint8_t lobby_top, lobby_arrows, lobby_pending, lobby_from, lobby_drawn_top, lobby_selected = 255;
 #define LOBBY_NAMES 1u /* lobby names drawn per frame: one is about 30k T */
 static const char ask_text[] = "Accept chat request? Y/N";
 static const char history_missing[] = "  History unavailable";
@@ -389,12 +389,16 @@ static void draw_lobby(uint8_t names) __z88dk_fastcall
     visible = listed - lobby_top;
     if (visible > LOBBY_ROWS) visible = LOBBY_ROWS;
     /* At most LOBBY_NAMES names a frame: a page or a list that shifts finishes over the next
-       frames from ui_tick, and the keys keep their frame. */
+       frames from ui_tick, which resumes at the first row not drawn, and the keys keep their
+       frame. */
+    if (lobby_top != lobby_drawn_top) lobby_from = 0;
+    lobby_drawn_top = lobby_top; lobby_selected = S->selected;
     lobby_pending = 0;
-    for (index = 0; index < LOBBY_ROWS; ++index) {
+    for (index = lobby_from; index < LOBBY_ROWS; ++index) {
         if (!names) { lobby_pending = 1; break; }
         names -= draw_row(index, view_at(lobby_top + index));
     }
+    lobby_from = lobby_pending ? index : 0;
     /* "(12/64)" or, from 100 rows, "(12/128)": MAX_CONTACTS stays below 200. */
     two_digits(count + 1, visible);
     if (all < 100) two_digits(count + 4, all);
@@ -415,6 +419,21 @@ static void draw_lobby(uint8_t names) __z88dk_fastcall
         icon(18, 30, arrows & 2 ? arrow_down : 0, palette->contacts_bar);
         lobby_arrows = arrows;
     }
+}
+
+/* The cursor moved and nothing else did: inside the same window only its old and new rows
+   change paper. Anything else (a scroll, rows still pending) takes the whole lobby. */
+static void draw_cursor(void)
+{
+    uint8_t i, slot, rank = view_rank(S->selected);
+    if (lobby_pending || rank == 255 || rank < lobby_top || rank >= lobby_top + LOBBY_ROWS) {
+        lobby_from = 0; draw_lobby(LOBBY_NAMES); return;
+    }
+    for (i = 0; i < LOBBY_ROWS; ++i) {
+        slot = lobby_cache[i].slot;
+        if (slot == lobby_selected || slot == S->selected) draw_row(i, slot);
+    }
+    lobby_selected = S->selected;
 }
 
 static void chat_arrows(void)
@@ -638,7 +657,8 @@ void ui_render(uint8_t flags) __z88dk_fastcall
         flags |= UI_LOBBY | UI_INPUT | UI_STATUS;
     }
     /* A full redraw draws every name at once; any other at most LOBBY_NAMES a frame. */
-    if (flags & UI_LOBBY) draw_lobby(flags & (UI_ALL | UI_THEME) ? LOBBY_ROWS : LOBBY_NAMES);
+    if (flags & UI_LOBBY) { lobby_from = 0; draw_lobby(flags & (UI_ALL | UI_THEME) ? LOBBY_ROWS : LOBBY_NAMES); }
+    else if (flags & UI_CURSOR) draw_cursor();
     if (flags & (UI_CHAT | UI_STATUS)) { chat_arrows(); draw_context(); }
     if (flags & (UI_CHAT | UI_ALL)) draw_chat(0, CHAT_ROWS);
     if (flags & UI_INPUT) draw_input();

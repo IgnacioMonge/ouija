@@ -250,7 +250,7 @@ void app_time(uint8_t hour, uint8_t minute, uint8_t second) __z88dk_callee
 static void point(uint8_t slot) __z88dk_fastcall
 {
     app_facts.selected = slot;
-    ui_render(UI_LOBBY);
+    ui_render(UI_CURSOR);
     ui_ask(asking());
 }
 

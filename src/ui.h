@@ -17,6 +17,7 @@ enum {
 #define UI_INPUT 8
 #define UI_ALL 16
 #define UI_THEME 32 /* colours only: a theme change keeps pixels and text caches */
+#define UI_CURSOR 64 /* only the lobby cursor moved: its old and new rows */
 
 uint8_t read_key(void);
 uint8_t key_down(void); /* non-zero while the last key read is still held */
