@@ -332,8 +332,8 @@ static void draw_row(uint8_t index, uint8_t slot) __z88dk_callee
     if (lc->slot != slot || lc->names != names) { memset(lc, 255, sizeof *lc); lc->slot = slot; lc->names = names; }
     lc->bits = bits; lc->look = look;
     if (lc->attr != attr) {
+        /* The paper is the attributes alone: the name's pixels stay, only the icon's ink follows. */
         memset((void *)(0x5800u + (uint16_t)row * 32u + 24), attr, 7);
-        memset(lc->name, 255, sizeof lc->name);
         lc->state = 255; lc->attr = attr;
     }
     if (lc->name[0] == (char)255) {
