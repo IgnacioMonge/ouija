@@ -66,7 +66,7 @@ static uint32_t random_state;
 static uint16_t ticks, request_id, due, started;
 static uint8_t active, phase, action, retry, stun_attempts, pair_slot = NO_PEER;
 static uint8_t wanted; /* ENTER asked for a link: its SELECT has not been answered yet */
-static uint8_t select_slot = NO_PEER, notified, ring_slot = NO_PEER;
+static uint8_t select_slot = NO_PEER, notified, failures, ring_slot = NO_PEER;
 static uint8_t ring;
 static uint8_t clock_cookie[8];
 static uint8_t ntp_available;
@@ -101,13 +101,18 @@ static uint8_t same_endpoint(const struct spxudp_endpoint *a, const struct spxud
 }
 static uint16_t stun_at;
 static uint8_t stun_fresh;
+/* MATCH answers a burst with 503/429; one such reply is not an outage. Each failure in a row
+   waits one more POLL before the next request (at most FAIL_SILENT of them), and the notice
+   appears only from the FAIL_SILENT-th. A reply resets the count. */
+#define FAIL_SILENT 3u
 static void fail(uint8_t event) __z88dk_fastcall
 {
     stun_fresh = 0; /* a failure may be a new address: ask STUN again */
+    if (failures < FAIL_SILENT) ++failures;
     /* A chat request does not outlive the failure, and it is always told. */
-    if (!notified || wanted != NO_PEER) { app_link_event(NO_PEER, event); notified = 1; }
+    if ((!notified && failures == FAIL_SILENT) || wanted != NO_PEER) { app_link_event(NO_PEER, event); notified = 1; }
     wanted = NO_PEER;
-    phase = 0; due = POLL;
+    phase = 0; due = POLL * failures;
 }
 
 void net_forget(uint8_t slot) __z88dk_fastcall
@@ -316,7 +321,7 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
     phase = 0; due = POLL; ring_slot = NO_PEER;
     /* The UDP link is already up, so any COMPLETE reply ends the pairing alike. A peer that completed
        first and re-registered makes MATCH answer 409 peer_cancelled (work/t24/match-complete.json). */
-    if (action == COMPLETE) { notified = 0; pair_slot = NO_PEER; new_instance(); due = 1; return; }
+    if (action == COMPLETE) { notified = failures = 0; pair_slot = NO_PEER; new_instance(); due = 1; return; }
     /* A PAIR settles ENTER's SELECT or, when it names someone else, leaves it standing. */
     if (asked && reply->type != MATCH_REPLY_PAIR) { wanted = NO_PEER; app_link_event(select_slot, NET_EVENT_PEER_UNAVAILABLE); }
     if (reply->type == MATCH_REPLY_ERROR) {
@@ -336,7 +341,7 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
         fail(NET_EVENT_MATCH_RETRY); return;
     }
     if (reply->type == MATCH_REPLY_PEERS) {
-        notified = 0;
+        notified = failures = 0;
         if (!app_is_ready()) app_ready(name);
         app_lobby_complete(); /* the whole lobby arrived: whoever it left out has gone */
         i = communication_slot();
@@ -367,7 +372,7 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
         if (wanted == slot) wanted = NO_PEER;
         /* A link needs a chat: with all MAX_CHATS taken, MATCH releases the PAIR. */
         if (!app_link_allowed(slot)) { new_instance(); app_link_event(slot, NET_EVENT_CHATS_FULL); return; }
-        notified = 0;
+        notified = failures = 0;
         app_reset_receive(slot);
         link->stage = 1;
         link->seen = ticks; link->sent = ticks - COMM_RETRY;
@@ -497,7 +502,7 @@ void net_connect(void)
     stun.port = OUIJA_STUN_PORT; stun.local_port = 0;
     active = 1; ticks = request_id = 0; pair_slot = wanted = NO_PEER; communication_reset(); pair_id[0] = 0;
     memset(links, 0, sizeof links);
-    action = ADVERTISE; retry = notified = stun_fresh = 0; start_stun();
+    action = ADVERTISE; retry = notified = failures = stun_fresh = 0; start_stun();
 }
 void net_poll(void)
 {

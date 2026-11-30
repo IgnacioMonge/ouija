@@ -494,10 +494,11 @@ static void request_outcomes(void)
     assert(strcmp(instance, old) && ring_slot == NO_PEER && gones == 1 && trust[0] == TRUST_NONE);
     net_close();
 
-    /* A failing MATCH says nothing about the ring; a plain list means the PAIR is gone. */
+    /* A failing MATCH says nothing about the ring, and one 503 shows no notice; a plain list
+       means the PAIR is gone. */
     reset(); answer_stun(); default_trust = TRUST_NONE; pair_answer(id_a, uuid_a, &peer_a);
     next_api(); error_answer(503);
-    assert(ring_slot == 0 && !gones && trust[0] == TRUST_REQUEST && notifications == 1);
+    assert(ring_slot == 0 && !gones && trust[0] == TRUST_REQUEST && !notifications);
     next_api(); peers_answer(id_b);
     assert(ring_slot == NO_PEER && gones == 1 && trust[0] == TRUST_NONE);
     /* A new attempt asks again. */
@@ -841,7 +842,13 @@ int main(void)
     assert(failed_count == 1 && communication_slot() == 1);
     /* Rejected PAIR rotates instance and throttles repeated failure notifications. */
     net_cancel_send(); next_api();
-    strcpy(retry_instance, api_instance); notifications = 0; notified = 0;
+    /* MATCH 503/429 bursts: the first FAIL_SILENT - 1 failures in a row wait longer and stay quiet. */
+    strcpy(retry_instance, api_instance); notifications = 0; notified = 0; failures = 0;
+    for (unsigned quiet = 1; quiet < FAIL_SILENT; ++quiet) {
+        pair_answer("abcdef0123456789", uuid_a, &peer_a);
+        assert(!notifications && !notified && failures == quiet && due == POLL * quiet);
+        next_api();
+    }
     pair_answer("abcdef0123456789", uuid_a, &peer_a);
     assert(notifications == 1 && notified == 1 && strcmp(instance, retry_instance));
     next_api();
