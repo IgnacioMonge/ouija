@@ -57,7 +57,8 @@ void main(void)
     conversation_open(0);  /* her chat, as her link would take it */
     conversation_receive(0, 1, filler); conversation_receive(0, 2, filler);
     filler[72] = 0; conversation_receive(0, 3, filler);
-    app_key(10);  /* cursor onto FELISSA, then open her chat */
+    /* Cursor onto FELISSA, below the online favourites, then open her chat. */
+    while (app->selected != 0) app_key(10);
     app_key(13);
     /* The draft goes straight to Conversations: one input redraw below instead of one per key. */
     while (*draft) conversation_edit(0, (uint8_t)*draft++);

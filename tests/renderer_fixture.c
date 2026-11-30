@@ -20,11 +20,20 @@ const ContactProfile *view_peer(uint8_t slot) __z88dk_fastcall
 { return fixture_populated && slot < 4 ? profiles + slot : &empty_peer; }
 const ConversationState *view_chat(uint8_t slot) __z88dk_fastcall
 { return fixture_populated && !slot ? &chat : &empty_chat; }
-/* The synthetic roster lists every known row in slot order. */
+/* Contactos' display order over the synthetic roster: online favourites, other online, offline. */
+static uint8_t group(uint8_t slot) __z88dk_fastcall
+{
+    const ContactProfile *c = view_peer(slot);
+    return c->online ? !c->favorite : 2;
+}
 uint8_t view_next(uint8_t slot) __z88dk_fastcall
 {
-    for (slot = slot < MAX_CONTACTS ? slot + 1 : 0; slot < MAX_CONTACTS && !view_peer(slot)->id; ++slot) {}
-    return slot;
+    uint8_t g = 0, i = 0;
+    if (slot < MAX_CONTACTS) { g = group(slot); i = slot + 1; }
+    for (; g < 3; ++g, i = 0)
+        for (; i < MAX_CONTACTS; ++i)
+            if (view_peer(i)->id && group(i) == g) return i;
+    return MAX_CONTACTS;
 }
 const char *view_history(uint8_t slot, uint8_t row) __z88dk_callee
 { return fixture_populated && !slot && row < 2 ? history[row] : 0; }
