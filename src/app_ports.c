@@ -11,12 +11,12 @@
 #include "memory.h"
 
 void view_frame(void) { memory_unpack(MEMORY_FRAME_AT, (void *)0x4000); }
-void view_menu(uint8_t rail) __z88dk_fastcall
+void view_menu(uint8_t *attrs) __z88dk_fastcall
 {
     uint8_t row;
     for (row = 0; row < 4; ++row)
         memory_read(MEMORY_COLD, MEMORY_MENU_AT + row * 30u, (void *)(uintptr_t)(0x52E1u + ((uint16_t)row << 8)), 30);
-    if (rail) memory_read(MEMORY_COLD, MEMORY_MENU_AT + 120u, (void *)0x5AE0, 32);
+    if (attrs) memory_read(MEMORY_COLD, MEMORY_MENU_AT + 120u, attrs, 32);
 }
 void view_theme(uint8_t theme) __z88dk_fastcall
 {

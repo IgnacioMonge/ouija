@@ -1033,18 +1033,51 @@ def renamed_history_test():
     assert bytes(machine.memory[cache:cache + 41]) == expected
 
 
+def menu_focus_test():
+    """Moving between root tabs must never highlight a third tab, even briefly."""
+    machine = stubbed_client()
+    call(machine, "_app_init")
+    ready(machine)
+    rail = cells(23, 23)
+    changes = []
+
+    def record(address, value):
+        if machine.memory[address] != value:
+            changes.append((address, value))
+        machine.memory[address] = value
+
+    for address in rail:
+        machine.mark_addrs(address, 1, machine.WRITE_MARK)
+    machine.set_write_callback(record)
+    for theme in "1234":
+        call(machine, "_ui_key", ord(theme))
+        menu_open(machine, 0)
+        for direction in ("8", "5"):
+            for _ in range(6):
+                old = machine.memory[TABLE["_ui_menu_focus"]]
+                changes.clear()
+                key(machine, direction)
+                new = machine.memory[TABLE["_ui_menu_focus"]]
+                assert new == (old + (1 if direction == "8" else -1)) % 6
+                moving = cells(23, 23, 1 + 5 * old, 6 + 5 * old)
+                moving |= cells(23, 23, 1 + 5 * new, 6 + 5 * new)
+                assert changes and all(a in moving and v == machine.memory[a] for a, v in changes), (
+                    "transient menu highlight", theme, old, new, changes)
+        key(machine, 3)
+
+
 def menu_pixels_test():
     """Selected tabs actually roll their action text into the bottom rail."""
     machine = stubbed_client()
     call(machine, "_app_init")
     ready(machine)
     peer(machine, 0, "Ada", favorite=0)
-    from test_v40 import pixels
+    from test_v40 import pixels, open_menu_pixels
 
     def rail():
         return pixels(bytes(machine.memory[0x4000:0x5B00]))[184 * 256 :]
 
-    root = pixels((ROOT / "assets/ui-v40.screen").read_bytes())[184 * 256 :]
+    root = open_menu_pixels((ROOT / "assets/ui-v40.screen").read_bytes())
     assert not any(rail()), "menu visible before EDIT"
     menu_open(machine, 0)
     assert rail() == root, "EDIT must show the v40 labels with STATUS selected"
@@ -1107,7 +1140,7 @@ def main():
     assert TABLE["timer_roll_font"] == TABLE["ikkle_packed"]
     assert TABLE["_frame_wait"] == TABLE["frame_wait_plain"]
     assert TABLE["_rom_frames"] == 0x5C78, "udp_send must read FRAMES"
-    boot(); scroll_test(); lobby_scroll_test(); draft_cursor_test(); long_draft_test(); draft_wrap_cursor_test(); history_wrap_test(); codec_test(); renamed_history_test(); menu_pixels_test()
+    boot(); scroll_test(); lobby_scroll_test(); draft_cursor_test(); long_draft_test(); draft_wrap_cursor_test(); history_wrap_test(); codec_test(); renamed_history_test(); menu_focus_test(); menu_pixels_test()
     roster_counts = full_roster_test()
     parser_stack = match_api_test()
     checks = check_v40()

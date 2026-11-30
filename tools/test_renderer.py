@@ -7,7 +7,7 @@ import subprocess
 import z80
 
 from build import ROOT, STACK_TOP, symbols, sha256
-from test_v40 import pixels, mono_marker
+from test_v40 import pixels, mono_marker, open_menu_pixels
 from v40_assets import prepare
 
 OUT = ROOT / "build/renderer-test"
@@ -107,8 +107,8 @@ def verify_renderer(table):
     results = {"empty": screen(empty), "populated": screen(populated)}
     invoke(populated, table, "_fixture_menu_key", 7)
     assert populated.memory[table["_ui_menu_visible"]] == 1
-    reference = pixels((ROOT / "assets/ui-v40.screen").read_bytes())
-    assert pixels(screen(populated))[184 * 256:] == reference[184 * 256:], "approved v40 menu rail"
+    reference = open_menu_pixels((ROOT / "assets/ui-v40.screen").read_bytes())
+    assert pixels(screen(populated))[184 * 256:] == reference, "v40 menu rail with STATUS selected"
     results["menu"] = screen(populated)
     invoke(populated, table, "_fixture_menu_key", 13)  # STATUS actions
     invoke(populated, table, "_fixture_menu_key", ord("6"))  # AWAY

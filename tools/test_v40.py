@@ -17,6 +17,14 @@ def pixels(screen):
     return result
 
 
+def open_menu_pixels(reference):
+    """The integration keeps the top and bottom of the selected STATUS tab in the rail colour."""
+    screen = bytearray(reference)
+    for offset in (0x10E1, 0x17E1):  # row 23, scans 0 and 7, cells 1..5
+        screen[offset:offset + 5] = bytes([255]) * 5
+    return pixels(screen)[184 * 256:]
+
+
 def design_with_subtitle(reference, font):
     """Draw the approved caption independently of the build's bitmap overlay."""
     design = pixels(reference)

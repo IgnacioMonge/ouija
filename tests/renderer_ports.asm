@@ -24,11 +24,10 @@ fixture_menu_scan:
     inc d
     dec a
     jr nz, fixture_menu_scan
-    pop bc
-    ld a, c
-    or a
+    pop de
+    ld a, d
+    or e
     ret z
-    ld de, $5ae0
     ld bc, 32
     ldir
     ret

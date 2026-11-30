@@ -15,46 +15,12 @@ _ui_reset_cache:
     ld (cache_row_y), a
     ret
 
-PUBLIC _v40_palettes, _v40_menu_root, _v40_clock_char
+PUBLIC _v40_palettes, _v40_menu_action, _v40_clock_char
 EXTERN asm_dzx0_standard
 ; The empty reference frame is cold data in cartridge SRAM: view_frame expands it.
 
-; Restore the six exact root labels and highlight one 40px slot by attributes.
-; view_menu has drawn the labels, and the reference rail, from the cold page.
-_v40_menu_root:
-    push hl
-    ld a,(_ui_menu_visible)
-    or a
-    jr nz,v40_menu_visible
-    pop hl
-    ret
-v40_menu_visible:
-    ld a,(_current_theme)
-    dec a
-    jr z,v40_menu_reference_attrs
-    pop hl                  ; alternate palettes paint their own rail and focus
-    jr v40_menu_action
-v40_menu_reference_attrs:
-    pop hl
-    ld a,l
-    or a
-    jr z,v40_menu_action
-    add a,a
-    add a,a
-    add a,l
-    add a,0xe1
-    ld e,a
-    ld d,0x5a
-    ld hl,0x5ae1
-    ld b,5
-v40_menu_focus:
-    ld (hl),0x69
-    ld a,0x4d
-    ld (de),a
-    inc hl
-    inc de
-    djnz v40_menu_focus
-v40_menu_action:
+; Restore the selected action after a full rail redraw.
+_v40_menu_action:
     call taboption_focus_info
     ld a,c
     or a

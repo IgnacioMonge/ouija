@@ -58,6 +58,6 @@ const char *view_text(const char *text) __z88dk_fastcall;
 void view_frame(void);
 /* Expands theme 1..4's attribute plane (rows 0..22) over the display; the pixels stay. */
 void view_theme(uint8_t theme) __z88dk_fastcall;
-/* The six root labels on row 23 and, when rail, the reference theme's rail attributes. */
-void view_menu(uint8_t rail) __z88dk_fastcall;
+/* Restore the six root labels. Optionally copy the reference's 32 attributes into attrs. */
+void view_menu(uint8_t *attrs) __z88dk_fastcall;
 #endif
