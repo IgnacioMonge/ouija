@@ -109,12 +109,13 @@ static void changed_ikkle(uint8_t row, uint8_t col, char *s, uint8_t width,
 #define NOTICE_COLS 36
 #define INPUT_VIEW 118
 OUIJA_STATIC_ASSERT(v40_chat_limits, CHAT_WIDTH == 40u && CHAT_ROWS == 12u);
+OUIJA_STATIC_ASSERT(lobby_count_digits, MAX_CONTACTS < 200);
 uint8_t current_theme = 1;
 uint8_t g_ps64_y, g_ps64_col, g_ps64_attr;
 static uint8_t input_from, input_to, dirty_row = 255;
 static char dirty_mark;
 static char input_cache[INPUT_VIEW], footer_cache[NOTICE_COLS], clock_cache[8];
-static char context_cache[12], status_cache[8], count_cache[7];
+static char context_cache[12], status_cache[8], count_cache[8];
 static uint8_t input_window, input_end, input_break, blink_ticks, blink_on, ask_on, status_led;
 static char notif_buf[NOTICE_COLS + 1];
 static uint8_t notif_slide_len, notif_slide_pos;
@@ -350,8 +351,8 @@ static void draw_lobby(void)
 {
     uint8_t index, slot, listed = 0, all = 0, rank = 255, visible, arrows;
     uint8_t scan, cell, *p;
-    char count[8] = "(00/00)";
-    for (slot = 0; slot < MAX_CONTACTS; ++slot) all += view_peer(slot)->id != 0;
+    char count[9] = "(00/00) ";
+    all = view_count();
     for (slot = view_next(255); slot < MAX_CONTACTS; slot = view_next(slot)) {
         if (slot == S->selected) rank = listed;
         ++listed;
@@ -372,11 +373,14 @@ static void draw_lobby(void)
         draw_row(index, slot);
         if (slot < MAX_CONTACTS) slot = view_next(slot);
     }
-    two_digits(count + 1, visible); two_digits(count + 4, all);
-    if (memcmp(count, count_cache, 7)) {
-        changed_ikkle(18, 51, count, 7, palette->contacts_bar, count_cache);
-        /* Ikkle advances in 4px steps; a 2px shift centres 28px within the 56px panel. */
-        for (scan = 2; scan < 6; ++scan) {
+    /* "(12/64)" or, from 100 rows, "(12/128)": MAX_CONTACTS stays below 200. */
+    two_digits(count + 1, visible);
+    if (all < 100) two_digits(count + 4, all);
+    else { count[4] = '1'; two_digits(count + 5, all - 100); count[7] = ')'; }
+    if (memcmp(count, count_cache, 8)) {
+        changed_ikkle(18, 51, count, 8, palette->contacts_bar, count_cache);
+        /* Ikkle advances in 4px steps: 32px start centred at column 51; 28px need a 2px shift. */
+        if (all < 100) for (scan = 2; scan < 6; ++scan) {
             p = bitmap(18, 25) + ((uint16_t)scan << 8);
             p[4] = p[3] << 6;
             for (cell = 3; cell; --cell) p[cell] = (p[cell] >> 2) | (p[cell - 1] << 6);
@@ -526,17 +530,18 @@ static void repaint_chat(void)
     }
 }
 
-static uint8_t find_break(const ConversationState *c, uint8_t n) __z88dk_callee
+static uint8_t find_break(const char *draft, uint8_t n) __z88dk_callee
 {
     uint8_t i;
     if (n <= (uint8_t)(input_window + 58u)) return 58u;
-    for (i = 58u; i && c->draft[input_window + i] != ' '; --i) {}
+    for (i = 58u; i && draft[input_window + i] != ' '; --i) {}
     return i ? (uint8_t)(i + 1u) : 58u;
 }
 
 static void draw_input(void)
 {
     const ConversationState *c = !S->saved_list && S->open < MAX_CONTACTS ? view_chat(S->open) : 0;
+    const char *draft = c ? view_draft(S->open) : "";
     uint8_t i, n = c ? c->draft_len : 0, cur = c ? c->cursor : 0, ch, pos;
     uint8_t scan, mask, *p, old_window = input_window, old_break = input_break;
     uint8_t first = 0, last = INPUT_VIEW, first_len, offset;
@@ -544,14 +549,14 @@ static void draw_input(void)
     if (cur < input_window) input_window = cur;
     if (n < INPUT_VIEW) input_window = 0;
     if (!input_break || old_window != input_window || (!input_to && input_from <= input_window + 58)) {
-        input_break = find_break(c, n);
+        input_break = find_break(draft, n);
     }
     if (cur >= input_window + input_break + 60) {
         input_window = cur - input_break - 60 + 1;
-        input_break = find_break(c, n);
+        input_break = find_break(draft, n);
         if (cur >= input_window + input_break + 60) {
             input_window = cur - 59;
-            input_break = find_break(c, n);
+            input_break = find_break(draft, n);
         }
     }
     first_len = input_break < 58 ? input_break - 1 : 58;
@@ -574,7 +579,7 @@ static void draw_input(void)
     for (i = first; i < last; ++i) {
         pos = input_window + (i < 58 ? i : input_break + i - 58);
         /* SDCC 4.5 can drop a following ch |= 0x80; keep cursor and glyph in one store. */
-        ch = (pos < n && (i >= 58 || i < first_len) ? upper(c->draft[pos]) : ' ') |
+        ch = (pos < n && (i >= 58 || i < first_len) ? upper(draft[pos]) : ' ') |
              (c && pos == cur && (i >= 58 || i <= first_len) ? 0x80u : 0u);
         if ((uint8_t)input_cache[i] == ch) continue;
         g_ps64_y = i < 58 ? 20 : 21; g_ps64_col = i < 58 ? i + 4 : i - 56;

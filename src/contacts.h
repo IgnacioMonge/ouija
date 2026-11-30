@@ -3,8 +3,10 @@
 #define OUIJA_CONTACTS_H
 #include "contact_profile.h"
 
-/* Read-only profile; Contactos alone changes it through the calls below. */
+/* Read-only profile, borrowed until a call reads another slot: the name is in cartridge SRAM.
+   Changes to the same slot show through it. Contactos alone changes it through the calls below. */
 const ContactProfile *contacts_profile(uint8_t slot) __z88dk_fastcall;
+uint8_t contacts_count(void);   /* known rows, listed or not */
 uint8_t contact_listed(uint8_t slot) __z88dk_fastcall;
 /* Listed rows in display order: online favourites, other online, offline. 255 starts the walk;
    MAX_CONTACTS when none is left. */

@@ -18,6 +18,26 @@ uint8_t valid_serial(const char *s) __z88dk_fastcall
     return 1;
 }
 
+uint8_t serial_pack(const char *text, uint8_t *bytes) __z88dk_callee
+{
+    uint8_t i, hi, lo;
+    if (!text) return 0;
+    for (i = 0; i < 8; ++i, text += 2) {
+        hi = hex_value((uint8_t)text[0]); lo = hex_value((uint8_t)text[1]);
+        if (hi > 15 || lo > 15 || (uint8_t)(text[0] - 'A') < 6 || (uint8_t)(text[1] - 'A') < 6) return 0;
+        bytes[i] = (uint8_t)(hi << 4 | lo);
+    }
+    return !*text;
+}
+
+void serial_text(const uint8_t *bytes, char *text) __z88dk_callee
+{
+    static const char digits[] = "0123456789abcdef";
+    uint8_t i;
+    for (i = 0; i < 8; ++i) { *text++ = digits[bytes[i] >> 4]; *text++ = digits[bytes[i] & 15]; }
+    *text = 0;
+}
+
 /* Highest power first by subtraction: no 16-bit / and % per digit, no reversal buffer. */
 char *decimal_digits(char *out, uint16_t value) __z88dk_callee
 {

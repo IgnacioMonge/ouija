@@ -3,8 +3,8 @@
 #define OUIJA_SAVED_H
 #include "storage_read.h"
 
-/* Boot scratch: at least 141 writable bytes. Both lists are checked before return. */
-uint8_t saved_load_all(char *scratch) __z88dk_fastcall;
+/* Both lists are read and checked before return. */
+uint8_t saved_load_all(void);
 uint8_t saved_is_favorite(const char *serial) __z88dk_fastcall;
 uint8_t saved_is_blocked(const char *serial) __z88dk_fastcall;
 uint8_t saved_set_favorite(const char *serial, uint8_t on) __z88dk_callee;

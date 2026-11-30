@@ -11,7 +11,7 @@ void app_link_event(uint8_t slot, uint8_t event) __z88dk_callee
         "Contact list full",
         "No STUN reply; retrying",
         "No MATCH reply; retrying",
-        "8 chats open: USER > CLOSE one",
+        "16 chats open: USER > CLOSE one",
         " is not available",
         " rejected your request",
         " did not answer",

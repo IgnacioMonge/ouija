@@ -5,9 +5,9 @@
 #include <string.h>
 
 static int atomic_failure;
-static char saved_favorites[141], saved_blocked[141], *reading;
+static char saved_favorites[SAVED_LIST_BYTES], saved_blocked[SAVED_LIST_BYTES], *reading;
 static int favorite_open, read_fault;
-static unsigned favorite_size = 141, read_fragment = 141, read_offset, read_calls, favorite_closes;
+static unsigned favorite_size = SAVED_LIST_BYTES, read_fragment = SAVED_LIST_BYTES, read_offset, read_calls, favorite_closes;
 static int slot_failure;
 /* As in the ROM bridge, the error byte only changes on a carry; open_errno 0 is a refusal before the ROM. */
 static uint8_t rom_error, open_errno = ROM_ERR_ENOENT;

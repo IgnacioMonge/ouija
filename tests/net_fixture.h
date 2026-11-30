@@ -110,7 +110,7 @@ int8_t match_api_start(const char *text, const char *identity, uint16_t request)
 }
 /* The production parser streams lobby rows through MATCH_API_PEER; the fake does too. */
 typedef struct { char device[17], name[24]; } FakePeer;
-static FakePeer fake_peers[64];
+static FakePeer fake_peers[MAX_CONTACTS];
 static uint8_t fake_peer_count, fake_peer_next;
 int8_t match_api_poll(void)
 {
@@ -182,9 +182,9 @@ void app_notice(const char *s)
 #ifndef OUIJA_CONNECTION_ONLY
 /* The composition answers blocks from the saved list, as app_ports.c does. */
 uint8_t peer_blocked(const char *serial) { return saved_is_blocked(serial); }
-uint8_t app_prepare_storage(char *scratch)
+uint8_t app_prepare_storage(void)
 {
-    if (!saved_load_all(scratch)) {
+    if (!saved_load_all()) {
         app_disconnect("Saved lists unreadable; retry ONLINE"); return 0;
     }
     if (!history_init()) { app_disconnect("Cannot open the XFS history"); return 0; }
@@ -192,12 +192,11 @@ uint8_t app_prepare_storage(char *scratch)
 }
 #else
 uint8_t peer_blocked(const char *serial) { (void)serial; return 0; }
-uint8_t app_prepare_storage(char *scratch) { assert(scratch); return 1; }
+uint8_t app_prepare_storage(void) { return 1; }
 #endif
 static void start_session(void)
 {
-    char *scratch = net_identify();
-    if (scratch && app_prepare_storage(scratch)) net_connect();
+    if (net_identify() && app_prepare_storage()) net_connect();
 }
 
 const char *peer_serial(uint8_t slot) { return contacts[slot].serial; }

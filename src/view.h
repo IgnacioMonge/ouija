@@ -25,11 +25,15 @@ extern const AppView view_facts;
 #ifdef OUIJA_HOST
 AppView *app_test_session(void); /* host tests only: set the cursor or connection directly */
 #endif
+/* Borrowed until the next view_peer of another slot. */
 const ContactProfile *view_peer(uint8_t slot) __z88dk_fastcall;
+uint8_t view_count(void);   /* known rows, listed or not */
 /* The next listed row in display order (255 starts); MAX_CONTACTS after the last. */
 uint8_t view_next(uint8_t slot) __z88dk_fastcall;
 uint8_t view_local_state(void);
 const ConversationState *view_chat(uint8_t slot) __z88dk_fastcall;
+/* The chat's draft, draft_len characters; borrowed until another chat's draft is read. */
+const char *view_draft(uint8_t slot) __z88dk_fastcall;
 /* Display index as conversation_line counts it: 0 the oldest kept row. */
 const char *view_history(uint8_t slot, uint8_t row) __z88dk_callee;
 const char *view_saved_name(const char *serial) __z88dk_fastcall;

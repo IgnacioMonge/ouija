@@ -55,7 +55,6 @@ static const char hex_digits[] = "0123456789abcdef";
 static struct spxudp_socket udp;
 static struct spxudp_endpoint stun, public_address, source, ntp;
 static uint8_t packet[148];
-OUIJA_STATIC_ASSERT(packet_fits_saved_list, sizeof(packet) >= SAVED_LIST_BYTES);
 /* STUN retries finish before MATCH starts; HTTP retries retain the original JSON.
    COMPLETE needs 159 bytes for its fixed fields, plus the service and its NUL. */
 static union {

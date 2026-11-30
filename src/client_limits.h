@@ -3,12 +3,14 @@
 #define OUIJA_CLIENT_LIMITS_H
 #include "abi.h"
 /* Lobby directory rows (Contactos) and simultaneous chats (Conversaciones). A chat holds its
-   history, draft, scroll and link; a directory row only the contact. */
-#define MAX_CONTACTS 64
-#define MAX_CHATS 8
-#define SAVED_LIMIT 8 /* Entries in each persistent OZF1/OZB1 list. */
-#define SAVED_LIST_BYTES 141u
-#define HISTORY_ROWS 32
+   history, draft, scroll and link; a directory row only the contact. Names, serials and drafts
+   live in cartridge SRAM (Memoria, memory_map.h); main RAM keeps what is read every frame.
+   Slots are uint8_t with 255 as the walk start, so 128 is the directory's ceiling. */
+#define MAX_CONTACTS 128
+#define MAX_CHATS 16
+#define SAVED_LIMIT 32 /* Entries in each persistent OZF2/OZB2 list: 8-byte binary serials. */
+#define SAVED_LIST_BYTES (4u + SAVED_LIMIT * 8u + 1u)
+#define HISTORY_ROWS 64
 #define HISTORY_KEYS (MAX_CHATS * HISTORY_ROWS) /* chat * HISTORY_ROWS + physical row */
 #define HISTORY_ROW_BYTES 64u /* fixed XFS record: printable text and its NUL */
 #define TEXT_MAX 120

@@ -12,6 +12,7 @@
 #include "saved.h"
 #include "session_events.h"
 #include "link_events.h"
+#include "memory.h"
 #include <string.h>
 
 /* Only this module writes the facts. No header declares app_facts: readers get the const
@@ -21,8 +22,8 @@ static uint8_t last_unread, prev_view;
 static uint8_t clock_ticks, help_page;
 static const char blocks_unsaved[] = "Blocks not saved";
 static const char blocked_notice[] = "Blocked (USER > UNBLCK)";
-static const char chats_full[] = "8 chats open: USER > CLOSE one";
-OUIJA_STATIC_ASSERT(chats_full_text, MAX_CHATS == 8);
+static const char chats_full[] = "16 chats open: USER > CLOSE one";
+OUIJA_STATIC_ASSERT(chats_full_text, MAX_CHATS == 16);
 static void close_chat(void);
 static void settle(void);
 static uint8_t trust_of(uint8_t slot) __z88dk_fastcall { return contacts_profile(slot)->trust; }
@@ -107,12 +108,10 @@ void app_init(void)
 
 void app_connect(void)
 {
-    char *scratch;
     net_close();
     app_disconnect(0);
     conversation_new_session();
-    scratch = net_identify();
-    if (scratch && app_prepare_storage(scratch)) net_connect();
+    if (net_identify() && app_prepare_storage()) net_connect();
     if (saved_ready(0) && saved_ready(1)) {
         roster_refresh_saved();
         if (app_facts.open < MAX_CONTACTS && trust_of(app_facts.open) == TRUST_BLOCKED) close_chat();
@@ -120,9 +119,11 @@ void app_connect(void)
     }
 }
 
-uint8_t app_prepare_storage(char *scratch) __z88dk_fastcall
+uint8_t app_prepare_storage(void)
 {
-    if (!saved_load_all(scratch)) {
+    /* Names and drafts live in cartridge SRAM; without its pages the client cannot list anyone. */
+    if (!memory_init()) { app_disconnect("Cartridge SRAM busy; reset to free it"); return 0; }
+    if (!saved_load_all()) {
         app_disconnect("Saved lists unreadable; retry ONLINE"); return 0;
     }
     if (!history_init()) { app_disconnect("Cannot open the XFS history"); return 0; }
@@ -165,8 +166,10 @@ void app_lobby_complete(void)
     uint8_t i, hold, gone = 0;
     const ContactProfile *c;
     for (i = 0; i < MAX_CONTACTS; ++i) {
+        /* Only a row the reply left out reads its profile; an empty slot reads no name. */
+        if (!contacts_missed(i)) continue;
         c = contacts_profile(i);
-        if (!c->id || !contacts_missed(i)) continue;
+        if (!c->id) continue;
         hold = net_hold(i);
         if (hold == NET_LINKED) continue;
         if (hold || c->favorite || c->trust == TRUST_BLOCKED || c->trust == TRUST_REQUEST || conversation_has(i)) {

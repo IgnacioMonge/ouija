@@ -12,5 +12,5 @@ void app_tick(void);
 void app_pump(void);
 void app_connect(void);
 /* Called during startup, with the connection's borrowed scratch. */
-uint8_t app_prepare_storage(char *scratch) __z88dk_fastcall;
+uint8_t app_prepare_storage(void);
 #endif

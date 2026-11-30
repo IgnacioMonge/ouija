@@ -8,7 +8,7 @@ static const ContactProfile profiles[] = {
     {3, "CAROL", 1, 2, 0, TRUST_NONE}, {4, "DAVE", 0, 0, 0, TRUST_NONE}
 };
 static const ContactProfile empty_peer = {0};
-static const ConversationState chat = {0, "DRAFT", 5, 5, 2, 0, 0};
+static const ConversationState chat = {0, 5, 5, 2, 0, 0};
 static const ConversationState empty_chat = {0};
 static const char * const history[] = {"> HELLO FROM ALICE", "> SECOND MESSAGE"};
 AppView fixture_view;
@@ -20,6 +20,8 @@ const ContactProfile *view_peer(uint8_t slot) __z88dk_fastcall
 { return fixture_populated && slot < 4 ? profiles + slot : &empty_peer; }
 const ConversationState *view_chat(uint8_t slot) __z88dk_fastcall
 { return fixture_populated && !slot ? &chat : &empty_chat; }
+const char *view_draft(uint8_t slot) __z88dk_fastcall { return fixture_populated && !slot ? "DRAFT" : ""; }
+uint8_t view_count(void) { return fixture_populated ? 4 : 0; }
 /* Contactos' display order over the synthetic roster: online favourites, other online, offline. */
 static uint8_t group(uint8_t slot) __z88dk_fastcall
 {

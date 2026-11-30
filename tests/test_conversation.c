@@ -135,26 +135,26 @@ static void failures_restore_drafts(void)
     for (i = 0; i < 1499; ++i) conversation_tick();
     assert(conversation_busy(0) && !conversation_state(0)->draft_len && cancels == 0);
     conversation_tick();
-    assert(!conversation_busy(0) && cancels == 1 && !strcmp(conversation_state(0)->draft, "restore me"));
+    assert(!conversation_busy(0) && cancels == 1 && !strcmp(conversation_draft(0), "restore me"));
     assert(conversation_state(0)->cursor == 10 && rows[0][0] == '?');
     conversation_receipt(0, sent_id); assert(rows[0][0] == '?');
     reset(); type(0, "older"); conversation_send(0); type(0, "newer");
     conversation_failed();
-    assert(!strcmp(conversation_state(0)->draft, "newer") && rows[0][0] == '!');
+    assert(!strcmp(conversation_draft(0), "newer") && rows[0][0] == '!');
     reset(); send_ok = 0; type(0, "link failed"); conversation_send(0);
-    assert(!conversation_busy(0) && !strcmp(conversation_state(0)->draft, "link failed") && rows[0][0] == '!');
+    assert(!conversation_busy(0) && !strcmp(conversation_draft(0), "link failed") && rows[0][0] == '!');
     reset(); type(0, "disconnect"); conversation_send(0); conversation_disconnect();
-    assert(!conversation_busy(0) && !strcmp(conversation_state(0)->draft, "disconnect") && rows[0][0] == '?');
+    assert(!conversation_busy(0) && !strcmp(conversation_draft(0), "disconnect") && rows[0][0] == '?');
     reset(); type(0, "one row"); fail_at = 1; conversation_send(0);
-    assert(sends == 0 && !conversation_busy(0) && !strcmp(conversation_state(0)->draft, "one row"));
+    assert(sends == 0 && !conversation_busy(0) && !strcmp(conversation_draft(0), "one row"));
 }
 
 static void edits_and_clear(void)
 {
     reset(); type(0, "abc");
     assert(conversation_edit(0, 8)); assert(conversation_edit(0, 'X'));
-    assert(!strcmp(conversation_state(0)->draft, "abXc"));
-    assert(conversation_edit(0, 12) && !strcmp(conversation_state(0)->draft, "abc"));
+    assert(!strcmp(conversation_draft(0), "abXc"));
+    assert(conversation_edit(0, 12) && !strcmp(conversation_draft(0), "abc"));
     assert(conversation_edit(0, 9) && !conversation_edit(0, 9));
     conversation_send(0); conversation_clear(0);
     conversation_receipt(0, sent_id); assert(marks == 0 && reads == 0);

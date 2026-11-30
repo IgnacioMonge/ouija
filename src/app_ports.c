@@ -13,6 +13,8 @@
 /* The cartridge binds these identical ABIs directly in resident_ports.asm. */
 const ContactProfile *view_peer(uint8_t slot) __z88dk_fastcall { return contacts_profile(slot); }
 uint8_t view_next(uint8_t slot) __z88dk_fastcall { return contact_next(slot); }
+uint8_t view_count(void) { return contacts_count(); }
+const char *view_draft(uint8_t slot) __z88dk_fastcall { return conversation_draft(slot); }
 uint8_t view_local_state(void) { return contacts_local(); }
 uint8_t peer_local_state(void) { return contacts_local(); }
 uint8_t peer_blocked(const char *serial) __z88dk_fastcall { return saved_is_blocked(serial); }
@@ -42,7 +44,7 @@ void roster_refresh_saved(void)
 {
     uint8_t i;
     for (i = 0; i < MAX_CONTACTS; ++i)
-        if (contacts_profile(i)->id) roster_restore_slot(i);
+        if (peer_presence(i) & PEER_KNOWN) roster_restore_slot(i);
 }
 
 uint8_t roster_save_favorite(uint8_t slot, uint8_t on) __z88dk_callee

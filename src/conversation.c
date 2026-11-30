@@ -2,15 +2,20 @@
 #include "conversation.h"
 #include "conversation_ports.h"
 #include "history_row.h"
+#include "memory.h"
 #include <string.h>
 
-OUIJA_STATIC_ASSERT(conv_state_size, sizeof(ConversationState) == 127u);
+OUIJA_STATIC_ASSERT(conv_state_size, sizeof(ConversationState) == 6u);
 OUIJA_STATIC_ASSERT(row_fits_record, ROW_TEXT + CHAT_WIDTH < HISTORY_ROW_BYTES);
 
 /* MAX_CHATS chats, each owned by one directory slot (owner = slot + 1, 0 when free). A slot
    without a chat reads as no_chat: empty, nothing unread. Writers check conversation_has. */
 static ConversationState conversation_states[MAX_CHATS], no_chat;
 static uint8_t owners[MAX_CHATS];
+/* One chat's draft in main RAM, the rest in the drafts region (Memoria). draft_len, in the
+   resident state, says how much of a record is text. */
+static char draft[TEXT_MAX + 1], no_draft[1];
+static uint8_t draft_chat = MAX_CHATS;
 static char row[HISTORY_ROW_BYTES];
 static uint16_t next_id, pending_id, pending_ticks;
 static uint8_t pending_contact, pending_row;
@@ -35,6 +40,29 @@ uint8_t conversation_available(uint8_t slot) __z88dk_fastcall
     return conversation_has(slot) || chat_of(255) != MAX_CHATS;
 }
 
+#define DRAFT_AT(chat) ((uint16_t)(chat) * MEMORY_DRAFT_BYTES)
+static char *draft_of(uint8_t chat) __z88dk_fastcall
+{
+    if (chat == MAX_CHATS) { no_draft[0] = 0; return no_draft; }
+    if (chat != draft_chat) {
+        if (draft_chat != MAX_CHATS)
+            memory_write(MEMORY_DRAFTS, DRAFT_AT(draft_chat), draft, conversation_states[draft_chat].draft_len);
+        memory_read(MEMORY_DRAFTS, DRAFT_AT(chat), draft, conversation_states[chat].draft_len);
+        draft_chat = chat;
+    }
+    draft[conversation_states[chat].draft_len] = 0;
+    return draft;
+}
+const char *conversation_draft(uint8_t slot) __z88dk_fastcall { return draft_of(chat_of(slot)); }
+
+/* A chat that ends takes its cached draft with it. */
+static void free_chat(uint8_t i) __z88dk_fastcall
+{
+    memset(conversation_states + i, 0, sizeof(ConversationState));
+    memset(receiving + i, 0, sizeof(Receiving));
+    if (draft_chat == i) draft_chat = MAX_CHATS;
+}
+
 uint8_t conversation_open(uint8_t slot) __z88dk_fastcall
 {
     uint8_t i;
@@ -42,8 +70,7 @@ uint8_t conversation_open(uint8_t slot) __z88dk_fastcall
     if (conversation_has(slot)) return 1;
     for (i = 0; i < MAX_CHATS; ++i)
         if (!owners[i]) {
-            memset(conversation_states + i, 0, sizeof(ConversationState));
-            memset(receiving + i, 0, sizeof(Receiving));
+            free_chat(i);
             owners[i] = slot + 1;
             return 1;
         }
@@ -99,7 +126,7 @@ static void restore_pending(void)
 {
     ConversationState *c = state_at(pending_contact);
     if (!pending_id || c->draft_len || !conversation_has(pending_contact)) return;
-    strcpy(c->draft, pending_text);
+    strcpy(draft_of(chat_of(pending_contact)), pending_text);
     c->draft_len = c->cursor = (uint8_t)strlen(pending_text);
     conversation_input(pending_contact);
 }
@@ -109,6 +136,7 @@ void conversation_init(void)
     memset(receiving, 0, sizeof receiving);
     memset(conversation_states, 0, sizeof conversation_states);
     memset(owners, 0, sizeof owners);
+    draft_chat = MAX_CHATS;
     next_id = pending_id = 0;
 }
 
@@ -237,19 +265,19 @@ void conversation_send(uint8_t slot) __z88dk_fastcall
     if (++next_id == 0) { conversation_renew(); return; }
     pending_contact = slot;
     pending_row = (c->history_head + c->history_count) & (HISTORY_ROWS - 1);
-    if (!store_message(slot, c->draft, &offset, ROW_OUT_PENDING)) {
+    /* The retransmission copy is free (no send pending) and survives any draft read below. */
+    strcpy(pending_text, conversation_draft(slot));
+    if (!store_message(slot, pending_text, &offset, ROW_OUT_PENDING)) {
         if (offset) { pending_id = next_id; delivery(ROW_OUT_FAILED); pending_id = 0; }
         return;
     }
     pending_id = next_id;
     pending_ticks = 1500;
-    strcpy(pending_text, c->draft);
     if (!conversation_transmit(slot, next_id, pending_text)) {
         conversation_failed();
         conversation_notice(CONVERSATION_SEND_FAILED);
         return;
     }
-    c->draft[0] = 0;
     c->draft_len = c->cursor = 0;
     conversation_input(slot);
 }
@@ -297,8 +325,7 @@ void conversation_forget(uint8_t slot) __z88dk_fastcall
     uint8_t i = chat_of(slot);
     if (i == MAX_CHATS) return;
     if (pending_id && pending_contact == slot) pending_row = HISTORY_ROWS;
-    memset(conversation_states + i, 0, sizeof(ConversationState));
-    memset(receiving + i, 0, sizeof(Receiving));
+    free_chat(i);
     owners[i] = 0;
 }
 
@@ -310,8 +337,10 @@ uint8_t conversation_busy(uint8_t slot) __z88dk_fastcall
 uint8_t conversation_edit(uint8_t slot, uint8_t key) __z88dk_callee
 {
     ConversationState *c = state_at(slot);
+    char *text;
     uint8_t len = c->draft_len, cur = c->cursor;
     if (!conversation_has(slot)) return 0;
+    text = draft_of(chat_of(slot));
     if (cur > len) cur = len;
     if (key == 8) {
         if (!cur) return 0;
@@ -323,10 +352,10 @@ uint8_t conversation_edit(uint8_t slot, uint8_t key) __z88dk_callee
         if (!cur) return 0;
         --cur;
         c->draft_len = --len;
-        memmove(c->draft + cur, c->draft + cur + 1, len - cur + 1);
+        memmove(text + cur, text + cur + 1, len - cur + 1);
     } else if (key >= 32 && key <= 126 && len < TEXT_MAX) {
-        memmove(c->draft + cur + 1, c->draft + cur, len - cur + 1);
-        c->draft[cur++] = key;
+        memmove(text + cur + 1, text + cur, len - cur + 1);
+        text[cur++] = key;
         c->draft_len = ++len;
     } else return 0;
     c->cursor = cur;

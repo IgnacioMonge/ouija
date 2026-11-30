@@ -101,17 +101,17 @@ static void expiry_during_http(void)
 static void saved_lists_gate_network(void)
 {
     uint8_t l;
-    char original[2][141];
+    char original[2][SAVED_LIST_BYTES];
     unsigned starts, opens;
     for (l = 0; l < 2; ++l) {
         reset();
         assert(saved_set_favorite(id_a, 1) && saved_set_blocked(id_b, 1));
-        memcpy(original[0], saved_favorites, 141); memcpy(original[1], saved_blocked, 141);
+        memcpy(original[0], saved_favorites, SAVED_LIST_BYTES); memcpy(original[1], saved_blocked, SAVED_LIST_BYTES);
         net_close(); starts = api_starts; opens = udp_opens;
         assert(saved_set_favorite(id_b, 1) && saved_remove(1, 0) && saved_set_blocked(id_b, 1));
         assert(!active && !udp.open && api_starts == starts && udp_opens == opens);
-        memcpy(saved_favorites, original[0], 141); memcpy(saved_blocked, original[1], 141);
-        (l ? saved_blocked : saved_favorites)[140] ^= 1; favorite_open = 1; net_close();
+        memcpy(saved_favorites, original[0], SAVED_LIST_BYTES); memcpy(saved_blocked, original[1], SAVED_LIST_BYTES);
+        (l ? saved_blocked : saved_favorites)[SAVED_LIST_BYTES - 1] ^= 1; favorite_open = 1; net_close();
         udp_opens = api_starts = 0; start_session();
         assert(saved_ready(!l) && !saved_ready(l) && !active && !connected && !udp_opens && !api_starts);
         assert(strstr(disconnect_reason, "Saved lists unreadable") && strstr(disconnect_reason, "retry ONLINE"));
@@ -151,7 +151,7 @@ static void listed_peers(void)
     chats_full = 1; old = notifications; strcpy(expected, instance);
     pair_answer(id, uuid_a, &peer_a);
     assert(!LINK(15).stage && strcmp(instance, expected) && notifications == old + 1);
-    assert(!strcmp(notification, "8 chats open: USER > CLOSE one"));
+    assert(!strcmp(notification, "16 chats open: USER > CLOSE one"));
     chats_full = 0;
     assert(net_request(15)); next_api();
     sprintf(expected, "\"connect_to\":\"%s\"", id); assert(strstr(api_body, expected));
@@ -229,9 +229,9 @@ static void consent_and_block(void)
     reset(); answer_stun(); peers_answer(id_b);
     assert(contacts[0].peer.id && !saved_set_blocked(contacts[1].serial, 1));
     atomic_failure = 1; assert(!saved_set_blocked(contacts[0].serial, 1) && !saved_is_blocked(id_b)); atomic_failure = 0;
-    assert(saved_set_blocked(contacts[0].serial, 1) && saved_is_blocked(id_b) && !memcmp(saved_blocked, "OZB1", 4));
+    assert(saved_set_blocked(contacts[0].serial, 1) && saved_is_blocked(id_b) && !memcmp(saved_blocked, "OZB2", 4));
     memset(contacts, 0, sizeof contacts); favorite_open = 1;
-    assert(saved_load_all((char *)packet)); favorite_open = 0;
+    assert(saved_load_all()); favorite_open = 0;
     assert(saved_ready(1) && saved_is_blocked(id_b) && !saved_is_favorite(id_b));
     next_api(); peers_answer(id_b); assert(contacts[0].peer.id && !strcmp(contacts[0].serial, id_b));
     next_api(); strcpy(old, instance); pair_answer(id_b, uuid_b, &peer_b);
@@ -244,12 +244,12 @@ static void consent_and_block(void)
 
     /* A blocked device absent from the lobby: its PAIR takes no slot and raises nothing, with
        the lobby empty or with all 16 slots taken (it used to report a full directory). */
-    for (i = 0; i <= MAX_CONTACTS; i += MAX_CONTACTS) {
+    for (unsigned full = 0; full < 2; ++full) {
         char id[17];
         uint8_t n;
         unsigned notices;
         reset(); answer_stun(); assert(saved_set_blocked(id_b, 1));
-        for (n = 0; n < i; ++n) { sprintf(id, "%016x", n + 1); assert(app_peer(id, "Live", 1) == n); }
+        for (n = 0; full && n < MAX_CONTACTS; ++n) { sprintf(id, "%016x", n + 1); assert(app_peer(id, "Live", 1) == n); }
         strcpy(old, instance); notices = notifications;
         pair_answer(id_b, uuid_b, &peer_b);
         assert(strcmp(instance, old) && pair_slot == NO_PEER && !requests && !failed_count);
@@ -727,9 +727,9 @@ int main(void)
     atomic_failure = 0;
     assert(saved_set_favorite(contacts[0].serial, 0) && !saved_is_favorite(id_a));
     /* Unknown file state (slot 0 unavailable at load) never overwrites the file. */
-    slot_failure = 1; assert(!saved_load_all((char *)packet)); slot_failure = 0;
+    slot_failure = 1; assert(!saved_load_all()); slot_failure = 0;
     assert(!saved_set_favorite(contacts[0].serial, 1) && !saved_is_favorite(id_a));
-    assert(saved_load_all((char *)packet)); assert(saved_set_favorite(contacts[0].serial, 1) && saved_set_favorite(contacts[0].serial, 0));
+    assert(saved_load_all()); assert(saved_set_favorite(contacts[0].serial, 1) && saved_set_favorite(contacts[0].serial, 0));
     net_close(); assert(udp_closes == 1);
 
     /* An interrupted HTTPS request retries exactly the same instance/id/body. */
