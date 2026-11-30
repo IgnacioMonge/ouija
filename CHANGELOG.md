@@ -7,6 +7,7 @@ Cambios relevantes de OuijaZX. El proyecto todavía no tiene una versión public
 ### Added
 
 - `tools/devloop.py`: prueba de TAP sin teclear `%mount`/`%fs`. `fusex` copia el TAP al perfil del FuseX preparado y lo abre con autoboot; `hw` sirve `build/` por TNFS con un cargador `DEV.zx`, y un `boot.zx` instalado una vez en el cartucho lo carga al reiniciar. Sin cambios en el cliente. HW PENDING.
+- `tools/devpeer.py`: contacto ECHO para probar el cliente en la misma red. Usa el MATCH público y un STUN propio en el host, enlaza al pulsar Enter en su fila y responde cada mensaje con `echo: TEXTO`. Requiere compilar el cliente con `--stun IP_DEL_HOST --stun-port 3478 --service ouijazx.dev`. HW PENDING.
 
 - TAP de prueba para FuseX con los 16 contactos de ejemplo y la navegación del cliente v40. Caps Shift+6/7 recorre las 12 filas visibles y F alterna entre los cuatro favoritos y la lista completa. EDIT abre el mismo menú que en el cliente. El usuario verificó los iconos en FuseX con Terminal y Alto.
 
