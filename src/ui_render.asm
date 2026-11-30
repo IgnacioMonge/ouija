@@ -1169,6 +1169,12 @@ ik_ignore_shift:
     ld hl, 0
     ret
 
+; uint8_t key_down(void): the key read_key last saw, 0 once released.
+_key_down:
+    ld a, (_last_k)
+    ld l, a
+    ret
+
 ; --- Translation table: 120 bytes (unshifted + CAPS + SYM) ---
 ; Row order: 0=$FEFE(CS,Z,X,C,V) 1=$FDFE(A,S,D,F,G) 2=$FBFE(Q,W,E,R,T)
 ;            3=$F7FE(1,2,3,4,5) 4=$EFFE(0,9,8,7,6) 5=$DFFE(P,O,I,U,Y)
@@ -1219,12 +1225,6 @@ DEFC RK_KEY_RIGHT = 9
 DEFC RK_KEY_DOWN = 10
 DEFC RK_KEY_UP = 11
 DEFC RK_KEY_BS = 12
-
-; uint8_t key_down(void): the key read_key last saw, 0 once released.
-_key_down:
-    ld a, (_last_k)
-    ld l, a
-    ret
 
 _read_key:
     call _in_inkey      ; L = key (0 if none)
