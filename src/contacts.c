@@ -34,10 +34,10 @@ static uint8_t seen[MAX_CONTACTS / 8];
 static uint8_t local_state, favorites_only, known_count;
 
 /* A held profile of this slot follows every change to it. */
-static void expand(void)
+static void expand(uint8_t slot) __z88dk_fastcall
 {
-    uint8_t f = facts[shown_slot];
-    shown.id = f & KNOWN ? shown_slot + 1 : 0;
+    uint8_t f = facts[slot];
+    shown.id = f & KNOWN ? slot + 1 : 0;
     shown.online = (f & ONLINE) != 0;
     shown.state = (f & STATE_MASK) >> STATE_SHIFT;
     shown.favorite = (f & FAVORITE) != 0;
@@ -49,7 +49,7 @@ static void set_facts(uint8_t slot, uint8_t value) __z88dk_callee
     if (facts[slot] != value) order_clean = 0;
     if ((facts[slot] ^ value) & KNOWN) ++names;
     facts[slot] = value;
-    if (slot == shown_slot) expand();
+    if (slot == shown_slot) expand(slot);
 }
 
 const ContactProfile *contacts_profile(uint8_t slot) __z88dk_fastcall
@@ -59,16 +59,15 @@ const ContactProfile *contacts_profile(uint8_t slot) __z88dk_fastcall
         shown_slot = slot;
         if (facts[slot] & KNOWN) memory_read(MEMORY_DIRECTORY, NAME_AT(slot), shown.name, sizeof shown.name);
     }
-    expand();
+    expand(slot);
     return &shown;
 }
 /* The facts alone, with no SRAM read: name is not valid, and the next contacts_profile reads it. */
 const ContactProfile *contacts_status(uint8_t slot) __z88dk_fastcall
 {
     if (slot >= MAX_CONTACTS) return &no_contact;
-    if (slot != shown_slot) {
-        shown_slot = slot; expand(); shown_slot = MAX_CONTACTS;
-    } else expand();
+    if (slot != shown_slot) shown_slot = MAX_CONTACTS;
+    expand(slot);
     return &shown;
 }
 uint8_t contacts_names(void) { return names; }
@@ -92,7 +91,7 @@ void contacts_offline(void)
     uint8_t i;
     for (i = 0; i < MAX_CONTACTS; ++i) facts[i] &= (uint8_t)~ONLINE;
     order_clean = 0;
-    if (shown_slot < MAX_CONTACTS) expand();
+    if (shown_slot < MAX_CONTACTS) expand(shown_slot);
 }
 
 static uint8_t serial_hash(const uint8_t *key) __z88dk_fastcall
