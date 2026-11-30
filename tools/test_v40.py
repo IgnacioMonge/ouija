@@ -114,6 +114,7 @@ def check_roster():
         cstring,
         expect_pixels,
         key,
+        link,
         peer,
         ready,
         receive,
@@ -301,7 +302,7 @@ def check_v40():
     peer_state(m, 4, 0, 0)
     peer_state(m, 10, 0, 0)
     call(m, "_app_request", 3)
-    call(m, "_app_linked", 0)
+    link(m, 0)
     clock(m, 14, 23, 9)
     messages = (
         (False, "Hi there!"),
