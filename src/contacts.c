@@ -46,7 +46,8 @@ static void expand(uint8_t slot) __z88dk_fastcall
 }
 static void set_facts(uint8_t slot, uint8_t value) __z88dk_callee
 {
-    if (facts[slot] != value) order_clean = 0;
+    /* Only listing, presence and favourite move a row: a state or trust change keeps the order. */
+    if ((facts[slot] ^ value) & (KNOWN | ONLINE | FAVORITE)) order_clean = 0;
     if ((facts[slot] ^ value) & KNOWN) ++names;
     facts[slot] = value;
     if (slot == shown_slot) expand(slot);
@@ -265,24 +266,26 @@ static uint8_t group(uint8_t slot) __z88dk_fastcall
    favourites filter clears order_clean; the next walk rebuilds it in two passes. */
 #define UNLISTED 255u
 static uint8_t order[MAX_CONTACTS], position[MAX_CONTACTS], order_count;
-/* The group of a slot's facts: 0 online favourite, 1 other online, 2 offline, 3 not listed. */
-static uint8_t order_group(uint8_t f) __z88dk_fastcall
-{
-    if (!(f & KNOWN) || (favorites_only && !(f & FAVORITE))) return 3;
-    return f & ONLINE ? ((f & FAVORITE) ? 0 : 1) : 2;
-}
 static void order_build(void)
 {
-    /* One pass counts each group, a second lays them out in slot order. A presence change
-       rebuilds it in the same frame, so it must stay well under one frame. */
-    uint8_t i, g, p, at[4] = {0, 0, 0, 0};
-    for (i = 0; i < MAX_CONTACTS; ++i) ++at[order_group(facts[i])];
+    /* One pass counts each group (0 online favourite, 1 other online, 2 offline, 3 not
+       listed) and keeps it in position[]; a second lays the groups out in slot order. An
+       arrival or a departure rebuilds it in the same frame, so it stays a flat loop. */
+    uint8_t i, f, g, p, hide = favorites_only ? FAVORITE : 0, at[4] = {0, 0, 0, 0};
+    uint8_t *pos = position;
+    const uint8_t *fact = facts;
+    for (i = 0; i < MAX_CONTACTS; ++i) {
+        f = *fact++;
+        g = !(f & KNOWN) || (f & hide) != hide ? 3 : !(f & ONLINE) ? 2 : (f & FAVORITE) ? 0 : 1;
+        *pos++ = g;
+        ++at[g];
+    }
     order_count = at[0] + at[1] + at[2];
     at[3] = UNLISTED; at[2] = at[0] + at[1]; at[1] = at[0]; at[0] = 0;
-    for (i = 0; i < MAX_CONTACTS; ++i) {
-        g = order_group(facts[i]);
+    for (i = 0, pos = position; i < MAX_CONTACTS; ++i, ++pos) {
+        g = *pos;
         p = at[g];
-        position[i] = p;
+        *pos = p;
         if (g != 3) { order[p] = i; at[g] = p + 1; }
     }
     order_clean = 1;
