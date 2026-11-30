@@ -22,6 +22,7 @@ OUIJA_STATIC_ASSERT(record_holds_serial_and_name, MEMORY_CONTACT_BYTES == 8u + s
 OUIJA_STATIC_ASSERT(state_and_trust_fit, TRUST_BLOCKED <= 3);
 
 static uint8_t facts[MAX_CONTACTS], hashes[MAX_CONTACTS];
+static uint8_t order_clean; /* the display order below is current */
 /* The expanded slot: valid until a call expands another one. */
 static ContactProfile shown;
 static uint8_t shown_slot = MAX_CONTACTS;
@@ -44,6 +45,7 @@ static void expand(void)
 }
 static void set_facts(uint8_t slot, uint8_t value) __z88dk_callee
 {
+    if (facts[slot] != value) order_clean = 0;
     facts[slot] = value;
     if (slot == shown_slot) expand();
 }
@@ -59,7 +61,7 @@ const ContactProfile *contacts_profile(uint8_t slot) __z88dk_fastcall
     return &shown;
 }
 uint8_t contacts_filtered(void) { return favorites_only; }
-void contacts_toggle_favorites(void) { favorites_only ^= 1; }
+void contacts_toggle_favorites(void) { favorites_only ^= 1; order_clean = 0; }
 uint8_t contacts_local(void) { return local_state; }
 uint8_t contacts_count(void) { return known_count; }
 
@@ -70,13 +72,14 @@ void contacts_init(void)
     memset(facts, 0, sizeof facts);
     memset(seen, 0, sizeof seen);
     shown_slot = MAX_CONTACTS;
-    local_state = favorites_only = known_count = 0;
+    local_state = favorites_only = known_count = order_clean = 0;
 }
 
 void contacts_offline(void)
 {
     uint8_t i;
     for (i = 0; i < MAX_CONTACTS; ++i) facts[i] &= (uint8_t)~ONLINE;
+    order_clean = 0;
     if (shown_slot < MAX_CONTACTS) expand();
 }
 
@@ -235,24 +238,43 @@ static uint8_t group(uint8_t slot) __z88dk_fastcall
     uint8_t f = facts[slot];
     return f & ONLINE ? !(f & FAVORITE) : 2;
 }
+/* The display order is cached: draw_lobby walks it once per row and once per listed contact,
+   so a cursor move must not rescan the directory for each step. Any change to facts or to the
+   favourites filter clears order_clean; the next walk rebuilds it in three passes. */
+#define UNLISTED 255u
+static uint8_t order[MAX_CONTACTS], position[MAX_CONTACTS], order_count;
+static void order_build(void)
+{
+    uint8_t g, i, n = 0;
+    memset(position, UNLISTED, sizeof position);
+    for (g = 0; g < 3; ++g)
+        for (i = 0; i < MAX_CONTACTS; ++i)
+            if (contact_listed(i) && group(i) == g) { position[i] = n; order[n++] = i; }
+    order_count = n; order_clean = 1;
+}
+static uint16_t rank(uint8_t slot) __z88dk_fastcall { return (uint16_t)group(slot) << 8 | slot; }
+/* Where slot sits in the order: its own place if listed, else the count of rows before it. */
+static uint8_t place(uint8_t slot) __z88dk_fastcall
+{
+    uint8_t p;
+    if (!order_clean) order_build();
+    if ((p = position[slot]) != UNLISTED) return p;
+    for (p = 0; p < order_count && rank(order[p]) < rank(slot); ++p) {}
+    return p;
+}
 uint8_t contact_next(uint8_t slot) __z88dk_fastcall
 {
-    uint8_t g = 0, i = 0;
-    if (slot < MAX_CONTACTS) { g = group(slot); i = slot + 1; }
-    for (; g < 3; ++g, i = 0)
-        for (; i < MAX_CONTACTS; ++i)
-            if (contact_listed(i) && group(i) == g) return i;
-    return MAX_CONTACTS;
+    uint8_t p;
+    if (slot >= MAX_CONTACTS) { if (!order_clean) order_build(); p = 0; }
+    else { p = place(slot); if (position[slot] != UNLISTED) ++p; }
+    return p < order_count ? order[p] : MAX_CONTACTS;
 }
 uint8_t contact_prev(uint8_t slot) __z88dk_fastcall
 {
-    uint8_t g = 2, i = MAX_CONTACTS;
-    if (slot < MAX_CONTACTS) { g = group(slot); i = slot; }
-    for (;;) {
-        while (i) if (contact_listed(--i) && group(i) == g) return i;
-        if (!g--) return MAX_CONTACTS;
-        i = MAX_CONTACTS;
-    }
+    uint8_t p;
+    if (slot >= MAX_CONTACTS) { if (!order_clean) order_build(); p = order_count; }
+    else p = place(slot);
+    return p ? order[p - 1] : MAX_CONTACTS;
 }
 
 /* Borrowed until the next call. */

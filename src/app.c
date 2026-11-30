@@ -284,12 +284,17 @@ void app_linked(uint8_t slot) __z88dk_fastcall
 }
 
 /* The cursor walks the lobby's display order: online favourites, other online, offline. */
-static void move_contact(uint8_t down) __z88dk_fastcall
+/* CS+6/7 (10, 11) move one row; CS+8/5 (9, 8) a page of LOBBY_ROWS, stopping at the ends. */
+static void move_contact(uint8_t key) __z88dk_fastcall
 {
-    uint8_t slot = app_facts.selected;
+    uint8_t slot = app_facts.selected, next, steps = key < 10 ? LOBBY_ROWS : 1, down = key == 10 || key == 9;
     if (slot < MAX_CONTACTS && !contact_listed(slot)) slot = 255;
-    slot = down ? contact_next(slot) : contact_prev(slot);
-    if (slot < MAX_CONTACTS) point(slot);
+    for (; steps; --steps) {
+        next = down ? contact_next(slot) : contact_prev(slot);
+        if (next >= MAX_CONTACTS) break;
+        slot = next;
+    }
+    if (slot < MAX_CONTACTS && slot != app_facts.selected) point(slot);
 }
 
 /* After the list changes: a chat no longer listed closes, and a cursor whose row left returns
@@ -425,7 +430,9 @@ void app_key(uint8_t key) __z88dk_fastcall
             return;
         }
     }
-    if (key == 11 || key == 10) { move_contact(key == 10); return; }
+    if (key == 11 || key == 10) { move_contact(key); return; }
+    /* Left/right page the list while the cursor is off the open chat; on it they edit the draft. */
+    if ((key == 8 || key == 9) && app_facts.selected != app_facts.open) { move_contact(key); return; }
     if (key == 6) { fast_reply(); return; }
     if (key == 128 || key == 131) { scroll_chat(0); return; }
     if (key == 129 || key == 132) { scroll_chat(1); return; }
