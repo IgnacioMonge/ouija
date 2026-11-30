@@ -19,6 +19,8 @@ uint8_t contact_listed(uint8_t slot) __z88dk_fastcall;
 /* The display order by rank: listed rows, a row's rank (255 if not listed), the row at a rank
    (MAX_CONTACTS past the end). */
 uint8_t contact_total(void);
+/* Changes whenever the display order is rebuilt. */
+uint8_t contact_order(void);
 uint8_t contact_rank(uint8_t slot) __z88dk_fastcall;
 uint8_t contact_at(uint8_t rank) __z88dk_fastcall;
 uint8_t contact_next(uint8_t slot) __z88dk_fastcall;

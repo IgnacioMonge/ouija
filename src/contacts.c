@@ -353,12 +353,21 @@ static void order_build(void) __naked
     __endasm;
 }
 #endif
+/* Each rebuild is a new order: the renderer compares this to know the list moved. */
+static uint8_t order_epoch;
+static void order_ready(void)
+{
+    if (order_clean) return;
+    order_build();
+    ++order_epoch;
+}
+uint8_t contact_order(void) { order_ready(); return order_epoch; }
 static uint16_t rank(uint8_t slot) __z88dk_fastcall { return (uint16_t)group(slot) << 8 | slot; }
 /* Where slot sits in the order: its own place if listed, else the count of rows before it. */
 static uint8_t place(uint8_t slot) __z88dk_fastcall
 {
     uint8_t p;
-    if (!order_clean) order_build();
+    order_ready();
     if ((p = position[slot]) != UNLISTED) return p;
     for (p = 0; p < order_count && rank(order[p]) < rank(slot); ++p) {}
     return p;
@@ -366,26 +375,26 @@ static uint8_t place(uint8_t slot) __z88dk_fastcall
 uint8_t contact_next(uint8_t slot) __z88dk_fastcall
 {
     uint8_t p;
-    if (slot >= MAX_CONTACTS) { if (!order_clean) order_build(); p = 0; }
+    if (slot >= MAX_CONTACTS) { order_ready(); p = 0; }
     else { p = place(slot); if (position[slot] != UNLISTED) ++p; }
     return p < order_count ? order[p] : MAX_CONTACTS;
 }
-uint8_t contact_total(void) { if (!order_clean) order_build(); return order_count; }
+uint8_t contact_total(void) { order_ready(); return order_count; }
 uint8_t contact_rank(uint8_t slot) __z88dk_fastcall
 {
     if (slot >= MAX_CONTACTS) return UNLISTED;
-    if (!order_clean) order_build();
+    order_ready();
     return position[slot];
 }
 uint8_t contact_at(uint8_t rank) __z88dk_fastcall
 {
-    if (!order_clean) order_build();
+    order_ready();
     return rank < order_count ? order[rank] : MAX_CONTACTS;
 }
 uint8_t contact_prev(uint8_t slot) __z88dk_fastcall
 {
     uint8_t p;
-    if (slot >= MAX_CONTACTS) { if (!order_clean) order_build(); p = order_count; }
+    if (slot >= MAX_CONTACTS) { order_ready(); p = order_count; }
     else p = place(slot);
     return p ? order[p - 1] : MAX_CONTACTS;
 }

@@ -122,7 +122,7 @@ static uint8_t notif_slide_len, notif_slide_pos;
 static uint16_t notif_timeout;
 typedef struct { char name[12]; uint8_t state, attr, slot, names, bits, look; } LobbyRow;
 static LobbyRow lobby_cache[LOBBY_ROWS];
-static uint8_t lobby_top, lobby_arrows, lobby_pending, lobby_from, lobby_drawn_top, lobby_selected = 255;
+static uint8_t lobby_top, lobby_arrows, lobby_pending, lobby_from, lobby_drawn_top, lobby_selected = 255, lobby_order;
 #define LOBBY_NAMES 1u /* lobby names drawn per frame: one is about 30k T */
 static const char ask_text[] = "Accept chat request? Y/N";
 static const char history_missing[] = "  History unavailable";
@@ -392,7 +392,7 @@ static void draw_lobby(uint8_t names) __z88dk_fastcall
        frames from ui_tick, which resumes at the first row not drawn, and the keys keep their
        frame. */
     if (lobby_top != lobby_drawn_top) lobby_from = 0;
-    lobby_drawn_top = lobby_top; lobby_selected = S->selected;
+    lobby_drawn_top = lobby_top; lobby_selected = S->selected; lobby_order = view_order();
     lobby_pending = 0;
     for (index = lobby_from; index < LOBBY_ROWS; ++index) {
         if (!names) { lobby_pending = 1; break; }
@@ -422,11 +422,13 @@ static void draw_lobby(uint8_t names) __z88dk_fastcall
 }
 
 /* The cursor moved and nothing else did: inside the same window only its old and new rows
-   change paper. Anything else (a scroll, rows still pending) takes the whole lobby. */
+   change paper. Anything else (a scroll, a new order or names, rows still pending) takes the
+   whole lobby. */
 static void draw_cursor(void)
 {
     uint8_t old, rank = view_rank(S->selected);
-    if (lobby_pending || rank == 255 || rank < lobby_top || rank >= lobby_top + LOBBY_ROWS) {
+    if (lobby_pending || view_order() != lobby_order || view_names() != lobby_cache[0].names ||
+        rank == 255 || rank < lobby_top || rank >= lobby_top + LOBBY_ROWS) {
         lobby_from = 0; draw_lobby(LOBBY_NAMES); return;
     }
     old = view_rank(lobby_selected);

@@ -50,6 +50,9 @@ uint8_t view_listed(void)
     for (slot = view_next(255); slot < MAX_CONTACTS; slot = view_next(slot)) ++n;
     return n;
 }
+/* The fixture's order can change under the renderer: every read is a new order. */
+static uint8_t fixture_order;
+uint8_t view_order(void) { return ++fixture_order; }
 uint8_t view_rank(uint8_t slot) __z88dk_fastcall
 {
     uint8_t n = 0, s;

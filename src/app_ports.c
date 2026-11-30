@@ -21,6 +21,7 @@ uint8_t view_bits(uint8_t slot) __z88dk_fastcall { return contacts_bits(slot); }
 uint8_t view_asking(uint8_t slot) __z88dk_fastcall { return contacts_asking(slot); }
 uint8_t view_next(uint8_t slot) __z88dk_fastcall { return contact_next(slot); }
 uint8_t view_listed(void) { return contact_total(); }
+uint8_t view_order(void) { return contact_order(); }
 uint8_t view_rank(uint8_t slot) __z88dk_fastcall { return contact_rank(slot); }
 uint8_t view_at(uint8_t rank) __z88dk_fastcall { return contact_at(rank); }
 uint8_t view_count(void) { return contacts_count(); }

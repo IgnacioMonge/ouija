@@ -40,6 +40,7 @@ uint8_t view_count(void);   /* known rows, listed or not */
 uint8_t view_next(uint8_t slot) __z88dk_fastcall;
 /* The same order by rank: rows listed, a row's rank (255 unlisted), the row at a rank. */
 uint8_t view_listed(void);
+uint8_t view_order(void); /* changes whenever the order is rebuilt */
 uint8_t view_rank(uint8_t slot) __z88dk_fastcall;
 uint8_t view_at(uint8_t rank) __z88dk_fastcall;
 uint8_t view_local_state(void);
