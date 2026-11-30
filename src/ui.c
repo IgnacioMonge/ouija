@@ -425,14 +425,13 @@ static void draw_lobby(uint8_t names) __z88dk_fastcall
    change paper. Anything else (a scroll, rows still pending) takes the whole lobby. */
 static void draw_cursor(void)
 {
-    uint8_t i, slot, rank = view_rank(S->selected);
+    uint8_t old, rank = view_rank(S->selected);
     if (lobby_pending || rank == 255 || rank < lobby_top || rank >= lobby_top + LOBBY_ROWS) {
         lobby_from = 0; draw_lobby(LOBBY_NAMES); return;
     }
-    for (i = 0; i < LOBBY_ROWS; ++i) {
-        slot = lobby_cache[i].slot;
-        if (slot == lobby_selected || slot == S->selected) draw_row(i, slot);
-    }
+    old = view_rank(lobby_selected);
+    if (old != 255 && old >= lobby_top && old < lobby_top + LOBBY_ROWS) draw_row(old - lobby_top, lobby_selected);
+    draw_row(rank - lobby_top, S->selected);
     lobby_selected = S->selected;
 }
 
