@@ -72,7 +72,7 @@ def boot_loader(ip, port=16384):
     url = tnfs_url(ip, port)
     return basic_file("DEVBOOT", (
         bytes((TOKEN_PAUSE,)) + b" " + zx_integer(150),
-        b"%umount " + zx_integer(SLOT),
+        # No %umount: at power-on the slot is empty and %umount stops with "Filesystem not mounted".
         b"%mount " + zx_integer(SLOT) + b"," + quoted(url),
         b"%fs " + zx_integer(SLOT),
         b"%load " + quoted("DEV.zx"),

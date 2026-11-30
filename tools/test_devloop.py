@@ -36,7 +36,8 @@ class LoaderTests(unittest.TestCase):
         header, data = blocks(devloop.boot_loader("192.168.1.20"))
         self.assertEqual(int.from_bytes(header[14:16], "little"), devloop.NO_AUTOSTART)
         self.assertIn(b'"tnfs://192.168.1.20/"', data)
-        self.assertLess(data.index(b"%umount"), data.index(b"%mount"))
+        self.assertNotIn(b"%umount", data)  # fails at power-on: slot not mounted
+        self.assertLess(data.index(b"%mount"), data.index(b"%fs"))
         self.assertLess(data.index(b"%fs"), data.index(b'%load "DEV.zx"'))
         self.assertIn(b'"tnfs://10.0.0.2:2000/"', devloop.boot_loader("10.0.0.2", 2000))
 
