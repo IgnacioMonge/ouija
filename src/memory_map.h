@@ -17,5 +17,8 @@
 #define MEMORY_DRAFTS 1
 #define MEMORY_DRAFT_BYTES (TEXT_MAX + 1u)
 #define MEMORY_DRAFTS_BYTES (MAX_CHATS * MEMORY_DRAFT_BYTES)
-#define MEMORY_REGIONS 2
+/* Persistencia: the favourite list, then the blocked list, each as its file holds it. */
+#define MEMORY_LISTS 2
+#define MEMORY_LISTS_BYTES (2u * SAVED_LIST_BYTES)
+#define MEMORY_REGIONS 3
 #endif

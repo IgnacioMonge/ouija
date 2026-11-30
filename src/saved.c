@@ -3,24 +3,35 @@
 #include "codec.h"
 #include "spxf.h"
 #include "spxn_rom.h"
+#include "memory.h"
+#include "storage_scratch.h"
 #include <string.h>
 
 /* List 0 = favourites, 1 = blocked devices: magic, SAVED_LIMIT 8-byte serials (all zero when
    free), XOR of everything before it. Files of the first format (OZF1/OZB1: eight hex serials
-   with their NULs, 141 bytes) are read once and saved in this one at the next change. */
+   with their NULs, 141 bytes) are read once and saved in this one at the next change.
+   Each list lives in the lists region (Memoria) exactly as its file holds it; an edit works on
+   Persistencia's scratch and reaches SRAM only once the file has it. */
 #define LIST_BYTES SAVED_LIST_BYTES
 #define SUM_AT (LIST_BYTES - 1u)
 #define OLD_BYTES 141u
 #define OLD_LIMIT 8u
 static const char *const list_files[] = {"/OUIJAZX.FAV", "/OUIJAZX.FTMP", "/OUIJAZX.BLK", "/OUIJAZX.BTMP"};
 static const char list_magic[2][5] = {"OZF2", "OZB2"}, old_magic[2][5] = {"OZF1", "OZB1"};
-static uint8_t favorites[LIST_BYTES], blocked[LIST_BYTES];
+OUIJA_STATIC_ASSERT(list_fits_scratch, LIST_BYTES <= STORAGE_SCRATCH_BYTES);
 static uint8_t lists_ready[2];
 static char entry_text[17];
 static const uint8_t no_serial[8];
 
-#define LIST(l) ((l) ? blocked : favorites)
-static uint8_t *entry_at(uint8_t l, uint8_t i) __z88dk_callee { return LIST(l) + 4 + i * 8u; }
+#define LIST_AT(l) ((l) ? LIST_BYTES : 0u)
+#define ENTRY_AT(l, i) (LIST_AT(l) + 4u + (i) * 8u)
+/* The list in the scratch, borrowed until the next history read or list call. */
+static uint8_t *list_load(uint8_t l) __z88dk_fastcall
+{
+    uint8_t *list = storage_scratch();
+    memory_read(MEMORY_LISTS, LIST_AT(l), list, LIST_BYTES);
+    return list;
+}
 
 static uint8_t checksum(const uint8_t *data, uint16_t size) __z88dk_callee
 {
@@ -49,7 +60,7 @@ static uint8_t migrate(uint8_t *list) __z88dk_fastcall
 
 static void load_list(uint8_t l) __z88dk_fastcall
 {
-    uint8_t *list = LIST(l);
+    uint8_t *list = storage_scratch();
     int16_t fd, n;
     uint16_t done = 0;
     uint8_t ok;
@@ -73,6 +84,7 @@ static void load_list(uint8_t l) __z88dk_fastcall
         }
     } else if (!ok || spxn_rom_error() != ROM_ERR_ENOENT) ok = 0;
     if (!ok) memset(list, 0, LIST_BYTES);
+    memory_write(MEMORY_LISTS, LIST_AT(l), list, LIST_BYTES);
     lists_ready[l] = ok;
 }
 uint8_t saved_load_all(void)
@@ -82,40 +94,34 @@ uint8_t saved_load_all(void)
     return lists_ready[0] && lists_ready[1];
 }
 
-/* The entry holding key, or SAVED_LIMIT. */
-static uint8_t find(uint8_t l, const uint8_t *key) __z88dk_callee
+/* The entry of the loaded list holding key, or SAVED_LIMIT. */
+static uint8_t find(const uint8_t *list, const uint8_t *key) __z88dk_callee
 {
     uint8_t i;
-    for (i = 0; i < SAVED_LIMIT; i++) if (!memcmp(entry_at(l, i), key, 8)) return i;
+    for (i = 0, list += 4; i < SAVED_LIMIT; i++, list += 8) if (!memcmp(list, key, 8)) return i;
     return SAVED_LIMIT;
 }
 static uint8_t list_has(uint8_t l, const char *id) __z88dk_callee
 {
     uint8_t key[8];
-    return lists_ready[l] && serial_pack(id, key) && find(l, key) < SAVED_LIMIT;
+    return lists_ready[l] && serial_pack(id, key) && find(list_load(l), key) < SAVED_LIMIT;
 }
-/* Write the list atomically; the caller restores RAM if this fails. */
-static uint8_t list_save(uint8_t l) __z88dk_fastcall
-{
-    uint8_t *list = LIST(l);
-    memcpy(list, list_magic[l], 4); list[SUM_AT] = checksum(list, SUM_AT);
-    return spxf_replace_atomic(list_files[l << 1], list_files[(l << 1) + 1], list, LIST_BYTES) == SPXN_OK;
-}
+/* The file first, atomically; SRAM keeps the old list if that fails. */
 static uint8_t list_change(uint8_t l, uint8_t at, const uint8_t *key) __z88dk_callee
 {
-    uint8_t old[8], *entry = entry_at(l, at);
-    memcpy(old, entry, 8);
-    memcpy(entry, key, 8);
-    if (list_save(l)) return 1;
-    memcpy(entry, old, 8);
-    return 0;
+    uint8_t *list = list_load(l);
+    memcpy(list + 4 + at * 8u, key, 8);
+    memcpy(list, list_magic[l], 4); list[SUM_AT] = checksum(list, SUM_AT);
+    if (spxf_replace_atomic(list_files[l << 1], list_files[(l << 1) + 1], list, LIST_BYTES) != SPXN_OK) return 0;
+    memory_write(MEMORY_LISTS, LIST_AT(l), list, LIST_BYTES);
+    return 1;
 }
 uint8_t saved_ready(uint8_t l) __z88dk_fastcall { return l < 2 && lists_ready[l]; }
 const char *saved_entry(uint8_t l, uint8_t index) __z88dk_callee
 {
-    const uint8_t *entry;
+    uint8_t entry[8];
     if (!saved_ready(l) || index >= SAVED_LIMIT) return 0;
-    entry = entry_at(l, index);
+    memory_read(MEMORY_LISTS, ENTRY_AT(l, index), entry, 8);
     if (!memcmp(entry, no_serial, 8)) return 0;
     serial_text(entry, entry_text);
     return entry_text;
@@ -127,12 +133,13 @@ uint8_t saved_remove(uint8_t l, uint8_t index) __z88dk_callee
 }
 static uint8_t list_set(uint8_t l, const char *id, uint8_t value) __z88dk_callee
 {
-    uint8_t at, key[8];
+    uint8_t at, key[8], *list;
     if (!lists_ready[l] || !serial_pack(id, key) || !memcmp(key, no_serial, 8)) return 0;
-    at = find(l, key);
+    list = list_load(l);
+    at = find(list, key);
     if (at < SAVED_LIMIT) return value ? 1 : list_change(l, at, no_serial);
     if (!value) return 1;
-    at = find(l, no_serial);
+    at = find(list, no_serial);
     return at < SAVED_LIMIT && list_change(l, at, key);
 }
 uint8_t saved_is_favorite(const char *id) __z88dk_fastcall { return list_has(0, id); }

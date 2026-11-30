@@ -43,8 +43,8 @@ MODULES = {
     "net.c": {"peer_directory.h", "client_limits.h", "net.h", "frame.h", "session_events.h",
               "link_events.h", "communication.h", "match_api.h", "codec.h"},
     "match_api.c": {"match_api.h", "codec.h"},
-    "history.c": {"history.h"},
-    "saved.c": {"saved.h", "codec.h"},
+    "history.c": {"history.h", "storage_scratch.h"},
+    "saved.c": {"saved.h", "codec.h", "memory.h", "storage_scratch.h"},
     "codec.c": {"codec.h"},
     "link_notices.c": {"link_events.h", "session_events.h"},
     "main.c": {"ui.h", "app.h", "frame.h"},
@@ -82,12 +82,13 @@ HEADERS = {
     "app.h": {"abi.h"},
     "memory_map.h": {"client_limits.h"},
     "memory.h": {"memory_map.h"},
+    "storage_scratch.h": {"client_limits.h"},
 }
 # Memoria pages; nothing else may. Its C half reaches its ASM half through these, undeclared.
 MEMORY_UNITS = {"memory.c", "memory.asm", "memory_map.h"}
-MEMORY_ASM = {"memory_page", "memory_source", "memory_target", "memory_length", "memory_copy", "memory_reserve"}
+MEMORY_ASM = {"memory_page", "memory_writes", "memory_offset", "memory_buffer", "memory_length", "memory_copy", "memory_reserve"}
 PAGING = re.compile(r"\b(PAGEIN|PAGEOUT|SETPAGE[AB]|PUSHPAGE[AB]|POPPAGE[AB]|RESERVEPAGE|FREEPAGE)\b|"
-                    r"(\$|0x)(3FF9|007C|3E33|3E36|3E8[1-9A]|3E9F|3EA2)\b|\b_?memory_(page|source|target|length|copy|reserve)\b",
+                    r"(\$|0x)(3FF9|007C|3E33|3E36|3E8[1-9A]|3E9F|3EA2)\b|\b_?memory_(page|writes|offset|buffer|length|copy|reserve)\b",
                     re.IGNORECASE)
 # Data the ASM renderer shares with ui.c, declared in ui_internal.h only.
 ASM_DATA_HEADER = "ui_internal.h"

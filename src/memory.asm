@@ -10,28 +10,53 @@ defc PAGEOUT     = $007C
 defc PUSHPAGEB   = $3E87
 defc POPPAGEB    = $3E8A
 defc RESERVEPAGE = $3E9F
-defc OWNER       = $4F            ; MEMORY_OWNER in memory_map.h
+defc WINDOW      = $2000          ; MEMORY_WINDOW in memory_map.h
+defc PAGE_BYTES  = 4096           ; MEMORY_PAGE_BYTES
+defc OWNER       = $4F            ; MEMORY_OWNER
 
 SECTION bss_user
-PUBLIC _memory_page, _memory_source, _memory_target, _memory_length
+PUBLIC _memory_page, _memory_writes, _memory_offset, _memory_buffer, _memory_length
 _memory_page:   defs 1
-_memory_source: defs 2
-_memory_target: defs 2
+_memory_writes: defs 1
+_memory_offset: defs 2
+_memory_buffer: defs 2
 _memory_length: defs 2
+source:         defs 2
 reserved:       defs 1
 
 SECTION code_user
-; void memory_copy(void): LDIR memory_length bytes, memory_source to memory_target, with
-; memory_page in Page B. memory.c keeps every copy inside one region and never zero bytes.
+; void memory_copy(void): memory_length bytes between memory_buffer and the page's
+; memory_offset, towards the page when memory_writes. Nothing for zero bytes or past the page.
 _memory_copy:
+    ld   bc, (_memory_length)
+    ld   a, b
+    or   c
+    ret  z
+    ld   hl, (_memory_offset)
+    add  hl, bc
+    ret  c
+    ld   de, PAGE_BYTES + 1
+    sbc  hl, de                   ; carry clear from the add above
+    ret  nc                       ; ends past the page
+    ld   hl, (_memory_offset)
+    ld   de, WINDOW
+    add  hl, de
+    ld   de, (_memory_buffer)
+    ld   a, (_memory_writes)
+    or   a
+    jr   z, direction_set
+    ex   de, hl                   ; write: from the buffer into the window
+direction_set:
+    ld   (source), hl
+    ld   (_memory_buffer), de     ; now the target
     call asm_z80_push_di
     push ix
     push iy
     call PAGEIN
     ld   a, (_memory_page)
     call PUSHPAGEB
-    ld   hl, (_memory_source)
-    ld   de, (_memory_target)
+    ld   hl, (source)
+    ld   de, (_memory_buffer)
     ld   bc, (_memory_length)
     ldir
     call POPPAGEB
