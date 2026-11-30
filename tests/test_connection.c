@@ -288,7 +288,13 @@ static void answer_stun(void)
     net_poll();
 }
 static unsigned answered_starts;
-static void answer_api(void) { answered_starts = api_starts; api_result = 1; net_poll(); }
+static void answer_api(void)
+{
+    /* net_poll takes LOBBY_PEERS rows a frame: poll until the reply itself is taken. */
+    uint8_t frames = 0;
+    answered_starts = api_starts; api_result = 1;
+    do net_poll(); while (api_result && ++frames < 100);
+}
 static void next_api(void)
 {
     unsigned before_stun = stun_requests, before_api = api_starts, limit = 300;
