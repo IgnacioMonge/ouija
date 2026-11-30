@@ -62,6 +62,7 @@ static int8_t fail(void)
 {
     match_api_close();
     x.reply.type = MATCH_REPLY_ERROR;
+    x.reply.count = 0;
     return -1;
 }
 
@@ -257,6 +258,18 @@ static char row(void)
     return x.reply.device[0];
 }
 
+static void peer_row(void)
+{
+    char *start = (char *)p;
+    MatchPeer *peer;
+    if (!row() || x.failed || x.reply.count == MATCH_API_PEERS_MAX) return;
+    peer = &x.reply.u.peers[x.reply.count++];
+    /* Decoded fields fit inside this consumed object's JSON, before the live cursor. */
+    peer->device = peer->name = strcpy(start, x.reply.device);
+    if (strcmp(x.reply.name, x.reply.device))
+        peer->name = strcpy(start + sizeof x.reply.device, x.reply.name);
+}
+
 static void ip(void)
 {
     static const char *json;
@@ -354,8 +367,7 @@ static void array(void)
     if (eat(']')) return;
     do {
         if (nest) value();
-        else if (row() && x.reply.count < MATCH_API_PEERS_MAX)
-            memcpy(&x.reply.u.peers[x.reply.count++], x.reply.device, sizeof(MatchPeer));
+        else peer_row();
     } while (eat(','));
     expect(']');
 }

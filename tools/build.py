@@ -21,7 +21,7 @@ SDK_UNUSED = {
                "spxf_rmdir", "spxf_rename", "spxf_commit", "path_ixcall", "prime_mount", "path_bad",
                "spxf_opendir", "spxf_readdir", "spxf_closedir"),
     "spxn.c": ("spxn_connect", "spxn_internal_adopt_stream", "spxn_internal_stream_fd",
-               "spxn_listen", "spxn_accept_single"),
+               "spxn_listen", "spxn_accept", "spxn_accept_single", "spxn_proof_listen_fd"),
 }
 STACK_TOP, STACK_BYTES = 0xFF58, 512
 
@@ -47,6 +47,36 @@ def drop_functions(source, names):
             depth += {"{": 1, "}": -1}.get(text[end], 0)
             end += 1
         text = text[:head.start()] + text[end:]
+    return text.encode("latin-1")
+
+
+def stage_sdk(name, source):
+    """Specialize only the pinned SDK copy: OuijaZX never owns a TCP listener."""
+    source = drop_functions(source, SDK_UNUSED.get(name, ()))
+    if name != "spxn.c":
+        return source
+    text = source.decode("latin-1")
+    replacements = (
+        ("static uint8_t listen_fd;\n", ""),
+        ("static uint8_t have_listen;\n", ""),
+        ("    if (state == ST_LISTENING) fd = listen_fd;\n"
+         "    else if (state >= ST_CONNECTED) fd = conn_fd;\n",
+         "    if (state >= ST_CONNECTED) fd = conn_fd;\n"),
+        ("    if (state >= ST_CONNECTED) bits &= (uint8_t)~SPXN_POLLCON;\n"
+         "    if (state >= ST_CONNECTED && (bits & SPXN_POLLIN)) poll_in = 1;\n",
+         "    bits &= (uint8_t)~SPXN_POLLCON;\n"
+         "    if (bits & SPXN_POLLIN) poll_in = 1;\n"),
+        ("    /* Listener first: closing any socket re-listens a deferred ($40)\n"
+         "       listener on the freed bank, which would only be closed again. */\n"
+         "    if (have_listen) {\n"
+         "        rom_close(listen_fd);\n"
+         "        have_listen = 0;\n"
+         "    }\n", ""),
+    )
+    for before, after in replacements:
+        if text.count(before) != 1:
+            raise SystemExit(f"SDK client specialization mismatch in {name} at {SDK_REVISION}: {before!r}")
+        text = text.replace(before, after)
     return text.encode("latin-1")
 
 
@@ -87,7 +117,7 @@ def main():
     staged_sdk.mkdir(parents=True, exist_ok=True)
     for name in SDK_FILES:
         blob = subprocess.check_output(["git", "-C", str(sdk), "show", f"{SDK_REVISION}:driver/{name}"])
-        (staged_sdk / name).write_bytes(drop_functions(blob, SDK_UNUSED.get(name, ())))
+        (staged_sdk / name).write_bytes(stage_sdk(name, blob))
     command = [compiler, "+zx", "-vn", "-SO3", "-startup=31", "-compiler=sdcc",
                "-clib=sdcc_iy", "-zorg=24000", "--opt-code-size", "--max-allocs-per-node50000", "--fomit-frame-pointer",
                "-pragma-define:CLIB_MALLOC_HEAP_SIZE=0",

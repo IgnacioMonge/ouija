@@ -834,3 +834,26 @@ Pasaron las pruebas host de las seis capas y la inspección de objetos SDCC. En 
 El TAP público crece 10 B respecto a T-52. Los dos inicializadores pasan de 66 a 54 B. El parser MATCH ejercitó 93 B de pila. El archivo `build/native` conserva el TAP público SHA256 `01520692a49d12d2a0217b2764e6cd1d4c7f611657c671ec9348681fb6dc7508`, su CODE, mapa, configuración y ambos manifiestos. Prueba en cartucho físico pendiente (**HW PENDING**).
 
 El TAP de trabajo `build/OuijaZX.tap` recupera la configuración LAN previa de este checkout (`ouijazx.dev`) con las correcciones. Pasó las mismas 37 comprobaciones y su SHA256 es `6cf0e4f309f44a6a39d7c8095755512a3345f1b81b9b504b946d43f7c220ca81`. En ambos TAP del cliente se verificaron también la paridad de cada bloque, la dirección de carga y la igualdad del bloque CODE con el binario probado. La variante local anterior con `OuijaCold` está conservada en `build/OuijaZX-Cold-3a56dad0.tap`.
+
+## 26. Reducción de RAM del cliente (T-54)
+
+El usuario autorizó el 2026-11-30 aplicar las tres optimizaciones medidas sobre `b168141`. El cliente público gana 579 B de margen antes de la pila y el TAP crece 15 B.
+
+| Cambio en el cliente público | Residente | BSS | Margen recuperado |
+|---|---:|---:|---:|
+| MATCH guarda el serial y el nombre decodificados en los bytes del objeto JSON ya consumidos. Cada uno de los 16 contactos retiene dos punteros. Si falta el nombre o coincide con el serial, ambos apuntan a la misma cadena. Son válidos hasta la siguiente petición. | +109 B | −592 B | 483 B |
+| El SDK preparado para este cliente sondea y cierra únicamente conexiones TCP salientes. El sondeo descarta el bit de escucha y conserva el permiso de una lectura por cada indicación de datos disponibles. | −49 B | −2 B | 51 B |
+| `icon()` escribe los ocho bytes del bitmap y su atributo directamente en la celda ULA. Un puntero nulo borra la celda completa. | −45 B | 0 B | 45 B |
+
+| Build | TAP | Residente | BSS / final | Margen hasta `$FD58` | Pila ejercitada / reservada |
+|---|---:|---:|---|---:|---:|
+| Cliente público | 32.073 B | 31.993 B | 7.461 B / `$F7DE` | 1.402 B | 168 / 512 B |
+| Cliente LAN local | 32.071 B | 31.991 B | 7.462 B / `$F7DD` | 1.403 B | 168 / 512 B |
+| Servicio MATCH de 32 caracteres y host STUN de 63 | 32.163 B | 32.083 B | 7.483 B / `$F84E` | 1.290 B | 168 / 512 B |
+| Demo de 16 contactos | 18.609 B | 18.529 B | 3.989 B / `$B5B6` | 18.338 B | 190 / 512 B |
+
+Los cuatro builds cargan en `$5DC0` y usan cero overlays. El parser ejercitó 93 B de pila. Con una respuesta de 800 B, la llamada más larga a `match_api_poll` pasó de 411.685 a 424.033 T (+3 %). Dibujar un icono pasó de 2.049 a 541 T y borrarlo, de 1.557 a 493 T. Son medidas de CPU Z80 que incluyen el `CALL`.
+
+La comparación en host con T-53 dio los mismos resultados en 1.202 respuestas MATCH. El SDK público enlazado reprodujo la traza de 917 operaciones con la ROM simulada. Las pruebas recorren las 256 máscaras de sondeo y comprueban que una respuesta JSON errónea descarta toda la lista, también si el fallo llega después del contacto 16. El cliente pasó 38 comprobaciones Z80 por configuración, entre ellas dibujar y borrar en las 768 celdas sin alterar el resto de la pantalla. El renderer aislado coincidió con el cliente en tres pantallas completas y la demo arrancó desde su TAP.
+
+El archivo público `build/native/OuijaZX.tap` tiene SHA256 `f9cba4bf51f16de47d939a383bcdddd749f7f1b7336b68db3edc4200c96e060a`. Los manifiestos de build y pruebas vinculan sus fuentes, configuración, mapa y CODE. La prueba con cartucho físico sigue pendiente (**HW PENDING**).

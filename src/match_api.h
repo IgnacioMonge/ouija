@@ -13,7 +13,7 @@
 #define MATCH_REPLY_ERROR 4u
 
 typedef struct {
-    char device[17], name[24];
+    const char *device, *name;
 } MatchPeer;
 
 typedef struct {
@@ -33,7 +33,8 @@ typedef struct {
    Complete HTTP/1.1 responses may retain it until close or the next request.
    TLS/connect/send block as specified by the SDK. Caller owns retry/backoff.
    start: 0 sent, -1 failed. poll: 0 busy, 1 reply ready, -1 failed.
-   A complete HTTP error is ready with type ERROR and its original status. */
+   A complete HTTP error is ready with type ERROR and its original status.
+   Peer strings borrow the response body until the next start, including after close. */
 int8_t match_api_start(const char *json, const char *instance, uint16_t request);
 int8_t match_api_poll(void);
 const MatchReply *match_api_reply(void);

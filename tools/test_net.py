@@ -17,6 +17,10 @@ if not compiler:
     raise SystemExit("gcc is required for the host network check")
 flags = [compiler, "-std=c99", "-Wall", "-Wextra", "-Werror", "-DOUIJA_HOST", "-DSPXN_HOST",
          "-Isrc", "-Ibuild/sdk"]
+exe = build / "test_sdk_stream.exe"
+subprocess.run([*flags, "-DSPXN_OMIT_STATUS", "-DSPXN_OMIT_ACCEPT",
+                "build/sdk/spxn.c", "tests/test_sdk_stream.c", "-o", str(exe)], cwd=ROOT, check=True)
+subprocess.run([str(exe)], cwd=ROOT, check=True)
 config = (ROOT / "build/config/client_config.h").read_text(encoding="ascii")
 for custom_name in ("", "Ignacio"):
     tag = custom_name or "default"

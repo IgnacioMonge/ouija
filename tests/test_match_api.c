@@ -72,7 +72,47 @@ static int response(unsigned status, const char *json, unsigned split)
 static void invalid(const char *json)
 {
     assert(response(200, json, 1) == -1);
-    assert(match_api_reply()->type == MATCH_REPLY_ERROR);
+    assert(match_api_reply()->type == MATCH_REPLY_ERROR && !match_api_reply()->count);
+}
+
+static void compact_peers(void)
+{
+    char json[MATCH_API_BODY_MAX + 1u], device[17];
+    const MatchReply *r;
+    unsigned mode, i, n;
+    static const char decoded[] = "A\"B\\C /";
+    for (mode = 0; mode < 2; ++mode) {
+        n = (unsigned)sprintf(json, "{\"peers\":[");
+        for (i = 0; i < MATCH_API_PEERS_MAX; ++i) {
+            if (i) json[n++] = ',';
+            if (!mode || i % 4 == 3)
+                n += (unsigned)sprintf(json + n, "{\"device\":\"%016x\"}", i);
+            else if (i % 4 == 0)
+                n += (unsigned)sprintf(json + n, "{\"name\":\"\",\"device\":\"%016x\"}", i);
+            else if (i % 4 == 1)
+                n += (unsigned)sprintf(json + n, "{\"name\":\"12345678901234567890123\",\"device\":\"%016x\"}", i);
+            else
+                n += (unsigned)sprintf(json + n, "{\"name\":\"A\\\"B\\\\C\\u0020\\/\","
+                    "\"unknown\":{\"device\":[true,{\"name\":null}]},\"device\":\"%016x\"}", i);
+        }
+        strcpy(json + n, "]}");
+        assert(strlen(json) <= MATCH_API_BODY_MAX);
+        assert(response(200, json, mode ? 1 : 64) == 1);
+        r = match_api_reply();
+        assert(r->type == MATCH_REPLY_PEERS && r->count == MATCH_API_PEERS_MAX);
+        assert(match_api_poll() == 1);
+        match_api_close(); /* Borrowed names remain valid after poll and close. */
+        for (i = 0; i < MATCH_API_PEERS_MAX; ++i) {
+            sprintf(device, "%016x", i);
+            assert(!strcmp(r->u.peers[i].device, device));
+            assert(!strcmp(r->u.peers[i].name, !mode || i % 4 == 0 || i % 4 == 3 ? device :
+                           i % 4 == 1 ? "12345678901234567890123" : decoded));
+        }
+        strcpy(json + n, "]}false");
+        invalid(json); /* Rewritten objects must not hide invalid trailing input. */
+        strcpy(json + n, ",{\"device\":\"ffffffffffffffff\",\"unknown\":[1,]}]}");
+        invalid(json); /* Retained capacity does not bypass overflow validation. */
+    }
 }
 
 static int receive_http(const char *http)
@@ -196,6 +236,7 @@ int main(void)
         "\"initiator\":\"0123456789abcdef\",\"peer\":{\"device\":\"fedcba9876543210\","
         "\"name\":\"Ada\\u0020Lab\",\"address\":{\"ip\":\"192.0.2.42\",\"port\":65535}}}";
     codec_tests();
+    compact_peers();
     for (i = 1; i <= 64; ++i) {
         assert(response(200, pair, i) == 1);
         r = match_api_reply();

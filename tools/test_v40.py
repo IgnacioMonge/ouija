@@ -287,6 +287,34 @@ def check_colour_unread():
                 assert phases[0] != phases[1], (theme, selected, state, "invisible unread")
 
 
+def check_icon_cells():
+    """The packed callee writes exactly one ULA cell, including when erasing it."""
+    from struct import pack
+    from test_ui import call, screen_address, stubbed_client
+
+    machine = stubbed_client()
+    shape = bytes.fromhex("80 11 00 ff 66 19")
+    machine.set_memory_block(0x3000, shape)
+    background = bytes((i * 13 + 7) & 255 for i in range(6912))
+    for row in range(24):
+        for col in range(32):
+            for pointer in (0, 0x3000):
+                attr = (row + col * 11) & 255
+                expected = bytearray(background)
+                lines = b"\0" + (shape if pointer else bytes(6)) + b"\0"
+                for y, bits in enumerate(lines):
+                    expected[screen_address(col * 8, row * 8 + y) - 0x4000] = bits
+                expected[6144 + 32 * row + col] = attr
+                machine.set_memory_block(0x4000, background)
+                call(
+                    machine,
+                    "_icon",
+                    iff=int(bool(pointer)),
+                    stack_args=pack("<BBHB", row, col, pointer, attr),
+                )
+                assert machine.memory[0x4000:0x5B00] == expected, (row, col, pointer)
+
+
 def check_v40():
     from test_ui import (
         ROOT,
@@ -476,6 +504,7 @@ def check_v40():
     check_roster()
     check_mono_presence()
     check_colour_unread()
+    check_icon_cells()
     return [
         "v40: 49,152 visible colours match the twelve original rows and the centred (12/16) counter",
         "IS ANYONE THERE? matches the approved Ikkle4 caption and remains legible in all four themes",
@@ -483,6 +512,7 @@ def check_v40():
         "sixteen contacts accessible; roster arrows, selection, drafts, filtering and removal match the visible window",
         "Terminal and Alto: normal and favourite icons distinguish all four states with either selection polarity",
         "Spectranext and Commander: unread favourites blink in all four states with either selection polarity",
+        "icon draw and erase preserve the rest of SCREEN$ and the callee ABI in all 768 cells",
     ]
 
 

@@ -321,8 +321,8 @@ int main(void)
 
     memset(&api_answer, 0, sizeof api_answer);
     api_answer.type = MATCH_REPLY_PEERS; api_answer.status = 200; api_answer.count = 2;
-    strcpy(api_answer.u.peers[0].device, id_a); strcpy(api_answer.u.peers[0].name, "0|Ada");
-    strcpy(api_answer.u.peers[1].device, id_b); strcpy(api_answer.u.peers[1].name, "2|Bruno");
+    api_answer.u.peers[0].device = id_a; api_answer.u.peers[0].name = "0|Ada";
+    api_answer.u.peers[1].device = id_b; api_answer.u.peers[1].name = "2|Bruno";
     answer_api();
     assert(connected && ready_count == 1 && peer_presence(0) == 7 && peer_state(1) == 2);
 

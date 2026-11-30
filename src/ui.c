@@ -173,13 +173,57 @@ static void two_digits(char *out, uint8_t value) __z88dk_callee
     out[0] = tens; out[1] = '0' + value;
 }
 
-static void icon(uint8_t row, uint8_t cell, const uint8_t *shape, uint8_t attr) __z88dk_callee
+static void icon(uint8_t row, uint8_t cell, const uint8_t *shape, uint8_t attr) __naked __z88dk_callee
 {
-    uint8_t scan, *p = bitmap(row, cell);
-    *p = 0; p += 256;
-    for (scan = 0; scan < 6; ++scan, p += 256) *p = shape ? shape[scan] : 0;
-    *p = 0;
-    *(uint8_t *)(0x5800u + (uint16_t)row * 32u + cell) = attr;
+    (void)row; (void)cell; (void)shape; (void)attr;
+    __asm
+        pop hl
+        pop bc                  ; C = character row, B = byte column
+        pop de                  ; six scanlines, or NULL to clear the cell
+        dec sp
+        ex (sp), hl             ; H = attr; return address above the packed arguments
+        ld a, h
+        push af
+
+        ld a, c                 ; L = (row & 7) * 32 + column, shared by bitmap and attributes
+        and 7
+        rrca
+        rrca
+        rrca
+        or b
+        ld l, a
+        ld a, c
+        and 24
+        or 0x40
+        ld h, a
+        xor a
+        ld (hl), a              ; top border
+        inc h
+        ld b, 6
+    icon_scan:
+        ld a, d
+        or e
+        jr z, icon_store        ; A = 0, DE stays NULL for the remaining scanlines
+        ld a, (de)
+        inc de
+    icon_store:
+        ld (hl), a
+        inc h
+        djnz icon_scan
+        xor a
+        ld (hl), a              ; bottom border
+
+        ld a, c                 ; attribute page = 0x58 + row / 8
+        rrca
+        rrca
+        rrca
+        and 3
+        add a, 0x58
+        ld h, a
+        pop af
+        ld (hl), a
+        ret
+    __endasm;
 }
 
 static void notice_text(void)

@@ -774,18 +774,35 @@ def match_api_test():
             b'"name":"0|Ada_lab","address":{%%s"ip":"192.0.2.42","port":65535}}}' % connection)
     result, reply = http(pair % b"")
     assert result == 1 and word(reply) == 200 and machine.memory[reply + 2] == 2
-    assert text(reply + 660) == b"fedcba9876543210" and text(reply + 677) == b"0|Ada_lab" and text(reply + 4) == connection
+    # SDCC ABI: header 4 B, peers union 16 * (two 16-bit pointers), scratch 17 + 24 B.
+    assert text(reply + 68) == b"fedcba9876543210" and text(reply + 85) == b"0|Ada_lab" and text(reply + 4) == connection
     assert list(machine.memory[reply + 41:reply + 45]) == [192, 0, 2, 42] and word(reply + 45) == 65535
     rows = b",".join(b'{"device":"%016x","name":"User_%d"}' % (i + 10, i) for i in range(17))
     result, reply = http(b'{"peers":[%s]}' % rows)
     assert result == 1 and machine.memory[reply + 2] == 1 and machine.memory[reply + 3] == 16
     for i in range(16):
-        assert text(reply + 4 + 41 * i) == b"%016x" % (i + 10) and text(reply + 21 + 41 * i) == b"User_%d" % i
+        assert text(word(reply + 4 + 4 * i)) == b"%016x" % (i + 10) and text(word(reply + 6 + 4 * i)) == b"User_%d" % i
+    minimum_rows = b",".join(b'{"device":"%016x"}' % i for i in range(16))
+    result, reply = http(b'{"peers":[%s]}' % minimum_rows)
+    assert result == 1 and machine.memory[reply + 3] == 16
+    run("_match_api_close")
+    for i in range(16):
+        assert text(word(reply + 4 + 4 * i)) == text(word(reply + 6 + 4 * i)) == b"%016x" % i
+    mixed_rows = (b'{"name":"A\\\"B\\\\C\\u0020\\/","unknown":{"device":[true,{"name":null}]},"device":"0000000000000001"},'
+                  b'{"name":"","device":"0000000000000002"},'
+                  b'{"name":"12345678901234567890123","device":"0000000000000003"}')
+    result, reply = http(b'{"peers":[%s]}' % mixed_rows)
+    assert result == 1 and machine.memory[reply + 3] == 3
+    for i, name in enumerate((b'A"B\\C /', b"0000000000000002", b"12345678901234567890123")):
+        assert text(word(reply + 4 + 4 * i)) == b"%016x" % (i + 1) and text(word(reply + 6 + 4 * i)) == name
     result, reply = http(b'{"error":"peer_busy"}', b"409 Conflict")
     assert result == 1 and word(reply) == 409 and machine.memory[reply + 2] == 4
     # 255 is -1: the whole response fails, whatever came before the error.
-    for body in (b'{"peers":[],}', b'{"peers":[{}]}', pair % b'"x":' + b"[" * 8 + b"0" + b"]" * 8 + b","):
-        assert http(body)[0] == 255, body
+    for body in (b'{"peers":[],}', b'{"peers":[{}]}', b'{"peers":[%s]}false' % minimum_rows,
+                 b'{"peers":[%s,{"device":"ffffffffffffffff","unknown":[1,]}]}' % minimum_rows,
+                 pair % b'"x":' + b"[" * 8 + b"0" + b"]" * 8 + b","):
+        result, reply = http(body)
+        assert result == 255 and machine.memory[reply + 3] == 0, body
     deepest = pair % (b'"x":' + b'{"a":' * 7 + b"0" + b"}" * 7 + b",")  # objects take the most stack
     result, reply = http(deepest)
     assert result == 1 and machine.memory[reply + 2] == 2
