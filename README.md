@@ -54,6 +54,13 @@ La app usa el perfil separado `build/fusex/1.10.0-fusex-0.8-sni/profile/fuse-emu
 
 Para la prueba manual, abrir esa `FuseX.app`. La validación automática sólo ejecuta `--version`/`--help`, antes de inicializar vídeo. El arranque gráfico, TLS desde FuseX, mensajes reales y cartucho siguen pendientes del usuario.
 
+## Ciclo de prueba sin teclear
+
+`tools/devloop.py` evita escribir `%mount`/`%fs`/`%tapein` en cada prueba. TAP predeterminado: `build/OuijaZX.tap`; cualquier otro bajo `build/` (por ejemplo `build/contacts-demo/Contactos16.tap`) se pasa como argumento.
+
+- **FuseX** (`tools/build_fusex.py` ya ejecutado): `python tools/devloop.py fusex [TAP]` copia el TAP al perfil propio del FuseX preparado (`xfs/FUSEX.tap`, `boot.zx`, ROM local con autoboot) y abre el emulador, que arranca el cliente sin entrada. Ese perfil tiene su propio XFS; no usa `%USERPROFILE%\xfs`.
+- **Cartucho**: `python tools/devloop.py hw [TAP]` escribe `build/DEV.zx` (`%tapein` del TAP y `LOAD ""`) y sirve `build/` por TNFS (UDP 16384, `tnfsd` de `SpectraNext/tools/dev bootstrap-tnfs`). Una sola vez, con `--install-loader`, imprime los comandos que guardan `build/DEVBOOT.zx` como `boot.zx` del slot 0: espera 3 s, monta `tnfs://IP/` en el slot 3, lo selecciona y carga `DEV.zx`. Desde entonces cada prueba es compilar y reiniciar el Spectrum; cambiar de TAP sólo regenera `DEV.zx` en el host. El cliente selecciona el slot 0 para su XFS, así que cargar desde el slot 3 no lo altera. Sustituye un `boot.zx` previo del cartucho, y hay que repetir la instalación si cambia la IP del host (conviene una reserva DHCP). HW PENDING.
+
 ## Manejo
 
 El cliente arranca con la pantalla v40 de 256×192 del tema SPCTNX. El logo, los marcos y los rótulos fijos proceden de la [referencia visual v40](assets/ui-v40.screen). Entrega local: `build/OuijaZX.tap`, para cartucho y FuseX; un nuevo build la sobrescribe. `tools/build.py`, `tools/test_ui.py` y `tools/archive.py native` guardan en `build/native` TAP, `CODE.bin`, mapa, configuración, `build.json` y `ui-tests.json`; el archivo rechaza conjuntos incompletos o con hashes distintos. La [maqueta previa sin red](specs/mockups/OuijaZX-Mockup.tap) queda como referencia de diseño.
