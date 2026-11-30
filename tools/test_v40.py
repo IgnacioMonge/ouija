@@ -164,48 +164,54 @@ def check_roster():
         assert bytes(m.memory[0x5A58:0x5A5F]) == bytes([0x4E]) * 7
 
     window([], 0, 0, 255)
+    favourites = (0, 5, 15)
+
+    def ordered(slots):  # T-53: online favourites first, then the rest, slot order in each
+        return [s for s in slots if s in favourites] + [s for s in slots if s not in favourites]
+
     for i, name in enumerate(peers):
-        peer(m, i, name, favorite=int(i in (0, 5, 15)))
+        peer(m, i, name, favorite=int(i in favourites))
         if i in (0, 11, 12, 15):
-            window(list(range(i + 1)), 0, i + 1, 0)
-    all_slots = list(range(16))
+            window(ordered(range(i + 1)), 0, i + 1, 0)
+    all_slots = ordered(range(16))
     key(m, 13)
     key(m, "a")
     for i in range(1, 16):
         key(m, 10)
-        window(all_slots, max(0, i - 11), 16, i)
+        window(all_slots, max(0, i - 11), 16, all_slots[i])
         assert m.memory[TABLE["_view"]] == 0
     key(m, 10)
-    window(all_slots, 4, 16, 15)
+    window(all_slots, 4, 16, all_slots[15])
     for i in range(14, -1, -1):
         key(m, 11)
-        window(all_slots, min(4, i), 16, i)
+        window(all_slots, min(4, i), 16, all_slots[i])
     key(m, 11)
     window(all_slots, 0, 16, 0)
 
-    receive(m, 15, 1, "Message from the last contact")
+    receive(m, 14, 1, "Message from the last contact")
     key(m, 6)  # TAB follows the unread contact beyond the first twelve.
-    window(all_slots, 4, 16, 15)
-    assert m.memory[TABLE["_view"]] == 15
+    window(all_slots, 4, 16, 14)
+    assert m.memory[TABLE["_view"]] == 14
     key(m, "z")
     key(m, 11)
     key(m, "!")  # Typing points back to the open conversation.
-    window(all_slots, 4, 16, 15)
+    window(all_slots, 4, 16, 14)
     assert (
         cstring(contact(m, 0, 19, 121)) == b"a"
-        and cstring(contact(m, 15, 19, 121)) == b"z!"
+        and cstring(contact(m, 14, 19, 121)) == b"z!"
     )
+    call(m, "_app_menu_filter")  # 14 is not a favourite: its chat closes, the cursor goes first
+    window([0, 5, 15], 0, 16, 0)
+    assert m.memory[TABLE["_view"]] == 255
     call(m, "_app_menu_filter")
-    window([0, 5, 15], 0, 16, 15)
-    call(m, "_app_menu_filter")
-    window(all_slots, 4, 16, 15)
+    window(all_slots, 0, 16, 0)
     before = bytes(m.memory[0x4000:0x5B00])
     call(m, "_ui_render", 16)
     assert bytes(m.memory[0x4000:0x5B00]) == before, (
         "full redraw lost the roster position"
     )
     call(m, "_app_menu_forget")
-    window(all_slots[:-1], 0, 15, 0)
+    window(all_slots[1:], 0, 15, 5)
 
 
 def check_mono_presence():
