@@ -67,7 +67,7 @@ triggers:
   SpecTalkZX parses only when no key is pressed. UDP and chats still run every frame.
 - The end-of-reply sweep visits only rows the reply left out (`contacts_next_missed`), and
   the display order rebuilds in two flat passes.
-- A redraw that is not a full one draws at most two names a frame (about 25k T each). The rest
+- A redraw that is not a full one draws at most one name a frame (about 30k T). The rest
   finish from `ui_tick` on the following frames.
 
 read_key counts its auto-repeat in passes of the main loop, one per frame. So any pass that

@@ -266,30 +266,94 @@ static uint8_t group(uint8_t slot) __z88dk_fastcall
    favourites filter clears order_clean; the next walk rebuilds it in two passes. */
 #define UNLISTED 255u
 static uint8_t order[MAX_CONTACTS], position[MAX_CONTACTS], order_count;
+#ifdef OUIJA_HOST
 static void order_build(void)
 {
-    /* One pass counts each group (0 online favourite, 1 other online, 2 offline, 3 not
-       listed) and keeps it in position[]; a second lays the groups out in slot order. An
-       arrival or a departure rebuilds it in the same frame, so it stays a flat loop. */
-    uint8_t i, f, g, p, hide = favorites_only ? FAVORITE : 0, at[4] = {0, 0, 0, 0};
-    uint8_t *pos = position;
-    const uint8_t *fact = facts;
-    for (i = 0; i < MAX_CONTACTS; ++i) {
-        f = *fact++;
-        g = !(f & KNOWN) || (f & hide) != hide ? 3 : !(f & ONLINE) ? 2 : (f & FAVORITE) ? 0 : 1;
-        *pos++ = g;
-        ++at[g];
-    }
-    order_count = at[0] + at[1] + at[2];
-    at[3] = UNLISTED; at[2] = at[0] + at[1]; at[1] = at[0]; at[0] = 0;
-    for (i = 0, pos = position; i < MAX_CONTACTS; ++i, ++pos) {
-        g = *pos;
-        p = at[g];
-        *pos = p;
-        if (g != 3) { order[p] = i; at[g] = p + 1; }
-    }
-    order_clean = 1;
+    uint8_t g, i, n = 0;
+    memset(position, UNLISTED, sizeof position);
+    for (g = 0; g < 3; ++g)
+        for (i = 0; i < MAX_CONTACTS; ++i)
+            if (contact_listed(i) && group(i) == g) { position[i] = n; order[n++] = i; }
+    order_count = n; order_clean = 1;
 }
+#else
+/* The same three passes in Z80: an arrival or a departure rebuilds the order in the frame that
+   draws it, and SDCC's version took about 70k T, a whole frame. This one takes about 25k T.
+   Facts bits: KNOWN 1, ONLINE 2, FAVORITE 16 (asserted below). */
+OUIJA_STATIC_ASSERT(order_bits, KNOWN == 1u && ONLINE == 2u && FAVORITE == 16u && MAX_CONTACTS == 128u);
+static void order_build(void) __naked
+{
+    __asm
+        ld hl, _position
+        ld de, _position + 1
+        ld bc, 127
+        ld (hl), 255
+        ldir
+        ld b, 0x01              ; need KNOWN
+        ld a, (_favorites_only)
+        or a
+        jr z, ob_need
+        ld b, 0x11              ; need KNOWN and FAVORITE
+    ob_need:
+        ld c, 0                 ; rows laid out so far
+        ld d, 0                 ; group of this pass
+    ob_pass:
+        ld hl, _facts
+        ld e, 0                 ; slot
+    ob_loop:
+        ld a, (hl)
+        and b
+        cp b
+        jr nz, ob_next
+        ld a, (hl)
+        bit 1, a                ; ONLINE
+        jr z, ob_offline
+        and 0x10                ; FAVORITE
+        ld a, 0
+        jr nz, ob_group
+        inc a
+        jr ob_group
+    ob_offline:
+        ld a, 2
+    ob_group:
+        cp d
+        jr nz, ob_next
+        push hl
+        ld hl, _position        ; position[slot] = rank
+        ld a, l
+        add a, e
+        ld l, a
+        jr nc, ob_p
+        inc h
+    ob_p:
+        ld (hl), c
+        ld hl, _order           ; order[rank] = slot
+        ld a, l
+        add a, c
+        ld l, a
+        jr nc, ob_o
+        inc h
+    ob_o:
+        ld (hl), e
+        pop hl
+        inc c
+    ob_next:
+        inc hl
+        inc e
+        bit 7, e                ; 128 slots
+        jr z, ob_loop
+        inc d
+        ld a, d
+        cp 3
+        jr nz, ob_pass
+        ld a, c
+        ld (_order_count), a
+        ld a, 1
+        ld (_order_clean), a
+        ret
+    __endasm;
+}
+#endif
 static uint16_t rank(uint8_t slot) __z88dk_fastcall { return (uint16_t)group(slot) << 8 | slot; }
 /* Where slot sits in the order: its own place if listed, else the count of rows before it. */
 static uint8_t place(uint8_t slot) __z88dk_fastcall

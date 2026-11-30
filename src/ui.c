@@ -123,7 +123,7 @@ static uint16_t notif_timeout;
 typedef struct { char name[12]; uint8_t state, attr, slot, names, bits, look; } LobbyRow;
 static LobbyRow lobby_cache[LOBBY_ROWS];
 static uint8_t lobby_top, lobby_arrows, lobby_pending;
-#define LOBBY_NAMES 2u /* lobby names drawn per frame */
+#define LOBBY_NAMES 1u /* lobby names drawn per frame: one is about 30k T */
 static const char ask_text[] = "Accept chat request? Y/N";
 static const char history_missing[] = "  History unavailable";
 char ui_menu_labels[] = "STATUSONLINE AWAY  BUSY "
