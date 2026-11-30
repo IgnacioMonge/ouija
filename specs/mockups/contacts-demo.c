@@ -42,7 +42,7 @@ void main(void)
     app_init();
     strcpy(serial, "0000000000000000");
     for (i = 0; i < ITEMS(roster); ++i) {
-        serial[15] = '0' + (i >= 10 ? i + 7 : i);
+        serial[15] = '0' + (i >= 10 ? i + 39 : i);  /* lowercase hex, as MATCH sends it */
         contacts_peer(serial, roster[i].name, roster[i].state != 3, &changed);
         if (roster[i].state != 3) contacts_state(i, roster[i].state, 1);
         contacts_favorite(i, roster[i].favorite);
