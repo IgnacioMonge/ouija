@@ -651,6 +651,7 @@ def full_roster_test():
     assert machine.memory[TABLE["_selected"]] == 0 and machine.memory[TABLE["_lobby_top"]] == 0
     key(machine, 8)
     assert machine.memory[TABLE["_selected"]] == 0
+    writes.clear()
 
     def directory_state():
         return (bytes(machine.memory[TABLE["_facts"]:TABLE["_facts"] + CONTACTS]), region(machine, DIRECTORY),
