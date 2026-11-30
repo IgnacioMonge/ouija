@@ -248,7 +248,12 @@ static void answer_stun(void)
 }
 static unsigned answered_starts;
 static void answer_api(void)
-{ answered_starts = api_starts; api_result = 1; net_poll(); }
+{
+    /* net_poll takes LOBBY_PEERS rows a frame: poll until the reply itself is taken. */
+    uint8_t frames = 0;
+    answered_starts = api_starts; api_result = 1;
+    do net_poll(); while (api_result && ++frames < 100);
+}
 static uint8_t peer_session[COMM_SESSION] = {1, 2, 3, 4};
 static void wire(const struct spxudp_endpoint *endpoint, const uint8_t *token,
                  uint8_t type, uint16_t seq, const void *payload, unsigned size)
