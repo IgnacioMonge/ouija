@@ -59,5 +59,7 @@ enum { OUIJA_MESSAGES(MESSAGE_ID) MESSAGE_COUNT };
 #undef MESSAGE_ID
 /* References run from 1, so a null pointer is never one. */
 #define MSG(name) ((const char *)(unsigned)(MESSAGE_##name + 1u))
+/* One of two references; SDCC drops const from a ?: between two casts. */
+#define MSG_IF(c, yes, no) ((const char *)(unsigned)((c) ? MESSAGE_##yes + 1u : MESSAGE_##no + 1u))
 #define MESSAGE_REFERENCE_END 256u
 #endif

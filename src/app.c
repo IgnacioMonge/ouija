@@ -268,7 +268,7 @@ static void activate(uint8_t slot) __z88dk_fastcall
     /* A chat is taken when its link comes up; a request needs one free now. */
     else if (t != TRUST_REQUEST && !conversation_available(slot)) ui_notify(chats_full);
     else if (t == TRUST_ACCEPTED) { (void)conversation_open(slot); select_contact(slot); net_request(slot); }
-    else if (t == TRUST_NONE) ui_notify(net_request(slot) ? MSG(REQUEST_SENT) : MSG(REQUEST_NOT_SENT));
+    else if (t == TRUST_NONE) ui_notify(MSG_IF(net_request(slot), REQUEST_SENT, REQUEST_NOT_SENT));
 }
 
 void app_answer(uint8_t slot, const char *text) __z88dk_callee
@@ -362,7 +362,7 @@ static void saved_key(uint8_t key) __z88dk_fastcall
         if (r == 1) { ui_notify(MSG(LIST_UNCHANGED)); return; }
         if (r == 3) settle();
         saved_first();
-        ui_notify(app_facts.saved_list == 1 ? MSG(FRIEND_REMOVED) : MSG(UNBLOCKED));
+        ui_notify(MSG_IF(app_facts.saved_list == 1, FRIEND_REMOVED, UNBLOCKED));
     } else return;
     ui_render(UI_CHAT | UI_STATUS | UI_LOBBY);
 }
@@ -538,7 +538,7 @@ static void app_menu_favorite(void)
 static void app_menu_filter(void)
 {
     contacts_toggle_favorites();
-    ui_notify(contacts_filtered() ? MSG(FAVOURITES_ONLY) : MSG(ALL_CONTACTS));
+    ui_notify(MSG_IF(contacts_filtered(), FAVOURITES_ONLY, ALL_CONTACTS));
     settle();
 }
 static void app_menu_config(void)
