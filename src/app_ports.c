@@ -15,6 +15,7 @@ const ContactProfile *view_peer(uint8_t slot) __z88dk_fastcall { return contacts
 uint8_t view_listed(uint8_t slot) __z88dk_fastcall { return contact_listed(slot); }
 uint8_t view_local_state(void) { return contacts_local(); }
 uint8_t peer_local_state(void) { return contacts_local(); }
+uint8_t peer_blocked(const char *serial) __z88dk_fastcall { return saved_is_blocked(serial); }
 const ConversationState *view_chat(uint8_t slot) __z88dk_fastcall { return conversation_state(slot); }
 const char *view_history(uint8_t slot, uint8_t row) __z88dk_callee { return conversation_line(slot, row); }
 uint8_t view_saved_ready(uint8_t list) __z88dk_fastcall { return saved_ready(list); }

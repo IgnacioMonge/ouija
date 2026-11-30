@@ -63,6 +63,7 @@ Cambios relevantes de OuijaZX. El proyecto todavía no tiene una versión public
 
 ### Fixed
 
+- Un contacto bloqueado que intentaba emparejarse ocupaba una ranura del lobby, aparecía en línea y, con las 16 ranuras llenas, mostraba «No room for another chat» (regresión de T-51). Ahora se descarta por su serial antes de asignarle ranura. `tools/test_layers.py` funciona en macOS (prefijo `_` de Mach-O), borra sus temporales y, con `--cartridge`, revisa también los objetos SDCC del cartucho. La demo de 16 contactos arranca en 1,4 s (2,1 s en T-51). Margen hasta la pila 833 B. **HW PENDING**.
 - En Terminal y Alto se distinguen disponible, ausente, ocupado y desconectado por el relleno del icono. El círculo identifica contactos normales y el cuadrado identifica favoritos, también al seleccionar la fila o recibir un mensaje sin leer.
 - TERMNL, COMNDR y ALTOX conservan la silueta del logo v40, las esquinas y la continuidad de los marcos, cabeceras y barras. El texto, la selección y el menú EDIT usan la paleta activa al cambiar de tema.
 - ENTER sostenido ya no puede ejecutar una opción y enviar el borrador al volver al chat. EDIT, TAB, BREAK y LIVE tampoco se repiten; letras, borrado y movimiento conservan la repetición. Soltar Shift antes de la tecla base de un atajo ya no introduce caracteres involuntarios.

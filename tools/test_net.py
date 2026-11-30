@@ -6,7 +6,9 @@ import subprocess
 
 from test_layers import check_layers
 
-check_layers(require_sdk=True)  # this suite already needs the SDK and config: check every unit
+# This suite already needs the SDK and config, so every unit is checked; with z88dk on PATH
+# (as after tools/build.py) the SDCC objects too, cartridge-only branches and inline ASM included.
+check_layers(require_sdk=True, cartridge=shutil.which("zcc") is not None)
 ROOT = Path(__file__).resolve().parents[1]
 build = ROOT / "build/host"
 build.mkdir(parents=True, exist_ok=True)
