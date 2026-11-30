@@ -63,9 +63,13 @@ def dev_loader(tap_name):
                       autostart=True)
 
 
+def tnfs_url(ip, port=16384):
+    return f"tnfs://{ip}/" if port == 16384 else f"tnfs://{ip}:{port}/"
+
+
 def boot_loader(ip, port=16384):
     """Stage 1, the cart's boot.zx: no autostart here; %save LINE 10 sets it on slot 0."""
-    url = f"tnfs://{ip}/" if port == 16384 else f"tnfs://{ip}:{port}/"
+    url = tnfs_url(ip, port)
     return basic_file("DEVBOOT", (
         bytes((TOKEN_PAUSE,)) + b" " + zx_integer(150),
         b"%umount " + zx_integer(SLOT),
@@ -137,7 +141,7 @@ def run_hw(args):
     if args.install_loader:
         write(BUILD / "DEVBOOT.zx", boot_loader(ip, args.port))
         print("\nOnce, on the Spectrum (cart boot.zx; repeat only if this IP changes):")
-        for line in (f'%mount {SLOT},"tnfs://{ip}/"', f"%fs {SLOT}", '%load "DEVBOOT.zx"',
+        for line in (f'%mount {SLOT},"{tnfs_url(ip, args.port)}"', f"%fs {SLOT}", '%load "DEVBOOT.zx"',
                      "%fs 0", '%save "boot.zx" LINE 10', '%chmod "boot.zx",32768'):
             print(f"  {line}")
         print("This replaces an existing boot.zx; on a flash file already committed, skip %chmod.")
