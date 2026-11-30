@@ -21,6 +21,7 @@ def main():
         "src/app_ports.c",
         "src/contacts.c",
         "src/codec.c",
+        "src/codec.asm",
         "src/conversation.c",
         "specs/mockups/demo_memory.c",
         "specs/mockups/demo_cold.asm",

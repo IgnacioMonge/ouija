@@ -908,6 +908,20 @@ def codec_test():
             wall = (seconds % 86400 + 86400 + offset * 60) % 86400
             expected = bytes((wall // 3600, wall // 60 % 60, wall % 60))
             assert bytes(machine.memory[0x2300:0x2303]) == expected, ("day_time", seconds, offset)
+    # codec.asm's serial_pack and serial_text: exactly 16 lowercase digits, then NUL.
+    for text in ["0123456789abcdef", "fedcba9876543210", "0" * 16, "f" * 16, *(f"{state * k & (2**64 - 1):016x}" for k in range(1, 40))]:
+        machine.set_memory_block(0x2200, text.encode() + b"\0"); machine.set_memory_block(0x2280, b"\xEE" * 9)
+        call(machine, "_serial_pack", stack_args=struct.pack("<HH", 0x2200, 0x2280))
+        assert machine.hl & 255 == 1 and bytes(machine.memory[0x2280:0x2289]) == bytes.fromhex(text) + b"\xEE", text
+        machine.set_memory_block(0x2300, b"#" * 18)
+        call(machine, "_serial_text", stack_args=struct.pack("<HH", 0x2280, 0x2300))
+        assert bytes(machine.memory[0x2300:0x2312]) == text.encode() + b"\0#", text
+    for text in [b"0123456789abcdeF", b"0123456789ABCDEF", b"0123456789abcde", b"0123456789abcdef0",
+                 b"0123456789abcdeg", b"/123456789abcdef", b":123456789abcdef", b"`123456789abcdef", b""]:
+        machine.set_memory_block(0x2200, text + b"\0")
+        call(machine, "_serial_pack", stack_args=struct.pack("<HH", 0x2200, 0x2280))
+        assert machine.hl & 255 == 0, text
+    call(machine, "_serial_pack", stack_args=struct.pack("<HH", 0, 0x2280)); assert machine.hl & 255 == 0
 
 
 def renamed_history_test():

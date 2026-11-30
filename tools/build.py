@@ -101,7 +101,7 @@ def main():
                "-Wall", "-Isdk", "-Iconfig", "../src/main.c", "../src/net.c", "../src/communication.c", "../src/link_notices.c", "../src/saved.c", "sdk/spxinfo.c",
                "sdk/spxresolve.c", "sdk/spxtls.c", "sdk/spxn_stream.c", "sdk/spxn.c", "sdk/spxf.c",
                "../src/match_api.c", "../src/ui.c", "../src/app.c", "../src/app_ports.c", "../src/contacts.c", "../src/conversation.c", "../src/codec.c", "../src/history.c", "../src/memory.c",
-               "../src/frame.asm", "../src/ui_render.asm", "../src/resident_ports.asm", "../src/memory.asm", "sdk/spxn_rom.asm", "sdk/spxudp.c",
+               "../src/frame.asm", "../src/ui_render.asm", "../src/resident_ports.asm", "../src/memory.asm", "../src/codec.asm", "sdk/spxn_rom.asm", "sdk/spxudp.c",
                "sdk/spxf_replace.asm", "-DSPXINFO_STRING_ONLY",
                "-DSPXN_OMIT_STATUS", "-DSPXN_OMIT_ACCEPT", "-m", "-o", "OuijaZX", "-create-app"]
     prepare_v40(ROOT / "assets/ui-v40.screen", build)
