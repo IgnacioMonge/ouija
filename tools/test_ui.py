@@ -193,6 +193,16 @@ def peer(machine, slot, name, state=0, favorite=0):
 def peer_state(machine, slot, state, online=1):
     call(machine, "_app_peer_state", stack_args=bytes((slot, state, online)))
     call(machine, "_app_flush")  # network news draws once per frame, in app_pump
+    settle_lobby(machine)
+
+
+def settle_lobby(machine):
+    """The frames a lobby redraw spreads over: one name a frame, finished from ui_tick."""
+    for _ in range(16):
+        if not machine.memory[TABLE["_lobby_pending"]]:
+            return
+        call(machine, "_ui_tick")
+    raise AssertionError("lobby redraw did not finish within 16 frames")
 
 
 def link(machine, slot):
