@@ -3,7 +3,7 @@
 ; inside one stack frame; RESERVEPAGE takes a non-zero owner tag in A. The ROM promises
 ; neither IX (SDCC's frame pointer) nor IY (sdcc_iy), so both are kept. GPL-2.0-only.
 SECTION code_user
-PUBLIC _memory_copy, _memory_reserve
+PUBLIC _memory_copy, _memory_reserve, _memory_read, _memory_write
 EXTERN asm_z80_push_di, asm_z80_pop_ei, asm_dzx0_standard
 defc PAGEIN      = $3FF9
 defc PAGEOUT     = $007C
@@ -15,7 +15,9 @@ defc PAGE_BYTES  = 4096           ; MEMORY_PAGE_BYTES
 defc OWNER       = $4F            ; MEMORY_OWNER
 
 SECTION bss_user
-PUBLIC _memory_page, _memory_writes, _memory_offset, _memory_buffer, _memory_length
+PUBLIC _memory_page, _memory_writes, _memory_offset, _memory_buffer, _memory_length, _memory_pages
+defc REGIONS = 4                  ; MEMORY_REGIONS
+_memory_pages:  defs REGIONS     ; the page each region holds, 0 before memory_init
 _memory_page:   defs 1
 _memory_writes: defs 1
 _memory_offset: defs 2
@@ -25,6 +27,36 @@ source:         defs 2
 reserved:       defs 1
 
 SECTION code_user
+; void memory_read(uint8_t region, uint16_t offset, void *to, uint16_t length) __z88dk_callee
+; void memory_write(uint8_t region, uint16_t offset, const void *from, uint16_t length) __z88dk_callee
+; Stack: return, region (one byte), offset, buffer, length.
+_memory_read:
+    ld   c, 0
+    jr   take_arguments
+_memory_write:
+    ld   c, 1
+take_arguments:
+    pop  hl                       ; return
+    dec  sp
+    pop  af                       ; A = region
+    pop  de
+    ld   (_memory_offset), de
+    pop  de
+    ld   (_memory_buffer), de
+    pop  de
+    ld   (_memory_length), de
+    push hl
+    ld   hl, _memory_pages
+    add  a, l
+    ld   l, a
+    adc  a, h
+    sub  l
+    ld   h, a
+    ld   a, (hl)
+    ld   (_memory_page), a
+    ld   a, c
+    ld   (_memory_writes), a
+    ; fall through
 ; void memory_copy(void): memory_length bytes between memory_buffer and the page's
 ; memory_offset: 0 reads, 1 writes, 2 expands the ZX0 data there into memory_buffer (length 1
 ; for the bounds check). Nothing for zero bytes or past the page.

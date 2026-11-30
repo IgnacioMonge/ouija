@@ -87,9 +87,10 @@ HEADERS = {
 }
 # Memoria pages; nothing else may. Its C half reaches its ASM half through these, undeclared.
 MEMORY_UNITS = {"memory.c", "memory.asm", "memory_map.h"}
-MEMORY_ASM = {"memory_page", "memory_writes", "memory_offset", "memory_buffer", "memory_length", "memory_copy", "memory_reserve"}
+MEMORY_ASM = {"memory_page", "memory_writes", "memory_offset", "memory_buffer", "memory_length", "memory_copy", "memory_reserve",
+              "memory_pages"}
 PAGING = re.compile(r"\b(PAGEIN|PAGEOUT|SETPAGE[AB]|PUSHPAGE[AB]|POPPAGE[AB]|RESERVEPAGE|FREEPAGE)\b|"
-                    r"(\$|0x)(3FF9|007C|3E33|3E36|3E8[1-9A]|3E9F|3EA2)\b|\b_?memory_(page|writes|offset|buffer|length|copy|reserve)\b",
+                    r"(\$|0x)(3FF9|007C|3E33|3E36|3E8[1-9A]|3E9F|3EA2)\b|\b_?memory_(pages?|writes|offset|buffer|length|copy|reserve)\b",
                     re.IGNORECASE)
 # Data the ASM renderer shares with ui.c, declared in ui_internal.h only.
 ASM_DATA_HEADER = "ui_internal.h"

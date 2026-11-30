@@ -42,11 +42,11 @@ def trust(machine, slot):
 
 
 def region(machine, number):
-    return machine.page(machine.memory[TABLE["_pages"] + number])
+    return machine.page(machine.memory[TABLE["_memory_pages"] + number])
 
 
 def sram_write(machine, number, offset, data):
-    page = machine.memory[TABLE["_pages"] + number]
+    page = machine.memory[TABLE["_memory_pages"] + number]
     assert page != machine.page_b, "a test writes SRAM only while Memoria has it unmapped"
     old = machine.sram[page]
     machine.sram[page] = old[:offset] + bytes(data) + old[offset + len(data):]

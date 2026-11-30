@@ -43,22 +43,22 @@ const char *memory_text(const char *text)
 }
 void memory_unpack(uint16_t offset, void *target) { (void)offset; (void)target; }
 #else
-/* memory.asm: one DI window, PAGEIN, PUSHPAGEB page, LDIR (or ZX0 when memory_writes is 2),
-   POPPAGEB, PAGEOUT; it copies nothing for zero bytes or for a copy that would run past the page. */
-extern uint8_t memory_page, memory_writes;
+/* memory.asm: memory_read and memory_write take their arguments into these and fall into
+   memory_copy: one DI window, PAGEIN, PUSHPAGEB page, LDIR (or ZX0 when memory_writes is 2),
+   POPPAGEB, PAGEOUT. It copies nothing for zero bytes or for a copy that would run past the page. */
+extern uint8_t memory_page, memory_writes, memory_pages[MEMORY_REGIONS];
 extern uint16_t memory_offset, memory_length;
 extern void *memory_buffer;
 void memory_copy(void);
 uint8_t memory_reserve(void);
-static uint8_t pages[MEMORY_REGIONS];
 
 uint8_t memory_init(void)
 {
     uint8_t i;
     for (i = 0; i < MEMORY_REGIONS; ++i) {
-        if (pages[i]) continue;      /* a reconnect keeps the pages it holds */
-        pages[i] = memory_reserve();
-        if (!pages[i]) return 0;
+        if (memory_pages[i]) continue;      /* a reconnect keeps the pages it holds */
+        memory_pages[i] = memory_reserve();
+        if (!memory_pages[i]) return 0;
     }
     return 1;
 }
@@ -68,24 +68,18 @@ uint8_t memory_boot(void)
     memory_write(MEMORY_COLD, 0, (const void *)MEMORY_COLD_LOAD, MEMORY_PAGE_BYTES);
     return 1;
 }
-static void copy(uint8_t region, uint16_t offset, void *buffer, uint16_t length, uint8_t writes)
-{
-    memory_page = pages[region]; memory_offset = offset; memory_buffer = buffer; memory_length = length;
-    memory_writes = writes;
-    memory_copy();
-}
-void memory_read(uint8_t region, uint16_t offset, void *to, uint16_t length) __z88dk_callee
-{ copy(region, offset, to, length, 0); }
-void memory_write(uint8_t region, uint16_t offset, const void *from, uint16_t length) __z88dk_callee
-{ copy(region, offset, (void *)from, length, 1); }
 /* Without the cold page a reference reads as empty; nothing else may map page 0. */
 const char *memory_text(const char *text) __z88dk_fastcall
 {
     uint16_t ref = (uint16_t)text;
     if (!ref || ref >= MESSAGE_REFERENCE_END) return text;
-    if (pages[MEMORY_COLD]) copy(MEMORY_COLD, (ref - 1) * MESSAGE_BYTES, line, MESSAGE_BYTES, 0);
+    if (memory_pages[MEMORY_COLD]) memory_read(MEMORY_COLD, (ref - 1) * MESSAGE_BYTES, line, MESSAGE_BYTES);
     return line;
 }
 void memory_unpack(uint16_t offset, void *target) __z88dk_callee
-{ if (pages[MEMORY_COLD]) copy(MEMORY_COLD, offset, target, 1, 2); }
+{
+    if (!(memory_page = memory_pages[MEMORY_COLD])) return;
+    memory_offset = offset; memory_buffer = target; memory_length = 1; memory_writes = 2;
+    memory_copy();
+}
 #endif
