@@ -266,7 +266,8 @@ def check_mono_presence():
         receive(m, slot, 1, "Hi!")
     for theme, normal, inverse in ((2, 0x04, 0x20), (4, 0x38, 0x07)):
         call(m, "_ui_key", ord(str(theme)))
-        for blinking in (True, False):
+        for _ in range(2):  # both phases, starting from whichever the earlier frames left
+            blinking = bool(m.memory[TABLE["_blink_on"]])
             check_icon(0, 1, inverse if blinking else normal)
             check_icon(1, 1, normal if blinking else inverse)
             for _ in range(25):
