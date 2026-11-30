@@ -505,6 +505,21 @@ void net_connect(void)
     memset(links, 0, sizeof links);
     action = ADVERTISE; retry = notified = failures = stun_fresh = 0; start_stun();
 }
+/* A held or typed key defers the lobby (SpecTalkZX parses only when no key is down): MATCH
+   keeps its bytes in the controller, UDP and the chats still run every frame. At most
+   QUIET_MAX frames in a row, so a key held for long cannot starve presence. */
+#define QUIET_MAX 100u
+static uint8_t quiet, quiet_run;
+void net_defer(void) { quiet = 2; }
+static uint8_t held(void)
+{
+    if (quiet) {
+        --quiet;
+        if (++quiet_run < QUIET_MAX) return 1;
+    }
+    quiet_run = 0;
+    return 0;
+}
 void net_poll(void)
 {
     uint8_t i, j, size; uint16_t id;
@@ -545,6 +560,7 @@ void net_poll(void)
         }
     } else if (phase == 2) {
         int8_t result;
+        if (held()) return;
         /* LOBBY_PEERS rows a frame at most: the rest wait in match_api, and the keys and the
            screen keep their frame however long the lobby is. */
         for (i = LOBBY_PEERS; (result = match_api_poll()) == MATCH_API_PEER; ) {
@@ -570,6 +586,7 @@ void net_poll(void)
         }
     } else if (due) --due;
     else {
+        if (held()) return;
         if (pair_slot != NO_PEER) {
             if (link_at(pair_slot)->stage != 2) return;
             action = COMPLETE;

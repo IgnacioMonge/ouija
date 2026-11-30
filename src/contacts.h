@@ -49,5 +49,8 @@ void contacts_block(uint8_t slot, uint8_t value) __z88dk_callee;
 void contacts_saved_removed(uint8_t slot, uint8_t list) __z88dk_callee;
 void contacts_forget(uint8_t slot) __z88dk_fastcall;
 /* 1 when the lobby reply that just ended left the slot out; each call starts the next one. */
+/* The next known slot from slot on that the reply under way left out (clearing its bit), or
+   MAX_CONTACTS: the sweep at the end of a reply visits only those. */
+uint8_t contacts_next_missed(uint8_t slot) __z88dk_fastcall;
 uint8_t contacts_missed(uint8_t slot) __z88dk_fastcall;
 #endif

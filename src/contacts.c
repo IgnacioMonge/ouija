@@ -240,6 +240,13 @@ uint8_t contacts_missed(uint8_t slot) __z88dk_fastcall
     return missed;
 }
 
+uint8_t contacts_next_missed(uint8_t slot) __z88dk_fastcall
+{
+    for (; slot < MAX_CONTACTS; ++slot)
+        if ((facts[slot] & KNOWN) && contacts_missed(slot)) return slot;
+    return MAX_CONTACTS;
+}
+
 uint8_t contact_listed(uint8_t slot) __z88dk_fastcall
 {
     uint8_t f = facts[slot];
@@ -255,17 +262,30 @@ static uint8_t group(uint8_t slot) __z88dk_fastcall
 }
 /* The display order is cached: draw_lobby walks it once per row and once per listed contact,
    so a cursor move must not rescan the directory for each step. Any change to facts or to the
-   favourites filter clears order_clean; the next walk rebuilds it in three passes. */
+   favourites filter clears order_clean; the next walk rebuilds it in two passes. */
 #define UNLISTED 255u
 static uint8_t order[MAX_CONTACTS], position[MAX_CONTACTS], order_count;
+/* The group of a slot's facts: 0 online favourite, 1 other online, 2 offline, 3 not listed. */
+static uint8_t order_group(uint8_t f) __z88dk_fastcall
+{
+    if (!(f & KNOWN) || (favorites_only && !(f & FAVORITE))) return 3;
+    return f & ONLINE ? ((f & FAVORITE) ? 0 : 1) : 2;
+}
 static void order_build(void)
 {
-    uint8_t g, i, n = 0;
-    memset(position, UNLISTED, sizeof position);
-    for (g = 0; g < 3; ++g)
-        for (i = 0; i < MAX_CONTACTS; ++i)
-            if (contact_listed(i) && group(i) == g) { position[i] = n; order[n++] = i; }
-    order_count = n; order_clean = 1;
+    /* One pass counts each group, a second lays them out in slot order. A presence change
+       rebuilds it in the same frame, so it must stay well under one frame. */
+    uint8_t i, g, p, at[4] = {0, 0, 0, 0};
+    for (i = 0; i < MAX_CONTACTS; ++i) ++at[order_group(facts[i])];
+    order_count = at[0] + at[1] + at[2];
+    at[3] = UNLISTED; at[2] = at[0] + at[1]; at[1] = at[0]; at[0] = 0;
+    for (i = 0; i < MAX_CONTACTS; ++i) {
+        g = order_group(facts[i]);
+        p = at[g];
+        position[i] = p;
+        if (g != 3) { order[p] = i; at[g] = p + 1; }
+    }
+    order_clean = 1;
 }
 static uint16_t rank(uint8_t slot) __z88dk_fastcall { return (uint16_t)group(slot) << 8 | slot; }
 /* Where slot sits in the order: its own place if listed, else the count of rows before it. */

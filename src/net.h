@@ -26,4 +26,6 @@ char *net_identify(void);
 void net_connect(void);
 void net_close(void);
 void net_poll(void);
+/* A key is down: the lobby waits up to two frames (net.c, QUIET_MAX). */
+void net_defer(void);
 #endif

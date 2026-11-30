@@ -1212,13 +1212,19 @@ ik_keytable:
 ; Uses globals: last_k, repeat_timer, debounce_zero, shortcut_k
 ; Calls: in_inkey()
 ; =============================================================================
-PUBLIC _read_key
+PUBLIC _read_key, _key_down
 
 DEFC RK_KEY_LEFT = 8
 DEFC RK_KEY_RIGHT = 9
 DEFC RK_KEY_DOWN = 10
 DEFC RK_KEY_UP = 11
 DEFC RK_KEY_BS = 12
+
+; uint8_t key_down(void): the key read_key last saw, 0 once released.
+_key_down:
+    ld a, (_last_k)
+    ld l, a
+    ret
 
 _read_key:
     call _in_inkey      ; L = key (0 if none)

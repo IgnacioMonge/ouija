@@ -19,5 +19,6 @@ void main(void)
         app_pump();
         key = read_key();
         if (key) app_key(key);
+        if (key_down()) net_defer();  /* keys first: the lobby waits while one is down */
     }
 }

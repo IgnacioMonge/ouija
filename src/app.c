@@ -172,9 +172,8 @@ void app_lobby_complete(void)
 {
     uint8_t i, hold, gone = 0;
     const ContactProfile *c;
-    for (i = 0; i < MAX_CONTACTS; ++i) {
-        /* Only a row the reply left out reads its profile; an empty slot reads no name. */
-        if (!contacts_missed(i)) continue;
+    for (i = contacts_next_missed(0); i < MAX_CONTACTS; i = contacts_next_missed(i + 1)) {
+        /* Only a row the reply left out reads its profile. */
         c = contacts_profile(i);
         if (!c->id) continue;
         hold = net_hold(i);

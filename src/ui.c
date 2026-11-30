@@ -122,7 +122,8 @@ static uint8_t notif_slide_len, notif_slide_pos;
 static uint16_t notif_timeout;
 typedef struct { char name[12]; uint8_t state, attr, slot, names, bits, look; } LobbyRow;
 static LobbyRow lobby_cache[LOBBY_ROWS];
-static uint8_t lobby_top, lobby_arrows;
+static uint8_t lobby_top, lobby_arrows, lobby_pending;
+#define LOBBY_NAMES 2u /* lobby names drawn per frame */
 static const char ask_text[] = "Accept chat request? Y/N";
 static const char history_missing[] = "  History unavailable";
 char ui_menu_labels[] = "STATUSONLINE AWAY  BUSY "
@@ -293,7 +294,8 @@ static const uint8_t mono_presence[2][4][6] = {
     }
 };
 
-static void draw_row(uint8_t index, uint8_t slot) __z88dk_callee
+/* Returns 1 when it drew the name, the costly part (about 25k T for twelve glyphs). */
+static uint8_t draw_row(uint8_t index, uint8_t slot) __z88dk_callee
 {
     static const uint8_t ring[] = {56, 68, 68, 68, 56, 0};
     static const uint8_t square[] = {0, 120, 120, 120, 120, 0};
@@ -307,13 +309,13 @@ static void draw_row(uint8_t index, uint8_t slot) __z88dk_callee
     uint8_t row = 5 + index, state = 4, attr, ink = 7, marker, unread = 0;
     uint8_t mono = current_theme == 2 || current_theme == 4;
     const uint8_t *shape = 0;
-    char name[13]; uint8_t i = 0;
+    char name[13]; uint8_t i = 0, drawn = 0, recheck = 0;
     /* Same slot, name, facts, selection, unread and, for a row that blinks, blink phase: the
        row on screen is right. A blink costs only the rows that blink. */
     look = slot == S->selected ? 2 : 0;
     if (bits && view_chat(slot)->unread) look += 12 + blink_on;
     else if (bits && view_asking(slot)) look += 8 + blink_on;
-    if (lc->slot == slot && lc->names == names && lc->bits == bits && lc->look == look) return;
+    if (lc->slot == slot && lc->names == names && lc->bits == bits && lc->look == look) return 0;
     c = bits ? view_status(slot) : 0;
     if (c) {
         state = c->trust == TRUST_BLOCKED ? 5 : !c->online ? 3 : c->state;
@@ -331,14 +333,18 @@ static void draw_row(uint8_t index, uint8_t slot) __z88dk_callee
     }
     marker = state | (unread << 3) | (c && c->favorite ? 16 : 0);
     attr = c && slot == S->selected ? palette->selection : palette->ink[7];
-    if (lc->slot != slot || lc->names != names) { memset(lc, 255, sizeof *lc); lc->slot = slot; lc->names = names; }
+    /* A new slot repaints everything. A names change (some row was renamed, added or forgotten)
+       re-reads this row's name, and changed_text repaints only the glyphs that differ. */
+    if (lc->slot != slot) { memset(lc, 255, sizeof *lc); lc->slot = slot; }
+    if (lc->names != names) { lc->names = names; recheck = 1; }
     lc->bits = bits; lc->look = look;
     if (lc->attr != attr) {
         /* The paper is the attributes alone: the name's pixels stay, only the icon's ink follows. */
         memset((void *)(0x5800u + (uint16_t)row * 32u + 24), attr, 7);
         lc->state = 255; lc->attr = attr;
     }
-    if (lc->name[0] == (char)255) {
+    if (lc->name[0] == (char)255) drawn = 1;
+    if (drawn || recheck) {
         if (c) {
             c = view_peer(slot);
             while (c->name[i] && i < 12) { name[i] = upper(c->name[i]); ++i; }
@@ -358,12 +364,13 @@ static void draw_row(uint8_t index, uint8_t slot) __z88dk_callee
         icon(row, 24, shape, icon_attr);
         lc->state = marker;
     }
+    return drawn;
 }
 
 static const uint8_t arrow_up[] = {0, 0x10, 0x38, 0x7C, 0, 0};
 static const uint8_t arrow_down[] = {0, 0x3E, 0x1C, 0x08, 0, 0};
 
-static void draw_lobby(void)
+static void draw_lobby(uint8_t names) __z88dk_fastcall
 {
     uint8_t index, listed, all, rank, visible, arrows;
     uint8_t scan, cell, *p;
@@ -381,7 +388,13 @@ static void draw_lobby(void)
     }
     visible = listed - lobby_top;
     if (visible > LOBBY_ROWS) visible = LOBBY_ROWS;
-    for (index = 0; index < LOBBY_ROWS; ++index) draw_row(index, view_at(lobby_top + index));
+    /* At most LOBBY_NAMES names a frame: a page or a list that shifts finishes over the next
+       frames from ui_tick, and the keys keep their frame. */
+    lobby_pending = 0;
+    for (index = 0; index < LOBBY_ROWS; ++index) {
+        if (!names) { lobby_pending = 1; break; }
+        names -= draw_row(index, view_at(lobby_top + index));
+    }
     /* "(12/64)" or, from 100 rows, "(12/128)": MAX_CONTACTS stays below 200. */
     two_digits(count + 1, visible);
     if (all < 100) two_digits(count + 4, all);
@@ -624,7 +637,8 @@ void ui_render(uint8_t flags) __z88dk_fastcall
         chat_arrows(); notice_text();
         flags |= UI_LOBBY | UI_INPUT | UI_STATUS;
     }
-    if (flags & UI_LOBBY) draw_lobby();
+    /* A full redraw draws every name at once; any other at most LOBBY_NAMES a frame. */
+    if (flags & UI_LOBBY) draw_lobby(flags & (UI_ALL | UI_THEME) ? LOBBY_ROWS : LOBBY_NAMES);
     if (flags & (UI_CHAT | UI_STATUS)) { chat_arrows(); draw_context(); }
     if (flags & (UI_CHAT | UI_ALL)) draw_chat(0, CHAT_ROWS);
     if (flags & UI_INPUT) draw_input();
@@ -670,6 +684,7 @@ void ui_tick(void)
         blink_ticks = 0; blink_on ^= 1;
         for (i = 0; i < LOBBY_ROWS; ++i) draw_row(i, lobby_cache[i].slot);
     }
+    if (lobby_pending) draw_lobby(LOBBY_NAMES);
     if (!notif_timeout) return;
     if (notif_slide_pos < notif_slide_len) {
         notif_slide_pos += 6;

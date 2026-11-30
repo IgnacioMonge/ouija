@@ -63,6 +63,16 @@ triggers:
   SRAM (`view_peer`) only when the row's slot, the names generation (`view_names`) or its paper
   changed. A cursor move repaints two rows. A blink repaints only the icons that change.
 
+- While a key is down the lobby waits (`net_defer`, at most 100 frames in a row), as
+  SpecTalkZX parses only when no key is pressed. UDP and chats still run every frame.
+- The end-of-reply sweep visits only rows the reply left out (`contacts_next_missed`), and
+  the display order rebuilds in two flat passes.
+- A redraw that is not a full one draws at most two names a frame (about 25k T each). The rest
+  finish from `ui_tick` on the following frames.
+
+read_key counts its auto-repeat in passes of the main loop, one per frame. So any pass that
+overruns a frame slows the repeat. That is what made held keys stall every few seconds.
+
 Measured on the emulator before these changes, with 31 peers: a presence change redrew the
 lobby in about 240k T, a cursor move took about 154k T, and a blink took up to 105k T.
 
