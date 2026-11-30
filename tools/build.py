@@ -9,6 +9,7 @@ import subprocess
 from datetime import datetime
 
 from v40_assets import prepare as prepare_v40
+import cold as cold_page
 
 ROOT = Path(__file__).resolve().parents[1]
 SDK_REVISION = "86c059710fe4776a9748bc84567e473639867168"
@@ -105,7 +106,7 @@ def main():
                "-DSPXN_OMIT_STATUS", "-DSPXN_OMIT_ACCEPT", "-m", "-o", "OuijaZX", "-create-app"]
     prepare_v40(ROOT / "assets/ui-v40.screen", build)
     sources = [*sorted((ROOT / "src").glob("*")), ROOT / "assets/font64.bin",
-               ROOT / "assets/ui-v40.screen", ROOT / "tools/v40_assets.py",
+               ROOT / "assets/ui-v40.screen", ROOT / "tools/v40_assets.py", ROOT / "tools/cold.py",
                Path(__file__).resolve()]
     source_hashes = {p.relative_to(ROOT).as_posix(): sha256(p) for p in sources}
     result = subprocess.run(command, cwd=build, capture_output=True, text=True)
@@ -115,6 +116,7 @@ def main():
         raise SystemExit(log)
     if any(sha256(ROOT / name) != digest for name, digest in source_hashes.items()):
         raise SystemExit("Sources changed during compilation; rebuild the final tree")
+    cold = cold_page.tap(build)  # the loader and the cold page's TAP block (tools/cold.py)
     table = symbols(build / "OuijaZX.map")
     end = table["__BSS_END_tail"]
     floor = STACK_TOP - STACK_BYTES
@@ -138,6 +140,7 @@ def main():
         "origin": table["__crt_org_code"], "bss_end": end,
         "bss_bytes": end - table["__BSS_head"],
         "headroom_to_stack": floor - end,
+        "cold_page_bytes": len(cold),
         "stack_top": STACK_TOP, "stack_reserved_bytes": STACK_BYTES,
         "stack_high_water": "NOT MEASURED", "overlays": [],
         "hardware": "PENDING",
@@ -146,7 +149,7 @@ def main():
                                  ("OuijaZX.tap", "OuijaZX_CODE.bin", "OuijaZX.map")}
     (build / "build.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(f"TAP {report['tap_bytes']} B; resident {report['resident_bytes']} B; "
-          f"BSS end ${end:04X}; headroom to stack {floor - end} B; stack {STACK_BYTES} B; overlays 0")
+          f"BSS end ${end:04X}; headroom to stack {floor - end} B; stack {STACK_BYTES} B; cold page {len(cold)} B; overlays 0")
 
 
 if __name__ == "__main__":

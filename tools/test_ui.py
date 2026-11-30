@@ -5,6 +5,7 @@ import struct
 from pathlib import Path
 
 from PIL import Image
+import cold
 import cart_sram  # noqa: F401  (Memoria's cartridge calls, emulated for every machine below)
 import z80
 
@@ -12,6 +13,12 @@ from build import ROOT, sha256, symbols
 
 BUILD = ROOT / "build"
 TABLE = symbols(BUILD / "OuijaZX.map")
+# The cold page as the shipped TAP's last block carries it, and as tools/cold.py lays it out.
+COLD = cold._blocks((BUILD / "OuijaZX.tap").read_bytes())[-1][1:-1]
+assert COLD == cold.block(BUILD), "TAP cold block differs from tools/cold.py"
+_TAP = cold._blocks((BUILD / "OuijaZX.tap").read_bytes())
+assert len(_TAP) == 6 and _TAP[4][:2] == b"\0\3" and _TAP[4][14:16] == (0x4000).to_bytes(2, "little")
+assert len(COLD) <= 4096 and b'\xef""\xaf:\xef""\xaf:' in _TAP[1], "loader must load CODE, then the cold page"
 # Layer state is private: these are the addresses of its fields in the linked image.
 CHAT, PEER = 6, 19  # resident ConversationState, ContactProfile sizes
 RECORD, DRAFT = 21, 121  # SRAM records: serial + name per contact, draft per chat (memory_map.h)
@@ -468,11 +475,13 @@ def scroll_test():
 
 def stubbed_client():
     """The linked client with XFS intercepted, the network stubbed in emulator RAM and its SRAM
-    pages reserved, as app_prepare_storage leaves them."""
+    pages reserved and the cold page filled, as the loader, main and app_prepare_storage leave
+    them: the cold TAP block on the screen, then memory_boot."""
     machine = z80.Z80Machine()
     load_client(machine)
     machine.set_breakpoint(0x1003)
-    call(machine, "_memory_init")
+    machine.set_memory_block(cold.COLD_LOAD, COLD)
+    call(machine, "_memory_boot")
     assert machine.hl & 255 == 1
     machine.history_rows = {}
     machine.history_reads = machine.history_writes = machine.history_fail_at = 0
@@ -979,7 +988,7 @@ def main():
     for name, digest in report["artifact_sha256"].items():
         assert sha256(BUILD / name) == digest, ("stale artifact", name)
     layout = stubbed_client()
-    call(layout, "_memory_init"); assert layout.hl & 255 == 1 and len(layout.sram) == 3
+    call(layout, "_memory_init"); assert layout.hl & 255 == 1 and len(layout.sram) == 4
     for slot in range(CONTACTS):
         call(layout, "_contacts_profile", slot)
         assert layout.hl == TABLE["_shown"], ("ContactProfile is the expanded copy", slot)

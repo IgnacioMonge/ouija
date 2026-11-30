@@ -602,7 +602,7 @@ static void draw_input(void)
 void ui_render(uint8_t flags) __z88dk_fastcall
 {
     if (flags & (UI_ALL | UI_THEME)) {
-        v40_frame();
+        view_frame();
         if (current_theme != 1) recolour_frame();
         if (flags & UI_ALL) memset(chat_cache, 255, sizeof(chat_cache));
         else repaint_chat();
@@ -647,6 +647,7 @@ void ui_init(void)
 
 void ui_notify(const char *message) __z88dk_fastcall
 {
+    message = view_text(message);
     if (!strcmp(notif_buf, message)) return;
     strncpy(notif_buf, message, NOTICE_COLS); notif_buf[NOTICE_COLS] = 0;
     notif_slide_len = strlen(notif_buf); notif_slide_pos = 0; notif_timeout = 250;

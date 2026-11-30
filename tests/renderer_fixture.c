@@ -22,6 +22,7 @@ const ConversationState *view_chat(uint8_t slot) __z88dk_fastcall
 { return fixture_populated && !slot ? &chat : &empty_chat; }
 const char *view_draft(uint8_t slot) __z88dk_fastcall { return fixture_populated && !slot ? "DRAFT" : ""; }
 uint8_t view_count(void) { return fixture_populated ? 4 : 0; }
+const char *view_text(const char *text) __z88dk_fastcall { return text; }
 /* Contactos' display order over the synthetic roster: online favourites, other online, offline. */
 static uint8_t group(uint8_t slot) __z88dk_fastcall
 {

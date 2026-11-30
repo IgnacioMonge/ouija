@@ -1,5 +1,6 @@
 /* Shared scripted cartridge/MATCH and application boundary; no production layers. */
 #include "contact_profile.h"
+#include "memory.h"
 static struct {
     ContactProfile peer;
     char serial[17];
@@ -129,7 +130,7 @@ const MatchReply *match_api_reply(void) { return &api_answer; }
 void match_api_close(void) { ++api_closes; }
 uint8_t history_init(void) { return 1; }
 void app_disconnect(const char *reason)
-{ strncpy(disconnect_reason, reason ? reason : "", sizeof disconnect_reason - 1); connected = 0; }
+{ strncpy(disconnect_reason, reason ? memory_text(reason) : "", sizeof disconnect_reason - 1); connected = 0; }
 void app_ready(const char *display) { assert(!strcmp(display, expected_name)); connected = 1; ++ready_count; }
 uint8_t app_peer(const char *id, const char *display, uint8_t online)
 {
@@ -161,7 +162,7 @@ static uint8_t linked_slot;
 static char answer_text[32];
 void app_linked(uint8_t slot) { assert(slot < MAX_CONTACTS); ++linked; linked_slot = slot; }
 void app_answer(uint8_t slot, const char *text)
-{ assert(slot < MAX_CONTACTS); ++answers; strncpy(answer_text, text, sizeof answer_text - 1); }
+{ assert(slot < MAX_CONTACTS); ++answers; strncpy(answer_text, memory_text(text), sizeof answer_text - 1); }
 void app_reset_receive(uint8_t slot)
 { assert(slot < MAX_CONTACTS); ++receive_resets[slot]; }
 uint8_t app_receive(uint8_t slot, uint16_t seq, const char *text)
@@ -174,11 +175,11 @@ uint8_t app_receive(uint8_t slot, uint16_t seq, const char *text)
 void app_receipt(uint8_t slot, uint16_t seq)
 { ++receipt_count; receipt_slot = slot; receipt_seq = seq; }
 void app_send_failed(const char *reason)
-{ ++failed_count; strncpy(failed_reason, reason ? reason : "", sizeof failed_reason - 1); }
+{ ++failed_count; strncpy(failed_reason, reason ? memory_text(reason) : "", sizeof failed_reason - 1); }
 void app_time(uint8_t h, uint8_t m, uint8_t s)
 { ++times; time_h = h; time_m = m; time_s = s; }
 void app_notice(const char *s)
-{ ++notifications; strncpy(notification, s, sizeof notification - 1); notification[sizeof notification - 1] = 0; }
+{ ++notifications; strncpy(notification, memory_text(s), sizeof notification - 1); notification[sizeof notification - 1] = 0; }
 #ifndef OUIJA_CONNECTION_ONLY
 /* The composition answers blocks from the saved list, as app_ports.c does. */
 uint8_t peer_blocked(const char *serial) { return saved_is_blocked(serial); }

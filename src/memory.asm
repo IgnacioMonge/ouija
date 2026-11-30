@@ -4,7 +4,7 @@
 ; neither IX (SDCC's frame pointer) nor IY (sdcc_iy), so both are kept. GPL-2.0-only.
 SECTION code_user
 PUBLIC _memory_copy, _memory_reserve
-EXTERN asm_z80_push_di, asm_z80_pop_ei
+EXTERN asm_z80_push_di, asm_z80_pop_ei, asm_dzx0_standard
 defc PAGEIN      = $3FF9
 defc PAGEOUT     = $007C
 defc PUSHPAGEB   = $3E87
@@ -26,7 +26,8 @@ reserved:       defs 1
 
 SECTION code_user
 ; void memory_copy(void): memory_length bytes between memory_buffer and the page's
-; memory_offset, towards the page when memory_writes. Nothing for zero bytes or past the page.
+; memory_offset: 0 reads, 1 writes, 2 expands the ZX0 data there into memory_buffer (length 1
+; for the bounds check). Nothing for zero bytes or past the page.
 _memory_copy:
     ld   bc, (_memory_length)
     ld   a, b
@@ -43,8 +44,8 @@ _memory_copy:
     add  hl, de
     ld   de, (_memory_buffer)
     ld   a, (_memory_writes)
-    or   a
-    jr   z, direction_set
+    dec  a
+    jr   nz, direction_set
     ex   de, hl                   ; write: from the buffer into the window
 direction_set:
     ld   (source), hl
@@ -57,8 +58,15 @@ direction_set:
     call PUSHPAGEB
     ld   hl, (source)
     ld   de, (_memory_buffer)
+    ld   a, (_memory_writes)
+    cp   2
+    jr   z, expand
     ld   bc, (_memory_length)
     ldir
+    jr   copied
+expand:
+    call asm_dzx0_standard
+copied:
     call POPPAGEB
     call PAGEOUT
     pop  iy

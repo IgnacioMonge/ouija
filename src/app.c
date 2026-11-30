@@ -13,6 +13,7 @@
 #include "session_events.h"
 #include "link_events.h"
 #include "memory.h"
+#include "messages.h"
 #include <string.h>
 
 /* Only this module writes the facts. No header declares app_facts: readers get the const
@@ -20,9 +21,9 @@
 AppView app_facts;
 static uint8_t last_unread, prev_view;
 static uint8_t clock_ticks, help_page;
-static const char blocks_unsaved[] = "Blocks not saved";
-static const char blocked_notice[] = "Blocked (USER > UNBLCK)";
-static const char chats_full[] = "16 chats open: USER > CLOSE one";
+#define blocks_unsaved MSG(BLOCKS_UNSAVED)
+#define blocked_notice MSG(BLOCKED)
+#define chats_full MSG(CHATS_FULL)
 OUIJA_STATIC_ASSERT(chats_full_text, MAX_CHATS == 16);
 static void close_chat(void);
 static void settle(void);
@@ -79,12 +80,11 @@ void conversation_cancel(void) { net_cancel_send(); }
 void app_reset_receive(uint8_t slot) __z88dk_fastcall { conversation_reset_receive(slot); }
 void app_receipt(uint8_t slot, uint16_t seq) __z88dk_callee { conversation_receipt(slot, seq); }
 #endif
-void conversation_renew(void) { net_close(); app_disconnect("Reconnect to renew the session"); }
+void conversation_renew(void) { net_close(); app_disconnect(MSG(RENEW)); }
 void conversation_notice(uint8_t notice) __z88dk_fastcall
 {
     static const char *const text[] = {
-        "Could not save history", "Could not update history", "Wait for the previous ACK",
-        "Partial receive; wait or reconnect", "Send failed; draft kept", "No ACK; check before resending"
+        MSG(HISTORY_SAVE), MSG(HISTORY_UPDATE), MSG(WAIT_ACK), MSG(PARTIAL), MSG(SEND_FAILED), MSG(NO_ACK)
     };
     ui_notify(text[notice]);
 }
@@ -124,9 +124,9 @@ uint8_t app_prepare_storage(void)
     /* Names and drafts live in cartridge SRAM; without its pages the client cannot list anyone. */
     if (!memory_init()) { app_disconnect("Cartridge SRAM busy; reset to free it"); return 0; }
     if (!saved_load_all()) {
-        app_disconnect("Saved lists unreadable; retry ONLINE"); return 0;
+        app_disconnect(MSG(LISTS_UNREADABLE)); return 0;
     }
-    if (!history_init()) { app_disconnect("Cannot open the XFS history"); return 0; }
+    if (!history_init()) { app_disconnect(MSG(NO_HISTORY)); return 0; }
     return 1;
 }
 
@@ -202,9 +202,9 @@ static void close_chat(void)
 
 static void notify_join(const char *a, const char *b) __z88dk_callee
 {
-    char buf[40];
-    strcpy(buf, a);
-    strcpy(buf + strlen(a), b);
+    char buf[40];   /* either part may be a catalogue reference; each is copied before the next */
+    strcpy(buf, memory_text(a));
+    strcpy(buf + strlen(buf), memory_text(b));
     ui_notify(buf);
 }
 
@@ -212,7 +212,7 @@ void app_request(uint8_t slot) __z88dk_fastcall
 {
     contacts_request(slot);
     if (app_facts.open == slot) close_chat();
-    notify_join("Chat request from ", contacts_profile(slot)->name);
+    notify_join(MSG(REQUEST_FROM), contacts_profile(slot)->name);
     ui_ask(asking());
     ui_render(UI_LOBBY);
 }
@@ -220,7 +220,7 @@ void app_request(uint8_t slot) __z88dk_fastcall
 void app_request_gone(uint8_t slot) __z88dk_fastcall
 {
     if (!contacts_expire(slot)) return;
-    app_answer(slot, "'s request expired");
+    app_answer(slot, MSG(REQUEST_EXPIRED));
     ui_ask(asking());
     ui_render(UI_LOBBY);
 }
@@ -228,7 +228,7 @@ void app_request_gone(uint8_t slot) __z88dk_fastcall
 void conversation_arrived(uint8_t slot) __z88dk_fastcall
 {
     last_unread = slot;
-    notify_join("New message from ", conversation_peer_name(slot));
+    notify_join(MSG(MESSAGE_FROM), conversation_peer_name(slot));
     ui_render(UI_LOBBY | UI_STATUS);
 }
 
@@ -268,7 +268,7 @@ static void activate(uint8_t slot) __z88dk_fastcall
     /* A chat is taken when its link comes up; a request needs one free now. */
     else if (t != TRUST_REQUEST && !conversation_available(slot)) ui_notify(chats_full);
     else if (t == TRUST_ACCEPTED) { (void)conversation_open(slot); select_contact(slot); net_request(slot); }
-    else if (t == TRUST_NONE) ui_notify(net_request(slot) ? "Chat request sent" : "Chat request not sent");
+    else if (t == TRUST_NONE) ui_notify(net_request(slot) ? MSG(REQUEST_SENT) : MSG(REQUEST_NOT_SENT));
 }
 
 void app_answer(uint8_t slot, const char *text) __z88dk_callee
@@ -279,7 +279,7 @@ void app_answer(uint8_t slot, const char *text) __z88dk_callee
 void app_linked(uint8_t slot) __z88dk_fastcall
 {
     if (!contacts_linked(slot)) return;
-    app_answer(slot, " accepted your request");
+    app_answer(slot, MSG(ACCEPTED_YOURS));
     if (app_facts.selected == slot) select_contact(slot);
 }
 
@@ -359,10 +359,10 @@ static void saved_key(uint8_t key) __z88dk_fastcall
     } else if (key == 13) {
         uint8_t r = roster_remove_saved(app_facts.saved_list, app_facts.saved_index);
         if (!r) return;
-        if (r == 1) { ui_notify("Saved list not changed"); return; }
+        if (r == 1) { ui_notify(MSG(LIST_UNCHANGED)); return; }
         if (r == 3) settle();
         saved_first();
-        ui_notify(app_facts.saved_list == 1 ? "Friend removed" : "Contact unblocked");
+        ui_notify(app_facts.saved_list == 1 ? MSG(FRIEND_REMOVED) : MSG(UNBLOCKED));
     } else return;
     ui_render(UI_CHAT | UI_STATUS | UI_LOBBY);
 }
@@ -402,12 +402,12 @@ void app_key(uint8_t key) __z88dk_fastcall
         if ((key | 32) == 'y') {
             if (!conversation_open(app_facts.selected)) { ui_notify(chats_full); return; }
             if (app_facts.saved_list) saved_close();
-            contacts_answer(app_facts.selected, 1); select_contact(app_facts.selected); net_request(app_facts.selected); ui_notify("Accepted");
+            contacts_answer(app_facts.selected, 1); select_contact(app_facts.selected); net_request(app_facts.selected); ui_notify(MSG(ACCEPTED));
         }
         else if ((key | 32) == 'n') {
             contacts_answer(app_facts.selected, 0);
             net_reject(app_facts.selected);
-            ui_ask(0); ui_notify("Request rejected");
+            ui_ask(0); ui_notify(MSG(REJECTED));
             ui_render(UI_LOBBY);
         } else if (key == 3) point(app_facts.open);
         return;
@@ -440,7 +440,7 @@ void app_key(uint8_t key) __z88dk_fastcall
     old = cur;
     if (key == 13) {
         if (!c->draft_len) return;
-        if (!app_facts.connected || !p->online) ui_notify("Contact offline; draft kept");
+        if (!app_facts.connected || !p->online) ui_notify(MSG(OFFLINE_DRAFT));
         else conversation_send(app_facts.open);
         return;
     }
@@ -474,7 +474,7 @@ static void drop(uint8_t slot) __z88dk_fastcall
 /* FORGET and BLOCK wait until the target's send settles; MAX_CONTACTS when they cannot act. */
 static uint8_t settled_target(void)
 {
-    if (conversation_busy(app_facts.selected)) { ui_notify("Wait for the ACK first"); return MAX_CONTACTS; }
+    if (conversation_busy(app_facts.selected)) { ui_notify(MSG(ACK_FIRST)); return MAX_CONTACTS; }
     return app_facts.selected;
 }
 static void app_menu_forget(void)
@@ -518,7 +518,7 @@ static void set_local_state(uint8_t state) __z88dk_fastcall
 /* ONLINE | DISCNT: DISCNT only when already connected and online. */
 static void app_menu_state_online(void)
 {
-    if (app_facts.connected && !contacts_local()) { net_close(); app_disconnect("Session closed"); return; }
+    if (app_facts.connected && !contacts_local()) { net_close(); app_disconnect(MSG(SESSION_CLOSED)); return; }
     set_local_state(0);
 }
 static void app_menu_state_away(void) { set_local_state(1); }
@@ -532,13 +532,13 @@ static void app_menu_favorite(void)
     if (slot >= MAX_CONTACTS) return;
     c = contacts_profile(slot);
     on = !c->favorite;
-    if (!roster_save_favorite(slot, on)) { ui_notify("Favourites not saved"); return; }
+    if (!roster_save_favorite(slot, on)) { ui_notify(MSG(FAVOURITES_UNSAVED)); return; }
     settle(); /* it may leave the list while only favourites show */
 }
 static void app_menu_filter(void)
 {
     contacts_toggle_favorites();
-    ui_notify(contacts_filtered() ? "Favourites only" : "All contacts");
+    ui_notify(contacts_filtered() ? MSG(FAVOURITES_ONLY) : MSG(ALL_CONTACTS));
     settle();
 }
 static void app_menu_config(void)
@@ -546,12 +546,12 @@ static void app_menu_config(void)
     app_facts.saved_list = 1; saved_first();
     ui_render(UI_CHAT | UI_INPUT | UI_STATUS);
 }
-static void app_menu_about(void) { ui_notify("OUI-JA!  M. Ignacio Monge  GPL-2.0"); }
+static void app_menu_about(void) { ui_notify(MSG(ABOUT)); }
 static void app_menu_help(void)
 {
-    if (!help_page) ui_notify("HELP 1/3: EDIT menu; ENTER chat/send");
-    else if (help_page == 1) ui_notify("HELP 2/3: CS+6/7 peers; CS+5/8 edit");
-    else ui_notify("HELP 3/3: CS+3/4 scroll; SS+E live");
+    if (!help_page) ui_notify(MSG(HELP_1));
+    else if (help_page == 1) ui_notify(MSG(HELP_2));
+    else ui_notify(MSG(HELP_3));
     if (++help_page == 3) help_page = 0;
 }
 

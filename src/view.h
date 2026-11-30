@@ -39,4 +39,8 @@ const char *view_history(uint8_t slot, uint8_t row) __z88dk_callee;
 const char *view_saved_name(const char *serial) __z88dk_fastcall;
 const char *view_saved_entry(uint8_t list, uint8_t index) __z88dk_callee;
 uint8_t view_saved_ready(uint8_t list) __z88dk_fastcall;
+/* A catalogue reference's text (messages.h), borrowed until the next one; other text as is. */
+const char *view_text(const char *text) __z88dk_fastcall;
+/* Expands the empty v40 frame into the display file. */
+void view_frame(void);
 #endif

@@ -9,7 +9,6 @@ extern uint8_t g_ps64_y, g_ps64_col, g_ps64_attr;
 extern char ui_menu_labels[];
 extern char chat_cache[CHAT_ROWS][CHAT_WIDTH + 3];
 void print_str64_char(uint8_t c) __z88dk_fastcall;
-void v40_frame(void);
 void v40_clock_char(uint8_t c) __z88dk_fastcall;
 void v40_menu_root(uint8_t focus) __z88dk_fastcall;
 void ikkle_draw(uint8_t y, uint8_t x, const char *s, uint8_t attr);

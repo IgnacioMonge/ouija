@@ -242,6 +242,10 @@ def check_mono_presence():
 
     for theme, normal, inverse in ((2, 0x04, 0x20), (4, 0x38, 0x07)):
         call(m, "_ui_key", ord(str(theme)))
+        # Each theme starts from the same lobby: both online, the cursor on slot 0.
+        for slot in range(2):
+            peer_state(m, slot, 0)
+        m.memory[TABLE["_selected"]] = 0
         seen = set()
         for step in (10, 10):  # online the favourite leads, offline slot order: 0, then 1
             key(m, step)

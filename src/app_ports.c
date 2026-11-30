@@ -8,6 +8,9 @@
 #include "conversation_ports.h"
 
 #include "history.h"
+#include "memory.h"
+
+void view_frame(void) { memory_unpack(MEMORY_FRAME_AT, (void *)0x4000); }
 
 #ifdef OUIJA_HOST
 /* The cartridge binds these identical ABIs directly in resident_ports.asm. */
@@ -15,6 +18,7 @@ const ContactProfile *view_peer(uint8_t slot) __z88dk_fastcall { return contacts
 uint8_t view_next(uint8_t slot) __z88dk_fastcall { return contact_next(slot); }
 uint8_t view_count(void) { return contacts_count(); }
 const char *view_draft(uint8_t slot) __z88dk_fastcall { return conversation_draft(slot); }
+const char *view_text(const char *text) __z88dk_fastcall { return memory_text(text); }
 uint8_t view_local_state(void) { return contacts_local(); }
 uint8_t peer_local_state(void) { return contacts_local(); }
 uint8_t peer_blocked(const char *serial) __z88dk_fastcall { return saved_is_blocked(serial); }

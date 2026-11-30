@@ -46,13 +46,13 @@ MODULES = {
     "history.c": {"history.h", "storage_scratch.h"},
     "saved.c": {"saved.h", "codec.h", "memory.h", "storage_scratch.h"},
     "codec.c": {"codec.h"},
-    "link_notices.c": {"link_events.h", "session_events.h"},
-    "main.c": {"ui.h", "app.h", "frame.h"},
+    "link_notices.c": {"link_events.h", "session_events.h", "messages.h"},
+    "main.c": {"ui.h", "app.h", "frame.h", "net.h", "memory.h"},
     "app.c": {"app.h", "view.h", "frame.h", "net.h", "ui.h", "history.h", "contacts.h", "conversation.h",
               "conversation_ports.h", "roster_prefs.h", "saved.h", "session_events.h", "link_events.h",
-              "memory.h"},
+              "memory.h", "messages.h"},
     "app_ports.c": {"contacts.h", "conversation.h", "peer_directory.h", "roster_prefs.h", "saved.h",
-                    "view.h", "conversation_ports.h", "history.h"},
+                    "view.h", "conversation_ports.h", "history.h", "memory.h"},
 }
 SDK_USERS = {"net.c", "match_api.c", "history.c", "saved.c"}
 HEADERS = {
@@ -80,7 +80,8 @@ HEADERS = {
     "ui.h": {"abi.h"},
     "ui_internal.h": {"ui.h", "client_limits.h"},
     "app.h": {"abi.h"},
-    "memory_map.h": {"client_limits.h"},
+    "memory_map.h": {"client_limits.h", "messages.h"},
+    "messages.h": set(),
     "memory.h": {"memory_map.h"},
     "storage_scratch.h": {"client_limits.h"},
 }

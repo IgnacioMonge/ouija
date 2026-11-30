@@ -460,11 +460,13 @@ void spxn_send_idle(void)
        stream; a closed stream fails the stalled send with SPXN_EBADSTATE. */
     if (active && udp.open) udp_poll();
 }
+uint8_t net_cartridge(void) { return spxn_detect() == 1; }
+
 char *net_identify(void)
 {
     char *info = (char *)packet; /* Borrow the UDP scratch before the socket opens. */
     uint8_t i; uint16_t frame_seed = 1;
-    if (spxn_detect() != 1) { app_link_event(NO_PEER, NET_EVENT_NO_CARTRIDGE); return 0; }
+    if (!net_cartridge()) { app_link_event(NO_PEER, NET_EVENT_NO_CARTRIDGE); return 0; }
     if (spxinfo_string(SPXINFO_STRING_SERIAL, info, 65) != SPXN_OK || !valid_serial(info)) {
         app_link_event(NO_PEER, NET_EVENT_NO_IDENTITY); return 0;
     }

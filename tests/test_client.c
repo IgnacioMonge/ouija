@@ -9,6 +9,7 @@
 #include "peer_directory.h"
 #include "ui.h"
 #include "history.h"
+#include "memory.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -61,7 +62,7 @@ uint8_t ui_menu_shown(void) { return ui_menu_visible; }
 void ui_menu_hide(void) { ui_menu_visible = 0; }
 void ui_input_dirty(uint8_t spec) { (void)spec; }
 void ui_chat_mark(uint8_t row, char marker) { (void)row; (void)marker; draws++; }
-void ui_notify(const char *s) { strncpy(last_notice, s, sizeof last_notice - 1); draws++; notices++; }
+void ui_notify(const char *s) { strncpy(last_notice, memory_text(s), sizeof last_notice - 1); draws++; notices++; }
 static uint8_t asked;
 void ui_ask(uint8_t on) { asked = on; }
 void frame_wait(void) {}

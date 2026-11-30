@@ -1,0 +1,63 @@
+/* The notice catalogue. Its texts live in the cartridge SRAM page MEMORY_COLD, not in the
+   resident image: tools/cold.py writes them, one MESSAGE_BYTES record each in this order, into
+   the TAP block the loader puts on the screen, and memory_boot copies that block to SRAM.
+   MSG(NAME) is a small reference, never a RAM address; memory_text and view_text turn it into
+   the text. A text a resident caller needs without the cartridge stays a literal. GPL-2.0-only. */
+#ifndef OUIJA_MESSAGES_H
+#define OUIJA_MESSAGES_H
+
+#define MESSAGE_BYTES 37u   /* the 36-column notice and its NUL */
+#define OUIJA_MESSAGES(X) \
+    X(BLOCKS_UNSAVED, "Blocks not saved") \
+    X(BLOCKED, "Blocked (USER > UNBLCK)") \
+    X(CHATS_FULL, "16 chats open: USER > CLOSE one") \
+    X(RENEW, "Reconnect to renew the session") \
+    X(HISTORY_SAVE, "Could not save history") \
+    X(HISTORY_UPDATE, "Could not update history") \
+    X(WAIT_ACK, "Wait for the previous ACK") \
+    X(PARTIAL, "Partial receive; wait or reconnect") \
+    X(SEND_FAILED, "Send failed; draft kept") \
+    X(NO_ACK, "No ACK; check before resending") \
+    X(LISTS_UNREADABLE, "Saved lists unreadable; retry ONLINE") \
+    X(NO_HISTORY, "Cannot open the XFS history") \
+    X(REQUEST_FROM, "Chat request from ") \
+    X(REQUEST_EXPIRED, "'s request expired") \
+    X(MESSAGE_FROM, "New message from ") \
+    X(REQUEST_SENT, "Chat request sent") \
+    X(REQUEST_NOT_SENT, "Chat request not sent") \
+    X(ACCEPTED_YOURS, " accepted your request") \
+    X(LIST_UNCHANGED, "Saved list not changed") \
+    X(FRIEND_REMOVED, "Friend removed") \
+    X(UNBLOCKED, "Contact unblocked") \
+    X(ACCEPTED, "Accepted") \
+    X(REJECTED, "Request rejected") \
+    X(OFFLINE_DRAFT, "Contact offline; draft kept") \
+    X(ACK_FIRST, "Wait for the ACK first") \
+    X(SESSION_CLOSED, "Session closed") \
+    X(FAVOURITES_UNSAVED, "Favourites not saved") \
+    X(FAVOURITES_ONLY, "Favourites only") \
+    X(ALL_CONTACTS, "All contacts") \
+    X(ABOUT, "OUI-JA!  M. Ignacio Monge  GPL-2.0") \
+    X(HELP_1, "HELP 1/3: EDIT menu; ENTER chat/send") \
+    X(HELP_2, "HELP 2/3: CS+6/7 peers; CS+5/8 edit") \
+    X(HELP_3, "HELP 3/3: CS+3/4 scroll; SS+E live") \
+    X(MATCH_DOWN, "MATCH unavailable; retrying") \
+    X(MATCH_SELF, "MATCH returned this device") \
+    X(LIST_FULL, "Contact list full") \
+    X(NO_STUN, "No STUN reply; retrying") \
+    X(NO_MATCH, "No MATCH reply; retrying") \
+    X(NOT_AVAILABLE, " is not available") \
+    X(REJECTED_YOURS, " rejected your request") \
+    X(NO_ANSWER, " did not answer") \
+    X(PEER_BUSY, "Contact busy; draft kept") \
+    X(SOCKET_LOST, "UDP socket lost; use STATUS > ONLINE") \
+    X(NO_IDENTITY, "Firmware has no MATCH identity") \
+    X(NO_UDP, "Cannot start UDP STUN")
+
+#define MESSAGE_ID(name, text) MESSAGE_##name,
+enum { OUIJA_MESSAGES(MESSAGE_ID) MESSAGE_COUNT };
+#undef MESSAGE_ID
+/* References run from 1, so a null pointer is never one. */
+#define MSG(name) ((const char *)(unsigned)(MESSAGE_##name + 1u))
+#define MESSAGE_REFERENCE_END 256u
+#endif

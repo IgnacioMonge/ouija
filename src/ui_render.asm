@@ -15,13 +15,8 @@ _ui_reset_cache:
     ld (cache_row_y), a
     ret
 
-PUBLIC _v40_frame, _v40_menu_root, _v40_clock_char
-EXTERN asm_dzx0_standard
-; Expand the empty reference frame into the ULA display file once on full redraw.
-_v40_frame:
-    ld hl,v40_frame_data
-    ld de,0x4000
-    jp asm_dzx0_standard
+PUBLIC _v40_menu_root, _v40_clock_char
+; The empty reference frame is cold data in cartridge SRAM: view_frame expands it.
 
 ; Restore the six exact root labels and highlight one 40px slot by attributes.
 _v40_menu_root:
@@ -108,8 +103,6 @@ v40_clock_scan:
     ret
 
 SECTION rodata_user
-v40_frame_data:
-    BINARY "v40-frame.zx0"
 v40_menu_strip:
     BINARY "v40-menu.bin"
 SECTION code_user
