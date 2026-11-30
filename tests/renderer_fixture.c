@@ -20,6 +20,9 @@ const ContactProfile *view_peer(uint8_t slot) __z88dk_fastcall
 { return fixture_populated && slot < 4 ? profiles + slot : &empty_peer; }
 const ContactProfile *view_status(uint8_t slot) __z88dk_fastcall { return view_peer(slot); }
 uint8_t view_names(void) { return fixture_populated; }
+/* The fixture's profiles can change under the renderer: no byte stands for them, so rows always redraw. */
+static uint8_t fixture_bits;
+uint8_t view_bits(uint8_t slot) __z88dk_fastcall { (void)slot; return ++fixture_bits | 1; }
 const ConversationState *view_chat(uint8_t slot) __z88dk_fastcall
 { return fixture_populated && !slot ? &chat : &empty_chat; }
 const char *view_draft(uint8_t slot) __z88dk_fastcall { return fixture_populated && !slot ? "DRAFT" : ""; }

@@ -120,7 +120,7 @@ static uint8_t input_window, input_end, input_break, blink_ticks, blink_on, ask_
 static char notif_buf[NOTICE_COLS + 1];
 static uint8_t notif_slide_len, notif_slide_pos;
 static uint16_t notif_timeout;
-typedef struct { char name[12]; uint8_t state, attr, slot, names; } LobbyRow;
+typedef struct { char name[12]; uint8_t state, attr, slot, names, bits, look; } LobbyRow;
 static LobbyRow lobby_cache[LOBBY_ROWS];
 static uint8_t lobby_top, lobby_arrows;
 static const char ask_text[] = "Accept chat request? Y/N";
@@ -301,13 +301,18 @@ static void draw_row(uint8_t index, uint8_t slot) __z88dk_callee
     static const uint8_t cross[] = {68, 40, 16, 40, 68, 0};
     /* The facts first, without the name: a row whose slot, name and paper are unchanged
        reads nothing from SRAM. Cursor moves and blinks repaint only what differs. */
-    const ContactProfile *c = slot < MAX_CONTACTS ? view_status(slot) : 0;
+    const ContactProfile *c;
     LobbyRow *lc = lobby_cache + index;
-    uint8_t names = view_names();
+    uint8_t names = view_names(), bits = slot < MAX_CONTACTS ? view_bits(slot) : 0, look;
     uint8_t row = 5 + index, state = 4, attr, ink = 7, marker, unread = 0;
     uint8_t mono = current_theme == 2 || current_theme == 4;
     const uint8_t *shape = 0;
     char name[13]; uint8_t i = 0;
+    /* Same slot, name, facts, selection, unread and blink phase: the row on screen is right. */
+    look = blink_on | (slot == S->selected) << 1;
+    if (bits && blink_on && view_chat(slot)->unread) look |= 4;
+    if (lc->slot == slot && lc->names == names && lc->bits == bits && lc->look == look) return;
+    c = bits ? view_status(slot) : 0;
     if (c) {
         state = c->trust == TRUST_BLOCKED ? 5 : !c->online ? 3 : c->state;
         ink = state == 0 ? 4 : state == 1 ? 6 : state == 2 ? 2 : 7;
@@ -325,6 +330,7 @@ static void draw_row(uint8_t index, uint8_t slot) __z88dk_callee
     marker = state | (unread << 3) | (c && c->favorite ? 16 : 0);
     attr = c && slot == S->selected ? palette->selection : palette->ink[7];
     if (lc->slot != slot || lc->names != names) { memset(lc, 255, sizeof *lc); lc->slot = slot; lc->names = names; }
+    lc->bits = bits; lc->look = look;
     if (lc->attr != attr) {
         memset((void *)(0x5800u + (uint16_t)row * 32u + 24), attr, 7);
         memset(lc->name, 255, sizeof lc->name);

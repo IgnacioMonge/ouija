@@ -71,6 +71,7 @@ const ContactProfile *contacts_status(uint8_t slot) __z88dk_fastcall
     return &shown;
 }
 uint8_t contacts_names(void) { return names; }
+uint8_t contacts_bits(uint8_t slot) __z88dk_fastcall { return slot < MAX_CONTACTS ? facts[slot] : 0; }
 uint8_t contacts_filtered(void) { return favorites_only; }
 void contacts_toggle_favorites(void) { favorites_only ^= 1; order_clean = 0; }
 uint8_t contacts_local(void) { return local_state; }

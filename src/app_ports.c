@@ -17,6 +17,7 @@ void view_frame(void) { memory_unpack(MEMORY_FRAME_AT, (void *)0x4000); }
 const ContactProfile *view_peer(uint8_t slot) __z88dk_fastcall { return contacts_profile(slot); }
 const ContactProfile *view_status(uint8_t slot) __z88dk_fastcall { return contacts_status(slot); }
 uint8_t view_names(void) { return contacts_names(); }
+uint8_t view_bits(uint8_t slot) __z88dk_fastcall { return contacts_bits(slot); }
 uint8_t view_next(uint8_t slot) __z88dk_fastcall { return contact_next(slot); }
 uint8_t view_count(void) { return contacts_count(); }
 const char *view_draft(uint8_t slot) __z88dk_fastcall { return conversation_draft(slot); }

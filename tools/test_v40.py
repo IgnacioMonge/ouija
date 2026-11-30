@@ -50,10 +50,10 @@ def mono_marker(favourite, state):
 
 
 def row_slot(machine, row):
-    """The slot the renderer drew on lobby row `row` (its LobbyRow cache: name[12], state, attr, slot, names)."""
+    """The slot the renderer drew on lobby row `row` (its LobbyRow cache: name[12], state, attr, slot, names, bits, look)."""
     from test_ui import TABLE
 
-    return machine.memory[TABLE["_lobby_cache"] + 16 * row + 14]
+    return machine.memory[TABLE["_lobby_cache"] + 18 * row + 14]
 
 
 def check_palette(reference, screen, theme, machine, top):

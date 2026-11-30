@@ -27,10 +27,9 @@ static Receiving receiving[MAX_CHATS], no_receive;
 /* The chat index of a directory slot, MAX_CHATS when it has none. */
 static uint8_t chat_of(uint8_t slot) __z88dk_fastcall
 {
-    uint8_t i;
-    ++slot;
-    for (i = 0; i < MAX_CHATS; ++i) if (owners[i] == slot) return i;
-    return MAX_CHATS;
+    /* memchr is CPIR on the cartridge: every lobby row asks this. */
+    const uint8_t *at = memchr(owners, (uint8_t)(slot + 1), MAX_CHATS);
+    return at ? (uint8_t)(at - owners) : MAX_CHATS;
 }
 uint8_t conversation_has(uint8_t slot) __z88dk_fastcall { return chat_of(slot) != MAX_CHATS; }
 
