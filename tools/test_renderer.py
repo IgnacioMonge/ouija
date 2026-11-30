@@ -146,7 +146,8 @@ def compare_client(results):
     native.peer_state(model, 3, 0, 0)
     model.set_memory_block(native.TABLE["_selected"], b"\0")
     model.set_memory_block(native.TABLE["_view"], b"\0")
-    model.set_memory_block(native.trust_at(0), b"\2")
+    facts = native.TABLE["_facts"]  # trust 2 in bits 5-6 of slot 0's resident byte
+    model.memory[facts] = model.memory[facts] & 0x9F | 2 << 5
     native.receive(model, 0, 1, "HELLO FROM ALICE")
     native.receive(model, 0, 2, "SECOND MESSAGE")
     for char in "DRAFT":

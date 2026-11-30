@@ -58,7 +58,7 @@ def row_slot(machine, row):
 
 def check_palette(reference, screen, theme, machine, top):
     """Check the recoloured v40 and the single monochrome presence cell per contact."""
-    from test_ui import TABLE, contact, screen_address, trust_at
+    from test_ui import TABLE, contact, screen_address, trust
 
     # ULA colour indices in black, blue, red, magenta, green, cyan, yellow, white order.
     colours = {
@@ -75,14 +75,14 @@ def check_palette(reference, screen, theme, machine, top):
         for index in range(12):
             slot, row = row_slot(machine, index), 5 + index
             online, state, favourite, unread = contact(machine, slot, 15, 4)
-            trust = machine.memory[trust_at(slot)]
+            level = trust(machine, slot)
             glyph = mono_marker(favourite, state if online else 3)
-            if blink and trust == 1:
+            if blink and level == 1:
                 glyph = bytes((0, 56, 40, 24, 16, 0, 16, 0))
-            elif trust == 3:
+            elif level == 3:
                 glyph = bytes((0, 68, 40, 16, 40, 68, 0, 0))
             normal, inverse = (0x04, 0x20) if theme == 2 else (0x38, 0x07)
-            reversed_cell = (slot == selected) ^ bool(blink and unread and trust != 1)
+            reversed_cell = (slot == selected) ^ bool(blink and unread and level != 1)
             attr = screen[6144 + row * 32 + 24]
             assert attr == (inverse if reversed_cell else normal), (theme, slot, attr)
             for dy, bits in enumerate(glyph):
