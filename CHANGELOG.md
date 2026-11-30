@@ -6,6 +6,8 @@ Cambios relevantes de OuijaZX. El proyecto todavía no tiene una versión public
 
 ### Added
 
+- `tools/devloop.py`: prueba de TAP sin teclear `%mount`/`%fs`. `fusex` copia el TAP al perfil del FuseX preparado y lo abre con autoboot; `hw` sirve `build/` por TNFS con un cargador `DEV.zx`, y un `boot.zx` instalado una vez en el cartucho lo carga al reiniciar. Sin cambios en el cliente. HW PENDING.
+
 - TAP de prueba para FuseX con los 16 contactos de ejemplo y la navegación del cliente v40. Caps Shift+6/7 recorre las 12 filas visibles y F alterna entre los cuatro favoritos y la lista completa. EDIT abre el mismo menú que en el cliente. El usuario verificó los iconos en FuseX con Terminal y Alto.
 
 - CONFIG muestra las ocho entradas guardadas de amigos (favoritos) y bloqueados, incluso ausentes del lobby, por serial completo y nombre conocido. Permite quitar favoritos y desbloquear sin ocupar ranuras de conversación; conserva borradores, recepción y avisos de no leídos. TAB alterna listas, CS+6/7 selecciona, ENTER elimina y BREAK vuelve al chat. Y sigue siendo consentimiento en RAM, sin crear un favorito.
