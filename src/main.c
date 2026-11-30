@@ -1,5 +1,6 @@
 /* Copyright (C) 2026 M. Ignacio Monge Garcia; GPL-2.0-only. */
 #include "ui.h"
+#include "frame.h"
 #include "app.h"
 #include <intrinsic.h>
 

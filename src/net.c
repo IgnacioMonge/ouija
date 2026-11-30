@@ -264,8 +264,8 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
         if (reply->status == 409) {
             if (held == NO_PEER) { pair_slot = NO_PEER; new_instance(); } /* a new one would release the ring */
             /* Our send's SELECT is refused now, ringing or not: no 30 s wait for its ACK. */
-            if (action == SELECT && communication_outgoing != NO_PEER && communication_outgoing == select_slot &&
-                !link_at(communication_outgoing)->stage && !communication_wire) {
+            if (action == SELECT && communication_slot() == select_slot && select_slot != NO_PEER &&
+                !link_at(select_slot)->stage && !communication_on_wire()) {
                 net_cancel_send(); app_link_event(select_slot, NET_EVENT_PEER_BUSY); return;
             }
             /* The initiator gave up: MATCH answers 409 peer_cancelled once, then lists again. */
@@ -284,17 +284,18 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
             if (slot < MAX_CONTACTS) { listed[slot] = ticks; app_peer_state(slot, state, 1); }
         }
         if (!app_is_ready()) app_ready(name);
-        if (wanted != NO_PEER || (communication_outgoing != NO_PEER && !link_at(communication_outgoing)->stage)) due = 1;
+        i = communication_slot();
+        if (wanted != NO_PEER || (i != NO_PEER && !link_at(i)->stage)) due = 1;
     } else if (reply->type == MATCH_REPLY_PAIR) {
         if (!strcmp(reply->device, serial)) { new_instance(); fail(NET_EVENT_SELF_PAIR); return; }
         /* An uncompleted PAIR stays at MATCH (others then get 409 peer_busy) and returns on
            every advertise until this client re-registers; a new instance releases it. */
-        if (peer_blocked_serial(reply->device)) { new_instance(); return; }
         peer_name(reply->name, &display, &state);
         slot = app_peer(reply->device, display, 1);
         if (slot == MAX_CONTACTS) {
             new_instance(); fail(NET_EVENT_DIRECTORY_FULL); return;
         }
+        if (peer_presence(slot) & PEER_BLOCKED) { new_instance(); return; }
         listed[slot] = ticks; app_peer_state(slot, state, 1);
         if (!app_is_ready()) app_ready(name);
         link = link_at(slot);
@@ -365,7 +366,7 @@ static void udp_poll(void)
         app_receipt(i, id);
     } else if (type == 'X' && link->stage == 1) {
         connection_end_pair(i);
-        if (communication_outgoing == i) { net_cancel_send(); app_link_event(i, NET_EVENT_SEND_REJECTED); }
+        if (communication_slot() == i) { net_cancel_send(); app_link_event(i, NET_EVENT_SEND_REJECTED); }
         app_link_event(i, NET_EVENT_PEER_REJECTED);
     }
 }
@@ -450,9 +451,9 @@ void net_poll(void)
         } else if (elapsed(listed[i]) >= 3000 && (peer_presence(i) & (PEER_KNOWN | PEER_ONLINE)) == (PEER_KNOWN | PEER_ONLINE))
             app_peer_state(i, peer_state(i), 0);
     }
-    i = communication_outgoing;
+    i = communication_slot();
     if (i != NO_PEER && link_at(i)->stage == 2) {
-        id = communication_id;
+        id = communication_id();
         size = communication_poll(ticks, packet + HEADER);
         if (size == COMM_NEED_NONCE) {
             communication_seed(connection_nonce(i));
@@ -491,7 +492,7 @@ void net_poll(void)
             action = COMPLETE;
         } else {
             /* Replying to a ringing request takes its PAIR from the next advertise. */
-            i = wanted != NO_PEER ? wanted : communication_outgoing;
+            i = wanted != NO_PEER ? wanted : communication_slot();
             action = i != NO_PEER && !link_at(i)->stage && i != ring_slot ? SELECT : ADVERTISE;
             if (action == SELECT) select_slot = i;
         }

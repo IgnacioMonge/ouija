@@ -1,13 +1,41 @@
 /* Exercise the production MATCH/UDP boundary with scripted cartridge I/O. */
 #include "../src/net.c"
-#include "../src/communication.c"
-#include "../src/saved.c"
+#include "communication.h"
+#include "saved.h"
 #include <assert.h>
 #include <stdio.h>
 #include "receive_transcript.h"
 
 #include "net_fixture.h"
 static char drafts[MAX_CONTACTS][TEXT_MAX + 1];
+
+/* The real communication unit is linked, not included: its receive dedup is observed
+   through its public classifier, with the fixture peer's session nonce. */
+static uint8_t payload_of(uint8_t *payload, const char *text)
+{
+    uint8_t n = (uint8_t)strlen(text);
+    memcpy(payload, peer_session, COMM_SESSION); memcpy(payload + COMM_SESSION, text, n);
+    return COMM_SESSION + n;
+}
+static uint8_t seen_before(uint8_t slot, uint16_t id)
+{
+    uint8_t payload[COMM_SESSION + TEXT_MAX + 1];
+    return communication_accept(slot, id, payload, payload_of(payload, "x")) == COMM_DUPLICATE;
+}
+static void remember(uint8_t slot, uint16_t id)
+{
+    uint8_t payload[COMM_SESSION + TEXT_MAX + 1];
+    payload_of(payload, "x"); communication_stored(slot, id, payload);
+}
+static uint32_t last_nonce(void)
+{
+    unsigned i = sent_count;
+    uint32_t nonce;
+    while (i--) if (sent[i].size >= HEADER + COMM_SESSION && sent[i].bytes[3] == 'M') break;
+    assert(i < sent_count);
+    memcpy(&nonce, sent[i].bytes + HEADER, COMM_SESSION);
+    return nonce;
+}
 
 static void invalid_message_bytes(void)
 {
@@ -19,7 +47,7 @@ static void invalid_message_bytes(void)
     for (value = 0; value <= 255; ++value) if (value < 32 || value > 126) {
         payload[2] = (uint8_t)value;
         wire(&peer_a, token_a, 'M', 1, payload, sizeof payload);
-        assert(!receive_calls && !count_type('A') && !prev_id[0]);
+        assert(!receive_calls && !count_type('A') && !seen_before(0, 1));
     }
     wire(&peer_a, token_a, 'M', 1, "ok x", 4);
     assert(received_count == 1 && !strcmp(received_text, "ok x") && count_type('A') == 1);
@@ -65,100 +93,27 @@ static void expiry_during_http(void)
     net_close();
 }
 
-static void favorite_reads(void)
+/* Saved-list parsing and rollback live in test_saved.c. Here: an unreadable list keeps the
+   network closed and asks for a retry, and list edits never start the network. */
+static void saved_lists_gate_network(void)
 {
-    char original[141], ram[141];
     uint8_t l;
-    for (l = 0; l < 2; ++l) {
-        char *saved = l ? saved_blocked : saved_favorites;
-        reset(); app_peer(id_a, "Ada", 1);
-        assert(list_set(l, contacts[0].serial, 1));
-        memcpy(original, saved, sizeof original); memcpy(ram, LIST(l), sizeof ram);
-        favorite_open = 1; read_fragment = 17; load_list(l, (char *)packet);
-        assert(read_calls == 9 && favorite_closes == 1 && list_has(l, id_a));
-        read_fault = -1; load_list(l, (char *)packet);
-        assert(!saved_ready(l) && favorite_closes == 1 && !list_set(l, contacts[0].serial, 0));
-        assert(!memcmp(original, saved, sizeof original) && !memcmp(ram, LIST(l), sizeof ram));
-        assert(!saved_entry(l, 0) && !saved_remove(l, 0));
-        read_fault = 142; load_list(l, (char *)packet);
-        assert(!saved_ready(l) && !memcmp(ram, LIST(l), sizeof ram));
-        read_fault = 0; favorite_size = 140; load_list(l, (char *)packet);
-        assert(!saved_ready(l) && !list_set(l, contacts[0].serial, 0) && !memcmp(original, saved, sizeof original));
-        assert(!memcmp(ram, LIST(l), sizeof ram));
-        favorite_size = 0; load_list(l, (char *)packet);
-        assert(!saved_ready(l) && !list_set(l, contacts[0].serial, 1));
-        favorite_size = 141;
-        saved[140] ^= 1; load_list(l, (char *)packet);
-        assert(!saved_ready(l) && !list_set(l, contacts[0].serial, 0) && saved[140] != original[140]);
-        assert(!memcmp(ram, LIST(l), sizeof ram));
-        memcpy(saved, original, sizeof original); saved[0] = 'x'; load_list(l, (char *)packet);
-        assert(!saved_ready(l) && !list_set(l, contacts[0].serial, 1) && saved[0] == 'x');
-        memcpy(saved, original, sizeof original); saved[4] = 'g'; saved[140] = list_checksum(saved); load_list(l, (char *)packet);
-        assert(!saved_ready(l) && !memcmp(ram, LIST(l), sizeof ram));
-        memcpy(saved, original, sizeof original); saved[20] = 'a'; saved[140] = list_checksum(saved); load_list(l, (char *)packet);
-        assert(!saved_ready(l) && !memcmp(ram, LIST(l), sizeof ram));
-        memcpy(saved, original, sizeof original); load_list(l, (char *)packet);
-        assert(saved_ready(l) && !strcmp(saved_entry(l, 0), id_a));
-        strcpy(saved + 4, id_b); saved[140] = list_checksum(saved); load_list(l, (char *)packet);
-        assert(list_has(l, id_b) && !list_has(l, id_a));
-        memcpy(saved, original, sizeof original); load_list(l, (char *)packet);
-        favorite_open = 0; open_errno = ROM_ERR_EIO; load_list(l, (char *)packet);
-        assert(!saved_ready(l) && !list_set(l, contacts[0].serial, 0));
-        assert(!memcmp(original, saved, sizeof original) && !memcmp(ram, LIST(l), sizeof ram));
-        rom_error = ROM_ERR_ENOENT; open_errno = 0; load_list(l, (char *)packet);
-        assert(!saved_ready(l) && !list_set(l, contacts[0].serial, 0));
-        slot_failure = 1; open_errno = ROM_ERR_ENOENT; load_list(l, (char *)packet); slot_failure = 0;
-        assert(!saved_ready(l) && !memcmp(ram, LIST(l), sizeof ram));
-        load_list(l, (char *)packet); /* Only a current ENOENT supplies a known empty list. */
-        assert(saved_ready(l) && !saved_entry(l, 0) && list_set(l, contacts[0].serial, 1));
-        net_close();
-    }
-    /* An unknown list prevents discovery and explicitly asks for a retry. */
+    char original[2][141];
+    unsigned starts, opens;
     for (l = 0; l < 2; ++l) {
         reset();
-        memcpy(saved_favorites, favorites, LIST_BYTES); memcpy(saved_blocked, blocked, LIST_BYTES);
+        assert(saved_set_favorite(id_a, 1) && saved_set_blocked(id_b, 1));
+        memcpy(original[0], saved_favorites, 141); memcpy(original[1], saved_blocked, 141);
+        net_close(); starts = api_starts; opens = udp_opens;
+        assert(saved_set_favorite(id_b, 1) && saved_remove(1, 0) && saved_set_blocked(id_b, 1));
+        assert(!active && !udp.open && api_starts == starts && udp_opens == opens);
+        memcpy(saved_favorites, original[0], 141); memcpy(saved_blocked, original[1], 141);
         (l ? saved_blocked : saved_favorites)[140] ^= 1; favorite_open = 1; net_close();
         udp_opens = api_starts = 0; start_session();
         assert(saved_ready(!l) && !saved_ready(l) && !active && !connected && !udp_opens && !api_starts);
         assert(strstr(disconnect_reason, "Saved lists unreadable") && strstr(disconnect_reason, "retry ONLINE"));
         favorite_open = 0; open_errno = ROM_ERR_ENOENT;
     }
-}
-
-static void saved_entries(void)
-{
-    uint8_t l, i;
-    char id[17], original[141];
-    unsigned starts, opens;
-    for (l = 0; l < 2; ++l) {
-        reset();
-        for (i = 0; i < SAVED_LIMIT; ++i) {
-            sprintf(id, "%016x", i + 1);
-            assert(app_peer(id, "Saved", 1) == i && list_set(l, contacts[i].serial, 1));
-        }
-        for (; i < MAX_CONTACTS; ++i) {
-            sprintf(id, "%016x", i + 1);
-            assert(app_peer(id, "Live", 1) == i && !list_set(l, contacts[i].serial, 1));
-        }
-        assert(!saved_ready(2) && !saved_entry(2, 0) && !saved_entry(l, SAVED_LIMIT));
-        assert(!saved_remove(2, 0) && !saved_remove(l, SAVED_LIMIT));
-        memcpy(original, LIST(l), sizeof original);
-        net_close(); starts = api_starts; opens = udp_opens;
-        atomic_failure = 1;
-        assert(!saved_remove(l, 0) && !memcmp(original, LIST(l), sizeof original));
-        assert(!memcmp(original, l ? saved_blocked : saved_favorites, sizeof original));
-        atomic_failure = 0;
-        assert(saved_remove(l, 7) && !saved_entry(l, 7) && !saved_remove(l, 7));
-        assert(saved_entry(l, 0) && saved_ready(l));
-        assert(list_set(l, contacts[15].serial, 1) && list_has(l, contacts[15].serial));
-        assert(saved_entry(l, 7) && !strcmp(saved_entry(l, 7), contacts[15].serial));
-        favorite_open = 1;
-        load_list(l, (char *)packet);
-        assert(list_has(l, contacts[15].serial));
-        assert(!memcmp(LIST(l), l ? saved_blocked : saved_favorites, LIST_BYTES));
-        assert(!active && !udp.open && api_starts == starts && udp_opens == opens);
-    }
-    net_close();
 }
 
 static void peers_answer(const char *id)
@@ -194,18 +149,18 @@ static void sixteen_peers(void)
     assert(count_type('M') == 1);
     wire(&peer_b, token_a, 'A', 77, 0, 0); assert(!receipt_count);
     wire(&peer_a, token_a, 'A', 77, 0, 0);
-    assert(receipt_count == 1 && receipt_slot == 15 && receipt_seq == 77 && communication_outgoing == NO_PEER);
+    assert(receipt_count == 1 && receipt_slot == 15 && receipt_seq == 77 && communication_slot() == NO_PEER);
     old = count_type('A');
     wire(&peer_a, token_a, 'M', 1, "upper receive", 13);
     wire(&peer_a, token_a, 'M', 1, "upper receive", 13);
-    assert(received_count == 1 && receive_slot == 15 && prev_id[15] == 1 && !prev_id[0]);
+    assert(received_count == 1 && receive_slot == 15 && seen_before(15, 1) && !seen_before(0, 1));
     assert(count_type('A') == old + 2 && !strcmp(received_text, "upper receive"));
     assert(set_presence(2)); old = count_type('K'); i = sent_count; net_poll();
     assert(count_type('K') == old + 1);
     for (; i < sent_count; ++i)
         if (sent[i].size >= HEADER && sent[i].bytes[3] == 'K') assert(sent[i].bytes[HEADER] == 2);
     net_forget(15);
-    assert(!links[15].stage && !prev_id[15] && !links[0].stage);
+    assert(!links[15].stage && !seen_before(15, 1) && !links[0].stage);
     net_close();
 }
 
@@ -263,8 +218,9 @@ static void consent_and_block(void)
     assert(contacts[0].peer.id && !saved_set_blocked(contacts[1].serial, 1));
     atomic_failure = 1; assert(!saved_set_blocked(contacts[0].serial, 1) && !saved_is_blocked(id_b)); atomic_failure = 0;
     assert(saved_set_blocked(contacts[0].serial, 1) && saved_is_blocked(id_b) && !memcmp(saved_blocked, "OZB1", 4));
-    memset(contacts, 0, sizeof contacts); favorite_open = 1; load_list(1, (char *)packet); favorite_open = 0;
-    assert(lists_ready[1] && list_has(1, id_b) && !list_has(0, id_b));
+    memset(contacts, 0, sizeof contacts); favorite_open = 1;
+    assert(saved_load_all((char *)packet)); favorite_open = 0;
+    assert(saved_ready(1) && saved_is_blocked(id_b) && !saved_is_favorite(id_b));
     next_api(); peers_answer(id_b); assert(contacts[0].peer.id && !strcmp(contacts[0].serial, id_b));
     next_api(); strcpy(old, instance); pair_answer(id_b, uuid_b, &peer_b);
     assert(!requests && !links[0].stage && pair_slot == NO_PEER && strcmp(instance, old));
@@ -295,15 +251,14 @@ static uint32_t first_send_session(const char *uuid, const uint8_t *token)
     api_answer.type = MATCH_REPLY_PEERS; api_answer.status = 200; api_answer.count = 1;
     strcpy(api_answer.u.peers[0].device, id_a); strcpy(api_answer.u.peers[0].name, "Ada");
     answer_api(); strcpy(drafts[0], "first");
-    assert(net_send_message(0, 1, drafts[0]) && !session);
+    assert(net_send_message(0, 1, drafts[0]) && !count_type('M'));
     next_api(); pair_answer(id_a, uuid, &peer_a);
     /* Repeat every local input: only the real pairing token differs. */
     random_state = 0x12345678; ticks = 100;
     wire(&peer_a, token, 'H', 0, &state, 1);
-    first = session; assert(first && count_type('M') == 1);
-    assert(!memcmp(sent[sent_count - 1].bytes + HEADER, &first, COMM_SESSION));
+    assert(count_type('M') == 1); first = last_nonce(); assert(first);
     ticks += COMM_RETRY; net_poll();
-    assert(session == first && count_type('M') == 2);
+    assert(count_type('M') == 2 && last_nonce() == first);
     net_cancel_send();
     return first;
 }
@@ -350,11 +305,10 @@ static void forget_during_http(void)
         assert(action == request && phase == 2);
         links[1].stage = 2; links[1].seen = links[1].sent = ticks;
         links[1].endpoint = peer_b; memcpy(links[1].token, token_b, 16);
-        other = links[1]; prev_id[0] = 9; prev_id[1] = 7;
-        memset(prev_session[0], 1, COMM_SESSION); listed[0] = (uint16_t)(ticks - 3000u);
+        other = links[1]; remember(0, 9); remember(1, 7); listed[0] = (uint16_t)(ticks - 3000u);
         net_forget(0); assert(listed[0] == ticks); memset(&contacts[0], 0, sizeof contacts[0]);
-        assert(!links[0].stage && !prev_id[0] && !prev_session[0][0]);
-        assert(!memcmp(&links[1], &other, sizeof other) && prev_id[1] == 7 && udp.open);
+        assert(!links[0].stage && !seen_before(0, 9));
+        assert(!memcmp(&links[1], &other, sizeof other) && seen_before(1, 7) && !seen_before(1, 8) && udp.open);
         assert(pair_slot == NO_PEER && select_slot == NO_PEER && !phase);
         /* A stale successful PAIR cannot recreate the forgotten contact. */
         pair_answer(id_a, uuid_a, &peer_a);
@@ -390,7 +344,7 @@ static void chat_request(void)
     pair_answer(id_a, uuid_a, &peer_a);
     assert(links[0].stage == 1 && pair_slot == 0 && wanted == NO_PEER && !linked && !answers);
     wire(&peer_a, token_a, 'H', 0, &state, 1);
-    assert(links[0].stage == 2 && linked == 1 && linked_slot == 0 && !count_type('M') && communication_outgoing == NO_PEER);
+    assert(links[0].stage == 2 && linked == 1 && linked_slot == 0 && !count_type('M') && communication_slot() == NO_PEER);
     assert(net_request(0) && wanted == NO_PEER); /* already linked: nothing to ask */
     wire(&peer_a, token_a, 'X', 0, 0, 0); assert(links[0].stage == 2 && !answers); /* a live link ignores 'X' */
     /* Its expiry is silent: the request was answered long ago. */
@@ -413,7 +367,7 @@ static void chat_request(void)
     reset(); answer_stun(); peers_answer(id_a); strcpy(drafts[0], "hola");
     assert(net_send_message(0, 1, drafts[0])); next_api(); pair_answer(id_a, uuid_a, &peer_a);
     wire(&peer_a, token_a, 'X', 0, 0, 0);
-    assert(communication_outgoing == NO_PEER && failed_count == 1 && answers == 1 && !count_type('M'));
+    assert(communication_slot() == NO_PEER && failed_count == 1 && answers == 1 && !count_type('M'));
     net_close();
 
     /* N: 'X' goes to the held PAIR's address with its token, repeated, and MATCH is released. */
@@ -496,7 +450,7 @@ static void request_outcomes(void)
     pair_answer(id_b, uuid_b, &peer_b); assert(ring_slot == 1); strcpy(old, instance);
     strcpy(drafts[0], "hola"); assert(net_send_message(0, 1, drafts[0]));
     next_api(); assert(action == SELECT && select_slot == 0); error_answer(409);
-    assert(failed_count == 1 && !strcmp(failed_reason, "Contact busy; draft kept") && communication_outgoing == NO_PEER);
+    assert(failed_count == 1 && !strcmp(failed_reason, "Contact busy; draft kept") && communication_slot() == NO_PEER);
     assert(ring_slot == 1 && !gones && !notifications && !strcmp(instance, old));
     assert(net_send_message(0, 2, drafts[0])); next_api(); assert(action == SELECT);
     net_cancel_send(); error_answer(409);
@@ -709,9 +663,9 @@ int main(void)
     atomic_failure = 0;
     assert(saved_set_favorite(contacts[0].serial, 0) && !saved_is_favorite(id_a));
     /* Unknown file state (slot 0 unavailable at load) never overwrites the file. */
-    slot_failure = 1; load_list(0, (char *)packet); slot_failure = 0;
+    slot_failure = 1; assert(!saved_load_all((char *)packet)); slot_failure = 0;
     assert(!saved_set_favorite(contacts[0].serial, 1) && !saved_is_favorite(id_a));
-    load_list(0, (char *)packet); assert(saved_set_favorite(contacts[0].serial, 1) && saved_set_favorite(contacts[0].serial, 0));
+    assert(saved_load_all((char *)packet)); assert(saved_set_favorite(contacts[0].serial, 1) && saved_set_favorite(contacts[0].serial, 0));
     net_close(); assert(udp_closes == 1);
 
     /* An interrupted HTTPS request retries exactly the same instance/id/body. */
@@ -804,7 +758,7 @@ int main(void)
     notifications = 0; notification[0] = 0;
     answer_api();
     assert(failed_count == 1 && !strcmp(failed_reason, "Contact busy; draft kept"));
-    assert(!notifications && communication_outgoing == NO_PEER);
+    assert(!notifications && communication_slot() == NO_PEER);
     /* Once 'M' went on the wire, link expiry + SELECT 409 must not claim known failure (!). */
     next_api(); pair_answer(id_b, uuid_b, &peer_b);
     wire(&peer_b, token_b, 'H', 0, &state_byte, 1);
@@ -814,13 +768,13 @@ int main(void)
     answer_api();
     assert(pair_slot == NO_PEER && strcmp(instance, retry_instance));
     assert(net_send_message(1, 3, drafts[1])); net_poll();
-    assert(count_type('M') == 1 && communication_wire == 1);
+    assert(count_type('M') == 1 && communication_on_wire() == 1);
     ticks = (uint16_t)(links[1].seen + DEADLINE - 1u); net_poll();
     assert(!links[1].stage);
     next_api(); assert(action == SELECT);
     memset(&api_answer, 0, sizeof api_answer); api_answer.status = 409; api_answer.type = MATCH_REPLY_ERROR;
     answer_api();
-    assert(failed_count == 1 && communication_outgoing == 1);
+    assert(failed_count == 1 && communication_slot() == 1);
     /* Rejected PAIR rotates instance and throttles repeated failure notifications. */
     net_cancel_send(); next_api();
     strcpy(retry_instance, api_instance); notifications = 0; notified = 0;
@@ -832,8 +786,7 @@ int main(void)
     net_close();
     invalid_message_bytes();
     expiry_during_http();
-    favorite_reads();
-    saved_entries();
+    saved_lists_gate_network();
     sixteen_peers();
     consent_and_block();
     session_pairing();

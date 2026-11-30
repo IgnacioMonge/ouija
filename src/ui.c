@@ -1,5 +1,5 @@
 /* OuijaZX v40 live UI; GPL-2.0-only. See THIRD_PARTY.md. */
-#include "ui.h"
+#include "ui_internal.h"
 #include "view.h"
 #include <string.h>
 #include <arch/zx.h>
@@ -109,7 +109,6 @@ static void changed_ikkle(uint8_t row, uint8_t col, char *s, uint8_t width,
 #define NOTICE_COLS 36
 #define INPUT_VIEW 118
 OUIJA_STATIC_ASSERT(v40_chat_limits, CHAT_WIDTH == 40u && CHAT_ROWS == 12u);
-extern char chat_cache[CHAT_ROWS][CHAT_WIDTH + 3];
 uint8_t current_theme = 1;
 uint8_t g_ps64_y, g_ps64_col, g_ps64_attr;
 static uint8_t input_from, input_to, dirty_row = 255;
@@ -145,6 +144,7 @@ static const Palette palettes[] = {
     {{0x3F,0x38,0x38,0x38,0x38,0x38,0x38,0x38}, 0x07,0x07,0x07}  /* ALTOX */
 };
 static const Palette *palette;
+#define S VIEW_APP /* the session facts, read-only */
 
 static uint8_t inverse_attr(uint8_t attr) __z88dk_fastcall
 {
@@ -213,6 +213,17 @@ void spectrum_render_menu(void)
     }
 }
 
+/* taboption_key numbers options in tab order: STATUS 1..3, USER 4..8, THEME 9..12, then the
+   direct CONFIG, HELP and ABOUT tabs. Only the four themes are resolved here. */
+#define TAB_THEME_FIRST 9u
+#define TAB_THEMES 4u
+OUIJA_STATIC_ASSERT(menu_status, UI_ACTION_STATE_ONLINE == 1 && UI_ACTION_STATE_BUSY == 3);
+OUIJA_STATIC_ASSERT(menu_user, UI_ACTION_FAVORITE == 4 && UI_ACTION_FILTER == TAB_THEME_FIRST - 1u);
+OUIJA_STATIC_ASSERT(menu_direct, UI_ACTION_CONFIG == TAB_THEME_FIRST && UI_ACTION_ABOUT == 11);
+
+uint8_t ui_menu_shown(void) { return ui_menu_visible; }
+void ui_menu_hide(void) { taboption_hide(); }
+
 uint8_t ui_menu_key(uint8_t key) __z88dk_fastcall
 {
     uint8_t act;
@@ -226,15 +237,17 @@ uint8_t ui_menu_key(uint8_t key) __z88dk_fastcall
     else if (key == 8 || key == '5') key = 0x83;
     else if (key == 9 || key == '8') key = 0x84;
     act = taboption_key(key);
-    if (act >= 9u && act <= 12u) { ui_key((uint8_t)('1' + act - 9u)); return UI_MENU_CONSUMED; }
-    if (act > 12u) act -= 4u;
+    if (act >= TAB_THEME_FIRST && act < TAB_THEME_FIRST + TAB_THEMES) {
+        ui_key((uint8_t)('1' + act - TAB_THEME_FIRST)); return UI_MENU_CONSUMED;
+    }
+    if (act >= TAB_THEME_FIRST + TAB_THEMES) act -= TAB_THEMES;
     return act ? act : UI_MENU_CONSUMED;
 }
 
 static void draw_context(void)
 {
-    const ContactProfile *c = !saved_list && view < MAX_CONTACTS ? view_peer(view) : 0;
-    const char *s = saved_list ? (saved_list == 1 ? "FRIENDS" : "BLOCKED") : c ? (const char *)c->name : "";
+    const ContactProfile *c = !S->saved_list && S->open < MAX_CONTACTS ? view_peer(S->open) : 0;
+    const char *s = S->saved_list ? (S->saved_list == 1 ? "FRIENDS" : "BLOCKED") : c ? (const char *)c->name : "";
     char name[13]; uint8_t i = 0;
     while (s[i] && i < 12) { name[i] = upper(s[i]); ++i; } name[i] = 0;
     changed_text(3, 3, name, 12, palette->chat_bar, context_cache);
@@ -243,13 +256,14 @@ static void draw_context(void)
 static void draw_status(void)
 {
     static const uint8_t led[] = {0x3C, 0x3C, 0x3C, 0x3C, 0, 0};
-    const char *label = !connected ? "OFFLINE" : local_state == 1 ? "AWAY" : local_state == 2 ? "BUSY" : "ONLINE";
+    uint8_t local = view_local_state();
+    const char *label = !S->connected ? "OFFLINE" : local == 1 ? "AWAY" : local == 2 ? "BUSY" : "ONLINE";
     char text[9], clock[9] = "--:--:--";
-    uint8_t i, n = strlen(label), state = !connected ? 3 : local_state;
+    uint8_t i, n = strlen(label), state = !S->connected ? 3 : local;
     memset(text, ' ', 8); memcpy(text + 8 - n, label, n); text[8] = 0;
-    two_digits(clock, clock_valid ? clock_hour : 255);
-    two_digits(clock + 3, clock_valid ? clock_minute : 255);
-    two_digits(clock + 6, clock_valid ? clock_second : 255);
+    two_digits(clock, S->clock_valid ? S->clock_hour : 255);
+    two_digits(clock + 3, S->clock_valid ? S->clock_minute : 255);
+    two_digits(clock + 6, S->clock_valid ? S->clock_second : 255);
     for (i = 0; i < 8; ++i) {
         g_ps64_col = 52 + i; g_ps64_y = 1; g_ps64_attr = palette->ink[5];
         if (status_cache[i] != text[i]) { v40_clock_char(text[i]); status_cache[i] = text[i]; }
@@ -291,13 +305,13 @@ static void draw_row(uint8_t index, uint8_t slot) __z88dk_callee
     const uint8_t *shape = 0;
     char name[13]; uint8_t i = 0;
     if (c) {
-        state = trust[slot] == TRUST_BLOCKED ? 5 : !c->online ? 3 : c->state;
+        state = c->trust == TRUST_BLOCKED ? 5 : !c->online ? 3 : c->state;
         ink = state == 0 ? 4 : state == 1 ? 6 : state == 2 ? 2 : 7;
         if (state == 5) shape = cross;
         else if (mono) shape = mono_presence[c->favorite != 0][state];
         else shape = c->favorite ? square : ring;
         if (blink_on) {
-            if (trust[slot] == TRUST_REQUEST) { shape = question; state = 6; }
+            if (c->trust == TRUST_REQUEST) { shape = question; state = 6; }
             else if (view_chat(slot)->unread) {
                 unread = 1;
                 if (!mono) shape = square;
@@ -305,7 +319,7 @@ static void draw_row(uint8_t index, uint8_t slot) __z88dk_callee
         }
     }
     marker = state | (unread << 3) | (c && c->favorite ? 16 : 0);
-    attr = c && slot == selected ? palette->selection : palette->ink[7];
+    attr = c && slot == S->selected ? palette->selection : palette->ink[7];
     if (lc->slot != slot) { memset(lc, 255, sizeof *lc); lc->slot = slot; }
     if (lc->attr != attr) {
         memset((void *)(0x5800u + (uint16_t)row * 32u + 24), attr, 7);
@@ -319,7 +333,7 @@ static void draw_row(uint8_t index, uint8_t slot) __z88dk_callee
         uint8_t icon_attr = palette->ink[ink];
         if (mono) {
             icon_attr = unread ? inverse_attr(attr) : attr;
-        } else if (slot == selected && c) {
+        } else if (slot == S->selected && c) {
             /* Keep the selection paper. Use its text ink if the marker would vanish. */
             ink = icon_attr & 7;
             icon_attr = ink == ((attr >> 3) & 7) ? attr : (attr & 0xF8u) | ink;
@@ -339,8 +353,8 @@ static void draw_lobby(void)
     char count[8] = "(00/00)";
     for (slot = 0; slot < MAX_CONTACTS; ++slot) {
         all += view_peer(slot)->id != 0;
-        if (!contact_listed(slot)) continue;
-        if (slot == selected) rank = listed;
+        if (!view_listed(slot)) continue;
+        if (slot == S->selected) rank = listed;
         ++listed;
     }
     if (listed <= LOBBY_ROWS) lobby_top = 0;
@@ -354,9 +368,9 @@ static void draw_lobby(void)
     visible = listed - lobby_top;
     if (visible > LOBBY_ROWS) visible = LOBBY_ROWS;
     for (slot = index = 0; slot < MAX_CONTACTS && index < lobby_top; ++slot)
-        if (contact_listed(slot)) ++index;
+        if (view_listed(slot)) ++index;
     for (index = 0; index < LOBBY_ROWS; ++index) {
-        while (slot < MAX_CONTACTS && !contact_listed(slot)) ++slot;
+        while (slot < MAX_CONTACTS && !view_listed(slot)) ++slot;
         draw_row(index, slot);
         if (slot < MAX_CONTACTS) ++slot;
     }
@@ -382,7 +396,7 @@ static void draw_lobby(void)
 static void chat_arrows(void)
 {
     static uint8_t arrows;
-    const ConversationState *c = !saved_list && view < MAX_CONTACTS ? view_chat(view) : 0;
+    const ConversationState *c = !S->saved_list && S->open < MAX_CONTACTS ? view_chat(S->open) : 0;
     uint8_t bits = c ? (c->history_count > CHAT_ROWS + c->scroll) | ((c->scroll != 0) << 1) : 0;
     /* The frame clears them; ui_render invalidates this cache on a full draw. */
     if (bits != arrows || context_cache[11] == (char)255) {
@@ -394,10 +408,10 @@ static void chat_arrows(void)
 
 void ui_chat_row(uint8_t index, const char *line) __z88dk_callee
 {
-    const ContactProfile *c = view < MAX_CONTACTS ? view_peer(view) : 0;
-    uint8_t kind = line[0], incoming = kind == '>' || kind == 'i';
-    uint8_t outgoing = kind == '+' || kind == '?' || kind == '!' || kind == 'o';
-    uint8_t first = kind == '>' || kind == '+' || kind == '?' || kind == '!';
+    const ContactProfile *c = S->open < MAX_CONTACTS ? view_peer(S->open) : 0;
+    uint8_t kind = line[0], incoming = kind == ROW_IN_FIRST || kind == ROW_IN_NEXT;
+    uint8_t outgoing = kind == ROW_OUT_ACKED || kind == ROW_OUT_PENDING || kind == ROW_OUT_FAILED || kind == ROW_OUT_NEXT;
+    uint8_t first = kind == ROW_IN_FIRST || kind == ROW_OUT_ACKED || kind == ROW_OUT_PENDING || kind == ROW_OUT_FAILED;
     uint8_t pos = 0, body = 0, prefix_cells = 0, row = 5 + index, attr, prefix_attr, i, prefix_len;
     uint8_t *a;
     char text[42], *cache;
@@ -406,20 +420,22 @@ void ui_chat_row(uint8_t index, const char *line) __z88dk_callee
     cache = chat_cache[index];
     memset(text, ' ', 41); text[41] = 0;
     if (first) {
-        i = 12;
-        if (kind == '>' && line[1]) {
-            uint8_t length = strlen(line + 2);
-            if (length > 26) i = length < 38 ? 38 - length : 0;
+        /* The label takes what the stored text left of ROW_FIRST_CELLS. */
+        i = ROW_LABEL_MAX;
+        if (kind == ROW_IN_FIRST && line[1]) {
+            uint8_t length = strlen(line + ROW_TEXT);
+            if (length > ROW_FIRST_CELLS - ROW_LABEL_MAX) i = length < ROW_FIRST_CELLS ? ROW_FIRST_CELLS - length : 0;
         }
-        s = kind == '>' && c ? (const char *)c->name : "YOU";
+        s = kind == ROW_IN_FIRST && c ? (const char *)c->name : ROW_SELF;
         while (*s && pos < i) text[pos++] = upper(*s++);
-        text[pos++] = ' '; text[pos++] = kind == '?' ? '?' : kind == '!' ? '!' : kind == '>' ? '<' : '>';
+        text[pos++] = ' ';
+        text[pos++] = kind == ROW_OUT_PENDING ? '?' : kind == ROW_OUT_FAILED ? '!' : kind == ROW_IN_FIRST ? '<' : '>';
         text[pos++] = ' '; body = pos;
         prefix_cells = (3 + body) / 2 - 1;
-    } else if (kind == 'i' || kind == 'o') body = pos = 1;
+    } else if (kind == ROW_IN_NEXT || kind == ROW_OUT_NEXT) body = pos = 1;
     if (line[0] && !line[1]) memcpy(text + body, cache + body, 41 - body);
     else {
-        s = *line ? line + 2 : "";
+        s = *line ? line + ROW_TEXT : "";
         while (*s && pos < 41) text[pos++] = upper(*s++);
     }
     attr = palette->ink[outgoing ? 6 : 7];
@@ -447,37 +463,37 @@ static void draw_saved(void)
     uint8_t i, row = 1;
     const char *id, *name;
     char line[44];
-    ui_chat_row(0, saved_list == 1 ? "  Saved friends" : "  Saved blocked contacts");
+    ui_chat_row(0, S->saved_list == 1 ? "  Saved friends" : "  Saved blocked contacts");
     for (i = 0; i < SAVED_LIMIT; ++i) {
-        id = view_saved_entry(saved_list - 1, i);
+        id = view_saved_entry(S->saved_list - 1, i);
         if (!id) continue;
-        line[0] = line[1] = ' '; line[2] = i == saved_index ? '>' : ' '; line[3] = ' ';
+        line[0] = line[1] = ' '; line[2] = i == S->saved_index ? '>' : ' '; line[3] = ' ';
         strcpy(line + 4, id);
         name = view_saved_name(id);
         if (name) { line[20] = ' '; strcpy(line + 21, name); }
         ui_chat_row(row++, line);
     }
-    if (row == 1) ui_chat_row(row++, view_saved_ready(saved_list - 1) ? "  No saved entries" : "  List unavailable; reconnect");
+    if (row == 1) ui_chat_row(row++, view_saved_ready(S->saved_list - 1) ? "  No saved entries" : "  List unavailable; reconnect");
     while (row < 9) ui_chat_row(row++, "");
-    ui_chat_row(9, saved_list == 1 ? "  CS+6/7: select  ENTER: remove" : "  CS+6/7: select  ENTER: unblock");
-    ui_chat_row(10, saved_list == 1 ? "  TAB: blocked contacts" : "  TAB: friends");
+    ui_chat_row(9, S->saved_list == 1 ? "  CS+6/7: select  ENTER: remove" : "  CS+6/7: select  ENTER: unblock");
+    ui_chat_row(10, S->saved_list == 1 ? "  TAB: blocked contacts" : "  TAB: friends");
     ui_chat_row(11, "  BREAK: return to chat");
 }
 
 static void draw_chat(uint8_t first, uint8_t end) __z88dk_callee
 {
-    const ConversationState *c = view < MAX_CONTACTS ? view_chat(view) : 0;
+    const ConversationState *c = S->open < MAX_CONTACTS ? view_chat(S->open) : 0;
     uint8_t count = c && c->scroll <= c->history_count ? c->history_count - c->scroll : 0;
     uint8_t start = count > CHAT_ROWS ? count - CHAT_ROWS : 0, i, r;
     const char *line;
     char dirty[2];
-    if (saved_list) { draw_saved(); return; }
+    if (S->saved_list) { draw_saved(); return; }
     dirty[0] = dirty_mark; dirty[1] = 0;
     for (i = first; i < end; ++i) {
         if (start + i < count) {
-            r = (c->history_head + start + i) & (HISTORY_ROWS - 1);
+            r = start + i;
             if (dirty_row < HISTORY_ROWS) { if (r == dirty_row) ui_chat_row(i, dirty); continue; }
-            line = view_history(view, r);
+            line = view_history(S->open, r);
         } else if (dirty_row < HISTORY_ROWS) continue;
         else line = "";
         ui_chat_row(i, line ? line : history_missing);
@@ -522,8 +538,8 @@ static uint8_t find_break(const ConversationState *c, uint8_t n) __z88dk_callee
 
 static void draw_input(void)
 {
-    const ConversationState *c = !saved_list && view < MAX_CONTACTS ? view_chat(view) : 0;
-    uint8_t i, n = c ? c->draft_len : 0, cur = c ? draft_cursor[view] : 0, ch, pos;
+    const ConversationState *c = !S->saved_list && S->open < MAX_CONTACTS ? view_chat(S->open) : 0;
+    uint8_t i, n = c ? c->draft_len : 0, cur = c ? c->cursor : 0, ch, pos;
     uint8_t scan, mask, *p, old_window = input_window, old_break = input_break;
     uint8_t first = 0, last = INPUT_VIEW, first_len, offset;
     if (cur > n) cur = n;
@@ -600,7 +616,7 @@ void ui_render(uint8_t flags) __z88dk_fastcall
 
 uint8_t ui_chat_room(uint8_t rows) __z88dk_fastcall
 {
-    uint8_t n = view_chat(view)->history_count;
+    uint8_t n = view_chat(S->open)->history_count;
     if (n > CHAT_ROWS) n = CHAT_ROWS;
     n += rows;
     if (n > CHAT_ROWS) { (void)scroll_main_zone(n - CHAT_ROWS); n = CHAT_ROWS; }
@@ -631,6 +647,7 @@ void ui_notify(const char *message) __z88dk_fastcall
 void ui_tick(void)
 {
     uint8_t i;
+    taboption_tick();
     if (++blink_ticks == 25) {
         blink_ticks = 0; blink_on ^= 1;
         for (i = 0; i < LOBBY_ROWS; ++i) draw_row(i, lobby_cache[i].slot);

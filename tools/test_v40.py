@@ -51,7 +51,7 @@ def mono_marker(favourite, state):
 
 def check_palette(reference, screen, theme, machine, top):
     """Check the recoloured v40 and the single monochrome presence cell per contact."""
-    from test_ui import TABLE, contact, screen_address
+    from test_ui import TABLE, contact, screen_address, trust_at
 
     # ULA colour indices in black, blue, red, magenta, green, cyan, yellow, white order.
     colours = {
@@ -68,7 +68,7 @@ def check_palette(reference, screen, theme, machine, top):
         for index in range(12):
             slot, row = top + index, 5 + index
             online, state, favourite, unread = contact(machine, slot, 15, 4)
-            trust = machine.memory[TABLE["_trust"] + slot]
+            trust = machine.memory[trust_at(slot)]
             glyph = mono_marker(favourite, state if online else 3)
             if blink and trust == 1:
                 glyph = bytes((0, 56, 40, 24, 16, 0, 16, 0))

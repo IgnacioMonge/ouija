@@ -21,6 +21,7 @@ def main():
         for path, digest in report["source_sha256"].items()
     )
     table = symbols(out / "Contactos16.map")
+    table["_selected"], table["_view"] = table["_app_facts"] + 1, table["_app_facts"] + 2  # AppView fields
     data = tape.read_bytes()
     blocks, pos = [], 0
     while pos < len(data):
@@ -78,7 +79,8 @@ def main():
 
     def tap(*pressed):
         frame(pressed)
-        frame(())
+        for _ in range(5):  # released: a taboption roll paints one phase per frame
+            frame(())
 
     names = "FELISSA ADA BRUNO IRIS NICO VEGA LEO MARA PIXEL NORA TEO LUNA SOL ALEX NOA MAX".split()
     font = (ROOT / "assets/font64.bin").read_bytes()

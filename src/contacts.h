@@ -3,22 +3,30 @@
 #define OUIJA_CONTACTS_H
 #include "contact_profile.h"
 
-extern char self_name[13];
-extern uint8_t local_state, trust[MAX_CONTACTS], favorites_only;
+/* Read-only profile; Contactos alone changes it through the calls below. */
 const ContactProfile *contacts_profile(uint8_t slot) __z88dk_fastcall;
-void contacts_toggle_favorites(void);
 uint8_t contact_listed(uint8_t slot) __z88dk_fastcall;
+/* USERS > FAVS: the lobby lists only favourites while set. */
+uint8_t contacts_filtered(void);
+void contacts_toggle_favorites(void);
+uint8_t contacts_local(void);
+void contacts_local_state(uint8_t state) __z88dk_fastcall;
 void contacts_init(void);
 void contacts_offline(void);
-void contacts_name(const char *name) __z88dk_fastcall;
 /* A saved serial can be absent from the current directory. */
 uint8_t contacts_find(const char *serial) __z88dk_fastcall;
-void contacts_local_state(uint8_t state) __z88dk_fastcall;
 /* Returns the slot; changed is 0 unchanged, 1 updated, 2 newly allocated. */
 uint8_t contacts_peer(const char *serial, const char *name, uint8_t online, uint8_t *changed) __z88dk_callee;
 uint8_t contacts_state(uint8_t slot, uint8_t state, uint8_t online) __z88dk_callee;
+/* Consent. A request rings only a contact that is neither accepted nor blocked: its row
+   asks until it is answered or expires. A link accepts a contact that had not asked. */
+void contacts_request(uint8_t slot) __z88dk_fastcall;
+uint8_t contacts_asking(uint8_t slot) __z88dk_fastcall;
+uint8_t contacts_expire(uint8_t slot) __z88dk_fastcall;   /* 1 when a ringing request ended */
+uint8_t contacts_linked(uint8_t slot) __z88dk_fastcall;   /* 1 when the link accepted it */
+void contacts_answer(uint8_t slot, uint8_t accept) __z88dk_callee;
+/* Persisted preferences, applied after Persistencia stored them. */
 void contacts_restore(uint8_t slot, uint8_t favorite, uint8_t blocked) __z88dk_callee;
-void contacts_consent(uint8_t slot, uint8_t consent) __z88dk_callee;
 void contacts_favorite(uint8_t slot, uint8_t value) __z88dk_callee;
 void contacts_block(uint8_t slot, uint8_t value) __z88dk_callee;
 void contacts_saved_removed(uint8_t slot, uint8_t list) __z88dk_callee;

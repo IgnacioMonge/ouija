@@ -9,9 +9,12 @@
 #define COMM_REJECT 0u
 #define COMM_DELIVER 1u
 #define COMM_DUPLICATE 2u
-/* Adapter reads these; communication alone mutates them. */
-extern uint8_t communication_outgoing, communication_wire;
-extern uint16_t communication_id;
+#define COMM_IDLE 255u
+/* The queued send: its slot (COMM_IDLE when none), its id, and whether a datagram of it
+   has left at least once. Read-only for the adapter. */
+uint8_t communication_slot(void);
+uint16_t communication_id(void);
+uint8_t communication_on_wire(void);
 void communication_cancel(void);
 void communication_reset(void); /* reconnect: keep receive dedup, restart sender session */
 void communication_forget(uint8_t slot) __z88dk_fastcall;

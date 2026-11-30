@@ -37,7 +37,7 @@ void conversation_redraw(uint8_t slot) { (void)slot; }
 void conversation_marked(uint8_t slot, uint8_t at, char marker)
 {
     /* Observer sees committed storage; it does no work needed for correctness. */
-    assert(rows[slot * HISTORY_ROWS + at][0] == marker); ++marks;
+    assert(rows[slot * HISTORY_ROWS + ((conversation_state(slot)->history_head + at) & (HISTORY_ROWS - 1))][0] == marker); ++marks;
 }
 void conversation_input(uint8_t slot) { (void)slot; }
 void conversation_arrived(uint8_t slot) { assert(conversation_state(slot)->history_count); ++arrivals; }
@@ -45,7 +45,8 @@ void conversation_arrived(uint8_t slot) { assert(conversation_state(slot)->histo
 static void reset(void)
 {
     uint8_t s;
-    for (s = 0; s < MAX_CONTACTS; ++s) memset(conversation_state(s), 0xa5, sizeof(ConversationState));
+    /* Poison the state to prove conversation_init clears it. */
+    for (s = 0; s < MAX_CONTACTS; ++s) memset((void *)conversation_state(s), 0xa5, sizeof(ConversationState));
     memset(rows, 0, sizeof rows);
     writes = reads = fail_at = sends = arrivals = cancels = renewals = marks = notices = 0;
     send_ok = 1; visible = 0;
@@ -130,7 +131,7 @@ static void failures_restore_drafts(void)
     assert(conversation_busy(0) && !conversation_state(0)->draft_len && cancels == 0);
     conversation_tick();
     assert(!conversation_busy(0) && cancels == 1 && !strcmp(conversation_state(0)->draft, "restore me"));
-    assert(draft_cursor[0] == 10 && rows[0][0] == '?');
+    assert(conversation_state(0)->cursor == 10 && rows[0][0] == '?');
     conversation_receipt(0, sent_id); assert(rows[0][0] == '?');
     reset(); type(0, "older"); conversation_send(0); type(0, "newer");
     conversation_failed();
@@ -153,7 +154,7 @@ static void edits_and_clear(void)
     conversation_send(0); conversation_clear(0);
     conversation_receipt(0, sent_id); assert(marks == 0 && reads == 0);
     type(0, "forget"); conversation_forget(0);
-    assert(!conversation_state(0)->draft_len && !conversation_state(0)->history_count && !draft_cursor[0]);
+    assert(!conversation_state(0)->draft_len && !conversation_state(0)->history_count && !conversation_state(0)->cursor);
 }
 
 int main(void)

@@ -3,8 +3,9 @@
 #define OUIJA_CONVERSATION_H
 #include "conversation_state.h"
 
-extern uint8_t draft_cursor[MAX_CONTACTS];
-ConversationState *conversation_state(uint8_t slot) __z88dk_fastcall;
+const ConversationState *conversation_state(uint8_t slot) __z88dk_fastcall;
+/* Row index of the chat in display order, 0 the oldest kept. Borrowed until the next read. */
+const char *conversation_line(uint8_t slot, uint8_t index) __z88dk_callee;
 void conversation_init(void);
 void conversation_new_session(void);
 void conversation_disconnect(void);

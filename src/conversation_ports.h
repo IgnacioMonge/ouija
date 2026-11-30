@@ -16,9 +16,11 @@ void conversation_notice(uint8_t notice) __z88dk_fastcall;
 /* Visibility tells whether a new message is seen. Rows are borrowed synchronously
    after storage succeeds. A headless binding may report hidden and ignore drawing. */
 uint8_t conversation_visible(uint8_t slot) __z88dk_fastcall;
+/* Called only right after conversation_visible(slot) was true, for that slot's chat. */
 uint8_t conversation_room(uint8_t count) __z88dk_fastcall;
 void conversation_row(uint8_t screen, const char *text) __z88dk_callee;
 void conversation_redraw(uint8_t slot) __z88dk_fastcall;
+/* row is the display index of the re-marked row, as conversation_line counts it. */
 void conversation_marked(uint8_t slot, uint8_t row, char marker) __z88dk_callee;
 void conversation_input(uint8_t slot) __z88dk_fastcall;
 /* An unseen message was committed and counted as unread. */

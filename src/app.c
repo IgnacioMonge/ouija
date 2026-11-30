@@ -3,6 +3,7 @@
 #include "view.h"
 #include "net.h"
 #include "ui.h"
+#include "frame.h"
 #include "history.h"
 #include "contacts.h"
 #include "conversation.h"
@@ -13,42 +14,44 @@
 #include "link_events.h"
 #include <string.h>
 
-uint8_t connected, selected, view;
-uint8_t saved_list, saved_index;
+/* Only this module writes the facts. No header declares app_facts: readers get the const
+   alias view_facts (resident_ports.asm) on the cartridge and view_app() on the host. */
+AppView app_facts;
 static uint8_t last_unread, prev_view;
-uint8_t clock_valid, clock_hour, clock_minute, clock_second;
 static uint8_t clock_ticks, help_page;
 static const char blocks_unsaved[] = "Blocks not saved";
 static const char blocked_notice[] = "Blocked (USER > UNBLCK)";
 static void close_chat(void);
 static void settle(void);
+static uint8_t trust_of(uint8_t slot) __z88dk_fastcall { return contacts_profile(slot)->trust; }
+const AppView *view_app(void) { return &app_facts; }
+#ifdef OUIJA_HOST
+AppView *app_test_session(void) { return &app_facts; }
+#endif
 
 void app_idle(void) { frame_wait(); ui_tick(); }
-uint8_t app_is_ready(void) { return connected; }
+uint8_t app_is_ready(void) { return app_facts.connected; }
 void app_pump(void) { net_poll(); app_tick(); ui_tick(); }
-#ifdef OUIJA_HOST
-void ui_yield(void) { app_pump(); }
-#endif
 
 void conversation_marked(uint8_t slot, uint8_t at, char marker) __z88dk_callee
 {
-    if (view == slot) ui_chat_mark(at, marker);
+    if (app_facts.open == slot) ui_chat_mark(at, marker);
 }
 
 void conversation_input(uint8_t slot) __z88dk_fastcall
 {
-    if (view == slot) ui_render(UI_INPUT);
+    if (app_facts.open == slot) ui_render(UI_INPUT);
 }
 
 void conversation_redraw(uint8_t slot) __z88dk_fastcall
 {
-    if (view == slot) ui_render(UI_CHAT);
+    if (app_facts.open == slot) ui_render(UI_CHAT);
 }
 
 void app_disconnect(const char *reason) __z88dk_fastcall
 {
-    connected = 0;
-    if (ui_menu_visible) taboption_hide();
+    app_facts.connected = 0;
+    if (ui_menu_shown()) ui_menu_hide();
     conversation_disconnect();
     contacts_offline();
     if (reason) ui_notify(reason);
@@ -57,7 +60,7 @@ void app_disconnect(const char *reason) __z88dk_fastcall
 
 uint8_t conversation_visible(uint8_t slot) __z88dk_fastcall
 {
-    return !saved_list && view == slot && !conversation_state(slot)->scroll;
+    return !app_facts.saved_list && app_facts.open == slot && !conversation_state(slot)->scroll;
 }
 
 #ifdef OUIJA_HOST
@@ -83,7 +86,7 @@ void conversation_notice(uint8_t notice) __z88dk_fastcall
     ui_notify(text[notice]);
 }
 uint8_t app_receive(uint8_t slot, uint16_t seq, const char *text) __z88dk_callee
-{ return connected ? conversation_receive(slot, seq, text) : 0; }
+{ return app_facts.connected ? conversation_receive(slot, seq, text) : 0; }
 void app_send_failed(const char *reason) __z88dk_fastcall
 { conversation_failed(); if (reason) ui_notify(reason); }
 
@@ -91,10 +94,10 @@ void app_init(void)
 {
     contacts_init();
     conversation_init();
-    connected = 0;
-    saved_list = help_page = 0; saved_index = VIEW_LOBBY;
-    view = selected = last_unread = prev_view = VIEW_LOBBY;
-    clock_valid = clock_ticks = clock_hour = clock_minute = clock_second = 0;
+    app_facts.connected = 0;
+    app_facts.saved_list = help_page = 0; app_facts.saved_index = VIEW_LOBBY;
+    app_facts.open = app_facts.selected = last_unread = prev_view = VIEW_LOBBY;
+    app_facts.clock_valid = clock_ticks = app_facts.clock_hour = app_facts.clock_minute = app_facts.clock_second = 0;
     ui_init();
     (void)history_init();
     ui_render(UI_ALL);
@@ -110,7 +113,7 @@ void app_connect(void)
     if (scratch && app_prepare_storage(scratch)) net_connect();
     if (saved_ready(0) && saved_ready(1)) {
         roster_refresh_saved();
-        if (view < MAX_CONTACTS && trust[view] == TRUST_BLOCKED) close_chat();
+        if (app_facts.open < MAX_CONTACTS && trust_of(app_facts.open) == TRUST_BLOCKED) close_chat();
         settle();
     }
 }
@@ -124,11 +127,12 @@ uint8_t app_prepare_storage(char *scratch) __z88dk_fastcall
     return 1;
 }
 
+/* name is the identity MATCH registered; the v40 screen does not show it. */
 void app_ready(const char *name) __z88dk_fastcall
 {
-    contacts_name(name);
-    connected = 1;
-    if (ui_menu_visible) taboption_hide();
+    (void)name;
+    app_facts.connected = 1;
+    if (ui_menu_shown()) ui_menu_hide();
     ui_render(UI_LOBBY | UI_STATUS);
 }
 
@@ -138,7 +142,7 @@ uint8_t app_peer(const char *serial, const char *name, uint8_t online) __z88dk_c
     if (slot == MAX_CONTACTS || !changed) return slot;
     if (changed == 2) roster_restore_slot(slot);
     /* The cursor waits on the first contact; an open menu keeps its target. */
-    if (changed == 2 && selected >= MAX_CONTACTS && !ui_menu_visible && contact_listed(slot)) selected = slot;
+    if (changed == 2 && app_facts.selected >= MAX_CONTACTS && !ui_menu_shown() && contact_listed(slot)) app_facts.selected = slot;
     ui_render(UI_LOBBY | UI_STATUS);
     return slot;
 }
@@ -152,7 +156,7 @@ void app_peer_state(uint8_t slot, uint8_t state, uint8_t online) __z88dk_callee
 
 /* A pairing this client did not start, from a contact not yet accepted. */
 /* A requester's chat never opens: its row is selected and Y/N answer on the notice line. */
-static uint8_t asking(void) { return selected < MAX_CONTACTS && trust[selected] == TRUST_REQUEST; }
+static uint8_t asking(void) { return contacts_asking(app_facts.selected); }
 
 /* At the newest row with nothing unread: the envelope goes. */
 static void mark_read(uint8_t slot) __z88dk_fastcall
@@ -163,7 +167,7 @@ static void mark_read(uint8_t slot) __z88dk_fastcall
 
 static void close_chat(void)
 {
-    view = VIEW_LOBBY;
+    app_facts.open = VIEW_LOBBY;
     ui_render(UI_STATUS | UI_CHAT | UI_INPUT);
 }
 
@@ -177,8 +181,8 @@ static void notify_join(const char *a, const char *b) __z88dk_callee
 
 void app_request(uint8_t slot) __z88dk_fastcall
 {
-    contacts_consent(slot, TRUST_REQUEST);
-    if (view == slot) close_chat();
+    contacts_request(slot);
+    if (app_facts.open == slot) close_chat();
     notify_join("Chat request from ", contacts_profile(slot)->name);
     ui_ask(asking());
     ui_render(UI_LOBBY);
@@ -186,8 +190,7 @@ void app_request(uint8_t slot) __z88dk_fastcall
 
 void app_request_gone(uint8_t slot) __z88dk_fastcall
 {
-    if (slot >= MAX_CONTACTS || trust[slot] != TRUST_REQUEST) return;
-    contacts_consent(slot, TRUST_NONE);
+    if (!contacts_expire(slot)) return;
     app_answer(slot, "'s request expired");
     ui_ask(asking());
     ui_render(UI_LOBBY);
@@ -203,24 +206,24 @@ void conversation_arrived(uint8_t slot) __z88dk_fastcall
 void app_time(uint8_t hour, uint8_t minute, uint8_t second) __z88dk_callee
 {
     if (hour > 23 || minute > 59 || second > 59) return;
-    clock_hour = hour; clock_minute = minute; clock_second = second;
-    clock_ticks = 0; clock_valid = 1;
+    app_facts.clock_hour = hour; app_facts.clock_minute = minute; app_facts.clock_second = second;
+    clock_ticks = 0; app_facts.clock_valid = 1;
     ui_render(UI_STATUS);
 }
 
 /* The cursor only points; a requester's row asks on the notice line. */
 static void point(uint8_t slot) __z88dk_fastcall
 {
-    selected = slot;
+    app_facts.selected = slot;
     ui_render(UI_LOBBY);
     ui_ask(asking());
 }
 
 static void select_contact(uint8_t slot) __z88dk_fastcall
 {
-    const ConversationState *c = view_chat(slot);
-    prev_view = view;
-    view = selected = slot;
+    const ConversationState *c = conversation_state(slot);
+    prev_view = app_facts.open;
+    app_facts.open = app_facts.selected = slot;
     if (!c->scroll) mark_read(slot);
     else if (last_unread == slot && !c->unread) last_unread = VIEW_LOBBY;
     ui_render(UI_LOBBY | UI_STATUS | UI_CHAT | UI_INPUT); ui_ask(0);
@@ -230,7 +233,7 @@ static void select_contact(uint8_t slot) __z88dk_fastcall
    its link comes up behind it; anyone else's chat opens when they accept. */
 static void activate(uint8_t slot) __z88dk_fastcall
 {
-    uint8_t t = trust[slot];
+    uint8_t t = trust_of(slot);
     point(slot);
     if (t == TRUST_BLOCKED) ui_notify(blocked_notice);
     else if (t == TRUST_ACCEPTED) { select_contact(slot); net_request(slot); }
@@ -244,16 +247,15 @@ void app_answer(uint8_t slot, const char *text) __z88dk_callee
 
 void app_linked(uint8_t slot) __z88dk_fastcall
 {
-    if (trust[slot] != TRUST_NONE) return;
-    contacts_consent(slot, TRUST_ACCEPTED);
+    if (!contacts_linked(slot)) return;
     app_answer(slot, " accepted your request");
-    if (selected == slot) select_contact(slot);
+    if (app_facts.selected == slot) select_contact(slot);
 }
 
 /* The lobby rows follow slot order, so moving by slot skips hidden contacts. */
 static void move_contact(uint8_t down) __z88dk_fastcall
 {
-    uint8_t slot = selected < MAX_CONTACTS ? selected : down ? 255 : MAX_CONTACTS;
+    uint8_t slot = app_facts.selected < MAX_CONTACTS ? app_facts.selected : down ? 255 : MAX_CONTACTS;
     for (;;) {
         slot += down ? 1 : 255;
         if (slot >= MAX_CONTACTS) return;
@@ -266,10 +268,10 @@ static void move_contact(uint8_t down) __z88dk_fastcall
 static void settle(void)
 {
     uint8_t i;
-    if (view < MAX_CONTACTS && !contact_listed(view)) close_chat();
-    i = selected;
+    if (app_facts.open < MAX_CONTACTS && !contact_listed(app_facts.open)) close_chat();
+    i = app_facts.selected;
     if (i >= MAX_CONTACTS || !contact_listed(i)) {
-        i = view;
+        i = app_facts.open;
         if (i >= MAX_CONTACTS) for (i = 0; i < MAX_CONTACTS && !contact_listed(i); ++i);
         if (i >= MAX_CONTACTS) i = VIEW_LOBBY;
     }
@@ -281,7 +283,7 @@ static void fast_reply(void)
 {
     uint8_t i, slot = last_unread < MAX_CONTACTS ? last_unread : 0;
     for (i = 0; i < MAX_CONTACTS; ++i, slot = (slot + 1) & (MAX_CONTACTS - 1)) {
-        if (contact_listed(slot) && conversation_state(slot)->unread && slot != view) {
+        if (contact_listed(slot) && conversation_state(slot)->unread && slot != app_facts.open) {
             activate(slot);
             return;
         }
@@ -291,22 +293,22 @@ static void fast_reply(void)
 
 static void scroll_chat(uint8_t down) __z88dk_fastcall
 {
-    if (view >= MAX_CONTACTS || !conversation_scroll(view, down)) return;
+    if (app_facts.open >= MAX_CONTACTS || !conversation_scroll(app_facts.open, down)) return;
     ui_chat_scroll(!down);
-    if (!view_chat(view)->scroll) { mark_read(view); ui_render(UI_LOBBY); }
+    if (!conversation_state(app_facts.open)->scroll) { mark_read(app_facts.open); ui_render(UI_LOBBY); }
 }
 
 static void saved_first(void)
 {
-    for (saved_index = 0; saved_index < SAVED_LIMIT; ++saved_index)
-        if (saved_entry(saved_list - 1, saved_index)) return;
-    saved_index = VIEW_LOBBY;
+    for (app_facts.saved_index = 0; app_facts.saved_index < SAVED_LIMIT; ++app_facts.saved_index)
+        if (saved_entry(app_facts.saved_list - 1, app_facts.saved_index)) return;
+    app_facts.saved_index = VIEW_LOBBY;
 }
 
 static void saved_close(void)
 {
-    saved_list = 0;
-    if (view < MAX_CONTACTS && !conversation_state(view)->scroll) mark_read(view);
+    app_facts.saved_list = 0;
+    if (app_facts.open < MAX_CONTACTS && !conversation_state(app_facts.open)->scroll) mark_read(app_facts.open);
     ui_render(UI_CHAT | UI_INPUT | UI_STATUS | UI_LOBBY);
 }
 
@@ -315,62 +317,71 @@ static void saved_key(uint8_t key) __z88dk_fastcall
     uint8_t i;
     if (key == 3 || key == 27) { saved_close(); return; }
     if (key == 6 || key == 8 || key == 9) {
-        saved_list = 3 - saved_list; saved_first();
+        app_facts.saved_list = 3 - app_facts.saved_list; saved_first();
     } else if (key == 10 || key == 11) {
-        i = saved_index;
+        i = app_facts.saved_index;
         if (i >= SAVED_LIMIT) return;
         for (;;) {
             i += key == 10 ? 1 : 255;
             if (i >= SAVED_LIMIT) return;
-            if (saved_entry(saved_list - 1, i)) { saved_index = i; break; }
+            if (saved_entry(app_facts.saved_list - 1, i)) { app_facts.saved_index = i; break; }
         }
     } else if (key == 13) {
-        uint8_t r = roster_remove_saved(saved_list, saved_index);
+        uint8_t r = roster_remove_saved(app_facts.saved_list, app_facts.saved_index);
         if (!r) return;
         if (r == 1) { ui_notify("Saved list not changed"); return; }
         if (r == 3) settle();
         saved_first();
-        ui_notify(saved_list == 1 ? "Friend removed" : "Contact unblocked");
+        ui_notify(app_facts.saved_list == 1 ? "Friend removed" : "Contact unblocked");
     } else return;
     ui_render(UI_CHAT | UI_STATUS | UI_LOBBY);
 }
 
 static uint8_t menu_toggle_flags(void)
 {
-    uint8_t s = selected, on = (connected && !local_state) | (favorites_only ? 8u : 0u);
+    uint8_t s = app_facts.selected, on = (app_facts.connected && !contacts_local()) | (contacts_filtered() ? 8u : 0u);
     if (s < MAX_CONTACTS) {
         if (contacts_profile(s)->favorite) on |= 2;
-        if (trust[s] == TRUST_BLOCKED) on |= 4;
+        if (trust_of(s) == TRUST_BLOCKED) on |= 4;
     }
     return on;
 }
 
+static void app_menu_favorite(void), app_menu_block(void), app_menu_forget(void), app_menu_clear(void);
+static void app_menu_filter(void), app_menu_state_online(void), app_menu_state_away(void);
+static void app_menu_state_busy(void), app_menu_config(void), app_menu_about(void), app_menu_help(void);
+static void app_menu_open(void);
 static void (*const menu_actions[])(void) = {
     app_menu_state_online, app_menu_state_away, app_menu_state_busy,
     app_menu_favorite, app_menu_block, app_menu_forget, app_menu_clear, app_menu_filter,
     app_menu_config, app_menu_help, app_menu_about
 };
 
+void app_action(uint8_t action) __z88dk_fastcall
+{
+    if (action && action <= UI_ACTION_ABOUT) menu_actions[action - 1]();
+}
+
 void app_key(uint8_t key) __z88dk_fastcall
 {
     const ContactProfile *p;
     const ConversationState *c;
     uint8_t cur, old;
-    if (asking()) { /* only Y, N and BREAK answer a selected request */
+    if (asking()) { /* only Y, N and BREAK answer a app_facts.selected request */
         /* Y also asks for the link: if the PAIR went before the next reply, our SELECT takes over. */
         if ((key | 32) == 'y') {
-            if (saved_list) saved_close();
-            contacts_consent(selected, TRUST_ACCEPTED); select_contact(selected); net_request(selected); ui_notify("Accepted");
+            if (app_facts.saved_list) saved_close();
+            contacts_answer(app_facts.selected, 1); select_contact(app_facts.selected); net_request(app_facts.selected); ui_notify("Accepted");
         }
         else if ((key | 32) == 'n') {
-            contacts_consent(selected, TRUST_NONE);
-            net_reject(selected);
+            contacts_answer(app_facts.selected, 0);
+            net_reject(app_facts.selected);
             ui_ask(0); ui_notify("Request rejected");
             ui_render(UI_LOBBY);
-        } else if (key == 3) point(view);
+        } else if (key == 3) point(app_facts.open);
         return;
     }
-    if (saved_list) {
+    if (app_facts.saved_list) {
         if (key != 7) { saved_key(key); return; }
         saved_close();
     }
@@ -379,7 +390,7 @@ void app_key(uint8_t key) __z88dk_fastcall
         if (key == 7) ui_menu_toggle(menu_toggle_flags());
         action = ui_menu_key(key);
         if (action) {
-            if (action <= UI_ACTION_ABOUT) menu_actions[action - 1]();
+            app_action(action);
             return;
         }
     }
@@ -388,34 +399,34 @@ void app_key(uint8_t key) __z88dk_fastcall
     if (key == 128 || key == 131) { scroll_chat(0); return; }
     if (key == 129 || key == 132) { scroll_chat(1); return; }
     if (key == 130 || key == 133) { app_menu_open(); return; }
-    if (key == 13 && selected != view) { activate(selected); return; }
-    if (view >= MAX_CONTACTS) return;
-    if (selected != view) point(view); /* typing goes to the open chat: so does the cursor */
-    p = contacts_profile(view);
-    c = conversation_state(view);
-    cur = draft_cursor[view];
+    if (key == 13 && app_facts.selected != app_facts.open) { activate(app_facts.selected); return; }
+    if (app_facts.open >= MAX_CONTACTS) return;
+    if (app_facts.selected != app_facts.open) point(app_facts.open); /* typing goes to the open chat: so does the cursor */
+    p = contacts_profile(app_facts.open);
+    c = conversation_state(app_facts.open);
+    cur = c->cursor;
     if (cur > c->draft_len) cur = c->draft_len;
     old = cur;
     if (key == 13) {
         if (!c->draft_len) return;
-        if (!connected || !p->online) ui_notify("Contact offline; draft kept");
-        else conversation_send(view);
+        if (!app_facts.connected || !p->online) ui_notify("Contact offline; draft kept");
+        else conversation_send(app_facts.open);
         return;
     }
-    if (!conversation_edit(view, key)) return;
-    cur = draft_cursor[view];
+    if (!conversation_edit(app_facts.open, key)) return;
+    cur = c->cursor;
     /* Nothing before the edit or the cursor changes; a cursor move leaves the text in place. */
     ui_input_dirty((old < cur ? old : cur) | ((key == 8 || key == 9) ? 0x80u : 0u));
     ui_render(UI_INPUT);
 }
 
-void app_menu_open(void)
+static void app_menu_open(void)
 {
-    if (view < MAX_CONTACTS) { mark_read(view); ui_render(UI_CHAT | UI_LOBBY); }
+    if (app_facts.open < MAX_CONTACTS) { mark_read(app_facts.open); ui_render(UI_CHAT | UI_LOBBY); }
 }
-void app_menu_clear(void)
+static void app_menu_clear(void)
 {
-    uint8_t slot = selected;
+    uint8_t slot = app_facts.selected;
     if (slot >= MAX_CONTACTS) return;
     conversation_clear(slot);
     mark_read(slot);
@@ -433,10 +444,10 @@ static void drop(uint8_t slot) __z88dk_fastcall
 /* FORGET and BLOCK wait until the target's send settles; MAX_CONTACTS when they cannot act. */
 static uint8_t settled_target(void)
 {
-    if (conversation_busy(selected)) { ui_notify("Wait for the ACK first"); return MAX_CONTACTS; }
-    return selected;
+    if (conversation_busy(app_facts.selected)) { ui_notify("Wait for the ACK first"); return MAX_CONTACTS; }
+    return app_facts.selected;
 }
-void app_menu_forget(void)
+static void app_menu_forget(void)
 {
     uint8_t slot = settled_target();
     if (slot >= MAX_CONTACTS) return;
@@ -444,16 +455,16 @@ void app_menu_forget(void)
     settle();
 }
 /* BLOCK keeps the row and its history but drops the link and closes its chat. */
-void app_menu_block(void)
+static void app_menu_block(void)
 {
     uint8_t slot = settled_target(), on;
     if (slot >= MAX_CONTACTS) return;
-    on = trust[slot] != TRUST_BLOCKED;
+    on = trust_of(slot) != TRUST_BLOCKED;
     if (!roster_save_block(slot, on)) { ui_notify(blocks_unsaved); return; }
     if (on) {
         net_forget(slot); app_reset_receive(slot);
         mark_read(slot);
-        if (view == slot) close_chat();
+        if (app_facts.open == slot) close_chat();
         ui_notify(blocked_notice);
     }
     ui_render(UI_LOBBY);
@@ -462,7 +473,7 @@ void app_menu_block(void)
 /* Offline, any state connects and is announced with it (net.c sends local_state). */
 static void set_local_state(uint8_t state) __z88dk_fastcall
 {
-    if (!connected) { contacts_local_state(state); app_connect(); return; }
+    if (!app_facts.connected) { contacts_local_state(state); app_connect(); return; }
     if (net_set_state(state)) {
         contacts_local_state(state);
         ui_render(UI_STATUS | UI_LOBBY);
@@ -470,18 +481,18 @@ static void set_local_state(uint8_t state) __z88dk_fastcall
 }
 
 /* ONLINE | DISCNT: DISCNT only when already connected and online. */
-void app_menu_state_online(void)
+static void app_menu_state_online(void)
 {
-    if (connected && !local_state) { net_close(); app_disconnect("Session closed"); return; }
+    if (app_facts.connected && !contacts_local()) { net_close(); app_disconnect("Session closed"); return; }
     set_local_state(0);
 }
-void app_menu_state_away(void) { set_local_state(1); }
-void app_menu_state_busy(void) { set_local_state(2); }
+static void app_menu_state_away(void) { set_local_state(1); }
+static void app_menu_state_busy(void) { set_local_state(2); }
 
 /* Favorites are a local file: they persist while offline too. */
-void app_menu_favorite(void)
+static void app_menu_favorite(void)
 {
-    uint8_t slot = selected, on;
+    uint8_t slot = app_facts.selected, on;
     const ContactProfile *c;
     if (slot >= MAX_CONTACTS) return;
     c = contacts_profile(slot);
@@ -489,19 +500,19 @@ void app_menu_favorite(void)
     if (!roster_save_favorite(slot, on)) { ui_notify("Favourites not saved"); return; }
     settle(); /* it may leave the list while only favourites show */
 }
-void app_menu_filter(void)
+static void app_menu_filter(void)
 {
     contacts_toggle_favorites();
-    ui_notify(favorites_only ? "Favourites only" : "All contacts");
+    ui_notify(contacts_filtered() ? "Favourites only" : "All contacts");
     settle();
 }
-void app_menu_config(void)
+static void app_menu_config(void)
 {
-    saved_list = 1; saved_first();
+    app_facts.saved_list = 1; saved_first();
     ui_render(UI_CHAT | UI_INPUT | UI_STATUS);
 }
-void app_menu_about(void) { ui_notify("OUI-JA!  M. Ignacio Monge  GPL-2.0"); }
-void app_menu_help(void)
+static void app_menu_about(void) { ui_notify("OUI-JA!  M. Ignacio Monge  GPL-2.0"); }
+static void app_menu_help(void)
 {
     if (!help_page) ui_notify("HELP 1/3: EDIT menu; ENTER chat/send");
     else if (help_page == 1) ui_notify("HELP 2/3: CS+6/7 peers; CS+5/8 edit");
@@ -513,11 +524,11 @@ void app_tick(void)
 {
     conversation_tick();
     /* SpecTalkZX advances between time samples at the nominal 50 Hz frame rate. */
-    if (clock_valid && ++clock_ticks == 50) {
+    if (app_facts.clock_valid && ++clock_ticks == 50) {
         clock_ticks = 0;
-        if (++clock_second == 60) {
-            clock_second = 0;
-            if (++clock_minute == 60) { clock_minute = 0; if (++clock_hour == 24) clock_hour = 0; }
+        if (++app_facts.clock_second == 60) {
+            app_facts.clock_second = 0;
+            if (++app_facts.clock_minute == 60) { app_facts.clock_minute = 0; if (++app_facts.clock_hour == 24) app_facts.clock_hour = 0; }
         }
         ui_render(UI_STATUS);
     }

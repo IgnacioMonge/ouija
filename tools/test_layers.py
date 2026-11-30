@@ -41,8 +41,8 @@ MODULES = {
     "saved.c": {"saved.h", "codec.h"},
     "codec.c": {"codec.h"},
     "link_notices.c": {"link_events.h", "session_events.h"},
-    "main.c": {"ui.h", "app.h"},
-    "app.c": {"app.h", "net.h", "ui.h", "history.h", "contacts.h", "conversation.h",
+    "main.c": {"ui.h", "app.h", "frame.h"},
+    "app.c": {"app.h", "view.h", "frame.h", "net.h", "ui.h", "history.h", "contacts.h", "conversation.h",
               "conversation_ports.h", "roster_prefs.h", "saved.h", "session_events.h", "link_events.h"},
     "app_ports.c": {"contacts.h", "conversation.h", "peer_directory.h", "roster_prefs.h", "saved.h",
                     "view.h", "conversation_ports.h", "history.h"},
@@ -70,7 +70,7 @@ HEADERS = {
     "saved.h": {"storage_read.h"},
     "roster_prefs.h": {"abi.h"},
     "view.h": {"contact_profile.h", "conversation_state.h", "history_row.h"},
-    "ui.h": {"abi.h", "frame.h"},
+    "ui.h": {"abi.h"},
     "ui_internal.h": {"ui.h", "client_limits.h"},
     "app.h": {"abi.h"},
 }
@@ -78,6 +78,9 @@ HEADERS = {
 ASM_DATA_HEADER = "ui_internal.h"
 # ROM FRAMES, written only by the ROM interrupt: read-only for every layer.
 HARDWARE_DATA = {("frame.h", "rom_frames"), ("frame.h", "rom_frames16")}
+# Read-only data ports: alias -> (header declaring it extern const, type, owner unit, target).
+# The owner defines the target with no header declaration, so only the const alias reaches it.
+DATA_PORTS = {"view_facts": ("view.h", "AppView", "app.c", "app_facts")}
 ASM_DATA = {"current_theme", "g_ps64_y", "g_ps64_col", "g_ps64_attr", "ui_menu_labels",
             "ui_menu_visible", "ui_menu_focus", "ui_menu_item", "ui_menu_counts", "chat_cache"}
 LIBC = {"memset", "memcpy", "memmove", "memcmp", "strcpy", "strncpy", "strcmp", "strncmp", "strlen",
@@ -85,7 +88,7 @@ LIBC = {"memset", "memcpy", "memmove", "memcmp", "strcpy", "strncpy", "strcmp", 
         "__strncpy_chk", "__strcat_chk", "strchr", "zx_border"}
 RENDERER_EXTERNS = {
     "_g_ps64_y", "_g_ps64_col", "_g_ps64_attr", "_current_theme",
-    "___sdcc_enter_ix", "asm_dzx0_standard", "_frame_wait",
+    "___sdcc_enter_ix", "asm_dzx0_standard",
     "_spectrum_render_menu", "_ui_menu_labels",
 }
 
@@ -156,8 +159,15 @@ def check_headers(decls):
             errors.append(f"{name} is declared by {headers}: one header owns each symbol")
         for header, kind, _ in places:
             if kind == "data" and (header, name) in HARDWARE_DATA:
-                if not re.search(rf"extern\s+const\s+volatile\b[^;]*\b{name}\b", (SRC / header).read_text()):
-                    errors.append(f"{header} must declare {name} as extern const volatile")
+                text = (SRC / header).read_text()
+                if not (re.search(rf"extern\s+OUIJA_ROM_SYSVAR\s[^;]*\b{name}\b", text)
+                        and re.search(r"#else\s*\n\s*#define OUIJA_ROM_SYSVAR const volatile", text)):
+                    errors.append(f"{header} must declare {name} const volatile on the cartridge")
+            elif kind == "data" and name in DATA_PORTS:
+                port_header, kind_type = DATA_PORTS[name][:2]
+                text = (SRC / header).read_text()
+                if header != port_header or not re.search(rf"extern\s+const\s+{kind_type}\s+{name}\s*;", text):
+                    errors.append(f"{header} must declare {name} as extern const {kind_type}")
             elif kind == "data" and not (header == ASM_DATA_HEADER and name in ASM_DATA):
                 errors.append(f"{header} declares mutable data {name}; expose a function instead")
     return errors
@@ -232,7 +242,8 @@ def check_symbols(decls, objects):
     for unit, obj in objects.items():
         defined, undefined = nm_symbols(obj)
         for name, kind in defined.items():
-            if kind in "BDCRGS" and not (unit == "ui.c" and name in ASM_DATA):
+            port = any(unit == owner and name == target for _, _, owner, target in DATA_PORTS.values())
+            if kind in "BDCRGS" and not (unit == "ui.c" and name in ASM_DATA) and not port:
                 errors.append(f"{unit} defines global data {name} ({kind}); make it static")
             if kind == "T":
                 owners.setdefault(name, []).append(unit)
@@ -265,6 +276,14 @@ def check_resident_ports(decls):
         return ["No defc bindings found in resident_ports.asm"]
     sig = {name: places[0][2] for name, places in decls.items() if places[0][1] == "function"}
     for alias, target in pairs:
+        if alias in DATA_PORTS:
+            _, kind_type, owner, expected = DATA_PORTS[alias]
+            source = (SRC / owner).read_text()
+            if target != expected or not re.search(rf"^{kind_type}\s+{target}\s*;", source, re.MULTILINE):
+                errors.append(f"resident_ports data {alias} must alias {owner}'s {kind_type} {expected}")
+            if any(re.search(rf"\b{target}\b", h.read_text()) for h in SRC.glob("*.h")):
+                errors.append(f"{target} must stay undeclared: readers use the const alias {alias}")
+            continue
         if alias not in sig or target not in sig:
             errors.append(f"Missing C declaration for resident_ports binding {alias} = {target}")
             continue

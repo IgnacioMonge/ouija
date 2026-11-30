@@ -7,13 +7,18 @@
 #include "view.h"
 #include "conversation_ports.h"
 
-#ifdef OUIJA_HOST
 #include "history.h"
+
+#ifdef OUIJA_HOST
+/* The cartridge binds these identical ABIs directly in resident_ports.asm. */
 const ContactProfile *view_peer(uint8_t slot) __z88dk_fastcall { return contacts_profile(slot); }
+uint8_t view_listed(uint8_t slot) __z88dk_fastcall { return contact_listed(slot); }
+uint8_t view_local_state(void) { return contacts_local(); }
+uint8_t peer_local_state(void) { return contacts_local(); }
 const ConversationState *view_chat(uint8_t slot) __z88dk_fastcall { return conversation_state(slot); }
+const char *view_history(uint8_t slot, uint8_t row) __z88dk_callee { return conversation_line(slot, row); }
 uint8_t view_saved_ready(uint8_t list) __z88dk_fastcall { return saved_ready(list); }
 const char *view_saved_entry(uint8_t list, uint8_t index) __z88dk_callee { return saved_entry(list, index); }
-uint8_t peer_blocked_serial(const char *serial) __z88dk_fastcall { return saved_is_blocked(serial); }
 const char *conversation_history_read(uint16_t key) __z88dk_fastcall { return history_read(key); }
 uint8_t conversation_history_write(uint16_t key, const char *text) __z88dk_callee { return history_write(key, text); }
 #endif
@@ -24,10 +29,6 @@ const char *view_saved_name(const char *serial) __z88dk_fastcall
     return slot == MAX_CONTACTS ? 0 : conversation_peer_name(slot);
 }
 
-const char *view_history(uint8_t slot, uint8_t row) __z88dk_callee
-{
-    return history_read((uint16_t)slot * HISTORY_ROWS + row);
-}
 const char *conversation_peer_name(uint8_t slot) __z88dk_fastcall { return contacts_profile(slot)->name; }
 
 void roster_restore_slot(uint8_t slot) __z88dk_fastcall

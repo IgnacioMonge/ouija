@@ -692,6 +692,8 @@ La auditoría de integridad e independencia de las seis capas detectó seis acop
 
 El parser MATCH ejercitó 69 B de pila. El archivo nativo final recompilado tras la prueba de peor caso vincula las fuentes al SHA256 del TAP del cliente (`f18f3e9db0fc9d0c0e540e0b573b302c52a114afe2e54761a77d0a0e9fc5b0e4`) y al de la demo (`77cc83c11bf11143db586d8db58c8128175be4e4cc2ffa5bbfad6ffd9484d5ad`). Prueba en cartucho físico pendiente (**HW PENDING**).
 
+Corrección (T-51, §23): tras T-49 `view.h` seguía reexportando estado mutable de otras capas. La frontera de solo lectura descrita arriba se completa en §23.
+
 ## 22. Reducción `shrink-z80` tras T-49 (T-50)
 
 Con el margen nativo de T-49 en 267 B (155 B en peor caso), una auditoría `shrink-z80` medida por pasos sobre `codex/layer-integrity-decoupling` recupera **544 B** de margen hasta la pila (377 B BSS y 167 B residente), triplicando la holgura sin perder contratos de capa ni alterar la interfaz visual.
@@ -717,3 +719,62 @@ Con el margen nativo de T-49 en 267 B (155 B en peor caso), una auditoría `shri
 | Overlays | 0 | 0 | 0 |
 
 El parser MATCH ejercitó **93 B** de pila (< 256 B límite). El archivo nativo final vincula las fuentes al SHA256 del TAP del cliente (`b3feaafcc90b77991a07ba106c2f82fc99294aae699975a4a175f2440ba64e9b`) y al de la demo (`1fdc26fdf9b06d9b357d8f93491f7c1a2c2129c51f4cbb88a0d1ab25bd4a3150`). Prueba en cartucho físico pendiente (**HW PENDING**).
+
+## 23. Aislamiento verificable de las capas T-51
+
+La auditoría del 2026-11-29 (`main` `614faf3`) encontró que la separación por ficheros de T-47..T-50 no impedía que una capa mutara el estado de otra. `view.h` reexportaba sin `const` el estado de Contactos, Conversaciones y Aplicación; todo el estado de dominio tenía enlace externo; y `tools/test_layers.py` comprobaba solo nombres de cabecera, por lo que ambos problemas pasaban en verde. La afirmación de §21 sobre la «frontera de solo lectura en `view.h`» no se sostenía hasta esta tarea. Petición del usuario: «Antes de modificar la aplicación, quiero estar seguro que todas las capas mantienen su aislamiento».
+
+**Guardia primero.** `tools/test_layers.py` se reescribió antes de tocar el código y falló sobre `614faf3`:
+- lista blanca de inclusiones directas por módulo y por cabecera;
+- cada símbolo declarado por una sola cabecera; ninguna cabecera declara datos mutables (excepciones explícitas: los datos ASM del renderer en `ui_internal.h`, las variables de sistema ROM de `frame.h` como `const volatile` y el puerto de datos `view_facts`);
+- cada unidad se compila para host y `nm` exige que no defina datos globales, que todo símbolo externo esté declarado en una cabecera visible para ella y que ningún símbolo se defina dos veces;
+- lista blanca de `EXTERN` de `ui_render.asm` y paridad de ABI de los `defc` de `resident_ports.asm`.
+
+`tools/test_net.py` la ejecuta con `--require-sdk`, de modo que también se comprueban `net.c`, `match_api.c` y los adaptadores del SDK.
+
+**Propiedad del estado.**
+
+| Capa | Estado privado (`static`) | Acceso de otras capas |
+|---|---|---|
+| Conexión | enlaces, socket, sesión MATCH | Pregunta `peer_presence(slot) & PEER_BLOCKED` a Contactos; ya no consulta Persistencia (`peer_blocked_serial` retirado). |
+| Comunicación | envío pendiente, sesión del emisor, deduplicado | `communication_slot()`, `communication_id()`, `communication_on_wire()`. |
+| Contactos | `ContactEntry[16]` (36 B: perfil con `trust` + serial), estado local, filtro | `contacts_profile()`, `contacts_local()`, `contacts_filtered()`. Dueña del consentimiento: `contacts_request`, `contacts_asking`, `contacts_expire`, `contacts_linked`, `contacts_answer`, `contacts_block`. |
+| Conversaciones | `ConversationState[16]` (127 B: incluye `cursor`), fila temporal | `conversation_state()` devuelve `const`; `conversation_line(slot, índice visible)` resuelve el anillo. |
+| Aplicación | `AppView` (conexión, cursor, chat abierto, listas guardadas, reloj) | `view_app()` en host; alias de datos `const AppView view_facts` en el cartucho (abajo). |
+| UX | cachés de pantalla, menú ASM | `ui.h` público; `ui_internal.h` solo para `ui.c` y el renderer ASM. |
+
+**Contratos que antes eran implícitos.**
+- `src/history_row.h` define los marcadores de fila (`>`, `i`, `?`, `+`, `!`, `o`), la columna del texto, el ancho de la primera fila y la etiqueta propia. Conversaciones y UX dejan de usar literales (M1).
+- La clave de historial `slot * HISTORY_ROWS + fila` y el anillo solo se calculan en Conversaciones; UX pide filas por índice visible. `history.c` deriva `LAST_KEY` de `HISTORY_KEYS` con aserción estática (M3).
+- El bloqueo tiene un único propietario en RAM, Contactos; Persistencia solo lo guarda (M4).
+- **Decisión M2.** El ajuste a 40 columnas (`CHAT_WIDTH`) sigue en Conversaciones y fija el formato de las filas guardadas. Se acepta por memoria Z80: separar la presentación del almacenamiento exigiría reajustar cada fila al dibujarla. Cambiar el ancho del chat obliga a migrar o descartar el historial de sesión.
+- **Reentrada (M5).** El renderer ya no llama a ninguna función fuera de UX. `taboption_key` pinta la primera fase del rodillo y `taboption_tick`, llamado por `ui_tick` una vez por frame desde `app_pump`, avanza las demás. Una tecla termina primero el rodillo en curso. Si un suceso de red oculta el menú, el rodillo se detiene. `ui_yield`, `_frame_wait` y `_ui_yield` desaparecen del renderer, y el renderer aislado se enlaza sin `frame.asm`.
+- `conversation_room(count)` solo se llama justo después de que `conversation_visible(slot)` sea cierto; está anotado en `conversation_ports.h` (B5). El mapeo de códigos de menú a `UI_ACTION_*` tiene aserciones estáticas (B3). `app_menu_*` son `static` y las pruebas usan `app_action()` (B1). `self_name` y `contacts_name` se retiran (B2).
+
+**Puerto de datos `view_facts`.** Leer `AppView` mediante un puntero en `ui.c` costaba unos 120 B en Z80. `app.c` define `AppView app_facts` sin declararlo en ninguna cabecera. `view.h` declara `extern const AppView view_facts`, y `resident_ports.asm` lo enlaza con `defc _view_facts = _app_facts`. En el cartucho la dirección es una constante de enlace y SDCC carga cada campo directamente. En host, `VIEW_APP` es `view_app()`. `test_layers.py` exige que el alias sea `const`, que apunte a `app_facts` de `app.c` y que ninguna cabecera nombre `app_facts`. Así ningún otro módulo puede escribir los hechos de la aplicación.
+
+**Pruebas.**
+- `tests/test_net.c` incluye solo `net.c` (prueba de caja blanca de Conexión). `communication.c` y `saved.c` se enlazan como unidades separadas. El deduplicado se observa con `communication_accept()` y el nonce, con los datagramas `M` enviados. Las pruebas de listas guardadas que duplicaban `tests/test_saved.c` se sustituyen por una que comprueba que una lista ilegible impide abrir la red y que editar listas no la abre. Al quitar `communication_forget()` de `net_forget()`, la prueba falla (M7).
+- `tests/renderer_fixture.c` sirve la vista sintética por `view_app()`, `view_listed()` y `view_local_state()`, y `tests/renderer_ports.asm` le da `view_facts`.
+- La demo de 16 contactos se siembra solo con llamadas públicas (`app_peer`, `contacts_answer`/`contacts_block`, `conversation_receive`, `app_key`).
+- `tools/test_ui.py` y `tools/test_contacts_demo.py` avanzan los frames que necesita el rodillo. `test_ui.py` comprueba que el rodillo es asíncrono, que sus frames bombean la red y que una solicitud entrante lo detiene al cerrar el menú.
+
+**Verificación del 2026-11-30.** Pasaron sin avisos del compilador:
+- `tools/test_layers.py --require-sdk`;
+- `tools/test_client.py`;
+- `tools/test_net.py`, con 2 configuraciones de `net` y `connection` más `match_api`, `history` y `saved`;
+- `tools/test_ui.py`: 36 comprobaciones Z80;
+- `tools/test_renderer.py --compare-client`: 3 SCREEN$ idénticos al cliente;
+- `tools/archive.py native` y `tools/test_archive.py` (11 pruebas);
+- `tools/build_contacts_demo.py` y `tools/test_contacts_demo.py`.
+
+| Medida | Cliente (T-50 → T-51) | Peor caso (`--service` 32 / `--stun` 63) | Demo `Contactos16` |
+|---|---:|---:|---:|
+| TAP | 32.060 → **32.051 B** | 32.150 → **32.141 B** | 18.378 → **18.612 B** |
+| Residente | 31.980 → **31.971 B** | 32.070 → **32.061 B** | 18.298 → **18.532 B** |
+| BSS / final | 8.065 → **8.055 B** / **`$FA1A`** | **`$FA8A`** | **3.868 B** / **`$B540`** |
+| Margen antes de la pila | 811 → **830 B** | 699 → **718 B** | 18.680 → **18.456 B** |
+| Pila reservada / ejercitada | 512 / **168 B** | 512 B / — | 512 / **189 B** |
+| Overlays | 0 | 0 | 0 |
+
+El parser MATCH ejercitó 93 B de pila. La demo crece 234 B porque ahora enlaza `conversation_receive`, el editor y la apertura reales en vez de escribir el estado directamente. El archivo nativo vincula las fuentes al SHA256 del TAP del cliente (`80e4e4f94e68d8925951f2218f4a79d7ee744797803b4b00b877dbcea15fdf93`) y al de la demo (`5f1177f8eb67c3012e5253923c64af73e4c35006f43166030a8e2ff4c29d93a0`). Las pantallas no cambian. El rodillo del menú pasa de bloquear la tecla a durar varios frames, lo que hay que comprobar en FuseX. Prueba en cartucho físico pendiente (**HW PENDING**).

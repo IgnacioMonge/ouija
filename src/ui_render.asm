@@ -5,7 +5,7 @@ PUBLIC _print_str64_char
 PUBLIC _ikkle_draw
 PUBLIC _ui_reset_cache
 PUBLIC _scroll_main_zone, _chat_cache
-EXTERN _frame_wait
+
 EXTERN _g_ps64_y, _g_ps64_col, _g_ps64_attr, _current_theme
 EXTERN ___sdcc_enter_ix
 defc CHAT_CACHE_ROWS = 12     ; client_limits.h CHAT_ROWS
@@ -569,17 +569,15 @@ smz_cache_down:
 ; Original descriptor, callback dispatch, focus and four-phase Ikkle rolling.
 ; Adaptations: resident BSS/font, six Ouija tabs with 6-character labels; menu
 ; selection returns UI_ACTION_* intents (1..15) rather than calling app_menu_*,
-; and cooperative network pumping yields through _ui_yield.
-PUBLIC _taboption_init, _taboption_key, _taboption_hide, _ui_menu_counts
+; and the main loop keeps pumping the network while _taboption_tick animates.
+PUBLIC _taboption_init, _taboption_key, _taboption_hide, _taboption_tick, _ui_menu_counts
 PUBLIC _ui_menu_toggle
 EXTERN _spectrum_render_menu, _ui_menu_labels
-EXTERN _ui_yield
 DEFC TABOPTION_WIDTH = 6
 DEFC taboption_cache = timer_roll_buffer + 5
 DEFC timer_roll_strip = taboption_cache + TABOPTION_WIDTH
 DEFC timer_roll_font = ikkle_packed
 DEFC NETCHESSZX_MENU_FILE_TEXT_COL = 0
-DEFC _spectrum_frame_wait = _frame_wait
 _taboption_init:
     xor a
     ld (_ui_menu_visible), a
@@ -667,7 +665,13 @@ taboption_label_ptr:                ; HL = labels + 6 * A (A <= 42)
     ld h,a
     ret
 
+; A label roll paints one phase per frame from _taboption_tick, which ui_tick calls once a
+; frame: the main loop keeps pumping the network meanwhile and the renderer calls nothing
+; outside the UX layer. A key first finishes a running roll, so it acts on the final item.
 _taboption_key:
+    push hl
+    call taboption_flush
+    pop hl
     ld a,l
     cp 0x90
     jr nz,taboption_key_visible
@@ -705,17 +709,24 @@ taboption_key_render:
     call _spectrum_render_menu
     jr taboption_key_zero
 
-taboption_key_move:
-    push af
+taboption_key_move:                 ; A = 0 left, 1 right
+    inc a
+    ld (taboption_roll_move),a
     ld a,2
-    call taboption_key_roll
-    pop de                          ; direction and flags saved before the roll
-    ld a,(taboption_visible_addr)   ; the network pump can close the menu mid-roll
+    call taboption_key_roll         ; collapse the label to its group first
+    ld a,(taboption_roll + 1)
     or a
-    jr z,taboption_key_zero         ; keep the focus already painted by hide
+    jr nz,taboption_key_zero        ; still rolling: the tick moves when it ends
+taboption_do_move:
+    ld a,(taboption_roll_move)
+    ld e,a
+    xor a
+    ld (taboption_roll_move),a
     push de
     call taboption_focus_info
-    pop af
+    pop de
+    ld a,e
+    dec a                           ; Z: left
     ld a,(taboption_focus_addr)
     jr nz,taboption_key_move_right
     dec a
@@ -776,7 +787,11 @@ taboption_key_roll_add:
     add a,d
 taboption_key_roll_next:
     ld l,a
-taboption_key_roll_phase:
+    call taboption_roll_phase       ; the first phase now, the others one per frame
+    ld (taboption_roll),hl
+    jr taboption_key_zero
+
+taboption_roll_phase:               ; paint phase H of the roll to item L; Z after the last
     push hl
     call _netchesszx_asm_menu_roll
     pop hl
@@ -784,19 +799,41 @@ taboption_key_roll_phase:
     ld a,h
     and 7
     cp 5
-    jr z,taboption_key_roll_done
-    push hl
-    call _spectrum_frame_wait
-    call _ui_yield
-    pop hl
-    ld a,(taboption_visible_addr)   ; a request under the cursor closed the menu
-    or a                            ; inside the pump: paint and store nothing more
-    jr z,taboption_key_zero
-    jr taboption_key_roll_phase
-taboption_key_roll_done:
+    ret
+
+_taboption_tick:
+    ld hl,(taboption_roll)
+    ld a,h
+    or a
+    ret z
+    ld a,(taboption_visible_addr)   ; the menu closed mid-roll: paint and store nothing more
+    or a
+    jr z,taboption_roll_stop
+    call taboption_roll_phase
+    jr z,taboption_roll_end
+    ld (taboption_roll),hl
+    ret
+taboption_roll_end:
     ld a,l
     ld (taboption_item_addr),a
-    jr taboption_key_zero
+    ld h,0
+    ld (taboption_roll),hl
+    ld a,(taboption_roll_move)
+    or a
+    jp nz,taboption_do_move
+    ret
+taboption_roll_stop:
+    ld h,a                          ; A = 0
+    ld (taboption_roll),hl
+    ld (taboption_roll_move),a
+    ret
+
+taboption_flush:
+    call _taboption_tick
+    ld a,(taboption_roll + 1)
+    or a
+    jr nz,taboption_flush
+    ret
 
 taboption_key_enter:
     call taboption_focus_info
@@ -1386,6 +1423,8 @@ taboption_focus_addr:
 _ui_menu_focus: defs 1
 taboption_item_addr:
 _ui_menu_item: defs 1
+taboption_roll: defs 2       ; L target item, H phase and direction; H = 0 when idle
+taboption_roll_move: defs 1  ; a horizontal move waiting for its roll: 1 left, 2 right
 timer_roll_buffer: defs 5 + TABOPTION_WIDTH + 8 ; header, label cache, two packed glyphs
 _chat_cache: defs CHAT_CACHE_ROWS * CHAT_CACHE_WIDTH ; ui.c chat rows as drawn
 

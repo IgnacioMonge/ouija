@@ -11,6 +11,21 @@ from build import ROOT, sha256, symbols
 
 BUILD = ROOT / "build"
 TABLE = symbols(BUILD / "OuijaZX.map")
+# Layer state is private: these are the addresses of its fields in the linked image.
+ENTRY, CHAT, PEER = 36, 127, 19  # ContactEntry, ConversationState, ContactProfile sizes
+for _offset, _field in enumerate(("connected", "selected", "view", "saved_list", "saved_index",
+                                  "clock_valid", "clock_hour", "clock_minute", "clock_second")):
+    TABLE["_" + _field] = TABLE["_app_facts"] + _offset
+
+
+def trust_at(slot):
+    return TABLE["_contacts"] + ENTRY * slot + PEER - 1
+
+
+def chat_at(slot, offset):
+    return TABLE["_conversation_states"] + CHAT * slot + offset
+
+
 FONT = (ROOT / "assets/font64.bin").read_bytes()
 
 
@@ -156,8 +171,18 @@ def clock(machine, hour, minute, second):
     call(machine, "_app_time", stack_args=bytes((hour, minute, second)))
 
 
-def key(machine, value):
+def rolling(machine):
+    return machine.memory[TABLE["taboption_roll"] + 1]
+
+
+def key(machine, value, *, frame="_taboption_tick"):
+    """One key, then the frames a label roll needs: the main loop ticks it once a frame."""
     call(machine, "_app_key", ord(value) if isinstance(value, str) else value)
+    for _ in range(8):
+        if not rolling(machine):
+            return
+        call(machine, frame)
+    raise AssertionError("taboption roll did not finish within eight frames")
 
 
 def rows(machine, first, last):
@@ -168,12 +193,13 @@ def rows(machine, first, last):
 
 
 def contact(machine, slot, offset, size=1):
-    # Split storage: ContactEntry (35 B = peer 18 B + serial 17 B) and ConversationState (126 B).
-    entry = TABLE["_contacts"] + slot * 35
-    chat = TABLE["_conversation_states"] + slot * 126
-    full = (bytes(machine.memory[entry:entry + 18])
-            + bytes(machine.memory[chat:chat + 126])
-            + bytes(machine.memory[entry + 18:entry + 35]))
+    # Split storage: ContactEntry (36 B = peer 19 B + serial 17 B) and ConversationState (127 B).
+    # The 161-byte view keeps the T-46 record: peer without trust, chat without cursor, serial.
+    entry = TABLE["_contacts"] + slot * ENTRY
+    chat = TABLE["_conversation_states"] + slot * CHAT
+    full = (bytes(machine.memory[entry:entry + PEER - 1])
+            + bytes(machine.memory[chat:chat + 123]) + bytes(machine.memory[chat + 124:chat + CHAT])
+            + bytes(machine.memory[entry + PEER:entry + ENTRY]))
     return full[offset:offset + size]
 
 
@@ -521,14 +547,14 @@ def full_roster_test():
     assert not writes, "unchanged full roster repainted VRAM"
     counts["roster unchanged"] = len(writes)
 
-    before = (bytes(machine.memory[TABLE["_contacts"]:TABLE["_contacts"] + 16 * 35]),
-              bytes(machine.memory[TABLE["_conversation_states"]:TABLE["_conversation_states"] + 16 * 126]))
+    before = (bytes(machine.memory[TABLE["_contacts"]:TABLE["_contacts"] + 16 * ENTRY]),
+              bytes(machine.memory[TABLE["_conversation_states"]:TABLE["_conversation_states"] + 16 * CHAT]))
     machine.set_memory_block(0x2200, b"000000000000ffff\0")
     machine.set_memory_block(0x2220, b"Overflow\0")
     call(machine, "_app_peer", stack_args=struct.pack("<HHB", 0x2200, 0x2220, 1))
     assert machine.hl & 255 == 16 and not writes
-    assert (bytes(machine.memory[TABLE["_contacts"]:TABLE["_contacts"] + 16 * 35]),
-            bytes(machine.memory[TABLE["_conversation_states"]:TABLE["_conversation_states"] + 16 * 126])) == before
+    assert (bytes(machine.memory[TABLE["_contacts"]:TABLE["_contacts"] + 16 * ENTRY]),
+            bytes(machine.memory[TABLE["_conversation_states"]:TABLE["_conversation_states"] + 16 * CHAT])) == before
 
     # The highest live slot owns actual history keys 480..511, not an 8-bit alias.
     for seq in range(1, 33): receive(machine, 15, seq, f"High row {seq}")
@@ -825,7 +851,12 @@ def menu_pixels_test():
     assert bytes(machine.memory[0x5AE6:0x5AEB]) == bytes([0x4D]) * 5, (
         "USER is not highlighted"
     )
-    key(machine, 13)
+    call(machine, "_app_key", 13)
+    assert rolling(machine), "the label roll must be asynchronous, one phase per frame"
+    pumps = machine.memory[0x2100]
+    while rolling(machine):
+        call(machine, "_app_pump")
+    assert machine.memory[0x2100] != pumps, "menu roll frames did not pump network"
     expect_ikkle(machine, "ADDFAV", 14, 23, scan=2)
     active = rail()
     call(machine, "_ui_render", 16)
@@ -834,7 +865,6 @@ def menu_pixels_test():
         machine.memory[TABLE["_ui_menu_focus"]] == 1
         and machine.memory[TABLE["_ui_menu_visible"]] == 1
     )
-    assert machine.memory[0x2100], "menu pixel transitions did not pump network"
     key(machine, 7)
     assert not any(rail()), "EDIT must conceal the whole row"
     key(machine, 7)
@@ -856,14 +886,14 @@ def main():
     layout = stubbed_client()
     for slot in range(16):
         call(layout, "_contacts_profile", slot)
-        assert layout.hl == TABLE["_contacts"] + 35 * slot, ("ContactEntry ABI", slot)
+        assert layout.hl == TABLE["_contacts"] + ENTRY * slot, ("ContactEntry ABI", slot)
         call(layout, "_conversation_state", slot)
-        assert layout.hl == TABLE["_conversation_states"] + 126 * slot, ("ConversationState ABI", slot)
+        assert layout.hl == TABLE["_conversation_states"] + CHAT * slot, ("ConversationState ABI", slot)
     for part in ("visible", "focus", "item"):
         assert TABLE[f"taboption_{part}_addr"] == TABLE[f"_ui_menu_{part}"]
     assert TABLE["taboption_cache"] == TABLE["timer_roll_buffer"] + 5
     assert TABLE["timer_roll_font"] == TABLE["ikkle_packed"]
-    assert TABLE["_spectrum_frame_wait"] == TABLE["_frame_wait"] == TABLE["frame_wait_plain"]
+    assert TABLE["_frame_wait"] == TABLE["frame_wait_plain"]
     assert TABLE["_rom_frames"] == 0x5C78, "udp_send must read FRAMES"
     boot(); scroll_test(); draft_cursor_test(); long_draft_test(); history_wrap_test(); codec_test(); renamed_history_test(); menu_pixels_test()
     roster_counts = full_roster_test()
@@ -972,7 +1002,7 @@ def main():
     measured("request", lambda: key(machine, 13), set(), 0)
     assert machine.memory[TABLE["_view"]] == 0 and not history(machine, 1)
     call(machine, "_app_linked", 1)
-    assert machine.memory[TABLE["_view"]] == 1 and machine.memory[TABLE["_trust"] + 1] == 2
+    assert machine.memory[TABLE["_view"]] == 1 and machine.memory[trust_at(1)] == 2
     for char in "Draft to Ben": key(machine, char)
     key(machine, 11); key(machine, "!")
     assert machine.memory[TABLE["_selected"]] == 1 and cstring(contact(machine, 1, 19, 121)) == b"Draft to Ben!"
@@ -980,7 +1010,7 @@ def main():
     assert cstring(contact(machine, 0, 19, 121)) == b"Hi Ada" and cstring(contact(machine, 1, 19, 121)) == b"Draft to Ben"
     tick(250)
     pumps = machine.memory[0x2100]
-    measured("menu roll", lambda: (menu_open(machine, 0), key(machine, "6"), key(machine, "8"), key(machine, "6"), key(machine, "7")), rail)
+    measured("menu roll", lambda: (menu_open(machine, 0), key(machine, "6", frame="_app_pump"), key(machine, "8", frame="_app_pump"), key(machine, "6", frame="_app_pump"), key(machine, "7", frame="_app_pump")), rail)
     assert machine.memory[0x2100] != pumps, "menu animation stopped pumping network"
     key(machine, 3)
     key(machine, 6); assert machine.memory[TABLE["_view"]] == 1
@@ -1006,9 +1036,9 @@ def main():
     assert not machine.memory[TABLE["_favorites_only"]]
     menu_choose(machine, 1, 0)
     key(machine, 10); key(machine, 13); menu_choose(machine, 1, 1)
-    assert machine.memory[TABLE["_view"]] == 255 and machine.memory[TABLE["_trust"] + 1] == 3
+    assert machine.memory[TABLE["_view"]] == 255 and machine.memory[trust_at(1)] == 3
     menu_choose(machine, 1, 1)
-    assert machine.memory[TABLE["_view"]] == 255 and machine.memory[TABLE["_trust"] + 1] == 0
+    assert machine.memory[TABLE["_view"]] == 255 and machine.memory[trust_at(1)] == 0
     assert cstring(contact(machine, 1, 19, 121)) == b"Draft to Ben"
     key(machine, 11); key(machine, 13); tick(258)
     checks += ["four themes preserve cache/history contracts and incremental/full redraw equivalence",
@@ -1023,12 +1053,12 @@ def main():
     theme_marks("pending")
     assert contact(machine, 0, 140) == b"\0"
     machine.history_rows[32] = b"+ Confirmado".ljust(64, b"\0")
-    machine.memory[TABLE["_conversation_states"] + 126 + 123] = 1
+    machine.memory[chat_at(1, 124)] = 1
     key(machine, 10); key(machine, 13); call(machine, "_app_linked", 1)
     assert machine.memory[0x58A1] == 0x43
     key(machine, 11); key(machine, 13)
     assert machine.memory[0x58A1] == 0x43
-    del machine.history_rows[32]; machine.memory[TABLE["_conversation_states"] + 126 + 123] = 0
+    del machine.history_rows[32]; machine.memory[chat_at(1, 124)] = 0
     measured("stale ACK", lambda: (receipt(machine, 1, 1), receipt(machine, 0, 2)), set(), 0)
     reads = machine.history_reads
     measured("ACK", lambda: receipt(machine, 0, 1), cells(5, 5, 3, 4), 9)
@@ -1142,12 +1172,12 @@ def main():
     menu_choose(machine, 1, 3); machine.history_fail_at = 0; receive(machine, 0, 99, "z" * 120)
     assert history(machine, 0) == [b"> " + b"z" * 31, b"i " + b"z" * 40, b"i " + b"z" * 40, b"i " + b"z" * 9]
     menu_choose(machine, 1, 2)
-    assert contact(machine, 0, 0, 161) == bytes(161) and machine.memory[TABLE["_draft_cursor"]] == 0
+    assert contact(machine, 0, 0, 161) == bytes(161) and machine.memory[chat_at(0, 123)] == 0
     assert machine.memory[TABLE["_view"]] == 255 and machine.memory[TABLE["_selected"]] == 1
     menu_choose(machine, 1, 2)
     assert machine.memory[TABLE["_view"]] == machine.memory[TABLE["_selected"]] == 255
-    assert all(byte == 0 for byte in machine.memory[TABLE["_contacts"]:TABLE["_contacts"] + 16 * 35])
-    assert all(byte == 0 for byte in machine.memory[TABLE["_conversation_states"]:TABLE["_conversation_states"] + 16 * 126])
+    assert all(byte == 0 for byte in machine.memory[TABLE["_contacts"]:TABLE["_contacts"] + 16 * ENTRY])
+    assert all(byte == 0 for byte in machine.memory[TABLE["_conversation_states"]:TABLE["_conversation_states"] + 16 * CHAT])
     checks += ["bounded notices replace prior notices and expire without damaging other zones",
                "STATUS reconnect, CLEAR partial-receive reset and FORGET pending-ACK protection retain semantics"]
 
@@ -1157,10 +1187,10 @@ def main():
     for value in ("x", 13, 7, 10): key(machine, value)
     assert bytes(machine.memory[0x4000:0x5B00]) == unanswered
     key(machine, "y")
-    assert machine.memory[TABLE["_trust"]] == 2 and machine.memory[TABLE["_view"]] == 0
+    assert machine.memory[trust_at(0)] == 2 and machine.memory[TABLE["_view"]] == 0
     peer(machine, 1, "Dan_lab"); call(machine, "_app_request", 1)
     tick(8); key(machine, 10); key(machine, "n")
-    assert machine.memory[TABLE["_trust"] + 1] == 0 and machine.memory[TABLE["_selected"]] == 1 and machine.memory[TABLE["_view"]] == 0
+    assert machine.memory[trust_at(1)] == 0 and machine.memory[TABLE["_selected"]] == 1 and machine.memory[TABLE["_view"]] == 0
     tick(8)
     assert cstring(bytes(machine.memory[start:start + 37])) == b"Request rejected"
     menu_open(machine, 1); key(machine, "6"); key(machine, "6")
@@ -1170,7 +1200,7 @@ def main():
     carla = contact(machine, 0, 0, 161)
     key(machine, 3); key(machine, 13)
     assert contact(machine, 0, 0, 161) == carla and machine.memory[TABLE["_selected"]] == 0
-    assert machine.memory[TABLE["_trust"] + 1] == 1
+    assert machine.memory[trust_at(1)] == 1
     key(machine, 10); key(machine, "n")
     stub = bytes(machine.memory[TABLE["_net_poll"]:TABLE["_net_poll"] + 5])
     machine.set_memory_block(0x2400, b"\x3A\x01\x21\xB7\xC0\x3C\x32\x01\x21\x2E\x01\xC3" + TABLE["_app_request"].to_bytes(2, "little"))
@@ -1183,8 +1213,9 @@ def main():
         if action == "8":
             key(machine, "6")  # Leaving an active action rolls back to its group.
         machine.memory[0x2101] = 0
-        key(machine, action)
-        assert machine.memory[0x2101] == 1 and not machine.memory[TABLE["_ui_menu_visible"]] and machine.memory[TABLE["_trust"] + 1] == 1
+        key(machine, action, frame="_app_pump")  # the main loop: one pump per roll frame
+        assert not rolling(machine), "a hidden menu must stop its roll"
+        assert machine.memory[0x2101] == 1 and not machine.memory[TABLE["_ui_menu_visible"]] and machine.memory[trust_at(1)] == 1
         same_as_redraw("request interrupts roll")
     machine.set_memory_block(TABLE["_net_poll"], stub); key(machine, "n")
     checks += ["selected requests accept only Y/N/BREAK, keep other drafts and rows",

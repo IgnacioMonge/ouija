@@ -11,23 +11,17 @@ typedef struct {
 
 OUIJA_STATIC_ASSERT(peer_at_zero, offsetof(ContactEntry, peer) == 0);
 #ifndef OUIJA_HOST
-OUIJA_STATIC_ASSERT(contact_entry_size, sizeof(ContactEntry) == 35u);
+OUIJA_STATIC_ASSERT(contact_entry_size, sizeof(ContactEntry) == 36u);
 #endif
 
-ContactEntry contacts[MAX_CONTACTS];
-/* One call per site: SDCC otherwise expands the 35-byte index multiply at each of them. */
+static ContactEntry contacts[MAX_CONTACTS];
+static uint8_t local_state, favorites_only;
+/* One call per site: SDCC otherwise expands the 36-byte index multiply at each of them. */
 static ContactEntry *entry_at(uint8_t slot) __z88dk_fastcall { return contacts + slot; }
 const ContactProfile *contacts_profile(uint8_t slot) __z88dk_fastcall { return &entry_at(slot)->peer; }
+uint8_t contacts_filtered(void) { return favorites_only; }
 void contacts_toggle_favorites(void) { favorites_only ^= 1; }
-char self_name[13];
-uint8_t local_state, trust[MAX_CONTACTS], favorites_only;
-static const char default_name[] = "Spectranext";
-
-void contacts_name(const char *name) __z88dk_fastcall
-{
-    strncpy(self_name, name && *name ? name : default_name, 12);
-    self_name[12] = 0;
-}
+uint8_t contacts_local(void) { return local_state; }
 
 void contacts_local_state(uint8_t state) __z88dk_fastcall { local_state = state; }
 
@@ -35,7 +29,6 @@ void contacts_init(void)
 {
     uint8_t i;
     for (i = 0; i < MAX_CONTACTS; ++i) contacts_forget(i);
-    contacts_name(0);
     local_state = favorites_only = 0;
 }
 
@@ -97,37 +90,62 @@ uint8_t contacts_state(uint8_t slot, uint8_t state, uint8_t online) __z88dk_call
     return 1;
 }
 
-void contacts_consent(uint8_t slot, uint8_t consent) __z88dk_callee { trust[slot] = consent; }
+static uint8_t *trust_at(uint8_t slot) __z88dk_fastcall { return &entry_at(slot)->peer.trust; }
+
+void contacts_request(uint8_t slot) __z88dk_fastcall { *trust_at(slot) = TRUST_REQUEST; }
+uint8_t contacts_asking(uint8_t slot) __z88dk_fastcall
+{
+    return slot < MAX_CONTACTS && *trust_at(slot) == TRUST_REQUEST;
+}
+uint8_t contacts_expire(uint8_t slot) __z88dk_fastcall
+{
+    if (!contacts_asking(slot)) return 0;
+    *trust_at(slot) = TRUST_NONE;
+    return 1;
+}
+uint8_t contacts_linked(uint8_t slot) __z88dk_fastcall
+{
+    uint8_t *t = trust_at(slot);
+    if (*t != TRUST_NONE) return 0;
+    *t = TRUST_ACCEPTED;
+    return 1;
+}
+void contacts_answer(uint8_t slot, uint8_t accept) __z88dk_callee
+{
+    *trust_at(slot) = accept ? TRUST_ACCEPTED : TRUST_NONE;
+}
 
 void contacts_restore(uint8_t slot, uint8_t favorite, uint8_t blocked) __z88dk_callee
 {
-    entry_at(slot)->peer.favorite = favorite;
-    if (blocked) trust[slot] = TRUST_BLOCKED;
-    else if (trust[slot] == TRUST_BLOCKED || favorite) trust[slot] = favorite ? TRUST_ACCEPTED : TRUST_NONE;
+    ContactProfile *c = &entry_at(slot)->peer;
+    c->favorite = favorite;
+    if (blocked) c->trust = TRUST_BLOCKED;
+    else if (c->trust == TRUST_BLOCKED || favorite) c->trust = favorite ? TRUST_ACCEPTED : TRUST_NONE;
 }
 
 void contacts_favorite(uint8_t slot, uint8_t value) __z88dk_callee
 {
-    entry_at(slot)->peer.favorite = value;
-    if (value && trust[slot] != TRUST_BLOCKED) trust[slot] = TRUST_ACCEPTED;
+    ContactProfile *c = &entry_at(slot)->peer;
+    c->favorite = value;
+    if (value && c->trust != TRUST_BLOCKED) c->trust = TRUST_ACCEPTED;
 }
 
 void contacts_block(uint8_t slot, uint8_t value) __z88dk_callee
 {
-    trust[slot] = value ? TRUST_BLOCKED : entry_at(slot)->peer.favorite ? TRUST_ACCEPTED : TRUST_NONE;
+    ContactProfile *c = &entry_at(slot)->peer;
+    c->trust = value ? TRUST_BLOCKED : c->favorite ? TRUST_ACCEPTED : TRUST_NONE;
 }
 
 void contacts_saved_removed(uint8_t slot, uint8_t list) __z88dk_callee
 {
-    ContactEntry *c = entry_at(slot);
-    if (list == 1) c->peer.favorite = 0;
-    else trust[slot] = c->peer.favorite ? TRUST_ACCEPTED : TRUST_NONE;
+    ContactProfile *c = &entry_at(slot)->peer;
+    if (list == 1) c->favorite = 0;
+    else c->trust = c->favorite ? TRUST_ACCEPTED : TRUST_NONE;
 }
 
 void contacts_forget(uint8_t slot) __z88dk_fastcall
 {
     memset(entry_at(slot), 0, sizeof(ContactEntry));
-    trust[slot] = 0;
 }
 
 uint8_t contact_listed(uint8_t slot) __z88dk_fastcall
@@ -137,12 +155,11 @@ uint8_t contact_listed(uint8_t slot) __z88dk_fastcall
 }
 
 const char *peer_serial(uint8_t slot) __z88dk_fastcall { return entry_at(slot)->serial; }
-uint8_t peer_local_state(void) { return local_state; }
 uint8_t peer_state(uint8_t slot) __z88dk_fastcall { return contacts_profile(slot)->state; }
 
 uint8_t peer_presence(uint8_t slot) __z88dk_fastcall
 {
     const ContactProfile *c = contacts_profile(slot);
     return (c->id ? PEER_KNOWN : 0) | (c->online ? PEER_ONLINE : 0) |
-           (trust[slot] == TRUST_ACCEPTED ? PEER_ACCEPTED : 0);
+           (c->trust == TRUST_ACCEPTED ? PEER_ACCEPTED : 0) | (c->trust == TRUST_BLOCKED ? PEER_BLOCKED : 0);
 }

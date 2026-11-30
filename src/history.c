@@ -12,9 +12,12 @@ static uint8_t active, handle;
    reads, not 12 calls. Any write drops the window before its I/O. */
 #define NO_ROW 0xFFFFu
 #define WINDOW 6u
+#define LAST_KEY (HISTORY_KEYS - 1u)
+/* Records are 64 bytes so that a key becomes its file offset with a shift. */
+OUIJA_STATIC_ASSERT(record_is_64, HISTORY_ROW_BYTES == 64u);
 static uint16_t allocated, next, base;
-static uint8_t loaded; /* base + loaded <= allocated <= 512 */
-static char window[WINDOW * 64u];
+static uint8_t loaded; /* base + loaded <= allocated <= HISTORY_KEYS */
+static char window[WINDOW * HISTORY_ROW_BYTES];
 
 #ifdef OUIJA_HOST
 void history_close(void)
@@ -29,7 +32,7 @@ static uint8_t seek_row(uint16_t key) SPXN_FASTCALL
 {
     uint32_t position;
     uint16_t offset;
-    if (!active || key > 511u) return 0;
+    if (!active || key > LAST_KEY) return 0;
     offset = (uint16_t)(key << 6);
     next = NO_ROW; /* known again once a read completes */
     return spxf_seek(handle, (int32_t)offset, SPXF_SEEK_SET, &position) == SPXN_OK &&
@@ -40,9 +43,9 @@ static uint8_t write_record(const char *buf) SPXN_FASTCALL
 {
     uint8_t done = 0;
     int16_t n;
-    while (done < 64u) {
-        n = spxf_write(handle, buf + done, (uint16_t)(64u - done));
-        if (n <= 0 || n > (int16_t)(64u - done)) return 0;
+    while (done < HISTORY_ROW_BYTES) {
+        n = spxf_write(handle, buf + done, (uint16_t)(HISTORY_ROW_BYTES - done));
+        if (n <= 0 || n > (int16_t)(HISTORY_ROW_BYTES - done)) return 0;
         done = (uint8_t)(done + n);
     }
     return 1;
@@ -68,7 +71,7 @@ const char *history_read(uint16_t key) SPXN_FASTCALL
     uint8_t i, rows;
     int16_t n;
     char *row;
-    if (!active || key > 511u) return 0;
+    if (!active || key > LAST_KEY) return 0;
     if (key >= allocated) return "";
     at = key - base; /* unsigned subtraction is past the window when key < base */
     if (at >= loaded) {
@@ -90,7 +93,7 @@ const char *history_read(uint16_t key) SPXN_FASTCALL
         next = key + rows;
     }
     row = window + ((uint16_t)at << 6);
-    for (i = 0; i < 64u; ++i) {
+    for (i = 0; i < HISTORY_ROW_BYTES; ++i) {
         if (!row[i]) return row;
         if ((uint8_t)row[i] < 32u || (uint8_t)row[i] > 126u) return 0;
     }
@@ -99,13 +102,13 @@ const char *history_read(uint16_t key) SPXN_FASTCALL
 
 uint8_t history_write(uint16_t key, const char *text) SPXN_CALLEE
 {
-    char write_row[64];
+    char write_row[HISTORY_ROW_BYTES];
     uint8_t n = 0;
     char first;
-    if (!text || key > 511u) return 0;
+    if (!text || key > LAST_KEY) return 0;
     loaded = 0; /* the bytes stay: text may point into the window */
     while (text[n]) {
-        if (n == 63u || (uint8_t)text[n] < 32u || (uint8_t)text[n] > 126u) return 0;
+        if (n == HISTORY_ROW_BYTES - 1u || (uint8_t)text[n] < 32u || (uint8_t)text[n] > 126u) return 0;
         ++n;
     }
     if (!seek_row(allocated < key ? allocated : key)) return 0;

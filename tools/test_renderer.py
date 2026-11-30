@@ -18,9 +18,9 @@ def compile_renderer():
     compiler = shutil.which("zcc")
     if not compiler:
         raise SystemExit("z88dk zcc must be on PATH")
-    inputs = [ROOT / "tests/renderer_fixture.c", ROOT / "src/ui.c", ROOT / "src/frame.asm", ROOT / "src/ui_render.asm",
-              *[ROOT / "src" / name for name in ("view.h", "ui.h", "abi.h", "frame.h",
-                 "contact_profile.h", "conversation_state.h", "client_limits.h")],
+    inputs = [ROOT / "tests/renderer_fixture.c", ROOT / "tests/renderer_ports.asm", ROOT / "src/ui.c", ROOT / "src/ui_render.asm",
+              *[ROOT / "src" / name for name in ("view.h", "ui.h", "ui_internal.h", "abi.h",
+                 "contact_profile.h", "conversation_state.h", "history_row.h", "client_limits.h")],
               *[ROOT / "tools" / name for name in ("test_renderer.py", "test_v40.py", "v40_assets.py", "build.py")],
               *[ROOT / "assets" / name for name in ("ui-v40.screen", "font64.bin")]]
     digests = {path.relative_to(ROOT).as_posix(): sha256(path) for path in inputs}
@@ -30,7 +30,7 @@ def compile_renderer():
                "-pragma-define:CRT_ENABLE_STDIO=0", "-pragma-define:CLIB_MALLOC_HEAP_SIZE=0",
                "-pragma-define:CLIB_STDIO_HEAP_SIZE=0", "-pragma-define:CRT_ORG_BSS=-1",
                "-pragma-define:CRT_INITIALIZE_BSS=1", "-I../../src", "-Ca-I../../src",
-               "../../tests/renderer_fixture.c", "../../src/ui.c", "../../src/frame.asm", "../../src/ui_render.asm",
+               "../../tests/renderer_fixture.c", "../../tests/renderer_ports.asm", "../../src/ui.c", "../../src/ui_render.asm",
                "-m", "-o", "Renderer"]
     result = subprocess.run(command, cwd=OUT, capture_output=True, text=True)
     log = result.stdout + result.stderr
@@ -46,9 +46,7 @@ def address(x, y):
 
 
 def invoke(machine, table, name, arg=0):
-    facts = ("connected", "local_state", "selected", "view", "clock_valid", "clock_hour", "clock_minute",
-             "clock_second", "favorites_only", "saved_list", "saved_index")
-    spans = [(table["_" + fact], 1) for fact in facts] + [(table["_trust"], 16), (table["_draft_cursor"], 16)]
+    spans = [(table["_fixture_view"], 9), (table["_fixture_local_state"], 1)]  # AppView and local state
     before = [bytes(machine.memory[start:start + size]) for start, size in spans]
     machine.set_memory_block(0x1000, b"\xcd" + table[name].to_bytes(2, "little"))
     machine.pc, machine.sp, machine.hl = 0x1000, STACK_TOP, arg
@@ -74,8 +72,6 @@ def machine_for(table, populated):
     machine.set_memory_block(table["__BSS_head"], bytes(table["__BSS_UNINITIALIZED_head"] - table["__BSS_head"]))
     machine.set_breakpoint(0x1003)
     machine.readonly = bytes(machine.memory[table["__rodata_compiler_head"]:table["__rodata_compiler_tail"]])
-    # Timer animation waits for an ISR; this isolated CPU harness supplies its frame yield.
-    machine.set_memory_block(table["_frame_wait"], b"\xc9")
     invoke(machine, table, "_fixture_setup", populated)
     return machine
 
@@ -118,7 +114,7 @@ def verify_renderer(table):
     invoke(populated, table, "_fixture_menu_key", 13)
     assert populated.memory[table["_fixture_menu_intent"]] == 2
     assert not populated.memory[table["_ui_menu_visible"]]
-    assert populated.memory[table["_local_state"]] == 0, "renderer must emit, not apply, the intent"
+    assert populated.memory[table["_fixture_local_state"]] == 0, "renderer must emit, not apply, the intent"
     for theme in (2, 4):
         invoke(populated, table, "_ui_key", ord(str(theme)))
         for slot, (favorite, state) in enumerate(((0, 0), (1, 1), (0, 2), (0, 3))):
@@ -148,7 +144,7 @@ def compare_client(results):
     native.peer_state(model, 3, 0, 0)
     model.set_memory_block(native.TABLE["_selected"], b"\0")
     model.set_memory_block(native.TABLE["_view"], b"\0")
-    model.set_memory_block(native.TABLE["_trust"], b"\2")
+    model.set_memory_block(native.trust_at(0), b"\2")
     native.receive(model, 0, 1, "HELLO FROM ALICE")
     native.receive(model, 0, 2, "SECOND MESSAGE")
     for char in "DRAFT":

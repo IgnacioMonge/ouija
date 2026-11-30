@@ -46,6 +46,8 @@ def main():
         "src/view.h",
         "src/history.h",
         "src/ui.h",
+        "src/ui_internal.h",
+        "src/history_row.h",
         "assets/ui-v40.screen",
         "assets/font64.bin",
         "tools/v40_assets.py",

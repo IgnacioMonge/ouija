@@ -141,11 +141,10 @@ const char *peer_serial(uint8_t slot) { return peers[slot].serial; }
 uint8_t peer_presence(uint8_t slot)
 {
     return (peers[slot].peer.id ? PEER_KNOWN : 0) | (peers[slot].peer.online ? PEER_ONLINE : 0)
-           | (trust[slot] == TRUST_ACCEPTED ? PEER_ACCEPTED : 0);
+           | (trust[slot] == TRUST_ACCEPTED ? PEER_ACCEPTED : 0) | (trust[slot] == TRUST_BLOCKED ? PEER_BLOCKED : 0);
 }
 uint8_t peer_state(uint8_t slot) { return peers[slot].peer.state; }
 uint8_t peer_local_state(void) { return local_state; }
-uint8_t peer_blocked_serial(const char *serial) { (void)serial; return 0; }
 uint8_t app_is_ready(void) { return connected; }
 void app_ready(const char *display) { assert(!strcmp(display, expected_name)); connected = 1; ++ready_count; }
 uint8_t app_peer(const char *id, const char *display, uint8_t online)
@@ -186,28 +185,31 @@ void app_link_event(uint8_t slot, uint8_t event)
 { assert(slot == 255 || slot < MAX_CONTACTS); ++link_events; last_event = event; }
 
 /* Mock communication protocol verifying outbound + inbound handshakes */
-uint8_t communication_outgoing = 255, communication_wire;
-uint16_t communication_id;
+static uint8_t mock_slot = 255, mock_wire;
+static uint16_t mock_id;
+uint8_t communication_slot(void) { return mock_slot; }
+uint16_t communication_id(void) { return mock_id; }
+uint8_t communication_on_wire(void) { return mock_wire; }
 static const char *mock_text;
 static uint32_t mock_nonce;
 static uint16_t mock_stored_id;
 static unsigned protocol_resets, protocol_forgets, protocol_accepts;
 
-void communication_cancel(void) { communication_outgoing = 255; communication_wire = 0; }
+void communication_cancel(void) { mock_slot = 255; mock_wire = 0; }
 void communication_reset(void) { communication_cancel(); mock_nonce = 0; ++protocol_resets; }
 void communication_forget(uint8_t slot) { assert(slot < MAX_CONTACTS); ++protocol_forgets; }
 uint8_t communication_queue(uint8_t slot, uint16_t id, const char *text, uint16_t ticks)
 {
     (void)ticks;
-    if (communication_outgoing != 255) return 0;
-    communication_outgoing = slot; communication_id = id; mock_text = text; communication_wire = 0;
+    if (communication_slot() != 255) return 0;
+    mock_slot = slot; mock_id = id; mock_text = text; mock_wire = 0;
     return 1;
 }
 uint8_t communication_poll(uint16_t ticks, uint8_t *payload)
 {
     uint8_t n;
     (void)ticks;
-    if (communication_outgoing == 255 || communication_wire) return 0;
+    if (communication_slot() == 255 || communication_on_wire()) return 0;
     if (!mock_nonce) return COMM_NEED_NONCE;
     n = (uint8_t)strlen(mock_text);
     memcpy(payload, &mock_nonce, COMM_SESSION);
@@ -217,12 +219,12 @@ uint8_t communication_poll(uint16_t ticks, uint8_t *payload)
 void communication_seed(uint32_t nonce) { assert(nonce); mock_nonce = nonce; }
 void communication_sent(uint8_t slot, uint16_t id)
 {
-    assert(slot == communication_outgoing && id == communication_id);
-    communication_wire = 1;
+    assert(slot == mock_slot && id == mock_id);
+    mock_wire = 1;
 }
 uint8_t communication_ack(uint8_t slot, uint16_t id)
 {
-    if (communication_outgoing != slot || communication_id != id) return 0;
+    if (communication_slot() != slot || communication_id() != id) return 0;
     communication_cancel();
     return 1;
 }
@@ -345,9 +347,9 @@ int main(void)
     /* Outbound + inbound messages go through the mock communication port. */
     assert(net_send_message(0, 7, "hello via port"));
     net_poll();
-    assert(count_type('M') == 1 && communication_wire == 1 && mock_nonce);
+    assert(count_type('M') == 1 && communication_on_wire() == 1 && mock_nonce);
     wire(&peer_a, token_a, 'A', 7, 0, 0);
-    assert(receipt_count == 1 && receipt_slot == 0 && receipt_seq == 7 && communication_outgoing == 255);
+    assert(receipt_count == 1 && receipt_slot == 0 && receipt_seq == 7 && communication_slot() == 255);
     wire(&peer_a, token_a, 'M', 9, "inbound via port", 16);
     assert(protocol_accepts == 1 && received_count == 1 && receive_slot == 0 && receive_seq == 9);
     assert(!strcmp(received_text, "inbound via port") && count_type('A') == 1);
@@ -359,7 +361,7 @@ int main(void)
     net_forget(0);
     assert(protocol_forgets == 1);
     net_close();
-    assert(!opened_socket->open && udp_closes == 1 && link_events == 3 && communication_outgoing == 255);
+    assert(!opened_socket->open && udp_closes == 1 && link_events == 3 && communication_slot() == 255);
     puts("connection headless: separate-TU identity, STUN, discovery, pairing, protocol port and close PASS");
     return 0;
 }

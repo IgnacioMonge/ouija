@@ -1,0 +1,30 @@
+/* Bindings between ui.c and the ASM renderer only; GPL-2.0-only. */
+#ifndef OUIJA_UI_INTERNAL_H
+#define OUIJA_UI_INTERNAL_H
+#include "ui.h"
+#include "client_limits.h"
+
+extern uint8_t current_theme;
+extern uint8_t g_ps64_y, g_ps64_col, g_ps64_attr;
+extern char ui_menu_labels[];
+extern char chat_cache[CHAT_ROWS][CHAT_WIDTH + 3];
+void print_str64_char(uint8_t c) __z88dk_fastcall;
+void v40_frame(void);
+void v40_clock_char(uint8_t c) __z88dk_fastcall;
+void v40_menu_root(uint8_t focus) __z88dk_fastcall;
+void ikkle_draw(uint8_t y, uint8_t x, const char *s, uint8_t attr);
+#define IKKLE_LOW 0x80 /* ikkle_draw y flag: glyphs one scanline lower (3..6) */
+void ui_reset_cache(void);
+/* Chat panel and cache one row up (new row at the bottom), or down when older is set;
+   returns the entering chat row. */
+uint8_t scroll_main_zone(uint8_t rows) __z88dk_fastcall; /* rows up; 0: one down */
+extern uint8_t ui_menu_visible, ui_menu_focus, ui_menu_item;
+extern const uint8_t ui_menu_counts[]; /* options per tab; 0 = direct tab */
+void taboption_init(void);
+/* 0x90 toggles; returns 0, or the chosen option 1..15 in tab order. */
+uint8_t taboption_key(uint8_t key) __z88dk_fastcall;
+void taboption_hide(void);
+/* One animation step of a running label roll; called each frame. */
+void taboption_tick(void);
+void spectrum_render_menu(void);
+#endif

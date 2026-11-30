@@ -1,22 +1,32 @@
 /* Copyright (C) 2026 M. Ignacio Monge Garcia; GPL-2.0-only. */
 #include "conversation.h"
 #include "conversation_ports.h"
+#include "history_row.h"
 #include <string.h>
 
-OUIJA_STATIC_ASSERT(conv_state_size, sizeof(ConversationState) == 126u);
+OUIJA_STATIC_ASSERT(conv_state_size, sizeof(ConversationState) == 127u);
+OUIJA_STATIC_ASSERT(row_fits_record, ROW_TEXT + CHAT_WIDTH < HISTORY_ROW_BYTES);
 
-ConversationState conversation_states[MAX_CONTACTS];
-uint8_t draft_cursor[MAX_CONTACTS];
-static char row[64];
+static ConversationState conversation_states[MAX_CONTACTS];
+static char row[HISTORY_ROW_BYTES];
 static uint16_t next_id, pending_id, pending_ticks;
 static uint8_t pending_contact, pending_row;
 /* Retransmission copy: the input line empties as soon as a send starts. */
 static char pending_text[TEXT_MAX + 1];
 static struct { uint16_t seq; uint8_t offset, length; } receiving[MAX_CONTACTS];
 
-ConversationState *conversation_state(uint8_t slot) __z88dk_fastcall
+static ConversationState *state_at(uint8_t slot) __z88dk_fastcall { return conversation_states + slot; }
+const ConversationState *conversation_state(uint8_t slot) __z88dk_fastcall { return state_at(slot); }
+
+static uint16_t row_key(uint8_t slot, uint8_t at) __z88dk_callee
 {
-    return conversation_states + slot;
+    return (uint16_t)slot * HISTORY_ROWS + at;
+}
+
+const char *conversation_line(uint8_t slot, uint8_t index) __z88dk_callee
+{
+    const ConversationState *c = state_at(slot);
+    return conversation_history_read(row_key(slot, (c->history_head + index) & (HISTORY_ROWS - 1)));
 }
 
 static void delivery(char marker) __z88dk_fastcall
@@ -24,13 +34,14 @@ static void delivery(char marker) __z88dk_fastcall
     uint16_t key;
     const char *saved;
     if (!pending_id || pending_row >= HISTORY_ROWS) return;
-    key = pending_contact * HISTORY_ROWS + pending_row;
+    key = row_key(pending_contact, pending_row);
     saved = conversation_history_read(key);
     if (saved) {
         strcpy(row, saved);
         row[0] = marker;
         if (conversation_history_write(key, row)) {
-            conversation_marked(pending_contact, pending_row, marker);
+            conversation_marked(pending_contact,
+                                (pending_row - state_at(pending_contact)->history_head) & (HISTORY_ROWS - 1), marker);
             return;
         }
     }
@@ -40,10 +51,10 @@ static void delivery(char marker) __z88dk_fastcall
 /* A send ending without ACK returns its text unless a newer draft was started. */
 static void restore_pending(void)
 {
-    ConversationState *c = conversation_state(pending_contact);
+    ConversationState *c = state_at(pending_contact);
     if (!pending_id || c->draft_len) return;
     strcpy(c->draft, pending_text);
-    c->draft_len = draft_cursor[pending_contact] = (uint8_t)strlen(pending_text);
+    c->draft_len = c->cursor = (uint8_t)strlen(pending_text);
     conversation_input(pending_contact);
 }
 
@@ -51,9 +62,8 @@ void conversation_init(void)
 {
     uint8_t slot;
     memset(receiving, 0, sizeof receiving);
-    memset(draft_cursor, 0, sizeof draft_cursor);
     for (slot = 0; slot < MAX_CONTACTS; ++slot)
-        memset(conversation_state(slot), 0, sizeof(ConversationState));
+        memset(state_at(slot), 0, sizeof(ConversationState));
     next_id = pending_id = 0;
 }
 
@@ -61,16 +71,16 @@ void conversation_new_session(void) { next_id = 0; }
 
 void conversation_disconnect(void)
 {
-    if (pending_id) { delivery('?'); restore_pending(); }
+    if (pending_id) { delivery(ROW_OUT_PENDING); restore_pending(); }
     pending_id = 0;
     memset(receiving, 0, sizeof receiving);
 }
 
 static uint8_t append(uint8_t slot, const char *text) __z88dk_callee
 {
-    ConversationState *c = conversation_state(slot);
+    ConversationState *c = state_at(slot);
     uint8_t at = (c->history_head + c->history_count) & (HISTORY_ROWS - 1);
-    if (!conversation_history_write(slot * HISTORY_ROWS + at, text)) {
+    if (!conversation_history_write(row_key(slot, at), text)) {
         conversation_notice(CONVERSATION_SAVE_FAILED);
         return HISTORY_ROWS;
     }
@@ -104,8 +114,9 @@ static uint8_t store_message(uint8_t slot, const char *text, uint8_t *offset, ch
     uint8_t showing = conversation_visible(slot);
     uint8_t count = 0, screen = 0;
     uint8_t name_len = (uint8_t)strlen(conversation_peer_name(slot));
-    uint8_t first_width = marker == '>' ? 38u - (name_len > 12u ? 12u : name_len) : 35u;
-    char continuation = marker == '>' ? 'i' : 'o';
+    uint8_t first_width = marker == ROW_IN_FIRST ?
+        ROW_FIRST_CELLS - (name_len > ROW_LABEL_MAX ? ROW_LABEL_MAX : name_len) : ROW_SELF_CELLS;
+    char continuation = marker == ROW_IN_FIRST ? ROW_IN_NEXT : ROW_OUT_NEXT;
     /* Count only the uncommitted tail; make screen room once, without history reads. */
     if (showing) {
         for (next = p; *next; next = wrap_row(next, 0, next == text ? first_width : CHAT_WIDTH)) ++count;
@@ -141,13 +152,13 @@ uint8_t conversation_receive(uint8_t slot, uint16_t seq, const char *text) __z88
         receiving[slot].length = n;
     } else if (receiving[slot].length != n) return 0;
     /* Resume after the last stored row; the transport ACKs only full messages. */
-    if (!store_message(slot, text, &receiving[slot].offset, '>')) {
+    if (!store_message(slot, text, &receiving[slot].offset, ROW_IN_FIRST)) {
         if (!receiving[slot].offset) receiving[slot].seq = 0;
         return 0;
     }
     receiving[slot].seq = 0;
     if (!conversation_visible(slot)) {
-        ConversationState *c = conversation_state(slot);
+        ConversationState *c = state_at(slot);
         if (c->unread < 99) ++c->unread;
         conversation_arrived(slot);
     }
@@ -157,28 +168,28 @@ uint8_t conversation_receive(uint8_t slot, uint16_t seq, const char *text) __z88
 void conversation_receipt(uint8_t slot, uint16_t seq) __z88dk_callee
 {
     if (pending_id && slot == pending_contact && seq == pending_id) {
-        delivery('+');
+        delivery(ROW_OUT_ACKED);
         pending_id = 0;
     }
 }
 
 void conversation_failed(void)
 {
-    if (pending_id) { delivery('!'); restore_pending(); }
+    if (pending_id) { delivery(ROW_OUT_FAILED); restore_pending(); }
     pending_id = 0;
 }
 
 void conversation_send(uint8_t slot) __z88dk_fastcall
 {
-    ConversationState *c = conversation_state(slot);
+    ConversationState *c = state_at(slot);
     uint8_t offset = 0;
     if (pending_id) { conversation_notice(CONVERSATION_WAIT_ACK); return; }
     if (receiving[slot].seq) { conversation_notice(CONVERSATION_PARTIAL); return; }
     if (++next_id == 0) { conversation_renew(); return; }
     pending_contact = slot;
     pending_row = (c->history_head + c->history_count) & (HISTORY_ROWS - 1);
-    if (!store_message(slot, c->draft, &offset, '?')) {
-        if (offset) { pending_id = next_id; delivery('!'); pending_id = 0; }
+    if (!store_message(slot, c->draft, &offset, ROW_OUT_PENDING)) {
+        if (offset) { pending_id = next_id; delivery(ROW_OUT_FAILED); pending_id = 0; }
         return;
     }
     pending_id = next_id;
@@ -190,14 +201,14 @@ void conversation_send(uint8_t slot) __z88dk_fastcall
         return;
     }
     c->draft[0] = 0;
-    c->draft_len = draft_cursor[slot] = 0;
+    c->draft_len = c->cursor = 0;
     conversation_input(slot);
 }
 
 void conversation_tick(void)
 {
     if (pending_id && pending_ticks && !--pending_ticks) {
-        delivery('?');
+        delivery(ROW_OUT_PENDING);
         restore_pending();
         pending_id = 0;
         conversation_cancel();
@@ -207,7 +218,7 @@ void conversation_tick(void)
 
 void conversation_clear(uint8_t slot) __z88dk_fastcall
 {
-    ConversationState *c = conversation_state(slot);
+    ConversationState *c = state_at(slot);
     if (pending_id && pending_contact == slot) pending_row = HISTORY_ROWS;
     c->history_count = c->history_head = 0;
     conversation_reset_receive(slot);
@@ -215,13 +226,13 @@ void conversation_clear(uint8_t slot) __z88dk_fastcall
 
 void conversation_read(uint8_t slot) __z88dk_fastcall
 {
-    ConversationState *c = conversation_state(slot);
+    ConversationState *c = state_at(slot);
     c->scroll = c->unread = 0;
 }
 
 uint8_t conversation_scroll(uint8_t slot, uint8_t down) __z88dk_callee
 {
-    ConversationState *c = conversation_state(slot);
+    ConversationState *c = state_at(slot);
     if (down) {
         if (!c->scroll) return 0;
         --c->scroll;
@@ -234,9 +245,8 @@ uint8_t conversation_scroll(uint8_t slot, uint8_t down) __z88dk_callee
 
 void conversation_forget(uint8_t slot) __z88dk_fastcall
 {
-    memset(conversation_state(slot), 0, sizeof(ConversationState));
+    memset(state_at(slot), 0, sizeof(ConversationState));
     memset(&receiving[slot], 0, sizeof receiving[slot]);
-    draft_cursor[slot] = 0;
 }
 
 uint8_t conversation_busy(uint8_t slot) __z88dk_fastcall
@@ -246,8 +256,8 @@ uint8_t conversation_busy(uint8_t slot) __z88dk_fastcall
 
 uint8_t conversation_edit(uint8_t slot, uint8_t key) __z88dk_callee
 {
-    ConversationState *c = conversation_state(slot);
-    uint8_t len = c->draft_len, cur = draft_cursor[slot];
+    ConversationState *c = state_at(slot);
+    uint8_t len = c->draft_len, cur = c->cursor;
     if (cur > len) cur = len;
     if (key == 8) {
         if (!cur) return 0;
@@ -265,6 +275,6 @@ uint8_t conversation_edit(uint8_t slot, uint8_t key) __z88dk_callee
         c->draft[cur++] = key;
         c->draft_len = ++len;
     } else return 0;
-    draft_cursor[slot] = cur;
+    c->cursor = cur;
     return 1;
 }

@@ -49,7 +49,7 @@ int main(void)
     assert(communication_poll(65530, packet) == COMM_NEED_NONCE);
     communication_seed(0x12345678);
     size = communication_poll(65530, packet);
-    assert(size == COMM_SESSION + 5 && !communication_wire);
+    assert(size == COMM_SESSION + 5 && !communication_on_wire());
     assert(!memcmp(packet, "\x78\x56\x34\x12" "HELLO", size));
     /* Preparation advances time even if transport fails or immediately re-enters. */
     assert(!communication_poll(65530, packet));
@@ -57,19 +57,19 @@ int main(void)
     assert(communication_poll(19, packet) == size);
     assert(!memcmp(packet, "\x78\x56\x34\x12" "HELLO", size));
     communication_sent(14, 21); communication_sent(15, 20);
-    assert(!communication_wire);
-    communication_sent(15, 21); assert(communication_wire);
+    assert(!communication_on_wire());
+    communication_sent(15, 21); assert(communication_on_wire());
     assert(!communication_ack(14, 21) && !communication_ack(15, 20));
     if (communication_ack(15, 21)) {
-        assert(communication_outgoing == 255 && !communication_wire);
+        assert(communication_slot() == 255 && !communication_on_wire());
         ++receipts;
         /* A receipt callback can immediately queue another peer's same ID. */
         assert(communication_queue(14, 21, "NEXT", 19));
     }
     assert(receipts == 1 && !communication_ack(15, 21));
-    communication_sent(15, 21); assert(!communication_wire);
+    communication_sent(15, 21); assert(!communication_on_wire());
     communication_cancel();
-    communication_sent(14, 21); assert(!communication_wire);
+    communication_sent(14, 21); assert(!communication_on_wire());
     assert(!communication_poll(44, packet));
     assert(!deliver(15, 21, size, 0) && writes == 1);
     assert(deliver(15, 21, size, 1) && writes == 2);

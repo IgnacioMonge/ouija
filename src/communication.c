@@ -2,17 +2,20 @@
 #include "communication.h"
 #include <string.h>
 
-#define NO_PEER 255u
 /* Last delivery per contact survives re-pairs and local reconnects. */
 static uint16_t prev_id[MAX_CONTACTS];
 static uint8_t prev_session[MAX_CONTACTS][COMM_SESSION];
 static uint32_t session;
 static const char *message_text; /* caller keeps it until ACK or cancel */
 static uint16_t message_sent;
-uint16_t communication_id;
-uint8_t communication_outgoing = NO_PEER, communication_wire;
+static uint16_t outgoing_id;
+static uint8_t communication_outgoing = COMM_IDLE, communication_wire;
 
-void communication_cancel(void) { communication_outgoing = NO_PEER; communication_wire = 0; }
+uint8_t communication_slot(void) { return communication_outgoing; }
+uint16_t communication_id(void) { return outgoing_id; }
+uint8_t communication_on_wire(void) { return communication_wire; }
+
+void communication_cancel(void) { communication_outgoing = COMM_IDLE; communication_wire = 0; }
 void communication_reset(void) { communication_cancel(); session = 0; }
 void communication_forget(uint8_t slot) __z88dk_fastcall
 {
@@ -22,8 +25,8 @@ void communication_forget(uint8_t slot) __z88dk_fastcall
 }
 uint8_t communication_queue(uint8_t slot, uint16_t id, const char *text, uint16_t ticks)
 {
-    if (slot >= MAX_CONTACTS || communication_outgoing != NO_PEER || !id || !text || !text[0] || strlen(text) > TEXT_MAX) return 0;
-    communication_outgoing = slot; communication_id = id; message_text = text;
+    if (slot >= MAX_CONTACTS || communication_outgoing != COMM_IDLE || !id || !text || !text[0] || strlen(text) > TEXT_MAX) return 0;
+    communication_outgoing = slot; outgoing_id = id; message_text = text;
     message_sent = ticks - COMM_RETRY; communication_wire = 0;
     return 1;
 }
@@ -31,7 +34,7 @@ void communication_seed(uint32_t nonce) __z88dk_fastcall { session = nonce; }
 uint8_t communication_poll(uint16_t ticks, uint8_t *payload) __z88dk_callee
 {
     uint8_t size;
-    if (communication_outgoing == NO_PEER || (uint16_t)(ticks - message_sent) < COMM_RETRY) return 0;
+    if (communication_outgoing == COMM_IDLE || (uint16_t)(ticks - message_sent) < COMM_RETRY) return 0;
     if (!session) return COMM_NEED_NONCE;
     size = (uint8_t)strlen(message_text);
     memcpy(payload, &session, COMM_SESSION);
@@ -41,11 +44,11 @@ uint8_t communication_poll(uint16_t ticks, uint8_t *payload) __z88dk_callee
 }
 void communication_sent(uint8_t slot, uint16_t id) __z88dk_callee
 {
-    if (communication_outgoing == slot && communication_id == id) communication_wire = 1;
+    if (communication_outgoing == slot && outgoing_id == id) communication_wire = 1;
 }
 uint8_t communication_ack(uint8_t slot, uint16_t id) __z88dk_callee
 {
-    if (communication_outgoing == NO_PEER || communication_outgoing != slot || communication_id != id) return 0;
+    if (communication_outgoing == COMM_IDLE || communication_outgoing != slot || outgoing_id != id) return 0;
     communication_cancel();
     return 1;
 }

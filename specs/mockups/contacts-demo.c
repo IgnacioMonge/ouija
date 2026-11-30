@@ -8,6 +8,7 @@
 #include "saved.h"
 #include "history.h"
 #include "ui.h"
+#include "frame.h"
 #include <intrinsic.h>
 #include <string.h>
 
@@ -28,27 +29,29 @@ static const char *const conversation[] = {
 };
 #define ITEMS(a) (sizeof(a) / sizeof((a)[0]))
 
+/* Seeds the roster and the sample chat through the layers' public calls, as the link would. */
 void main(void)
 {
-    uint8_t i, key, changed;
+    uint8_t i, key;
     char serial[17];
-    ConversationState *felissa;
+    const char *draft = "Brilliant! I've got the same tape here. Shall we load it together?";
+    const AppView *app = view_app();
     intrinsic_di();
     app_init();
     strcpy(serial, "0000000000000000");
     for (i = 0; i < ITEMS(roster); ++i) {
         serial[15] = '0' + (i >= 10 ? i + 7 : i);
-        contacts_peer(serial, roster[i].name, roster[i].state != 3, &changed);
+        app_peer(serial, roster[i].name, roster[i].state != 3);
         if (roster[i].state != 3) contacts_state(i, roster[i].state, 1);
         contacts_favorite(i, roster[i].favorite);
-        contacts_consent(i, i == 8 ? TRUST_BLOCKED : TRUST_ACCEPTED);
+        if (i == 8) contacts_block(i, 1);
+        else contacts_answer(i, 1);
     }
-    felissa = conversation_state(0);
-    felissa->history_count = ITEMS(conversation);
-    strcpy(felissa->draft, "Brilliant! I've got the same tape here. Shall we load it together?");
-    felissa->draft_len = draft_cursor[0] = (uint8_t)strlen(felissa->draft);
-    view = selected = 0;
     app_ready("Demo");
+    /* Stored rows arrive first; opening FELISSA then reads them back from history_read. */
+    for (i = 0; i < ITEMS(conversation); ++i) conversation_receive(0, i + 1, "-");
+    app_key(13);
+    while (*draft) app_key((uint8_t)*draft++);
     app_time(14, 23, 9);
     ui_render(UI_ALL);
     ui_notify("CS+6/7 SCROLL  F FAVS  EDIT MENU");
@@ -58,9 +61,9 @@ void main(void)
         ui_tick();
         key = read_key();
         if (!key) continue;
-        if (key == 7 || ui_menu_visible || saved_list || key == 10 || key == 11 ||
-            (key == 13 && selected != view)) app_key(key);
-        else if ((key | 32) == 'f') app_menu_filter();
+        if (key == 7 || ui_menu_shown() || app->saved_list || key == 10 || key == 11 ||
+            (key == 13 && app->selected != app->open)) app_key(key);
+        else if ((key | 32) == 'f') app_action(UI_ACTION_FILTER);
     }
 }
 
@@ -71,8 +74,9 @@ const char *history_read(uint16_t key) __z88dk_fastcall
 }
 uint8_t saved_load_all(char *scratch) __z88dk_fastcall { (void)scratch; return 1; }
 uint8_t history_init(void) { return 1; }
+/* Received rows are acknowledged; their text is the read-only sample above. */
 uint8_t history_write(uint16_t key, const char *text) __z88dk_callee
-{ (void)key; (void)text; return 0; }
+{ (void)key; (void)text; return 1; }
 
 char *net_identify(void) { return 0; }
 void net_connect(void) {}

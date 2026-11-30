@@ -1,25 +1,26 @@
 /* Read-only renderer facts and menu intent sinks; no live application or storage. */
 #include "view.h"
 #include "ui.h"
+#include "ui_internal.h"
 
 static const ContactProfile profiles[] = {
-    {1, "ALICE", 1, 0, 0}, {2, "BOB", 1, 1, 1},
-    {3, "CAROL", 1, 2, 0}, {4, "DAVE", 0, 0, 0}
+    {1, "ALICE", 1, 0, 0, TRUST_ACCEPTED}, {2, "BOB", 1, 1, 1, TRUST_NONE},
+    {3, "CAROL", 1, 2, 0, TRUST_NONE}, {4, "DAVE", 0, 0, 0, TRUST_NONE}
 };
 static const ContactProfile empty_peer = {0};
-static const ConversationState chat = {0, "DRAFT", 5, 2, 0, 0};
+static const ConversationState chat = {0, "DRAFT", 5, 5, 2, 0, 0};
 static const ConversationState empty_chat = {0};
 static const char * const history[] = {"> HELLO FROM ALICE", "> SECOND MESSAGE"};
-uint8_t connected, local_state, selected, view, clock_valid, clock_hour, clock_minute, clock_second;
-uint8_t draft_cursor[MAX_CONTACTS], trust[MAX_CONTACTS], favorites_only, saved_list, saved_index;
-uint8_t fixture_populated, fixture_menu_intent, fixture_pumps;
+AppView fixture_view;
+uint8_t fixture_local_state, fixture_populated, fixture_menu_intent;
 
+const AppView *view_app(void) { return &fixture_view; }
+uint8_t view_local_state(void) { return fixture_local_state; }
 const ContactProfile *view_peer(uint8_t slot) __z88dk_fastcall
 { return fixture_populated && slot < 4 ? profiles + slot : &empty_peer; }
 const ConversationState *view_chat(uint8_t slot) __z88dk_fastcall
 { return fixture_populated && !slot ? &chat : &empty_chat; }
-uint8_t contact_listed(uint8_t slot) __z88dk_fastcall
-{ return view_peer(slot)->id && (!favorites_only || view_peer(slot)->favorite); }
+uint8_t view_listed(uint8_t slot) __z88dk_fastcall { return view_peer(slot)->id != 0; }
 const char *view_history(uint8_t slot, uint8_t row) __z88dk_callee
 { return fixture_populated && !slot && row < 2 ? history[row] : 0; }
 const char *view_saved_name(const char *serial) __z88dk_fastcall { (void)serial; return 0; }
@@ -27,25 +28,26 @@ const char *view_saved_entry(uint8_t list, uint8_t index) __z88dk_callee
 { (void)list; (void)index; return 0; }
 uint8_t view_saved_ready(uint8_t list) __z88dk_fastcall { (void)list; return 1; }
 
-/* Existing menu ABI emits intents; this fixture records them without application code. */
-void ui_yield(void) { ++fixture_pumps; }
+/* Existing menu ABI emits intents; this fixture records them without application code.
+   A label roll advances one phase per frame, so the fixture supplies the frames. */
 uint8_t fixture_menu_key(uint8_t key) __z88dk_fastcall
 {
-    uint8_t action;
+    uint8_t action, frame;
     if (key == 7) ui_menu_toggle(1);
     action = ui_menu_key(key);
+    for (frame = 0; frame < 8; ++frame) taboption_tick();
     if (action != UI_MENU_NONE && action != UI_MENU_CONSUMED) fixture_menu_intent = action;
     return action;
 }
 
 void fixture_setup(uint8_t populated) __z88dk_fastcall
 {
-    fixture_populated = populated; connected = clock_valid = populated;
-    selected = view = populated ? 0 : VIEW_LOBBY;
-    local_state = favorites_only = saved_list = 0; saved_index = VIEW_LOBBY;
-    clock_hour = 14; clock_minute = 23; clock_second = 9;
-    trust[0] = populated ? TRUST_ACCEPTED : TRUST_NONE; draft_cursor[0] = populated ? 5 : 0;
-    fixture_menu_intent = fixture_pumps = 0;
+    fixture_populated = populated;
+    fixture_view.connected = fixture_view.clock_valid = populated;
+    fixture_view.selected = fixture_view.open = populated ? 0 : VIEW_LOBBY;
+    fixture_local_state = fixture_view.saved_list = 0; fixture_view.saved_index = VIEW_LOBBY;
+    fixture_view.clock_hour = 14; fixture_view.clock_minute = 23; fixture_view.clock_second = 9;
+    fixture_menu_intent = 0;
     ui_init(); ui_render(UI_ALL);
 }
 int main(void) { return 0; }
