@@ -51,7 +51,7 @@ void conversation_redraw(uint8_t slot) __z88dk_fastcall
 void app_disconnect(const char *reason) __z88dk_fastcall
 {
     app_facts.connected = 0;
-    if (ui_menu_shown()) ui_menu_hide();
+    ui_menu_hide();
     conversation_disconnect();
     contacts_offline();
     if (reason) ui_notify(reason);
@@ -132,7 +132,7 @@ void app_ready(const char *name) __z88dk_fastcall
 {
     (void)name;
     app_facts.connected = 1;
-    if (ui_menu_shown()) ui_menu_hide();
+    ui_menu_hide();
     ui_render(UI_LOBBY | UI_STATUS);
 }
 

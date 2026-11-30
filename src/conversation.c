@@ -60,10 +60,8 @@ static void restore_pending(void)
 
 void conversation_init(void)
 {
-    uint8_t slot;
     memset(receiving, 0, sizeof receiving);
-    for (slot = 0; slot < MAX_CONTACTS; ++slot)
-        memset(state_at(slot), 0, sizeof(ConversationState));
+    memset(conversation_states, 0, sizeof conversation_states);
     next_id = pending_id = 0;
 }
 

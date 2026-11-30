@@ -246,6 +246,47 @@ def check_mono_presence():
                 call(m, "_ui_tick")
 
 
+def check_colour_unread():
+    """Colour favourites blink visibly while their resting badge retains presence."""
+    from test_ui import TABLE, call, key, peer, peer_state, ready, receive, screen_address, stubbed_client
+
+    m = stubbed_client()
+    call(m, "_app_init"); ready(m)
+    peer(m, 0, "Normal"); peer(m, 1, "Favourite", favorite=1)
+    for slot in range(2):
+        receive(m, slot, 1, "Hi!")
+    ring = bytes((0, 56, 68, 68, 68, 56, 0, 0))
+    square = bytes((0, 0, 120, 120, 120, 120, 0, 0))
+    for theme, resting, selected_attrs in (
+        (1, (0x44, 0x46, 0x42, 0x47), (0x4C, 0x4E, 0x4A, 0x4F)),
+        (3, (0x0C, 0x0E, 0x0A, 0x0F), (0x2C, 0x2E, 0x2A, 0x2F)),
+    ):
+        call(m, "_ui_key", ord(str(theme)))
+        for selected in (0, 1):
+            key(m, 10 if selected else 11)
+            for state in range(4):
+                for slot in range(2):
+                    peer_state(m, slot, state if state < 3 else 0, int(state < 3))
+                phases = []
+                for blinking in (True, False):
+                    assert bool(m.memory[TABLE["_blink_on"]]) == blinking
+                    for slot in range(2):
+                        row = 5 + slot
+                        glyph = bytes(m.memory[screen_address(192, row * 8 + y)] for y in range(8))
+                        assert glyph == (square if slot == 1 or blinking else ring), (theme, selected, state, blinking, slot)
+                        attr = (selected_attrs if slot == selected else resting)[state]
+                        if slot == 1 and blinking:
+                            attr = (attr & 64) | ((attr & 7) << 3) | ((attr >> 3) & 7)
+                        assert m.memory[0x5800 + row * 32 + 24] == attr, (theme, selected, state, blinking, slot, attr)
+                    screen = bytes(m.memory[0x4000:0x5B00])
+                    phases.append(screen)
+                    call(m, "_ui_render", 16)
+                    assert bytes(m.memory[0x4000:0x5B00]) == screen, "unread redraw"
+                    for _ in range(25):
+                        call(m, "_ui_tick")
+                assert phases[0] != phases[1], (theme, selected, state, "invisible unread")
+
+
 def check_v40():
     from test_ui import (
         ROOT,
@@ -272,6 +313,12 @@ def check_v40():
     design = design_with_subtitle(reference.read_bytes(), m.memory[at : at + 128])
     expected = design.copy()
     expected[184 * 256 :] = bytes(8 * 256)  # The bottom row is revealed by EDIT.
+    # Ada is an unread favourite: its yellow square cell reverses during the on phase.
+    for y in range(48, 56):
+        for x in range(192, 200):
+            at = y * 256 + x
+            assert expected[at] in (0, 14)
+            expected[at] = 14 if expected[at] == 0 else 0
     call(m, "_app_init")
     ready(m)
     for slot, (name, presence, favourite) in enumerate(
@@ -428,12 +475,14 @@ def check_v40():
             ), ("subtitle palette", theme, y)
     check_roster()
     check_mono_presence()
+    check_colour_unread()
     return [
         "v40: 49,152 visible colours match the twelve original rows and the centred (12/16) counter",
         "IS ANYONE THERE? matches the approved Ikkle4 caption and remains legible in all four themes",
         "all 49,152 pixels in each alternate palette match v40 geometry with the menu hidden, open or rolled",
         "sixteen contacts accessible; roster arrows, selection, drafts, filtering and removal match the visible window",
         "Terminal and Alto: normal and favourite icons distinguish all four states with either selection polarity",
+        "Spectranext and Commander: unread favourites blink in all four states with either selection polarity",
     ]
 
 

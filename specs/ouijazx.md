@@ -812,3 +812,25 @@ El usuario pegó el 2026-11-30 una auditoría de Codex sobre `dd0c94a` y `93358e
 | Overlays | 0 | 0 | 0 |
 
 El parser MATCH ejercitó 93 B de pila. El búfer de 121 B con el que la demo siembra el chat explica el BSS de la demo. El archivo nativo vincula las fuentes al SHA256 del TAP del cliente (`c69d970e128e4e539653e9285d9fc57a2b533036aafbfc51f369cef8c222cde2`) y al de la demo (`0891aca014b5a4c1467c6f31ae264ab384b959a8cd6afff3fafc6909799bc665`). Prueba en cartucho físico pendiente (**HW PENDING**).
+
+## 25. Correcciones de XFS, favoritos y cursor (T-53)
+
+El usuario autorizó aplicar la auditoría sobre `b08d5bd` el 2026-11-30. Las regresiones cubren tres situaciones.
+
+- Al cargar un archivo FAV o BLK, el cliente lee los 141 bytes del formato y pide un byte más. Solo acepta la lista si XFS devuelve EOF. Un sobrante o un error en esa lectura conserva la copia previa en RAM, bloquea las escrituras en la lista afectada e impide conectar. La comprobación cuesta una llamada XFS por archivo leído y usa un byte local.
+- En SPCTNX y COMNDR, un favorito con mensajes sin leer alterna la tinta y el papel de su icono. El cuadrado conserva su forma y recupera el color de presencia en la otra fase. La prueba examina los cuatro estados, las dos fases y la fila tanto seleccionada como sin seleccionar.
+- El editor representa la posición 58 aunque allí haya un espacio. La regresión comprueba los píxeles del cursor al recorrer las posiciones 57, 58 y 59 en ambos sentidos y compara la edición incremental con un repintado completo.
+
+El arranque limpia en bloque las tablas de contactos y conversaciones. Al conectar o desconectar, el menú comprueba su visibilidad una sola vez. En Windows, el verificador host distingue los símbolos auxiliares de MinGW de los datos y dependencias del programa.
+
+Pasaron las pruebas host de las seis capas y la inspección de objetos SDCC. En CPU Z80, las 37 comprobaciones del cliente y las tres comparaciones SCREEN$ del renderer pasaron. La demo arrancó desde su TAP. Con XFS simulado, el CODE público aceptó archivos FAV y BLK de 141 bytes en lecturas de hasta 17. Un byte adicional o un error al comprobar EOF impidieron cargar y modificar la lista afectada.
+
+| Build | TAP | Residente | BSS / final | Margen hasta `$FD58` | Pila ejercitada / reservada | Overlays |
+|---|---:|---:|---|---:|---:|---:|
+| Cliente público | 32.058 B | 31.978 B | 8.055 B / `$FA21` | 823 B | 168 / 512 B | 0 |
+| Cliente con la configuración LAN local | 32.056 B | 31.976 B | 8.056 B / `$FA20` | 824 B | 168 / 512 B | 0 |
+| Demo de 16 contactos | 18.655 B | 18.575 B | 3.989 B / `$B5E4` | 18.292 B | 190 / 512 B | 0 |
+
+El TAP público crece 10 B respecto a T-52. Los dos inicializadores pasan de 66 a 54 B. El parser MATCH ejercitó 93 B de pila. El archivo `build/native` conserva el TAP público SHA256 `01520692a49d12d2a0217b2764e6cd1d4c7f611657c671ec9348681fb6dc7508`, su CODE, mapa, configuración y ambos manifiestos. Prueba en cartucho físico pendiente (**HW PENDING**).
+
+El TAP de trabajo `build/OuijaZX.tap` recupera la configuración LAN previa de este checkout (`ouijazx.dev`) con las correcciones. Pasó las mismas 37 comprobaciones y su SHA256 es `6cf0e4f309f44a6a39d7c8095755512a3345f1b81b9b504b946d43f7c220ca81`. En ambos TAP del cliente se verificaron también la paridad de cada bloque, la dirección de carga y la igualdad del bloque CODE con el binario probado. La variante local anterior con `OuijaCold` está conservada en `build/OuijaZX-Cold-3a56dad0.tap`.

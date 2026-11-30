@@ -27,8 +27,7 @@ void contacts_local_state(uint8_t state) __z88dk_fastcall { local_state = state;
 
 void contacts_init(void)
 {
-    uint8_t i;
-    for (i = 0; i < MAX_CONTACTS; ++i) contacts_forget(i);
+    memset(contacts, 0, sizeof contacts);
     local_state = favorites_only = 0;
 }
 

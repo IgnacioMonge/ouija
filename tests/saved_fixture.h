@@ -5,7 +5,7 @@
 #include <string.h>
 
 static int atomic_failure;
-static char saved_favorites[141], saved_blocked[141], *reading;
+static char saved_favorites[141], saved_blocked[141], *reading, *trailing_file;
 static int favorite_open, read_fault;
 static unsigned favorite_size = 141, read_fragment = 141, read_offset, read_calls, favorite_closes;
 static int slot_failure;
@@ -25,9 +25,19 @@ int16_t spxf_open(const char *path, uint16_t flags, uint16_t mode)
 }
 int16_t spxf_read(uint8_t fd, void *data, uint16_t size)
 {
-    unsigned n = favorite_size - read_offset;
+    unsigned n;
     assert(fd == 4 && favorite_open); ++read_calls;
     if (read_fault && read_offset >= read_fragment) return (int16_t)read_fault;
+    if (read_offset >= favorite_size) {
+        if (read_offset == favorite_size && reading == trailing_file) {
+            assert(size);
+            *(char *)data = '!';
+            ++read_offset;
+            return 1;
+        }
+        return 0;
+    }
+    n = favorite_size - read_offset;
     if (n > read_fragment) n = read_fragment;
     if (n > size) n = size;
     memcpy(data, reading + read_offset, n); read_offset += n;

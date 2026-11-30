@@ -338,6 +338,7 @@ static void draw_row(uint8_t index, uint8_t slot) __z88dk_callee
             ink = icon_attr & 7;
             icon_attr = ink == ((attr >> 3) & 7) ? attr : (attr & 0xF8u) | ink;
         }
+        if (!mono && unread && c->favorite) icon_attr = inverse_attr(icon_attr);
         icon(row, 24, shape, icon_attr);
         lc->state = marker;
     }
@@ -532,7 +533,7 @@ static uint8_t find_break(const ConversationState *c, uint8_t n) __z88dk_callee
 {
     uint8_t i;
     if (n <= (uint8_t)(input_window + 58u)) return 58u;
-    for (i = 58u; i && c->draft[input_window + i] != ' '; --i) {}
+    for (i = 57u; i && c->draft[input_window + i] != ' '; --i) {}
     return i ? (uint8_t)(i + 1u) : 58u;
 }
 

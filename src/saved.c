@@ -22,7 +22,7 @@ static uint8_t list_checksum(const char *list) __z88dk_fastcall
 #define LIST(l) ((l) ? blocked : favorites)
 static void load_list(uint8_t l, char *list) __z88dk_callee
 {
-    char *entry;
+    char *entry, extra;
     int16_t fd, n; uint8_t i = 0, done = 0, ok;
     memset(list, 0, LIST_BYTES);
     /* Without slot 0 the file state is unknown: refuse writes that would replace it.
@@ -36,6 +36,7 @@ static void load_list(uint8_t l, char *list) __z88dk_callee
             if (n <= 0 || n > (int16_t)(LIST_BYTES - done)) { ok = 0; break; }
             done += (uint8_t)n;
         }
+        if (ok && spxf_read((uint8_t)fd, &extra, 1) != 0) ok = 0;
         spxf_close((uint8_t)fd);
         if (ok && !memcmp(list, list_magic[l], 4) && list_checksum(list) == (uint8_t)list[140])
             for (entry = list + 4; i < SAVED_LIMIT && !entry[16] && (!entry[0] || valid_serial(entry)); ++i)

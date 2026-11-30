@@ -1,5 +1,7 @@
 # Continuación de OuijaZX
 
+T-53 (2026-11-30, integrada en `main`). Corregidos el fin de archivo de favoritos y bloqueos, el parpadeo de favoritos con mensajes sin leer en los temas de color y el cursor del editor en la posición 58. El TAP público verificado está en `build/native/OuijaZX.tap`. Pruebas y medidas en [§25 del dossier](specs/ouijazx.md#25-correcciones-de-xfs-favoritos-y-cursor-t-53). HW PENDING.
+
 T-52 (2026-11-30, rama `codex/t51-audit-fixes` sobre `main` `93358e7`). Correcciones de la auditoría externa de T-51. El `PAIR` de un bloqueado ya no toma ranura (`peer_blocked(serial)` antes de `app_peer`, con regresión). `test_layers.py` funciona en macOS, limpia sus temporales y con `--cartridge` revisa también los objetos SDCC. El rodillo del menú se limpia en init/hide y la demo arranca en 1,4 s. TAP 32.048 B, residente 31.968 B, BSS hasta `$FA17`, margen 833 B (721 B en peor caso). Veredicto por hallazgo en [§24 del dossier](specs/ouijazx.md#24-correcciones-de-la-auditoría-externa-de-t-51-t-52). HW PENDING: en FuseX, probar el ritmo de las flechas mantenidas en el menú.
 
 T-51 (2026-11-30, `main` `93358e7`). El aislamiento de las capas es verificable: estado `static` con accesores, `view.h` de solo lectura (`view_facts`), consentimiento en Contactos, `history_row.h`, renderer sin llamadas fuera de la UX y `test_net.c` en unidades separadas. TAP 32.051 B, margen 830 B. Detalle en [§23 del dossier](specs/ouijazx.md#23-aislamiento-verificable-de-las-capas-t-51).

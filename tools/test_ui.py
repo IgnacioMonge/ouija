@@ -611,6 +611,33 @@ def long_draft_test():
     timed(9, "right at the start")
 
 
+def draft_wrap_cursor_test():
+    """A space just after column 58 must not hide the insertion cursor."""
+    machine = stubbed_client()
+    call(machine, "_app_init"); ready(machine); peer(machine, 0, "Ada", favorite=1); key(machine, 13)
+    draft = "a" * 58 + " " + "b" * 20
+    for ch in draft:
+        key(machine, ch)
+    for _ in range(len(draft) - 56):
+        key(machine, 8)
+    for direction, positions in ((9, (57, 58, 59)), (8, (59, 58, 57))):
+        if direction == 8:
+            key(machine, 9)
+        for cursor in positions:
+            key(machine, direction)
+            assert machine.memory[chat_at(0, 123)] == cursor
+            expected = text_reference(draft[:58].upper(), 16, 160)
+            expected.update(text_reference(draft[58:].upper().ljust(60), 8, 168))
+            x, y = (16 + cursor * 4, 160) if cursor < 58 else (8 + (cursor - 58) * 4, 168)
+            for dx in range(3):
+                for dy in range(1, 7):
+                    expected[x + dx, y + dy] ^= 1
+            expect_pixels(machine, expected)
+            before = rows(machine, 20, 21)
+            call(machine, "_ui_render", 16)
+            assert rows(machine, 20, 21) == before, (direction, cursor, "wrap redraw")
+
+
 def history_wrap_test():
     """Real history I/O retains high row bits, caches across 255/256 and stops at row 512."""
     text = (BUILD / "OuijaZX.map").read_text()
@@ -895,7 +922,7 @@ def main():
     assert TABLE["timer_roll_font"] == TABLE["ikkle_packed"]
     assert TABLE["_frame_wait"] == TABLE["frame_wait_plain"]
     assert TABLE["_rom_frames"] == 0x5C78, "udp_send must read FRAMES"
-    boot(); scroll_test(); draft_cursor_test(); long_draft_test(); history_wrap_test(); codec_test(); renamed_history_test(); menu_pixels_test()
+    boot(); scroll_test(); draft_cursor_test(); long_draft_test(); draft_wrap_cursor_test(); history_wrap_test(); codec_test(); renamed_history_test(); menu_pixels_test()
     roster_counts = full_roster_test()
     parser_stack = match_api_test()
     checks = check_v40()

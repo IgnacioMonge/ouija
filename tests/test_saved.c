@@ -20,6 +20,7 @@ static void checksum(char *file)
 static void empty_lists(void)
 {
     favorite_open = slot_failure = atomic_failure = read_fault = 0;
+    trailing_file = 0;
     favorite_size = read_fragment = 141; open_errno = ROM_ERR_ENOENT;
     assert(saved_load_all(scratch) && saved_ready(0) && saved_ready(1));
 }
@@ -42,7 +43,21 @@ int main(void)
         /* Reload both real files through short XFS reads. */
         assert(set(!list, id_b, 1)); favorite_open = 1; read_fragment = 17;
         assert(saved_load_all(scratch) && has(list, id_a) && has(!list, id_b));
-        assert(read_calls == 9 && favorite_closes == 1);
+        trailing_file = file;
+        assert(!saved_load_all(scratch) && !saved_ready(list) && saved_ready(!list));
+        assert(!set(list, id_a, 0) && !saved_remove(list, 0));
+        assert(!memcmp(original, file, sizeof original));
+        trailing_file = 0;
+        assert(saved_load_all(scratch) && has(list, id_a) && has(!list, id_b));
+        assert(read_calls == 10 && favorite_closes == 1);
+        read_fragment = 141; read_fault = -1;
+        assert(!saved_load_all(scratch) && !saved_ready(0) && !saved_ready(1));
+        assert(read_calls == 2 && favorite_closes == 1);
+        assert(!set(list, id_a, 0) && !saved_remove(list, 0));
+        assert(!memcmp(original, file, sizeof original));
+        read_fault = 0;
+        assert(saved_load_all(scratch) && has(list, id_a) && has(!list, id_b));
+        read_fragment = 17;
         read_fault = -1; assert(!saved_load_all(scratch) && !saved_ready(list));
         assert(!set(list, id_a, 0) && !saved_remove(list, 0));
         assert(!memcmp(original, file, sizeof original));

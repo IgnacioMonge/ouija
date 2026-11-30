@@ -240,6 +240,13 @@ def nm_symbols(obj):
             undefined.add(name)
         elif kind in "TBDCRGS":  # local (lower-case) symbols are static: not this check's business
             defined[name] = kind != "T"
+    if sys.platform == "win32":
+        # MinGW emits a read-only pointer for each imported datum. The U symbol
+        # is the dependency to check. Its main() also calls the GCC runtime.
+        for name in undefined:
+            defined.pop(".refptr." + name, None)
+        if "main" in defined:
+            undefined.discard("__main")
     return defined, undefined
 
 
