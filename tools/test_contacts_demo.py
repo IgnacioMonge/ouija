@@ -8,7 +8,8 @@ import struct
 import z80
 
 from build import ROOT, STACK_BYTES, STACK_TOP, sha256, symbols
-from test_v40 import design_with_subtitle, mono_marker, pixels
+from cold import block as cold_block, catalog
+from test_v40 import design_with_subtitle, mono_marker, open_menu_pixels, pixels
 
 
 def main():
@@ -39,6 +40,9 @@ def main():
 
     m = z80.Z80Machine()
     m.set_memory_block(origin, code)
+    assets = cold_block(out)[len(catalog()[0]) :]
+    cold_at = table["_demo_cold"]
+    assert bytes(m.memory[cold_at : cold_at + len(assets)]) == assets, "demo cold asset offsets"
     # A minimal IM1 ISR wakes the real EI/HALT frame wait. The demo is unmodified.
     m.set_memory_block(0x38, bytes.fromhex("fb ed 4d"))
     m.pc, m.sp = origin, STACK_TOP
@@ -86,6 +90,13 @@ def main():
     font = (ROOT / "assets/font64.bin").read_bytes()
 
     def check(top, selected, roster):
+        # A filter can replace all twelve rows; the renderer draws one name per frame.
+        for _ in range(16):
+            if not m.memory[table["_lobby_pending"]]:
+                break
+            frame(())
+        else:
+            raise AssertionError("demo lobby redraw did not finish within 16 frames")
         scr = pixels(bytes(m.memory[0x4000:0x5B00]))
         assert m.memory[table["_selected"]] == selected
         for row in range(12):
@@ -133,6 +144,7 @@ def main():
     design = design_with_subtitle(
         (ROOT / "assets/ui-v40.screen").read_bytes(), m.memory[at : at + 128]
     )
+    menu = open_menu_pixels((ROOT / "assets/ui-v40.screen").read_bytes())
     boot = pixels(bytes(m.memory[0x4000:0x5B00]))
     for y in range(144):
         assert boot[y * 256 : y * 256 + 184] == design[y * 256 : y * 256 + 184], (
@@ -148,7 +160,7 @@ def main():
 
     edit = ((0, 0), (3, 0))  # Caps Shift + 1
     tap(*edit)
-    assert rail() == design[start:] and m.memory[table["_ui_menu_focus"]] == 0
+    assert rail() == menu and m.memory[table["_ui_menu_focus"]] == 0
     tap((0, 0), (4, 2))  # Caps Shift + 8: USER
     assert m.memory[table["_ui_menu_focus"]] == 1 and m.memory[table["_selected"]] == 0
     tap((1, 3))  # The menu consumes F; the demo filter stays off.
@@ -158,7 +170,7 @@ def main():
     tap(*edit)
     assert not any(rail())
     tap(*edit)
-    assert rail() == design[start:], "reopening did not select STATUS"
+    assert rail() == menu, "reopening did not select STATUS"
     tap((0, 0), (7, 0))  # BREAK
     assert not any(rail())
     right, down, enter = ((0, 0), (4, 2)), ((0, 0), (4, 4)), ((6, 0),)
@@ -174,6 +186,16 @@ def main():
         scr = pixels(bytes(m.memory[0x4000:0x5B00]))
         assert scr[72] == canvas and scr[24 * 256 + 5] == band
         assert set(scr[start:]) == {canvas}
+        colours = {
+            2: (0, 4, 12, 12, 12, 4, 12, 4),
+            3: (1, 7, 2, 3, 4, 5, 6, 7),
+            4: (7, 0, 0, 0, 0, 0, 0, 0),
+        }
+        for y in range(24):  # Fixed logo/caption: exercise every theme plane against the SCREEN$.
+            expected = design[y * 256 : y * 256 + 184]
+            if number != 1:
+                expected = bytes(colours[number][pixel & 7] for pixel in expected)
+            assert scr[y * 256 : y * 256 + 184] == expected, ("demo theme logo", number, y)
         if number in (2, 4):
             for index, favourite, state in (
                 (0, False, 0),

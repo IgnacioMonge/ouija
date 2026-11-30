@@ -915,3 +915,20 @@ Al mover el foco de USER a THEME, el TAP `86d650c1` escribía brevemente el atri
 La prueba Z80 recorre los seis grupos en ambos sentidos y en los cuatro temas. Vigila cada escritura durante los 48 movimientos. En el TAP anterior detecta el falso foco en STATUS. El TAP corregido pasa la prueba y reproduce los 444 estados de la barra muestreados durante apertura, cierre, rodillo, cambio de foco y reposo. El renderer aislado coincide con el cliente en tres pantallas completas.
 
 El TAP LAN mide 39.686 B (SHA256 `2c51e07f4953f52db94d4af62c7b7667c4a46451ea146c5b4a8f855ab4ff2d2c`). El residente ocupa 36.277 B y el BSS 4.476 B hasta `$FCF1`. Quedan 103 B hasta el suelo de la pila en `$FD58`. La secuencia de menú ejercitó 99 de los 512 B reservados. La página de datos del cartucho contiene 3.285 B. Overlays: 0. El manifiesto `build/build.json` vincula fuentes, SDK, CODE, mapa y TAP. La suite general se detiene en el arranque sin cartucho al intentar usar la página SRAM 0, tanto con el TAP original como con el corregido. Verificación visual en FuseX y en cartucho pendiente (**HW PENDING**).
+
+### 28.1 Correcciones de la auditoría y reducción de código
+
+USER > BLOCK corta el enlace y cierra la vista. Un chat existente conserva su plaza, historial, borrador y cursor. Mientras el contacto está bloqueado, el cliente descarta solicitudes y mensajes. Desbloquear desde USER o CONFIG mantiene el chat cerrado hasta que se vuelva a abrir. USER > CLOSE libera la plaza.
+
+Si falta el cartucho o no se pueden reservar las cuatro páginas de SRAM, el cliente muestra el motivo antes de inicializar el lobby. ENTER reintenta. En una reserva parcial conserva tanto las páginas ya obtenidas como los datos cargados desde el TAP. Las pruebas Z80 recorren el arranque normal, la ausencia de cartucho y la recuperación con cero, una, dos o tres páginas disponibles.
+
+MATCH libera el contacto de una solicitud rechazada al terminar SELECT. Al empezar cada petición y cada reintento reinicia las marcas de presencia. Así, una lista interrumpida no mantiene conectado a un contacto ausente de la siguiente lista completa.
+
+| Rutina medida en el Z80 | Antes | Después | Otra medida |
+|---|---:|---:|---|
+| Migrar favoritos y bloqueados antiguos en su propio búfer | 239 B | 161 B | Pila ejercitada de 101 a 20 B. Las 256 combinaciones de plazas ocupadas dieron el mismo resultado. |
+| Desplazar bitmap y atributos de chat y lobby | 266 B | 243 B | 2.288 ciclos menos por desplazamiento de una fila, en ambos sentidos y paneles. |
+
+El TAP LAN mide 39.741 B, SHA256 `2f72608226076bddf3d3af3a47a90bab85441da3a9abbf97f8033180479a4ab0`. Residente de 36.258 B, BSS de 4.475 B hasta `$FCDD` y 123 B libres antes del suelo de pila en `$FD58`. El build anterior dejaba 103 B. Los avisos de arranque llevan la página de datos de 3.285 a 3.359 B. Reserva de pila de 512 B, 171 B ejercitados por la aplicación y 66 B por el parser MATCH. Cero overlays. El perfil con nombre de 12 caracteres, servicio de 32 y host STUN de 63 deja 65 B antes de la pila.
+
+Pasaron la suite de cliente y red en host, las 38 comprobaciones del cliente Z80, tres comparaciones de SCREEN$ completos con el renderer aislado y la demo de 16 contactos con teclado y cuatro paletas. `build/build.json` y `build/ui-tests.json` identifican las fuentes, configuración y binarios comprobados. Falta la prueba con dos clientes reales y cartucho físico (**HW PENDING**).

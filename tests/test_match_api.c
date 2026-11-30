@@ -90,15 +90,16 @@ static void invalid(const char *json)
     assert(match_api_reply()->type == MATCH_REPLY_ERROR && !match_api_reply()->count);
 }
 
-static void compact_peers(void)
+static void streamed_names(void)
 {
-    char json[MATCH_API_BODY_MAX + 1u], device[17];
+    enum { ROWS = 16 }; /* Fixture size; the streaming parser has no retained-row limit. */
+    char json[2048], device[17];
     const MatchReply *r;
     unsigned mode, i, n;
     static const char decoded[] = "A\"B\\C /";
     for (mode = 0; mode < 2; ++mode) {
         n = (unsigned)sprintf(json, "{\"peers\":[");
-        for (i = 0; i < MATCH_API_PEERS_MAX; ++i) {
+        for (i = 0; i < ROWS; ++i) {
             if (i) json[n++] = ',';
             if (!mode || i % 4 == 3)
                 n += (unsigned)sprintf(json + n, "{\"device\":\"%016x\"}", i);
@@ -111,22 +112,24 @@ static void compact_peers(void)
                     "\"unknown\":{\"device\":[true,{\"name\":null}]},\"device\":\"%016x\"}", i);
         }
         strcpy(json + n, "]}");
-        assert(strlen(json) <= MATCH_API_BODY_MAX);
+        assert(strlen(json) > MATCH_API_WINDOW && strlen(json) < sizeof json);
         assert(response(200, json, mode ? 1 : 64) == 1);
         r = match_api_reply();
-        assert(r->type == MATCH_REPLY_PEERS && r->count == MATCH_API_PEERS_MAX);
+        assert(r->type == MATCH_REPLY_PEERS && r->count == ROWS && got == ROWS);
         assert(match_api_poll() == 1);
-        match_api_close(); /* Borrowed names remain valid after poll and close. */
-        for (i = 0; i < MATCH_API_PEERS_MAX; ++i) {
+        match_api_close(); /* The collector copied each borrowed row before the next poll. */
+        for (i = 0; i < ROWS; ++i) {
             sprintf(device, "%016x", i);
-            assert(!strcmp(r->u.peers[i].device, device));
-            assert(!strcmp(r->u.peers[i].name, !mode || i % 4 == 0 || i % 4 == 3 ? device :
+            assert(!strcmp(got_device[i], device));
+            assert(!strcmp(got_name[i], !mode || i % 4 == 0 || i % 4 == 3 ? device :
                            i % 4 == 1 ? "12345678901234567890123" : decoded));
         }
         strcpy(json + n, "]}false");
-        invalid(json); /* Rewritten objects must not hide invalid trailing input. */
+        invalid(json); /* Delivered rows must not hide invalid trailing input. */
+        assert(got == ROWS);
         strcpy(json + n, ",{\"device\":\"ffffffffffffffff\",\"unknown\":[1,]}]}");
-        invalid(json); /* Retained capacity does not bypass overflow validation. */
+        invalid(json); /* The next row still validates after earlier rows were delivered. */
+        assert(got == ROWS);
     }
 }
 
@@ -314,7 +317,7 @@ int main(void)
         "\"initiator\":\"0123456789abcdef\",\"peer\":{\"device\":\"fedcba9876543210\","
         "\"name\":\"Ada\\u0020Lab\",\"address\":{\"ip\":\"192.0.2.42\",\"port\":65535}}}";
     codec_tests();
-    compact_peers();
+    streamed_names();
     for (i = 1; i <= 64; ++i) {
         assert(response(200, pair, i) == 1);
         r = match_api_reply();
@@ -344,7 +347,8 @@ int main(void)
     assert(response(200, json, 3) == 1 && match_api_reply()->count == 18 && got == 18);
     assert(!strcmp(got_device[15], "0123456789abcd0f") && !strcmp(got_name[15], "P15"));
     strcpy(json + strlen(json) - 2, ",false]}");
-    invalid(json); /* Even ignored overflow rows must validate. */
+    invalid(json); /* An invalid element still fails after all 18 rows were delivered. */
+    assert(got == 18);
 
     assert(response(409, "{\"error\":\"request_out_of_order\"}", 2) == 1);
     assert(match_api_reply()->status == 409 && match_api_reply()->type == MATCH_REPLY_ERROR);

@@ -35,7 +35,7 @@ SYSTEM = {"string.h", "stddef.h", "stdint.h", "intrinsic.h", "arch/zx.h"}
 # Direct includes. Layers: Conexión (net, match_api), Comunicación, Contactos, Conversaciones,
 # Persistencia (history, saved), Memoria (memory), UX (ui). app*, link_notices and main compose them.
 MODULES = {
-    "ui.c": {"ui.h", "ui_internal.h", "view.h"},
+    "ui.c": {"ui.h", "ui_internal.h", "view.h", "messages.h"},
     "contacts.c": {"contacts.h", "peer_directory.h", "codec.h", "memory.h"},
     "conversation.c": {"conversation.h", "conversation_ports.h", "history_row.h", "memory.h"},
     "memory.c": {"memory.h"},

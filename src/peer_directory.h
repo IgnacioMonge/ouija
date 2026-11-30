@@ -9,6 +9,8 @@ const char *peer_serial(uint8_t slot) __z88dk_fastcall;
 uint8_t peer_presence(uint8_t slot) __z88dk_fastcall;
 uint8_t peer_state(uint8_t slot) __z88dk_fastcall;
 uint8_t peer_local_state(void);
+/* Start a new MATCH response, including a retry of the same request. */
+void peer_list_begin(void);
 /* Blocked serial, listed or not: its PAIR is dropped before it can take a slot, while PEERS
    still lists it so USERS > UNBLCK can reach it. The saved block list is the record; Contacts
    mirrors it for listed rows. */

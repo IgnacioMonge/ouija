@@ -1,5 +1,7 @@
 # Continuación de OuijaZX
 
+2026-11-30. El TAP LAN de integración `build/OuijaZX.tap` (`2f726082`) incorpora las correcciones de BLOCK, arranque y MATCH y las dos reducciones de código. Pasa las 38 comprobaciones Z80. Medidas y prueba física pendiente en [§28.1 del dossier](specs/ouijazx.md#281-correcciones-de-la-auditoría-y-reducción-de-código).
+
 Rama local `codex/menu-inferior`, 2026-11-30. La base es una copia de las fuentes del TAP de integración `86d650c1`. El TAP LAN corregido, `build/OuijaZX.tap` (`2c51e07f`), conserva los fotogramas del menú y evita el foco transitorio en STATUS. Reglas de entrada, selección, solicitud y salida, límites efectivos y pruebas pendientes en [§28 del dossier](specs/ouijazx.md#28-lobby-del-tap-de-integración-y-menú-inferior). HW PENDING.
 
 T-55 (2026-11-30, integrada en `main`). Cambio de tema por atributos y scroll incremental del chat y los contactos. El TAP público verificado está en `build/native/OuijaZX.tap`, el de la LAN local en `build/OuijaZX.tap` y la demo en `build/contacts-demo/Contactos16.tap`. El cliente público conserva 418 B antes de la pila. Medidas y comparación con SpecTalkZX en [§27 del dossier](specs/ouijazx.md#27-renderizado-de-texto-scroll-y-temas-t-55). HW PENDING.

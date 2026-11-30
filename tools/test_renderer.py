@@ -20,7 +20,7 @@ def compile_renderer():
         raise SystemExit("z88dk zcc must be on PATH")
     inputs = [ROOT / "tests/renderer_fixture.c", ROOT / "tests/renderer_ports.asm", ROOT / "src/ui.c", ROOT / "src/ui_render.asm",
               *[ROOT / "src" / name for name in ("view.h", "ui.h", "ui_internal.h", "abi.h",
-                 "contact_profile.h", "conversation_state.h", "history_row.h", "client_limits.h")],
+                 "contact_profile.h", "conversation_state.h", "history_row.h", "client_limits.h", "messages.h")],
               *[ROOT / "tools" / name for name in ("test_renderer.py", "test_v40.py", "v40_assets.py", "build.py")],
               *[ROOT / "assets" / name for name in ("ui-v40.screen", "font64.bin")]]
     digests = {path.relative_to(ROOT).as_posix(): sha256(path) for path in inputs}

@@ -96,7 +96,7 @@ void conversation_notice(uint8_t notice) __z88dk_fastcall
     ui_notify(text[notice]);
 }
 uint8_t app_receive(uint8_t slot, uint16_t seq, const char *text) __z88dk_callee
-{ return app_facts.connected ? conversation_receive(slot, seq, text) : 0; }
+{ return app_facts.connected && trust_of(slot) != TRUST_BLOCKED ? conversation_receive(slot, seq, text) : 0; }
 void app_send_failed(const char *reason) __z88dk_fastcall
 { conversation_failed(); if (reason) ui_notify(reason); }
 
@@ -128,8 +128,7 @@ void app_connect(void)
 
 uint8_t app_prepare_storage(void)
 {
-    /* Names and drafts live in cartridge SRAM; without its pages the client cannot list anyone. */
-    if (!memory_init()) { app_disconnect("Cartridge SRAM busy; reset to free it"); return 0; }
+    /* Boot has already reserved the four SRAM pages, which persist across connections. */
     if (!saved_load_all()) {
         app_disconnect(MSG(LISTS_UNREADABLE)); return 0;
     }
@@ -165,7 +164,7 @@ void app_peer_state(uint8_t slot, uint8_t state, uint8_t online) __z88dk_callee
     if (contacts_state(slot, state, online)) later(UI_LOBBY | UI_STATUS);
 }
 
-uint8_t app_link_allowed(uint8_t slot) __z88dk_fastcall { return conversation_open(slot); }
+uint8_t app_link_allowed(uint8_t slot) __z88dk_fastcall { return trust_of(slot) != TRUST_BLOCKED && conversation_open(slot); }
 
 /* MATCH lists everyone in each reply, so a row it left out has gone. A row that something
    still needs stays, offline: a link, a request or pairing, a chat, a favourite, a block. */
@@ -217,6 +216,7 @@ static void notify_join(const char *a, const char *b) __z88dk_callee
 
 void app_request(uint8_t slot) __z88dk_fastcall
 {
+    if (trust_of(slot) == TRUST_BLOCKED) return;
     contacts_request(slot);
     if (app_facts.open == slot) close_chat();
     notify_join(MSG(REQUEST_FROM), contacts_profile(slot)->name);
@@ -454,6 +454,7 @@ void app_key(uint8_t key) __z88dk_fastcall
     if (app_facts.open >= MAX_CONTACTS) return;
     if (app_facts.selected != app_facts.open) point(app_facts.open, UI_LOBBY); /* typing goes to the open chat: so does the cursor */
     p = contacts_profile(app_facts.open);
+    if (p->trust == TRUST_BLOCKED) return;
     c = conversation_state(app_facts.open);
     cur = c->cursor;
     if (cur > c->draft_len) cur = c->draft_len;
@@ -475,15 +476,20 @@ static void app_menu_open(void)
 {
     if (app_facts.open < MAX_CONTACTS) { mark_read(app_facts.open); ui_render(UI_CHAT | UI_LOBBY); }
 }
-/* Close one chat: its link, history, draft and reception go and its chat is free. The row and
-   its consent stay. */
-static void end_chat(uint8_t slot) __z88dk_fastcall
+/* Suspend a chat without releasing its history and draft. */
+static void suspend_chat(uint8_t slot) __z88dk_fastcall
 {
     net_forget(slot);
     mark_read(slot);
-    conversation_forget(slot);
+    app_reset_receive(slot);
     if (app_facts.open == slot) close_chat();
     if (prev_view == slot) prev_view = VIEW_LOBBY;
+}
+/* CLOSE additionally releases the chat; its contact and consent stay. */
+static void end_chat(uint8_t slot) __z88dk_fastcall
+{
+    suspend_chat(slot);
+    conversation_forget(slot);
 }
 /* Forget one contact's row as well. */
 static void drop(uint8_t slot) __z88dk_fastcall
@@ -528,7 +534,7 @@ static void app_menu_block(void)
     on = trust_of(slot) != TRUST_BLOCKED;
     if (!saved_ok(roster_save_block(slot, on), blocks_unsaved)) return;
     if (on) {
-        end_chat(slot);
+        suspend_chat(slot);
         ui_notify(blocked_notice);
     }
     ui_render(UI_LOBBY);

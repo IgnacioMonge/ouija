@@ -217,11 +217,11 @@ static void consent(void) {
     app_key(13); assert(view == 1); /* accepted: ENTER opens at once */
     block_failure = 1; app_action(UI_ACTION_BLOCK); assert(blocks == 1 && view == 1 && contacts_profile(1)->trust == TRUST_ACCEPTED);
     block_failure = 0; old_forgets = forgets; type("kept"); app_action(UI_ACTION_BLOCK);
-    /* BLOCK keeps the row; the link drops and the chat goes with its history and draft. */
+    /* BLOCK keeps the row, chat, history and draft; its link and visible panel close. */
     assert(blocks == 2 && forgets == old_forgets + 1 && contacts_profile(1)->id && contacts_profile(1)->trust == TRUST_BLOCKED);
     assert(view == VIEW_LOBBY && selected == 1 && contact_listed(1) && !asked);
-    assert(!conversation_has(1));
-    type("x"); app_key(13); assert(!conversation_state(1)->draft_len && !conversation_has(1)); /* keys never reach it */
+    assert(conversation_has(1) && !strcmp(conversation_draft(1), "kept"));
+    type("x"); app_key(13); assert(!strcmp(conversation_draft(1), "kept")); /* keys never reach it */
     app_key(11); app_key(13); assert(view == 0);
     app_key(10); app_key(13); assert(view == 0 && selected == 1); /* ENTER on a blocked row opens nothing */
     app_action(UI_ACTION_FAVORITE); assert(contacts_profile(1)->favorite && contacts_profile(1)->trust == TRUST_BLOCKED); /* never unblocks */
@@ -505,6 +505,60 @@ static void saved_management(void)
     ui_menu_visible = 1; app_ready("Ignacio"); assert(!ui_menu_visible);
 }
 
+/* BLOCK suspends a chat; CLOSE and FORGET release it. Unblocking requires an explicit reopen. */
+static void blocked_chat(void)
+{
+    unsigned n, before;
+    ConversationState kept;
+    char text[TEXT_MAX + 1], rows[HISTORY_ROWS][64];
+    favorite_serial[0] = blocked_serial[0] = 0;
+    app_init(); ready(); open_chat(1);
+    type("kept"); app_key(8);
+    assert(app_receive(1, 1, "saved"));
+    open_chat(0); type("other send"); app_key(13);
+    assert(app_receive(1, 2, "unread") && conversation_state(1)->unread);
+    memset(text, 'x', TEXT_MAX); text[TEXT_MAX] = 0;
+    history_fail_at = history_writes + 2;
+    assert(!app_receive(1, 90, text)); history_fail_at = 0;
+    kept = *conversation_state(1); memcpy(rows, history_rows[HISTORY_ROWS], sizeof rows);
+    seek(1); n = forgets;
+    block_failure = 1; app_action(UI_ACTION_BLOCK);
+    assert(forgets == n && contacts_profile(1)->trust == TRUST_ACCEPTED && view == 0);
+    assert(!memcmp(&kept, conversation_state(1), sizeof kept));
+    block_failure = 0; app_action(UI_ACTION_BLOCK);
+    assert(forgets == n + 1 && contacts_profile(1)->trust == TRUST_BLOCKED && view == 0 && selected == 1);
+    assert(conversation_has(1) && conversation_state(1)->history_count == kept.history_count);
+    assert(!conversation_state(1)->unread && !strcmp(conversation_draft(1), "kept") && conversation_state(1)->cursor == 3);
+    assert(!memcmp(rows, history_rows[HISTORY_ROWS], sizeof rows) && conversation_busy(0));
+    n = history_writes; before = notices;
+    assert(!app_receive(1, 90, text) && history_writes == n && !app_link_allowed(1));
+    app_request(1); assert(contacts_profile(1)->trust == TRUST_BLOCKED && notices == before && !asked);
+    view = selected = 1; n = sends; type("x"); app_key(13); /* stale UI state cannot bypass the block */
+    assert(sends == n && !strcmp(conversation_draft(1), "kept")); view = 0;
+    block_failure = 1; app_action(UI_ACTION_BLOCK);
+    assert(contacts_profile(1)->trust == TRUST_BLOCKED && view == 0);
+    block_failure = 0; app_action(UI_ACTION_BLOCK);
+    assert(contacts_profile(1)->trust == TRUST_NONE && view == 0 && conversation_has(1));
+    open_chat(1);
+    assert(!strcmp(conversation_draft(1), "kept") && conversation_state(1)->history_count == kept.history_count);
+    /* A fresh sequence succeeds only if blocking discarded the partial receive cursor. */
+    assert(app_receive(1, 1, "new link"));
+    app_key(13); assert(sends == n && conversation_busy(0)); /* another send still owns the wire */
+    app_receipt(0, sent_seq); app_key(13); assert(sends == n + 1 && !strcmp(sent, "kept"));
+    n = sends; app_key(13); assert(sends == n); app_receipt(1, sent_seq);
+    /* Blocking the visible chat closes its panel while retaining it through CONFIG > UNBLCK. */
+    type("second draft"); app_action(UI_ACTION_BLOCK);
+    assert(view == VIEW_LOBBY && conversation_has(1) && !strcmp(conversation_draft(1), "second draft"));
+    memset(saved_entries, 0, sizeof saved_entries); strcpy(saved_entries[1][0], bruno);
+    app_action(UI_ACTION_CONFIG); app_key(6);
+    block_failure = 1; app_key(13); assert(contacts_profile(1)->trust == TRUST_BLOCKED && conversation_has(1));
+    block_failure = 0; app_key(13); assert(contacts_profile(1)->trust == TRUST_NONE && view == VIEW_LOBBY);
+    app_key(3); open_chat(1); assert(!strcmp(conversation_draft(1), "second draft"));
+    app_action(UI_ACTION_CLOSE); assert(!conversation_has(1));
+    open_chat(1); assert(!conversation_state(1)->history_count && !conversation_state(1)->draft_len);
+    app_action(UI_ACTION_FORGET); assert(!contacts_profile(1)->id && !conversation_has(1));
+}
+
 /* A full directory: chats follow opening order, not directory slots. Slot 0 holds chat 0, so
    slot 63's rows start at chat 1's keys. */
 #define R0 HISTORY_ROWS
@@ -756,6 +810,7 @@ int main(void) {
     chat_requests();
     favorites_filter();
     saved_management();
+    blocked_chat();
     full_directory(); chats_and_sweep();
     lists_fail = history_init_fails = 1;
     assert(!app_prepare_storage() && !strcmp(last_notice, "Saved lists unreadable; retry ONLINE"));

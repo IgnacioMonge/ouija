@@ -748,6 +748,12 @@ void ui_chat_scroll(uint8_t older) __z88dk_fastcall
     draw_chat(row, row + 1); chat_arrows(); draw_context();
 }
 
+void ui_boot_error(const char *reason) __z88dk_fastcall
+{
+    memset((void *)0x5000, 0, 2048); /* clear errors without overwriting the cold block */
+    ikkle_draw(22, 0, reason, 71);
+}
+
 void ui_init(void)
 {
     palette = v40_palettes; current_theme = 1; blink_ticks = input_window = input_end = input_break = lobby_top = 0; blink_on = 1;

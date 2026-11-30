@@ -132,6 +132,15 @@ static void listed_peers(void)
     unsigned i, old;
     char id[17], expected[64];
     uint8_t state_byte = 1;
+    reset(); old = lobby_begins; answer_stun();
+    assert(lobby_begins == old + 1);
+    /* Two rows arrive, then the stream breaks. The retry starts a fresh set of seen rows. */
+    api_answer.type = MATCH_REPLY_PEERS; api_result = 1; fake_peer_count = 2;
+    strcpy(fake_peers[0].device, id_a); strcpy(fake_peers[1].device, id_b);
+    net_poll();
+    assert(fake_peer_next == 2 && phase == 2);
+    api_result = -1; net_poll(); assert(phase == 3);
+    next_api(); assert(lobby_begins == old + 2 && api_request == 1);
     reset(); answer_stun();
     memset(&api_answer, 0, sizeof api_answer);
     api_answer.type = MATCH_REPLY_PEERS; api_answer.status = 200; fake_peer_count = 16;
@@ -231,7 +240,7 @@ static void consent_and_block(void)
     atomic_failure = 1; assert(!saved_set_blocked(contacts[0].serial, 1) && !saved_is_blocked(id_b)); atomic_failure = 0;
     assert(saved_set_blocked(contacts[0].serial, 1) && saved_is_blocked(id_b) && !memcmp(saved_blocked, "OZB2", 4));
     memset(contacts, 0, sizeof contacts); favorite_open = 1;
-    assert(saved_load_all()); favorite_open = 0;
+    assert(saved_load_all()); /* Keep BLK readable for rollback of the failed unblock below. */
     assert(saved_ready(1) && saved_is_blocked(id_b) && !saved_is_favorite(id_b));
     next_api(); peers_answer(id_b); assert(contacts[0].peer.id && !strcmp(contacts[0].serial, id_b));
     next_api(); strcpy(old, instance); pair_answer(id_b, uuid_b, &peer_b);
@@ -255,7 +264,7 @@ static void consent_and_block(void)
         assert(strcmp(instance, old) && pair_slot == NO_PEER && !requests && !failed_count);
         assert(notifications == notices);
         for (n = 0; n < MAX_CONTACTS; ++n) assert(strcmp(contacts[n].serial, id_b) && !LINK(n).stage);
-        assert(i || !contacts[0].peer.id);
+        assert(full || !contacts[0].peer.id);
         assert(saved_set_blocked(id_b, 0)); net_close();
     }
 }
@@ -413,7 +422,9 @@ static void chat_request(void)
     memset(&api_answer, 0, sizeof api_answer); api_answer.type = MATCH_REPLY_ERROR; api_answer.status = 409;
     notifications = 0; answer_api();
     assert(answers == 1 && !strcmp(answer_text, " is not available") && wanted == NO_PEER && !notifications);
+    assert(!net_hold(0));
     next_api(); assert(action == ADVERTISE);
+    assert(!net_hold(0));
     net_close();
 
     /* Nobody answers: the wait ends at the deadline. */
@@ -722,11 +733,13 @@ int main(void)
     assert(!udp_closes);
 
     assert(saved_set_favorite(contacts[0].serial, 1) && saved_is_favorite(id_a));
+    favorite_open = 1; /* A failed replacement reads back the FAV just written. */
     atomic_failure = 1;
     assert(!saved_set_favorite(contacts[1].serial, 1) && !saved_is_favorite(id_b) && saved_is_favorite(id_a));
     assert(!saved_set_favorite(contacts[0].serial, 0) && saved_is_favorite(id_a));
     atomic_failure = 0;
     assert(saved_set_favorite(contacts[0].serial, 0) && !saved_is_favorite(id_a));
+    favorite_open = 0; /* The following load simulates a fresh, empty slot. */
     /* Unknown file state (slot 0 unavailable at load) never overwrites the file. */
     slot_failure = 1; assert(!saved_load_all()); slot_failure = 0;
     assert(!saved_set_favorite(contacts[0].serial, 1) && !saved_is_favorite(id_a));

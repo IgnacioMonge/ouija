@@ -85,7 +85,14 @@ def call(machine, name, arg=0, *, iff=0, stack_args=b""):
         events = machine.run()
         assert not events & machine._TICKS_LIMIT_HIT, (name, hex(machine.pc))
         if events & machine._BREAKPOINT_HIT:
-            if machine.pc == TABLE["_history_read"]:
+            if machine.pc in getattr(machine, "sdk_stubs", {}):
+                action, drop = machine.sdk_stubs[machine.pc]
+                target = int.from_bytes(machine.memory[machine.sp:machine.sp + 2], "little")
+                action()
+                machine.sp += drop
+                machine.pc = target
+                continue
+            elif machine.pc == TABLE["_history_read"]:
                 machine.history_reads += 1
                 machine.set_memory_block(0x2300, machine.history_rows.get(machine.hl, bytes(64)))
                 machine.hl = 0x2300
@@ -150,29 +157,83 @@ def load_client(machine):
 
 
 def boot():
-    machine = z80.Z80Machine()
-    machine.set_memory_block(0x4000, b"\xA5" * (65536 - 0x4000))
-    machine.set_memory_block(TABLE["__crt_org_code"], (BUILD / "OuijaZX_CODE.bin").read_bytes())
-    machine.set_input_callback(lambda port: 0xFF)
-    machine.pc, machine.sp = TABLE["__crt_org_code"], 0xFF58
-    machine.iff1 = machine.iff2 = 0
-    machine.ticks_to_stop = 5_000_000
-    machine.set_breakpoint(TABLE["_frame_wait"])
-    machine.set_breakpoint(TABLE["_main"])  # BSS is not in the TAP: the CRT must zero it first
-    zeroed = False
-    while True:
-        events = machine.run()
-        assert not events & machine._TICKS_LIMIT_HIT, ("boot timeout", hex(machine.pc))
-        if events & machine._BREAKPOINT_HIT and machine.pc == TABLE["_main"]:
-            assert not any(machine.memory[TABLE["__BSS_head"]:TABLE["__BSS_UNINITIALIZED_head"]]), "BSS not zeroed"
-            machine.clear_breakpoint(TABLE["_main"]); zeroed = True
-        elif events & machine._BREAKPOINT_HIT:
-            break
-    assert zeroed and machine.pc == TABLE["_frame_wait"]
-    assert machine.memory[TABLE["_connected"]] == 0
-    at = TABLE["_notif_buf"]
-    assert bytes(machine.memory[at:at + 64]).split(b"\0")[0] == b"Spectranext cartridge not found"
-    assert cstring(bytes(machine.memory[TABLE["_clock_cache"]:TABLE["_clock_cache"] + 8])) == b"--:--:--"
+    """Real CRT/main: loaded errors preserve the loader block and retry only on ENTER."""
+    def start(present, available):
+        m = z80.Z80Machine()
+        m.set_memory_block(0x4000, b"\xA5" * (65536 - 0x4000))
+        m.set_memory_block(TABLE["__crt_org_code"], (BUILD / "OuijaZX_CODE.bin").read_bytes())
+        # The BASIC loader has cleared the bitmap/attributes before loading the cold block.
+        m.set_memory_block(0x4000, bytes(6912))
+        m.set_memory_block(cold.COLD_LOAD, COLD)
+        m.next_page = cart_sram.LAST_PAGE - available + 1
+        if present:
+            m.set_memory_block(TABLE["_net_cartridge"], bytes.fromhex("2e01c9"))
+        m.set_memory_block(TABLE["_history_init"], bytes.fromhex("2e01c9"))
+        m.set_input_callback(lambda port: 0xFF)
+        m.pc, m.sp = TABLE["__crt_org_code"], 0xFF58
+        m.iff1 = m.iff2 = 0
+        for symbol in ("_main", "_frame_wait", "_app_init", "_app_connect", "_app_pump"):
+            m.set_breakpoint(TABLE[symbol])
+        return m
+
+    def until(m, symbol):
+        m.ticks_to_stop = 5_000_000
+        while True:
+            events = m.run()
+            assert not events & m._TICKS_LIMIT_HIT, ("boot timeout", hex(m.pc))
+            if not events & m._BREAKPOINT_HIT:
+                continue
+            if m.pc == TABLE["_main"]:
+                assert not any(m.memory[TABLE["__BSS_head"]:TABLE["__BSS_UNINITIALIZED_head"]]), "BSS not zeroed"
+                m.clear_breakpoint(TABLE["_main"])
+            else:
+                assert m.pc == TABLE[symbol], ("unexpected boot call", hex(m.pc), symbol)
+                return
+
+    def finish_wait(m):
+        # Return from the frame boundary without running a ROM ISR absent in this fixture.
+        m.pc = int.from_bytes(m.memory[m.sp:m.sp + 2], "little")
+        m.sp += 2
+
+    for present, available in ((False, 0), *((True, n) for n in range(4)), (True, 4)):
+        m = start(present, available)
+        payload = bytes(m.memory[0x4000:0x5000])
+        if available < 4:
+            until(m, "_frame_wait")
+            assert len(m.sram) == (available if present else 0)
+            assert m.sram_copies == 0, "boot failure mapped SRAM"
+            reason = "No free SRAM. Press ENTER to retry" if present else "No Spectranext. Press ENTER to retry"
+            expect_ikkle(m, reason, 0, 22)
+            columns = (len(reason) + 1) // 2
+            assert bytes(m.memory[0x5800 + 22 * 32:0x5800 + 22 * 32 + columns]) == b"\x47" * columns, "error text is invisible"
+            for _ in range(3):
+                assert bytes(m.memory[0x4000:0x5000]) == payload, "error destroyed retry payload"
+                held = len(m.sram)
+                finish_wait(m); until(m, "_frame_wait")
+                assert len(m.sram) == held and m.sram_copies == 0, "startup retried without ENTER"
+            # Cartridge inserted / page availability restored, followed by one ENTER.
+            m.set_memory_block(TABLE["_net_cartridge"], bytes.fromhex("2e01c9"))
+            m.set_input_callback(lambda port: 0xFE if port & 0x40FF == 0x00FE else 0xFF)  # row 6, ENTER
+            m.next_page = cart_sram.FIRST_PAGE
+            finish_wait(m)
+        until(m, "_app_init")
+        assert len(m.sram) == 4 and m.sram_copies == 1, "boot did not copy cold data exactly once"
+        assert bytes(m.memory[0x4000:0x5000]) == payload, "drawing preceded cold copy"
+        assert bytes(region(m, 3)) == payload
+        m.clear_breakpoint(TABLE["_app_init"])
+        until(m, "_app_connect")
+        assert bytes(region(m, 3)) == payload, "UI damaged cold SRAM"
+        assert bytes(m.memory[0x4000:0x5000]) != payload, "normal UI did not render"
+        assert m.memory[TABLE["_connected"]] == 0
+        assert cstring(bytes(m.memory[TABLE["_clock_cache"]:TABLE["_clock_cache"] + 8])) == b"--:--:--"
+
+    # The shared copy gate independently rejects every unreserved region.
+    m = z80.Z80Machine(); load_client(m); m.set_breakpoint(0x1003)
+    m.set_memory_block(0x2200, b"KEEP")
+    for number in range(4):
+        for operation in ("_memory_read", "_memory_write"):
+            call(m, operation, stack_args=struct.pack("<BHHH", number, 0, 0x2200, 4))
+            assert bytes(m.memory[0x2200:0x2204]) == b"KEEP" and m.sram_copies == 0
 
 
 def ready(machine):
@@ -601,10 +662,41 @@ def navigation_saved_test():
     assert not any(region(m, LISTS)[4:12]) and any(region(m, LISTS)[12:20])
     assert not m.memory[0x2102] and m.memory[TABLE["_saved_index"]] == 1
     before = region(m, LISTS)[:LIST]
+    # A failed atomic write reads the unchanged file back through the real saved.c loader.
+    xfs = {"at": 0, "reads": 0}
+
+    def word(at):
+        return int.from_bytes(m.memory[at:at + 2], "little")
+
+    def ok():
+        m.hl = 0
+
+    def open_saved():
+        path = word(m.sp + 2)
+        assert cstring(bytes(m.memory[path:path + 32])) == b"/OUIJAZX.FAV"
+        xfs["at"] = 0
+        m.hl = 1
+
+    def read_saved():
+        assert m.memory[m.sp + 2] == 1
+        target, size = word(m.sp + 3), word(m.sp + 5)
+        chunk = before[xfs["at"]:xfs["at"] + min(size, 17)]
+        m.set_memory_block(target, chunk)
+        xfs["at"] += len(chunk); xfs["reads"] += 1
+        m.hl = len(chunk)
+
+    m.sdk_stubs = {TABLE["_spxf_select_slot"]: (ok, 2), TABLE["_spxn_rom_error_clear"]: (ok, 2),
+                   TABLE["_spxf_open"]: (open_saved, 8), TABLE["_spxf_read"]: (read_saved, 7),
+                   TABLE["_spxf_close"]: (ok, 2)}
+    for address in m.sdk_stubs: m.set_breakpoint(address)
     m.set_memory_block(atomic, success.replace(b"\x21\x00\x00", b"\x21\xFF\xFF"))
     key(m, 13)
     assert region(m, LISTS)[:LIST] == before, "failed save changed list"
+    assert xfs["at"] == LIST and xfs["reads"] > 1 and m.memory[TABLE["_lists_ready"]] == 1
     m.set_memory_block(atomic, success)
+    key(m, 13)
+    assert not any(region(m, LISTS)[12:20]), "retry did not remove the unchanged saved entry"
+    assert region(m, LISTS)[20:LIST - 1] == before[20:LIST - 1], "retry changed another entry"
     key(m, 6); assert m.memory[TABLE["_saved_list"]] == 2
     key(m, 13); assert not any(region(m, LISTS)[LIST + 4:LIST + 12])
     chat_cells = sorted(cells(5, 16, 1, 22))
@@ -615,7 +707,7 @@ def navigation_saved_test():
     assert not m.memory[TABLE["_saved_list"]] and cstring(contact(m, 0, 19, 121)) == b"draft"
     assert contact(m, 0, 18) == b"\0"
     call(m, "_app_disconnect", 0); call(m, "_app_menu_config"); key(m, 13)
-    assert not any(region(m, LISTS)[12:20]), "offline remove failed with sixteen occupied contact slots"
+    assert not any(region(m, LISTS)[20:28]), "offline remove failed with sixteen occupied contact slots"
     key(m, 3); m.set_memory_block(TABLE["_lists_ready"], b"\0\0"); call(m, "_app_menu_config")
     expect_pixels(m, text_reference("LIST UNAVAILABLE; RECONNECT", 12, 48))
     assert m.memory[TABLE["_saved_index"]] == 255
@@ -896,9 +988,9 @@ def match_api_test():
         return machine.l
 
     def poll_reply():
-        for _ in range(100):
+        for _ in range(20000):
             result = run("_match_api_poll")
-            if result:
+            if result and result != 2:  # a streamed PEER is provisional, not the terminal reply
                 run("_match_api_reply")
                 return result, machine.hl
         raise AssertionError("no reply")
@@ -943,11 +1035,15 @@ def match_api_test():
     assert got == [(b"%016x" % (i + 10), n) for i, n in enumerate(names)]
     result, reply = http(b'{"error":"peer_busy"}', b"409 Conflict")
     assert result == 1 and word(reply) == 409 and machine.memory[reply + 2] == 4
-    # 255 is -1: the whole response fails, whatever came before the error.
-    for body in (b'{"peers":[],}', b'{"peers":[{}]}', b'{"peers":[%s]}false' % minimum_rows,
-                 b'{"peers":[%s,{"device":"ffffffffffffffff","unknown":[1,]}]}' % minimum_rows,
-                 pair % b'"x":' + b"[" * 8 + b"0" + b"]" * 8 + b","):
-        result, reply = http(body)
+    # 255 is -1: a late error invalidates even the peers already delivered by the stream.
+    minimum_rows = b'{"device":"000000000000000a","name":"Ada"}'
+    provisional = [(b"000000000000000a", b"Ada")]
+    for body, expected in ((b'{"peers":[],}', []), (b'{"peers":[{}]}', []),
+                           (b'{"peers":[%s]}false' % minimum_rows, provisional),
+                           (b'{"peers":[%s,{"device":"ffffffffffffffff","unknown":[1,]}]}' % minimum_rows, provisional),
+                           (pair % b'"x":' + b"[" * 8 + b"0" + b"]" * 8 + b",", [])):
+        got, result, reply = lobby(body)
+        assert got == expected, (body, got)
         assert result == 255 and machine.memory[reply + 3] == 0, body
     deepest = pair % (b'"x":' + b'{"a":' * 7 + b"0" + b"}" * 7 + b",")  # objects take the most stack
     result, reply = http(deepest)
@@ -1200,7 +1296,7 @@ def main():
     assert machine.memory[TABLE["_clock_second"]] == 12
     machine.memory[TABLE["_clock_valid"]] = 0
     call(machine, "_ui_render", 2)
-    checks += ["real CRT/main boot without cartridge; unchanged Contact and taboption ABI",
+    checks += ["CRT boot: visible loaded errors, ENTER retry, partial SRAM reservations and cold payload preserved; unreserved copies rejected",
                "clock seconds advance every 50 ticks, touch changed digits only, reject invalid samples",
                "linked codec byte/range/time checks and MATCH parser malformed/overflow/nesting checks",
                "128-contact/16-chat SRAM layout and roster arrivals stay inside twelve rows and footer; the last chat owns history 960..1023",
@@ -1280,16 +1376,23 @@ def main():
     menu_choose(machine, 1, 4)
     assert not machine.memory[TABLE["_favorites_only"]]
     menu_choose(machine, 1, 0)
-    key(machine, 10); key(machine, 13); menu_choose(machine, 1, 1)
+    key(machine, 10); key(machine, 13)
+    ben_chat = chat_index(machine, 1)
+    assert ben_chat is not None
+    menu_choose(machine, 1, 1)
     assert machine.memory[TABLE["_view"]] == 255 and trust(machine, 1) == 3
+    assert chat_index(machine, 1) == ben_chat
+    assert cstring(contact(machine, 1, 19, 121)) == b"Draft to Ben"
+    call(machine, "_app_link_allowed", 1)
+    assert not (machine.hl & 255)
     menu_choose(machine, 1, 1)
     assert machine.memory[TABLE["_view"]] == 255 and trust(machine, 1) == 0
-    assert chat_index(machine, 1) is None and not contact(machine, 1, 19)[0]  # BLOCK freed its chat
+    assert chat_index(machine, 1) == ben_chat and cstring(contact(machine, 1, 19, 121)) == b"Draft to Ben"
     key(machine, 11); key(machine, 13); tick(258)
     checks += ["four themes preserve cache/history contracts and incremental/full redraw equivalence",
                "insert/delete and per-peer drafts survive selection, requests, TAB and menu navigation",
                "six tabs, initial STATUS focus, direct CONFIG/HELP/ABOUT and cooperative network pumping",
-               "favorite/filter and block/unblock keep the contact; BLOCK frees its chat"]
+               "favorite/filter and block/unblock keep the contact; BLOCK retains the closed chat and draft"]
 
     reads = machine.history_reads
     measured("send", lambda: key(machine, 13), cells(5, 5, 1, 22) | editor)

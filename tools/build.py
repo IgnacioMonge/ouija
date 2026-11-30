@@ -130,8 +130,9 @@ def main():
     build = ROOT / "build"
     config = build / "config"
     config.mkdir(parents=True, exist_ok=True)
+    name_flag = "#define OUIJA_FIXED_NAME 1\n" if args.name else ""
     (config / "client_config.h").write_text(
-        f'#define OUIJA_NAME "{args.name}"\n#define OUIJA_SERVICE "{args.service}"\n'
+        f'{name_flag}#define OUIJA_NAME "{args.name}"\n#define OUIJA_SERVICE "{args.service}"\n'
         f'#define OUIJA_STUN_HOST "{args.stun}"\n#define OUIJA_STUN_PORT {args.stun_port}\n'
         f'#define OUIJA_UTC_OFFSET {args.utc_offset}\n', encoding="ascii")
     sdk_archive_sha256 = stage_sdk(sdk, build)

@@ -6,11 +6,18 @@
 #include "memory.h"
 #include <intrinsic.h>
 
+/* Before drawing the frame, the catalogue is directly readable in Spectrum RAM. */
+#define NOTICE_ADDRESS(name) (MEMORY_COLD_LOAD + MESSAGE_##name * MESSAGE_BYTES)
+
 void main(void)
 {
+    uint8_t cartridge;
     intrinsic_di();
-    /* Before anything draws: the loader left the cold page's TAP block on the screen. */
-    if (net_cartridge()) (void)memory_boot();
+    /* Boot errors use only the last two rows: retain the loader's cold block for retry. */
+    while (!(cartridge = net_cartridge()) || !memory_boot()) {
+        ui_boot_error((const char *)(cartridge ? NOTICE_ADDRESS(BOOT_NO_SRAM) : NOTICE_ADDRESS(BOOT_NO_CART)));
+        do { frame_wait(); } while (read_key() != 13);
+    }
     app_init();
     app_connect();
     for (;;) {
