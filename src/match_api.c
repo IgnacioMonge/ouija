@@ -569,9 +569,11 @@ static void scan(char *s, uint8_t n) SPXN_CALLEE
     }
 }
 
+/* The walk borrows line, num and over: an element waits while a header or chunk line is
+   half read (x.length counts its bytes). */
 static uint8_t pending(void)
 {
-    return x.cut > x.start;
+    return x.cut > x.start && !x.length;
 }
 
 /* Validates the first complete element and moves the window down over it. MATCH_API_PEER for
@@ -579,8 +581,8 @@ static uint8_t pending(void)
 static int8_t next_peer(void)
 {
     char *first = body + x.start, *end = body + x.cut, saved;
-    uint8_t usable;
-    uint16_t used;
+    uint8_t usable, raw_over = over;
+    uint16_t used, raw_left = num;
     do {
         saved = *end;
         *end = 0; /* the walk cannot run past the last complete element */
@@ -591,6 +593,7 @@ static int8_t next_peer(void)
         x.later = 1;
         usable = (uint8_t)row();
         *end = saved;
+        num = raw_left; over = raw_over; x.length = 0;
         if (x.failed) return fail();
         used = (uint16_t)(p - first);
         memmove(first, p, (uint16_t)(w - p));
@@ -633,7 +636,7 @@ static uint8_t drain_rx(void)
             if ((uint16_t)(num - 1u) < step) step = (uint8_t)num;
             if ((uint16_t)(body + MATCH_API_WINDOW - w) < step) step = (uint8_t)(body + MATCH_API_WINDOW - w);
             if (!step) { /* full: only a complete element can make room */
-                if (!pending()) bad();
+                if (x.cut <= x.start) bad();
                 break;
             }
             memcpy(w, q, step);

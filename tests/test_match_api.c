@@ -60,7 +60,7 @@ static void reset(void)
 static int run(void)
 {
     int r;
-    unsigned limit = 1600;
+    unsigned limit = 20000;
     do {
         r = match_api_poll();
         if (r == MATCH_API_PEER) {
