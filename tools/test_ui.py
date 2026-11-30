@@ -409,6 +409,28 @@ def scroll_test():
             assert bytes(machine.memory[cache_at:cache_at + 12 * 43]) == b"".join(moved), "chat cache did not follow the panel"
 
 
+def lobby_scroll_test():
+    """Compare both directions to an independent copy of the full ULA screen."""
+    m = stubbed_client()
+    screen = bytes((i * 29 + i // 256) & 255 for i in range(6912))
+    for step in (-1, 1):
+        expected = bytearray(screen)
+        for row in range(5, 17):
+            if not 5 <= row + step <= 16:
+                continue
+            for scan in range(8):
+                dst = screen_address(192, row * 8 + scan) - 0x4000
+                src = screen_address(192, (row + step) * 8 + scan) - 0x4000
+                expected[dst:dst + 7] = screen[src:src + 7]
+            dst = 6144 + 32 * row + 24
+            src = dst + 32 * step
+            expected[dst:dst + 7] = screen[src:src + 7]
+        for iff in (0, 1):
+            m.set_memory_block(0x4000, screen)
+            call(m, "_scroll_lobby_pixels", int(step > 0), iff=iff)
+            assert bytes(m.memory[0x4000:0x5B00]) == expected, ("lobby scroll", step, iff)
+
+
 def stubbed_client():
     """The linked client with XFS intercepted and the network stubbed in emulator RAM."""
     machine = z80.Z80Machine()
@@ -856,10 +878,11 @@ def renamed_history_test():
     call(machine, "_app_init"); ready(machine); peer(machine, 0, "A", favorite=1); key(machine, 13)
     receive(machine, 0, 1, "x" * 37)
     assert history(machine, 0) == [b"> " + b"x" * 37]
+    receive(machine, 0, 2, "Hello")
     peer(machine, 0, "Z123456789ab", favorite=1)
-    call(machine, "_ui_render", 4)
     cache = TABLE["_chat_cache"]
     expected = b"Z < " + b"X" * 37
+    assert bytes(machine.memory[cache + 43:cache + 84]).rstrip() == b"Z123456789AB < HELLO"
     assert bytes(machine.memory[cache:cache + 41]) == expected
     pixels = sorted(a for a in cells(5, 5, 1, 22) if a < 0x5800)
     before = bytes(machine.memory[a] for a in pixels)
@@ -939,7 +962,7 @@ def main():
     assert TABLE["timer_roll_font"] == TABLE["ikkle_packed"]
     assert TABLE["_frame_wait"] == TABLE["frame_wait_plain"]
     assert TABLE["_rom_frames"] == 0x5C78, "udp_send must read FRAMES"
-    boot(); scroll_test(); draft_cursor_test(); long_draft_test(); draft_wrap_cursor_test(); history_wrap_test(); codec_test(); renamed_history_test(); menu_pixels_test()
+    boot(); scroll_test(); lobby_scroll_test(); draft_cursor_test(); long_draft_test(); draft_wrap_cursor_test(); history_wrap_test(); codec_test(); renamed_history_test(); menu_pixels_test()
     roster_counts = full_roster_test()
     parser_stack = match_api_test()
     checks = check_v40()
@@ -1006,7 +1029,7 @@ def main():
                "real XFS reads cache across rows 255/256, retain high-page pointers and reject row 512 after row 511",
                "longer renamed contacts retain every stored first-row character across redraws/themes",
                "EDIT opens on the exact v40 STATUS selection, navigation preserves action text and close hides the entire rail",
-               "12-row CPU scroll preserves surrounding screen/cache and ABI with IFF 0/1"]
+               "12-row chat and contact scroll preserve the surrounding screen and ABI with IFF 0/1"]
 
     for theme in range(1, 5):
         reads = machine.history_reads

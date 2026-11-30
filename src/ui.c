@@ -121,7 +121,7 @@ static uint8_t notif_slide_len, notif_slide_pos;
 static uint16_t notif_timeout;
 typedef struct { char name[12]; uint8_t state, attr, slot; } LobbyRow;
 static LobbyRow lobby_cache[LOBBY_ROWS];
-static uint8_t lobby_top, lobby_arrows;
+static uint8_t lobby_top, lobby_last_top, lobby_arrows;
 static const char ask_text[] = "Accept chat request? Y/N";
 static const char history_missing[] = "  History unavailable";
 char ui_menu_labels[] = "STATUSONLINE AWAY  BUSY "
@@ -134,15 +134,6 @@ static uint8_t *bitmap(uint8_t row, uint8_t cell)
                        ((uint16_t)(row & 7u) << 5) + cell);
 }
 
-/* One ULA attribute per v40 ink on the theme's canvas, followed by the two
-   label attributes and the selected contact. Index zero is the blank canvas. */
-typedef struct { uint8_t ink[8], chat_bar, contacts_bar, selection; } Palette;
-static const Palette palettes[] = {
-    {{0x40,0x41,0x42,0x43,0x44,0x45,0x46,0x47}, 0x69,0x4E,0x4F}, /* SPCTNX */
-    {{0x00,0x04,0x44,0x44,0x44,0x04,0x44,0x04}, 0x20,0x20,0x20}, /* TERMNL */
-    {{0x09,0x0F,0x0A,0x0B,0x0C,0x0D,0x0E,0x0F}, 0x29,0x39,0x29}, /* COMNDR */
-    {{0x3F,0x38,0x38,0x38,0x38,0x38,0x38,0x38}, 0x07,0x07,0x07}  /* ALTOX */
-};
 static const Palette *palette;
 #define S VIEW_APP /* the session facts, read-only */
 
@@ -151,18 +142,6 @@ static uint8_t inverse_attr(uint8_t attr) __z88dk_fastcall
     return (attr & 0xC0u) | ((attr & 7) << 3) | ((attr >> 3) & 7);
 }
 
-/* Only the attributes change. The artwork stores some outlines as set bits
-   and others as holes in a coloured paper, sometimes within a single letter. */
-static void recolour_frame(void)
-{
-    uint8_t *cell = (uint8_t *)0x5800;
-    do {
-        uint8_t source = *cell, ink = source & 7, paper = (source >> 3) & 7;
-        if (!paper) *cell = palette->ink[ink];
-        else if (!ink) *cell = inverse_attr(palette->ink[paper]);
-        else *cell = paper == 1 ? palette->contacts_bar : palette->chat_bar;
-    } while (++cell != (uint8_t *)0x5AE0); /* EDIT owns the last row. */
-}
 static uint8_t upper(uint8_t ch) __z88dk_fastcall { return ch >= 'a' && ch <= 'z' ? ch - 32 : ch; }
 
 static void two_digits(char *out, uint8_t value) __z88dk_callee
@@ -364,10 +343,9 @@ static void draw_row(uint8_t index, uint8_t slot) __z88dk_callee
     }
     marker = state | (unread << 3) | (c && c->favorite ? 16 : 0);
     attr = c && slot == S->selected ? palette->selection : palette->ink[7];
-    if (lc->slot != slot) { memset(lc, 255, sizeof *lc); lc->slot = slot; }
+    if (lc->slot != slot) { lc->state = 255; lc->slot = slot; }
     if (lc->attr != attr) {
         memset((void *)(0x5800u + (uint16_t)row * 32u + 24), attr, 7);
-        memset(lc->name, 255, sizeof lc->name);
         lc->state = 255; lc->attr = attr;
     }
     if (c) while (c->name[i] && i < 12) { name[i] = upper(c->name[i]); ++i; }
@@ -391,16 +369,26 @@ static void draw_row(uint8_t index, uint8_t slot) __z88dk_callee
 static const uint8_t arrow_up[] = {0, 0x10, 0x38, 0x7C, 0, 0};
 static const uint8_t arrow_down[] = {0, 0x3E, 0x1C, 0x08, 0, 0};
 
+static void draw_lobby_arrows(void)
+{
+    uint8_t arrows = (lobby_top != 0) | ((lobby_top < lobby_last_top) << 1);
+    if (arrows != lobby_arrows) {
+        icon(18, 24, arrows & 1 ? arrow_up : 0, palette->contacts_bar);
+        icon(18, 30, arrows & 2 ? arrow_down : 0, palette->contacts_bar);
+        lobby_arrows = arrows;
+    }
+}
+
 static void draw_lobby(void)
 {
-    uint8_t index, slot, listed = 0, all = 0, rank = 255, visible, arrows;
-    uint8_t scan, cell, *p;
+    uint8_t index, slot, listed = 0, all = 0, rank = 255, visible;
+    uint8_t scan, cell, *p, slots[MAX_CONTACTS];
     char count[8] = "(00/00)";
     for (slot = 0; slot < MAX_CONTACTS; ++slot) {
         all += view_peer(slot)->id != 0;
         if (!view_listed(slot)) continue;
         if (slot == S->selected) rank = listed;
-        ++listed;
+        slots[listed++] = slot;
     }
     if (listed <= LOBBY_ROWS) lobby_top = 0;
     else {
@@ -412,13 +400,8 @@ static void draw_lobby(void)
     }
     visible = listed - lobby_top;
     if (visible > LOBBY_ROWS) visible = LOBBY_ROWS;
-    for (slot = index = 0; slot < MAX_CONTACTS && index < lobby_top; ++slot)
-        if (view_listed(slot)) ++index;
-    for (index = 0; index < LOBBY_ROWS; ++index) {
-        while (slot < MAX_CONTACTS && !view_listed(slot)) ++slot;
-        draw_row(index, slot);
-        if (slot < MAX_CONTACTS) ++slot;
-    }
+    for (index = 0; index < LOBBY_ROWS; ++index)
+        draw_row(index, index < visible ? slots[lobby_top + index] : MAX_CONTACTS);
     two_digits(count + 1, visible); two_digits(count + 4, all);
     if (memcmp(count, count_cache, 7)) {
         changed_ikkle(18, 51, count, 7, palette->contacts_bar, count_cache);
@@ -430,12 +413,8 @@ static void draw_lobby(void)
             p[0] >>= 2;
         }
     }
-    arrows = (lobby_top != 0) | ((lobby_top + visible < listed) << 1);
-    if (arrows != lobby_arrows) {
-        icon(18, 24, arrows & 1 ? arrow_up : 0, palette->contacts_bar);
-        icon(18, 30, arrows & 2 ? arrow_down : 0, palette->contacts_bar);
-        lobby_arrows = arrows;
-    }
+    lobby_last_top = listed - visible;
+    draw_lobby_arrows();
 }
 
 static void chat_arrows(void)
@@ -476,7 +455,7 @@ void ui_chat_row(uint8_t index, const char *line) __z88dk_callee
         text[pos++] = ' ';
         text[pos++] = kind == ROW_OUT_PENDING ? '?' : kind == ROW_OUT_FAILED ? '!' : kind == ROW_IN_FIRST ? '<' : '>';
         text[pos++] = ' '; body = pos;
-        prefix_cells = (3 + body) / 2 - 1;
+        prefix_cells = (body + 1u) >> 1;
     } else if (kind == ROW_IN_NEXT || kind == ROW_OUT_NEXT) body = pos = 1;
     if (line[0] && !line[1]) memcpy(text + body, cache + body, 41 - body);
     else {
@@ -559,18 +538,30 @@ void ui_chat_mark(uint8_t row, char marker) __z88dk_callee
     dirty_row = 255;
 }
 
-/* A theme redraw reuses visible rows; it does not reread XFS history. */
-static void repaint_chat(void)
+/* Restore only the frame's attribute plane; text and the input cursor keep their pixels. */
+static void repaint_theme(void)
 {
-    uint8_t i, kind, body;
-    char line[44];
+    uint8_t *cell;
+    uint8_t attr, i, kind, prefix_cells;
+    v40_theme_attrs(current_theme);
     for (i = 0; i < CHAT_ROWS; ++i) {
-        kind = chat_cache[i][42]; body = chat_cache[i][41];
-        line[0] = kind; line[1] = ' ';
-        memcpy(line + 2, chat_cache[i] + body, 41 - body); line[43 - body] = 0;
-        memset(chat_cache[i], 255, CHAT_WIDTH + 3);
-        ui_chat_row(i, line);
+        kind = chat_cache[i][42];
+        attr = palette->ink[kind == ROW_OUT_ACKED || kind == ROW_OUT_PENDING ||
+                            kind == ROW_OUT_FAILED || kind == ROW_OUT_NEXT ? 6 : 7];
+        cell = (uint8_t *)(0x58A1u + (uint16_t)i * 32u);
+        memset(cell, attr, 21);
+        if (kind == ROW_IN_FIRST || kind == ROW_OUT_ACKED ||
+            kind == ROW_OUT_PENDING || kind == ROW_OUT_FAILED) {
+            prefix_cells = ((uint8_t)chat_cache[i][41] + 1u) >> 1;
+            memset(cell, palette->ink[kind == ROW_IN_FIRST ? 5 : 3], prefix_cells);
+        }
+        lobby_cache[i].attr = lobby_cache[i].state = 255;
     }
+    memset((void *)0x5861, palette->chat_bar, 7); /* context: columns 3..14 */
+    memset((void *)0x583A, palette->ink[5], 4);   /* status: columns 52..59 */
+    status_led = 255;
+    spectrum_render_menu();
+    draw_lobby(); draw_status();
 }
 
 static uint8_t find_break(const ConversationState *c, uint8_t n) __z88dk_callee
@@ -636,13 +627,37 @@ static void draw_input(void)
     input_from = input_to = 0;
 }
 
+static void draw_selection(void)
+{
+    uint8_t selected, i;
+    for (selected = 0; selected < LOBBY_ROWS; ++selected)
+        if (lobby_cache[selected].slot == S->selected) break;
+    if (selected == LOBBY_ROWS) {
+        /* An arrow just past the highlighted edge exposes one new contact. */
+        uint8_t up = S->selected > lobby_cache[LOBBY_ROWS - 1].slot;
+        uint8_t edge = up ? LOBBY_ROWS - 1 : 0;
+        if (lobby_cache[edge].attr != palette->selection) { draw_lobby(); return; }
+        scroll_lobby_pixels(up);
+        memmove(lobby_cache + !up, lobby_cache + up, (LOBBY_ROWS - 1) * sizeof *lobby_cache);
+        lobby_top += up ? 1 : -1;
+        i = up ? edge - 1 : 1;
+        draw_row(i, lobby_cache[i].slot);
+        draw_row(edge, S->selected);
+        draw_lobby_arrows();
+        return;
+    }
+    for (i = 0; i < LOBBY_ROWS; ++i)
+        if (i == selected || lobby_cache[i].attr == palette->selection)
+            draw_row(i, lobby_cache[i].slot);
+}
+
 void ui_render(uint8_t flags) __z88dk_fastcall
 {
-    if (flags & (UI_ALL | UI_THEME)) {
+    if ((flags & UI_THEME) && !(flags & UI_ALL)) repaint_theme();
+    if (flags & UI_ALL) {
         v40_frame();
-        if (current_theme != 1) recolour_frame();
-        if (flags & UI_ALL) memset(chat_cache, 255, sizeof(chat_cache));
-        else repaint_chat();
+        if (current_theme != 1) v40_theme_attrs(current_theme);
+        memset(chat_cache, 255, sizeof(chat_cache));
         memset(input_cache, 255, sizeof(input_cache));
         memset(lobby_cache, 255, sizeof(lobby_cache)); memset(context_cache, 255, sizeof(context_cache));
         memset(footer_cache, 255, sizeof(footer_cache)); memset(clock_cache, 255, sizeof(clock_cache));
@@ -653,6 +668,7 @@ void ui_render(uint8_t flags) __z88dk_fastcall
         flags |= UI_LOBBY | UI_INPUT | UI_STATUS;
     }
     if (flags & UI_LOBBY) draw_lobby();
+    else if (flags & UI_SELECTION) draw_selection();
     if (flags & (UI_CHAT | UI_STATUS)) { chat_arrows(); draw_context(); }
     if (flags & (UI_CHAT | UI_ALL)) draw_chat(0, CHAT_ROWS);
     if (flags & UI_INPUT) draw_input();
@@ -676,7 +692,7 @@ void ui_chat_scroll(uint8_t older) __z88dk_fastcall
 
 void ui_init(void)
 {
-    palette = palettes; current_theme = 1; blink_ticks = input_window = input_end = input_break = lobby_top = 0; blink_on = 1;
+    palette = v40_palettes; current_theme = 1; blink_ticks = input_window = input_end = input_break = lobby_top = 0; blink_on = 1;
     dirty_row = 255; input_from = input_to = 0;
     notif_timeout = notif_slide_len = notif_slide_pos = ask_on = 0; notif_buf[0] = 0;
     taboption_init(); ui_reset_cache(); zx_border(0);
@@ -709,7 +725,7 @@ void ui_tick(void)
 void ui_key(uint8_t key) __z88dk_fastcall
 {
     if (key >= '1' && key <= '4' && current_theme != key - '0') {
-        current_theme = key - '0'; palette = &palettes[current_theme - 1];
+        current_theme = key - '0'; palette = &v40_palettes[current_theme - 1];
         zx_border((palette->ink[0] >> 3) & 7); ui_render(UI_THEME);
     }
 }

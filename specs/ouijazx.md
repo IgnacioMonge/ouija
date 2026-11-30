@@ -857,3 +857,40 @@ Los cuatro builds cargan en `$5DC0` y usan cero overlays. El parser ejercitó 93
 La comparación en host con T-53 dio los mismos resultados en 1.202 respuestas MATCH. El SDK público enlazado reprodujo la traza de 917 operaciones con la ROM simulada. Las pruebas recorren las 256 máscaras de sondeo y comprueban que una respuesta JSON errónea descarta toda la lista, también si el fallo llega después del contacto 16. El cliente pasó 38 comprobaciones Z80 por configuración, entre ellas dibujar y borrar en las 768 celdas sin alterar el resto de la pantalla. El renderer aislado coincidió con el cliente en tres pantallas completas y la demo arrancó desde su TAP.
 
 El archivo público `build/native/OuijaZX.tap` tiene SHA256 `f9cba4bf51f16de47d939a383bcdddd749f7f1b7336b68db3edc4200c96e060a`. Los manifiestos de build y pruebas vinculan sus fuentes, configuración, mapa y CODE. La prueba con cartucho físico sigue pendiente (**HW PENDING**).
+
+## 27. Renderizado de texto, scroll y temas (T-55)
+
+En SpecTalkZX `4f08057c`, `apply_theme` reaplica los atributos y restaura la interfaz fija. En OuijaZX `b505b21`, cambiar de tema descomprimía los 6.912 bytes del SCREEN$ y volvía a dibujar el chat, los contactos y el editor. T-55 conserva el bitmap de texto, el cursor y las cachés. El generador deriva cuatro planos de 736 atributos del mismo marco y las mismas paletas que usa el cliente. Los cuatro planos suman 199 B comprimidos con ZX0. El Z80 descomprime el elegido y aplica los colores del contenido visible y las formas de los iconos. EDIT sigue controlando la última fila.
+
+La selección repinta las dos filas afectadas. Al cruzar el borde de la lista, el Z80 desplaza siete columnas de bitmap y atributos junto con la caché de nombres. El chat mueve sus 21 columnas y sólo lee la fila entrante del historial. Al volver a la última fila, actualiza el lobby si hay que apagar el indicador de no leídos. Si cambia el nombre del contacto abierto, se actualizan los prefijos visibles al recibir el cambio. Cada fila conserva el espacio que necesita el cuerpo del mensaje.
+
+### Tiempo de CPU
+
+`tools/bench_render.py` mide llamadas al cliente enlazado con 16 contactos y el chat lleno. La referencia es el CODE público de T-54 y el candidato usa su misma configuración. Las medidas incluyen el CALL. XFS y la red están simulados. Los tiempos físicos de acceso a la ULA y al cartucho quedan pendientes.
+
+| Operación | T-54, ciclos | T-55, ciclos | Reducción |
+|---|---:|---:|---:|
+| Dibujar un glifo en columna par / impar | 789 / 782 | 726 / 719 | 8 % |
+| Escribir una letra en el editor | 10.782 | 10.660 | 1 % |
+| Recibir una línea en el chat lleno | 135.227 | 124.107 | 8 % |
+| Retroceder una fila en el historial | 103.019 | 94.113 | 9 % |
+| Volver una fila al chat en vivo, sin pendientes | 188.952 | 94.446 | 50 % |
+| Mover la selección dentro del panel | 109.240 | 19.638 | 82 % |
+| Desplazar contactos hacia abajo / arriba | 228.109 / 228.094 | 51.623 / 52.703 | 77 % |
+| Cambiar a TERMNL / COMNDR / ALTOX | 1.605.510 / 1.605.320 / 1.605.678 | 168.359 / 169.105 / 166.792 | 89–90 % |
+| Volver a SPCTNX | 1.469.798 | 169.574 | 88 % |
+
+Las 13 muestras del benchmark produjeron los mismos 6.912 bytes de pantalla y el mismo número de lecturas de historial que T-54. Una segunda secuencia comparó 95 pantallas durante la edición en dos líneas, el filtrado, el desplazamiento, el parpadeo, los avisos y los cambios de paleta con el menú abierto. La prueba del cambio de nombre verifica el texto resultante y su coincidencia con un redibujado completo.
+
+### Memoria y validación
+
+| Build | TAP | Residente | BSS / final | Margen hasta `$FD58` | Pila ejercitada / reservada |
+|---|---:|---:|---|---:|---:|
+| Cliente público | 33.056 B | 32.976 B | 7.462 B / `$FBB6` | 418 B | 168 / 512 B |
+| Cliente LAN local | 33.054 B | 32.974 B | 7.463 B / `$FBB5` | 419 B | 168 / 512 B |
+| Nombre de 12, servicio de 32 y host STUN de 63 caracteres | 33.158 B | 33.078 B | 7.484 B / `$FC32` | 294 B | 168 / 512 B |
+| Demo de 16 contactos | 19.536 B | 19.456 B | 3.990 B / `$B956` | 17.410 B | 160 / 512 B |
+
+Los cuatro builds cargan en `$5DC0` y usan cero overlays. El cliente público gana velocidad a cambio de 983 B de residente y 1 B de BSS frente a T-54. El parser MATCH ejercitó 93 B de pila. Pasaron 38 comprobaciones Z80 por perfil del cliente, las pruebas del modelo en host y la inspección de los objetos SDCC. El renderer aislado coincidió con el cliente en tres SCREEN$ completos. La demo arrancó desde el TAP, respondió al teclado y dibujó los glifos correctos en 6.144 casos de columna, fila, carácter y estado de interrupción.
+
+`build/native/build.json` y `ui-tests.json` vinculan fuentes, configuración, mapa, CODE y TAP públicos. SHA256 del TAP público `7009f5f111a8c9d5488927635989c6b9d4159f170bc196288c836d408afbf047`, del TAP LAN `bdfbccbec9abcd3582e7003bcd23cf114a6f3371a6ad6cfd46d49e2bce5d7103` y del TAP de la demo `4366cc00604911da9c7a4925599fa9bb8635fa31b623a14d84513df70f9472bd`. Cartucho físico pendiente (**HW PENDING**).

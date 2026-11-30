@@ -15,7 +15,8 @@ void contacts_init(void);
 void contacts_offline(void);
 /* A saved serial can be absent from the current directory. */
 uint8_t contacts_find(const char *serial) __z88dk_fastcall;
-/* Returns the slot; changed is 0 unchanged, 1 updated, 2 newly allocated. */
+enum { CONTACT_UNCHANGED, CONTACT_PRESENCE_CHANGED, CONTACT_ADDED, CONTACT_RENAMED };
+/* Returns the slot and reports which part of the directory changed. */
 uint8_t contacts_peer(const char *serial, const char *name, uint8_t online, uint8_t *changed) __z88dk_callee;
 uint8_t contacts_state(uint8_t slot, uint8_t state, uint8_t online) __z88dk_callee;
 /* Consent. A request rings only a contact that is neither accepted nor blocked: its row

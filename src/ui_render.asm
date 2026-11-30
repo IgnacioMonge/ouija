@@ -4,7 +4,7 @@ SECTION code_user
 PUBLIC _print_str64_char
 PUBLIC _ikkle_draw
 PUBLIC _ui_reset_cache
-PUBLIC _scroll_main_zone, _chat_cache
+PUBLIC _scroll_main_zone, _scroll_lobby_pixels, _chat_cache
 
 EXTERN _g_ps64_y, _g_ps64_col, _g_ps64_attr, _current_theme
 EXTERN ___sdcc_enter_ix
@@ -15,12 +15,26 @@ _ui_reset_cache:
     ld (cache_row_y), a
     ret
 
-PUBLIC _v40_frame, _v40_menu_root, _v40_clock_char
+PUBLIC _v40_frame, _v40_theme_attrs, _v40_palettes, _v40_menu_root, _v40_clock_char
 EXTERN asm_dzx0_standard
 ; Expand the empty reference frame into the ULA display file once on full redraw.
 _v40_frame:
     ld hl,v40_frame_data
     ld de,0x4000
+    jp asm_dzx0_standard
+
+; Expand only the selected colour plane (rows 0..22), preserving all bitmap bytes.
+_v40_theme_attrs:
+    dec l                   ; theme 1..4
+    ld h,0
+    add hl,hl
+    ld de,v40_attr_planes
+    add hl,de
+    ld e,(hl)
+    inc hl
+    ld d,(hl)
+    ex de,hl
+    ld de,0x5800
     jp asm_dzx0_standard
 
 ; Restore the six exact root labels and highlight one 40px slot by attributes.
@@ -112,6 +126,18 @@ v40_frame_data:
     BINARY "v40-frame.zx0"
 v40_menu_strip:
     BINARY "v40-menu.bin"
+_v40_palettes:
+    BINARY "v40-palettes.bin"
+v40_attr_planes:
+    defw v40_attrs1, v40_attrs2, v40_attrs3, v40_attrs4
+v40_attrs1:
+    BINARY "v40-attrs-1.zx0"
+v40_attrs2:
+    BINARY "v40-attrs-2.zx0"
+v40_attrs3:
+    BINARY "v40-attrs-3.zx0"
+v40_attrs4:
+    BINARY "v40-attrs-4.zx0"
 SECTION code_user
 
 _compute_screen_base:
@@ -193,9 +219,9 @@ _print_str64_char:
     ; Validate character. Space/control/high bytes use direct clear path.
     ld a, l
     cp 33
-    jr c, p64_space_path
+    jp c, p64_space_path
     cp 130                  ; 128..129: chat-mark triangles after the font
-    jr nc, p64_space_path
+    jp nc, p64_space_path
 
 p64_not_space:
     ; Locate the packed glyph (3 bytes = 6 scanlines).
@@ -218,8 +244,8 @@ p64_not_space:
     ld (hl), a
     inc h
 
-    ld b, 3
-p64_left_loop:
+    ; Three fixed row pairs: no per-glyph loop counter.
+    REPT 3
     ld a, (de)
     xor (hl)
     and 0xF0                ; Take the font's upper nibble (U_g:0)
@@ -237,7 +263,7 @@ p64_left_loop:
     ld (hl), a
     inc de
     inc h
-    djnz p64_left_loop
+    ENDR
     ld a, (hl)
     and 0x0F                ; Bottom padding: clear left nibble only
     ld (hl), a
@@ -250,8 +276,8 @@ p64_right:
     ld (hl), a
     inc h
 
-    ld b, 3
-p64_right_loop:
+    ; Three fixed row pairs: no per-glyph loop counter.
+    REPT 3
     ld a, (de)
     rrca
     rrca
@@ -269,19 +295,15 @@ p64_right_loop:
     ld (hl), a
     inc de
     inc h
-    djnz p64_right_loop
+    ENDR
     ld a, (hl)
     and 0xF0                ; Bottom padding: clear right nibble only
     ld (hl), a
 
 p64_set_attr:
-    ; cache_atr_base stays valid after p64_get_scr_base
-    ld hl, (cache_atr_base)
-
-    ld a, (_g_ps64_col)
-    srl a
-    add a, l
-    ld l, a
+    ; Bitmap and attribute rows share L, including the half-cell's byte offset.
+    ld a, (cache_atr_base + 1)
+    ld h, a
 
     ; Write the attribute only if it changes (avoids a redundant store)
     ld a, (_g_ps64_attr)
@@ -302,13 +324,13 @@ p64_space_path:
     jr nz, p64_space_clear
     ld c, 0x0F
 p64_space_clear:
-    ld b, 8
-p64_space_loop:
+    ; All eight scanlines, without a counter in the frequent blanking path.
+    REPT 8
     ld a, (hl)
     and c
     ld (hl), a
     inc h
-    djnz p64_space_loop
+    ENDR
     jr p64_set_attr
 
 ; Shared: HL += col/2, and B = col (for parity test by caller).
@@ -506,7 +528,10 @@ smz_scanline_loop:
     push hl
     push de
     ld bc, 21
-    ldir
+    ; Fixed panel width: LDI avoids the repeat dispatch for every copied cell.
+    REPT 21
+    ldi
+    ENDR
     pop de
     pop hl
     pop bc
@@ -562,6 +587,76 @@ smz_cache_down:
     ld de, _chat_cache + CHAT_CACHE_ROWS * CHAT_CACHE_WIDTH - 1
     lddr
     ld l, a
+    ret
+
+
+; void scroll_lobby_pixels(uint8_t up) __z88dk_fastcall
+; Move only lobby cells 24..30 on rows 5..16. L != 0 goes up, L = 0 down.
+; Copy in row order safe for overlap; leave the entering row and C caches alone.
+; Clobbers AF, BC, DE, HL; preserves IX/IY and interrupt state.
+_scroll_lobby_pixels:
+    ld a, l
+    or a
+    ld bc, ((CHAT_CACHE_ROWS - 1) << 8) | 1
+    ld a, 5
+    jr nz, slp_row_loop
+    ld c, 255
+    ld a, 5 + CHAT_CACHE_ROWS - 1
+slp_row_loop:
+    push bc
+    push af
+    call _compute_screen_base
+    ld a, l
+    or 24
+    ld e, a
+    ld d, h
+    pop af
+    push af
+    add a, c
+    call _compute_screen_base
+    ld a, l
+    or 24
+    ld l, a
+    ld b, 8
+slp_scanline_loop:
+    push bc
+    push hl
+    push de
+    ld bc, 7
+    REPT 7
+    ldi
+    ENDR
+    pop de
+    pop hl
+    pop bc
+    inc d
+    inc h
+    djnz slp_scanline_loop
+    ; After scanline 7, the high byte identifies the matching attribute third.
+    ld a, h
+    rrca
+    rrca
+    rrca
+    and 3
+    add a, 0x57
+    ld h, a
+    ld a, d
+    rrca
+    rrca
+    rrca
+    and 3
+    add a, 0x57
+    ld d, a
+    ld c, 7                 ; B = 0 after DJNZ
+    ldir
+    pop af
+    pop bc
+    inc a
+    bit 7, c
+    jr z, slp_next
+    sub 2
+slp_next:
+    djnz slp_row_loop
     ret
 
 

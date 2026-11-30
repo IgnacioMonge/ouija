@@ -168,6 +168,9 @@ def check_headers(decls):
                 if not (re.search(rf"extern\s+OUIJA_ROM_SYSVAR\s[^;]*\b{name}\b", text)
                         and re.search(r"#else\s*\n\s*#define OUIJA_ROM_SYSVAR const volatile", text)):
                     errors.append(f"{header} must declare {name} const volatile on the cartridge")
+            elif (header, name) == (ASM_DATA_HEADER, "v40_palettes"):
+                if not re.search(r"extern\s+const\s+Palette\s+v40_palettes\[\]\s*;", (SRC / header).read_text()):
+                    errors.append("The renderer palettes must be read-only")
             elif kind == "data" and name in DATA_PORTS:
                 port_header, kind_type = DATA_PORTS[name][:2]
                 text = (SRC / header).read_text()

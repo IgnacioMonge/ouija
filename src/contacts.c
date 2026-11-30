@@ -55,7 +55,7 @@ uint8_t contacts_peer(const char *serial, const char *name, uint8_t online, uint
     uint8_t slot;
     ContactEntry *c;
     char clean[13];
-    *changed = 0;
+    *changed = CONTACT_UNCHANGED;
     /* match_api accepts only 16 lowercase hex digits; this guards ContactEntry.serial. */
     if (!serial || online > 1 || strlen(serial) != 16) return MAX_CONTACTS;
     slot = find_slot(serial, 1);
@@ -65,12 +65,14 @@ uint8_t contacts_peer(const char *serial, const char *name, uint8_t online, uint
     strncpy(clean, name, 12);
     clean[12] = 0;
     if (!c->peer.id) {
-        *changed = 2;
+        *changed = CONTACT_ADDED;
         c->peer.id = slot + 1;
         strcpy(c->serial, serial);
+    } else if (strcmp(c->peer.name, clean)) {
+        *changed = CONTACT_RENAMED;
     } else {
-        if (!strcmp(c->peer.name, clean) && c->peer.online == online) return slot;
-        *changed = 1;
+        if (c->peer.online == online) return slot;
+        *changed = CONTACT_PRESENCE_CHANGED;
     }
     strcpy(c->peer.name, clean);
     c->peer.online = online;

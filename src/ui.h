@@ -17,6 +17,7 @@ enum {
 #define UI_INPUT 8
 #define UI_ALL 16
 #define UI_THEME 32 /* colours only: a theme change keeps pixels and text caches */
+#define UI_SELECTION 64 /* only the selected contact changed */
 
 uint8_t read_key(void);
 /* UI reads view.h; no network or model mutation in render functions. */

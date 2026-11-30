@@ -8,6 +8,31 @@ def offset(row, scan, col):
     return ((row & 24) << 8) + scan * 256 + (row & 7) * 32 + col
 
 
+# Ink 0..7, chat bar, contacts bar, selected contact. Used by the Z80 and the frame.
+PALETTES = (
+    (0x40,0x41,0x42,0x43,0x44,0x45,0x46,0x47, 0x69,0x4E,0x4F),  # SPCTNX
+    (0x00,0x04,0x44,0x44,0x44,0x04,0x44,0x04, 0x20,0x20,0x20),  # TERMNL
+    (0x09,0x0F,0x0A,0x0B,0x0C,0x0D,0x0E,0x0F, 0x29,0x39,0x29),  # COMNDR
+    (0x3F,0x38,0x38,0x38,0x38,0x38,0x38,0x38, 0x07,0x07,0x07),  # ALTOX
+)
+
+
+def frame_colour(source, palette):
+    ink, paper = source & 7, (source >> 3) & 7
+    if not paper:
+        return palette[ink]
+    if ink:
+        return palette[9 if paper == 1 else 8]
+    attr = palette[paper]
+    return (attr & 0xC0) | ((attr & 7) << 3) | ((attr >> 3) & 7)
+
+
+def compress(build, name, data):
+    source = build / (name + ".bin")
+    source.write_bytes(data)
+    subprocess.run(["z88dk-zx0", "-f", str(source), str(build / (name + ".zx0"))], check=True)
+
+
 def prepare(reference: Path, build: Path):
     frame = bytearray(reference.read_bytes())
     if len(frame) != 6912:
@@ -49,9 +74,9 @@ def prepare(reference: Path, build: Path):
     (build / "v40-menu.bin").write_bytes(menu + frame[-32:])
     # Keep the rounded edge pixels in place; EDIT reveals the row by its attributes.
     frame[-32:] = bytes(32)
-    # z88dk's matching compressor and standard Z80 decoder need no resident work buffer.
-    source = build / "v40-frame.bin"
-    source.write_bytes(frame)
-    subprocess.run(
-        ["z88dk-zx0", "-f", str(source), str(build / "v40-frame.zx0")], check=True
-    )
+    compress(build, "v40-frame", frame)
+    (build / "v40-palettes.bin").write_bytes(b"".join(bytes(p) for p in PALETTES))
+    # EDIT owns row 23. Preserve the other 736 cells' original ink/paper polarity.
+    for theme, palette in enumerate(PALETTES, 1):
+        attrs = bytes(frame_colour(value, palette) for value in frame[6144:-32])
+        compress(build, f"v40-attrs-{theme}", attrs)

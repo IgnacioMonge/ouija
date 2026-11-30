@@ -1,5 +1,7 @@
 # Continuación de OuijaZX
 
+T-55 (2026-11-30, integrada en `main`). Cambio de tema por atributos y scroll incremental del chat y los contactos. El TAP público verificado está en `build/native/OuijaZX.tap`, el de la LAN local en `build/OuijaZX.tap` y la demo en `build/contacts-demo/Contactos16.tap`. El cliente público conserva 418 B antes de la pila. Medidas y comparación con SpecTalkZX en [§27 del dossier](specs/ouijazx.md#27-renderizado-de-texto-scroll-y-temas-t-55). HW PENDING.
+
 T-54 (2026-11-30, integrada en `main`). El cliente público recupera 579 B antes de la pila al compactar la lista MATCH, especializar el SDK TCP saliente y dibujar los iconos directamente en la ULA. El TAP público está en `build/native/OuijaZX.tap` y el TAP de trabajo usa la configuración LAN local. Medidas y pruebas en [§26 del dossier](specs/ouijazx.md#26-reducción-de-ram-del-cliente-t-54). HW PENDING.
 
 T-53 (2026-11-30, integrada en `main`). Corregidos el fin de archivo de favoritos y bloqueos, el parpadeo de favoritos con mensajes sin leer en los temas de color y el cursor del editor en la posición 58. El TAP público verificado está en `build/native/OuijaZX.tap`. Pruebas y medidas en [§25 del dossier](specs/ouijazx.md#25-correcciones-de-xfs-favoritos-y-cursor-t-53). HW PENDING.
