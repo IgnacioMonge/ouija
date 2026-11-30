@@ -103,7 +103,7 @@ ASM_DATA = {"current_theme", "g_ps64_y", "g_ps64_col", "g_ps64_attr", "ui_menu_l
             "ui_menu_visible", "ui_menu_focus", "ui_menu_item", "ui_menu_counts", "chat_cache"}
 LIBC = {"memset", "memcpy", "memmove", "memcmp", "strcpy", "strncpy", "strcmp", "strncmp", "strlen",
         "__stack_chk_fail", "__memcpy_chk", "__memmove_chk", "__memset_chk", "__strcpy_chk",
-        "__strncpy_chk", "__strcat_chk", "strchr", "zx_border"}
+        "__strncpy_chk", "__strcat_chk", "strchr", "memchr", "memchr_callee", "zx_border"}
 RENDERER_EXTERNS = {
     "_g_ps64_y", "_g_ps64_col", "_g_ps64_attr", "_current_theme",
     "___sdcc_enter_ix", "asm_dzx0_standard",
