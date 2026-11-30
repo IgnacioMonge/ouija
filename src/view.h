@@ -33,6 +33,8 @@ const ContactProfile *view_status(uint8_t slot) __z88dk_fastcall;
 uint8_t view_names(void);
 /* A byte that changes whenever the slot's view_status would; 0 for an unknown slot. */
 uint8_t view_bits(uint8_t slot) __z88dk_fastcall;
+/* The row asks for a chat: its marker blinks. */
+uint8_t view_asking(uint8_t slot) __z88dk_fastcall;
 uint8_t view_count(void);   /* known rows, listed or not */
 /* The next listed row in display order (255 starts); MAX_CONTACTS after the last. */
 uint8_t view_next(uint8_t slot) __z88dk_fastcall;

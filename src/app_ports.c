@@ -18,6 +18,7 @@ const ContactProfile *view_peer(uint8_t slot) __z88dk_fastcall { return contacts
 const ContactProfile *view_status(uint8_t slot) __z88dk_fastcall { return contacts_status(slot); }
 uint8_t view_names(void) { return contacts_names(); }
 uint8_t view_bits(uint8_t slot) __z88dk_fastcall { return contacts_bits(slot); }
+uint8_t view_asking(uint8_t slot) __z88dk_fastcall { return contacts_asking(slot); }
 uint8_t view_next(uint8_t slot) __z88dk_fastcall { return contact_next(slot); }
 uint8_t view_listed(void) { return contact_total(); }
 uint8_t view_rank(uint8_t slot) __z88dk_fastcall { return contact_rank(slot); }

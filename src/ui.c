@@ -308,9 +308,13 @@ static void draw_row(uint8_t index, uint8_t slot) __z88dk_callee
     uint8_t mono = current_theme == 2 || current_theme == 4;
     const uint8_t *shape = 0;
     char name[13]; uint8_t i = 0;
-    /* Same slot, name, facts, selection, unread and blink phase: the row on screen is right. */
-    look = blink_on | (slot == S->selected) << 1;
-    if (bits && blink_on && view_chat(slot)->unread) look |= 4;
+    /* Same slot, name, facts, selection, unread and, for a row that blinks, blink phase: the
+       row on screen is right. A blink costs only the rows that blink. */
+    look = (slot == S->selected) << 1;
+    if (bits) {
+        if (view_chat(slot)->unread) look |= 4;
+        if ((look & 4) || view_asking(slot)) look |= blink_on | 8;
+    }
     if (lc->slot == slot && lc->names == names && lc->bits == bits && lc->look == look) return;
     c = bits ? view_status(slot) : 0;
     if (c) {
