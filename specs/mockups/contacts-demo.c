@@ -29,29 +29,37 @@ static const char *const conversation[] = {
 };
 #define ITEMS(a) (sizeof(a) / sizeof((a)[0]))
 
-/* Seeds the roster and the sample chat through the layers' public calls, as the link would. */
+/* Seeds the roster and the sample chat through the layers' public calls. Contacts take the
+   domain call, not app_peer, so the lobby is drawn once instead of once per arrival. */
 void main(void)
 {
-    uint8_t i, key;
+    uint8_t i, key, changed;
     char serial[17];
     const char *draft = "Brilliant! I've got the same tape here. Shall we load it together?";
     const AppView *app = view_app();
+    static char filler[TEXT_MAX + 1];
     intrinsic_di();
     app_init();
     strcpy(serial, "0000000000000000");
     for (i = 0; i < ITEMS(roster); ++i) {
         serial[15] = '0' + (i >= 10 ? i + 7 : i);
-        app_peer(serial, roster[i].name, roster[i].state != 3);
+        contacts_peer(serial, roster[i].name, roster[i].state != 3, &changed);
         if (roster[i].state != 3) contacts_state(i, roster[i].state, 1);
         contacts_favorite(i, roster[i].favorite);
         if (i == 8) contacts_block(i, 1);
         else contacts_answer(i, 1);
     }
     app_ready("Demo");
-    /* Stored rows arrive first; opening FELISSA then reads them back from history_read. */
-    for (i = 0; i < ITEMS(conversation); ++i) conversation_receive(0, i + 1, "-");
+    /* Stored rows arrive first; opening FELISSA then reads them back from history_read. Only
+       the row count matters: two full messages wrap to 4 rows each and a 72-character one to
+       3, so the 11 sample rows cost three arrivals. */
+    memset(filler, 'x', TEXT_MAX); filler[TEXT_MAX] = 0;
+    conversation_receive(0, 1, filler); conversation_receive(0, 2, filler);
+    filler[72] = 0; conversation_receive(0, 3, filler);
+    app_key(10);  /* cursor onto FELISSA, then open her chat */
     app_key(13);
-    while (*draft) app_key((uint8_t)*draft++);
+    /* The draft goes straight to Conversations: one input redraw below instead of one per key. */
+    while (*draft) conversation_edit(0, (uint8_t)*draft++);
     app_time(14, 23, 9);
     ui_render(UI_ALL);
     ui_notify("CS+6/7 SCROLL  F FAVS  EDIT MENU");

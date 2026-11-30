@@ -367,7 +367,7 @@ void app_key(uint8_t key) __z88dk_fastcall
     const ContactProfile *p;
     const ConversationState *c;
     uint8_t cur, old;
-    if (asking()) { /* only Y, N and BREAK answer a app_facts.selected request */
+    if (asking()) { /* only Y, N and BREAK answer the selected contact's request */
         /* Y also asks for the link: if the PAIR went before the next reply, our SELECT takes over. */
         if ((key | 32) == 'y') {
             if (app_facts.saved_list) saved_close();

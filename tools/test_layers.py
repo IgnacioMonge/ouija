@@ -5,12 +5,17 @@ them. A header declares no mutable data, and each function is declared by one he
 second header cannot reopen another layer's symbols. Each unit is compiled for the host and its
 object is read with nm: it defines no global data outside the renderer's ASM bindings, and every
 symbol it needs is declared by a header it is allowed to include, or is in its libc/SDK set.
+--cartridge repeats the symbol check on the SDCC objects (z88dk-z80nm), which see what the host
+pass cannot: the #ifndef OUIJA_HOST branches and ui.c's inline ASM.
 """
 
+import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 
@@ -184,18 +189,16 @@ def visible_headers(module):
     return seen
 
 
-def compile_units(require_sdk):
-    """Host objects per unit; returns {unit: path} and the units skipped for lack of the SDK."""
+def compile_units(require_sdk, work):
+    """Host objects per unit; returns {unit: (defined, undefined)} and units skipped without the SDK."""
     compiler = shutil.which("gcc")
-    nm = shutil.which("nm")
-    if not compiler or not nm:
+    if not compiler or not shutil.which("nm"):
         raise SystemExit("gcc and nm are required for the layer symbol check")
     sdk = ROOT / "build/sdk"
     config = ROOT / "build/config"
     have_sdk = (sdk / "spxn.h").is_file() and (config / "client_config.h").is_file()
     if require_sdk and not have_sdk:
         raise SystemExit("build/sdk and build/config are missing: run tools/build.py first")
-    work = Path(tempfile.mkdtemp(prefix="ouija-layers-"))
     stub = work / "stub" / "arch"
     stub.mkdir(parents=True)
     (stub / "zx.h").write_text("void zx_border(unsigned char colour);\n", encoding="ascii")
@@ -206,7 +209,7 @@ def compile_units(require_sdk):
         if unit in SDK_USERS and not have_sdk:
             skipped.append(unit)
             continue
-        if unit == "ui.c":
+        if unit == "ui.c":  # gcc cannot read its Z80 blocks; the cartridge pass checks them
             text = re.sub(r"__asm\b.*?__endasm\s*;", "", source.read_text(encoding="utf-8"), flags=re.DOTALL)
             text = text.replace("__naked", "")
             source = work / "ui.c"
@@ -217,45 +220,100 @@ def compile_units(require_sdk):
         result = subprocess.run([*flags, str(source), "-o", str(obj)], capture_output=True, text=True)
         if result.returncode:
             raise SystemExit(f"host compile of {unit} failed:\n{result.stderr}")
-        objects[unit] = obj
+        objects[unit] = nm_symbols(obj)
     return objects, skipped
 
 
 def nm_symbols(obj):
+    """Host object: ({name: is_data}, {undefined}). Mach-O prefixes every C name with '_'."""
     out = subprocess.run(["nm", "-P", str(obj)], capture_output=True, text=True, check=True).stdout
+    prefixed = sys.platform == "darwin"
     defined, undefined = {}, set()
     for line in out.splitlines():
         parts = line.split()
         if len(parts) < 2:
             continue
         name, kind = parts[0], parts[1]
+        if prefixed and name.startswith("_"):
+            name = name[1:]
         if kind == "U":
             undefined.add(name)
-        else:
-            defined[name] = kind
+        elif kind in "TBDCRGS":  # local (lower-case) symbols are static: not this check's business
+            defined[name] = kind != "T"
     return defined, undefined
 
 
-def check_symbols(decls, objects):
+def compile_cartridge(work):
+    """The real SDCC objects, cartridge branches and inline ASM included: {unit: (defined, undefined)}."""
+    zcc, z80nm = shutil.which("zcc"), shutil.which("z88dk-z80nm")
+    if not zcc or not z80nm:
+        raise SystemExit("zcc and z88dk-z80nm are required for --cartridge")
+    sdk, config = ROOT / "build/sdk", ROOT / "build/config"
+    if not (sdk / "spxn.h").is_file():
+        raise SystemExit("build/sdk and build/config are missing: run tools/build.py first")
+    out = work / "z80"
+    out.mkdir()
+
+    def one(unit):
+        obj = out / (unit + ".o")
+        command = [zcc, "+zx", "-compiler=sdcc", "-clib=sdcc_iy", "-SO3", "--opt-code-size",
+                   "-I" + str(SRC), "-I" + str(sdk), "-I" + str(config), "-DSPXINFO_STRING_ONLY",
+                   "-DSPXN_OMIT_STATUS", "-DSPXN_OMIT_ACCEPT", "-c", str(SRC / unit), "-o", str(obj)]
+        result = subprocess.run(command, cwd=out, capture_output=True, text=True)
+        if result.returncode or not obj.is_file():
+            raise SystemExit(f"cartridge compile of {unit} failed:\n{result.stdout}{result.stderr}")
+        return unit, z80nm_symbols(subprocess.run([z80nm, "-a", str(obj)], capture_output=True,
+                                                    text=True, check=True).stdout)
+
+    with ThreadPoolExecutor(max_workers=os.cpu_count() or 2) as pool:
+        return dict(pool.map(one, sorted(MODULES)))
+
+
+def z80nm_symbols(listing):
+    """z80asm object: ({name: is_data}, {undefined}), C names without SDCC's '_' prefix."""
+    defined, undefined = {}, set()
+    for name, section in re.findall(r'^\s+G [A=] \$[0-9A-F]+: (\w+) \(section "?([^)"]*)"?\)',
+                                    listing, re.MULTILINE):
+        defined[c_name(name)] = section.startswith(("bss", "data", "rodata"))
+    for name in re.findall(r"^\s+U\s+(\w+)$", listing, re.MULTILINE):
+        undefined.add(c_name(name))
+    return defined, undefined
+
+
+def c_name(symbol):
+    return symbol[1:] if symbol.startswith("_") else symbol
+
+
+# SDCC's runtime helpers and z88dk's register-convention libc entry points.
+Z80_RUNTIME = re.compile(r"^(_+sdcc\w*|l_\w+|asm_\w+)$")
+
+
+def z80_libc(name):
+    return re.sub(r"_(callee|fastcall)$", "", name) in LIBC
+
+
+def check_symbols(decls, objects, cartridge=False):
     errors = []
     owners = {}
-    for unit, obj in objects.items():
-        defined, undefined = nm_symbols(obj)
-        for name, kind in defined.items():
+    where = " (cartridge)" if cartridge else ""
+    for unit, (defined, undefined) in objects.items():
+        for name, is_data in defined.items():
             port = any(unit == owner and name == target for _, _, owner, target in DATA_PORTS.values())
-            if kind in "BDCRGS" and not (unit == "ui.c" and name in ASM_DATA) and not port:
-                errors.append(f"{unit} defines global data {name} ({kind}); make it static")
-            if kind == "T":
+            if is_data and not (unit == "ui.c" and name in ASM_DATA) and not port:
+                errors.append(f"{unit}{where} defines global data {name}; make it static")
+            if not is_data:
                 owners.setdefault(name, []).append(unit)
         allowed = {name for name, places in decls.items()
                    if any(h in visible_headers(unit) for h, _, _ in places)}
         if unit in SDK_USERS:
             allowed |= {n for n in undefined if n.startswith("spx")}
         for name in sorted(undefined - allowed - LIBC):
-            errors.append(f"{unit} uses {name}, not declared by a header it may include")
+            if cartridge and (Z80_RUNTIME.match(name) or z80_libc(name)):
+                continue
+            errors.append(f"{unit}{where} uses {name}, not declared by a header it may include")
     for name, units in owners.items():
         if len(units) > 1:
-            errors.append(f"{name} is defined by {units}")
+            errors.append(f"{name} is defined by {units}{where}")
     return errors
 
 
@@ -298,17 +356,23 @@ def check_resident_ports(decls):
     return errors
 
 
-def check_layers(require_sdk=False):
+def check_layers(require_sdk=False, cartridge=False):
+    """cartridge=True also compiles every unit with SDCC: the cartridge-only branches
+    (#ifndef OUIJA_HOST) and ui.c's inline ASM are invisible to the host pass."""
     decls = header_declarations()
-    objects, skipped = compile_units(require_sdk)
-    errors = (check_includes() + check_headers(decls) + check_symbols(decls, objects)
-              + check_renderer() + check_resident_ports(decls))
+    with tempfile.TemporaryDirectory(prefix="ouija-layers-") as tmp:
+        work = Path(tmp)
+        objects, skipped = compile_units(require_sdk, work)
+        errors = (check_includes() + check_headers(decls) + check_symbols(decls, objects)
+                  + check_renderer() + check_resident_ports(decls))
+        if cartridge:
+            errors += check_symbols(decls, compile_cartridge(work), cartridge=True)
     if errors:
         raise AssertionError("layer isolation broken:\n  " + "\n  ".join(errors))
     note = f" (symbols not checked for {', '.join(skipped)}: run tools/build.py)" if skipped else ""
-    print(f"PASS: include allowlists, header ownership, linked symbols, ASM EXTERN and resident_ports ABI{note}")
+    scope = "host and cartridge objects" if cartridge else "host objects"
+    print(f"PASS: include allowlists, header ownership, linked symbols ({scope}), ASM EXTERN and resident_ports ABI{note}")
 
 
 if __name__ == "__main__":
-    import sys
-    check_layers(require_sdk="--require-sdk" in sys.argv)
+    check_layers(require_sdk="--require-sdk" in sys.argv, cartridge="--cartridge" in sys.argv)

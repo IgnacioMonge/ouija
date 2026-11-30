@@ -161,8 +161,8 @@ void app_time(uint8_t h, uint8_t m, uint8_t s)
 void app_notice(const char *s)
 { ++notifications; strncpy(notification, s, sizeof notification - 1); notification[sizeof notification - 1] = 0; }
 #ifndef OUIJA_CONNECTION_ONLY
-/* The directory reflects the persisted block list, as roster_prefs keeps Contactos. */
-static uint8_t fixture_blocked(uint8_t slot) { return saved_is_blocked(contacts[slot].serial); }
+/* The composition answers blocks from the saved list, as app_ports.c does. */
+uint8_t peer_blocked(const char *serial) { return saved_is_blocked(serial); }
 uint8_t app_prepare_storage(char *scratch)
 {
     if (!saved_load_all(scratch)) {
@@ -172,7 +172,7 @@ uint8_t app_prepare_storage(char *scratch)
     return 1;
 }
 #else
-static uint8_t fixture_blocked(uint8_t slot) { (void)slot; return 0; }
+uint8_t peer_blocked(const char *serial) { (void)serial; return 0; }
 uint8_t app_prepare_storage(char *scratch) { assert(scratch); return 1; }
 #endif
 static void start_session(void)
@@ -185,8 +185,7 @@ const char *peer_serial(uint8_t slot) { return contacts[slot].serial; }
 uint8_t peer_presence(uint8_t slot)
 {
     return (contacts[slot].peer.id ? PEER_KNOWN : 0) | (contacts[slot].peer.online ? PEER_ONLINE : 0)
-           | (trust[slot] == TRUST_ACCEPTED ? PEER_ACCEPTED : 0)
-           | (trust[slot] == TRUST_BLOCKED || fixture_blocked(slot) ? PEER_BLOCKED : 0);
+           | (trust[slot] == TRUST_ACCEPTED ? PEER_ACCEPTED : 0);
 }
 uint8_t peer_state(uint8_t slot) { return contacts[slot].peer.state; }
 uint8_t peer_local_state(void) { return local_state; }

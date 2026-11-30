@@ -290,12 +290,13 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
         if (!strcmp(reply->device, serial)) { new_instance(); fail(NET_EVENT_SELF_PAIR); return; }
         /* An uncompleted PAIR stays at MATCH (others then get 409 peer_busy) and returns on
            every advertise until this client re-registers; a new instance releases it. */
+        /* A blocked device is dropped before it can take a slot, show online or move the cursor. */
+        if (peer_blocked(reply->device)) { new_instance(); return; }
         peer_name(reply->name, &display, &state);
         slot = app_peer(reply->device, display, 1);
         if (slot == MAX_CONTACTS) {
             new_instance(); fail(NET_EVENT_DIRECTORY_FULL); return;
         }
-        if (peer_presence(slot) & PEER_BLOCKED) { new_instance(); return; }
         listed[slot] = ticks; app_peer_state(slot, state, 1);
         if (!app_is_ready()) app_ready(name);
         link = link_at(slot);

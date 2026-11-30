@@ -161,5 +161,5 @@ uint8_t peer_presence(uint8_t slot) __z88dk_fastcall
 {
     const ContactProfile *c = contacts_profile(slot);
     return (c->id ? PEER_KNOWN : 0) | (c->online ? PEER_ONLINE : 0) |
-           (c->trust == TRUST_ACCEPTED ? PEER_ACCEPTED : 0) | (c->trust == TRUST_BLOCKED ? PEER_BLOCKED : 0);
+           (c->trust == TRUST_ACCEPTED ? PEER_ACCEPTED : 0);
 }

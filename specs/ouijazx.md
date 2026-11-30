@@ -736,7 +736,7 @@ La auditoría del 2026-11-29 (`main` `614faf3`) encontró que la separación por
 
 | Capa | Estado privado (`static`) | Acceso de otras capas |
 |---|---|---|
-| Conexión | enlaces, socket, sesión MATCH | Pregunta `peer_presence(slot) & PEER_BLOCKED` a Contactos; ya no consulta Persistencia (`peer_blocked_serial` retirado). |
+| Conexión | enlaces, socket, sesión MATCH | Pregunta `peer_presence(slot) & PEER_BLOCKED` a Contactos; ya no consulta Persistencia (`peer_blocked_serial` retirado). Corregido en §24: la consulta llegaba tarde. |
 | Comunicación | envío pendiente, sesión del emisor, deduplicado | `communication_slot()`, `communication_id()`, `communication_on_wire()`. |
 | Contactos | `ContactEntry[16]` (36 B: perfil con `trust` + serial), estado local, filtro | `contacts_profile()`, `contacts_local()`, `contacts_filtered()`. Dueña del consentimiento: `contacts_request`, `contacts_asking`, `contacts_expire`, `contacts_linked`, `contacts_answer`, `contacts_block`. |
 | Conversaciones | `ConversationState[16]` (127 B: incluye `cursor`), fila temporal | `conversation_state()` devuelve `const`; `conversation_line(slot, índice visible)` resuelve el anillo. |
@@ -778,3 +778,37 @@ La auditoría del 2026-11-29 (`main` `614faf3`) encontró que la separación por
 | Overlays | 0 | 0 | 0 |
 
 El parser MATCH ejercitó 93 B de pila. La demo crece 234 B porque ahora enlaza `conversation_receive`, el editor y la apertura reales en vez de escribir el estado directamente. El archivo nativo vincula las fuentes al SHA256 del TAP del cliente (`80e4e4f94e68d8925951f2218f4a79d7ee744797803b4b00b877dbcea15fdf93`) y al de la demo (`5f1177f8eb67c3012e5253923c64af73e4c35006f43166030a8e2ff4c29d93a0`). Las pantallas no cambian. El rodillo del menú pasa de bloquear la tecla a durar varios frames, lo que hay que comprobar en FuseX. Prueba en cartucho físico pendiente (**HW PENDING**).
+
+## 24. Correcciones de la auditoría externa de T-51 (T-52)
+
+El usuario pegó el 2026-11-30 una auditoría de Codex sobre `dd0c94a` y `93358e7`. Cada hallazgo se contrastó con el código antes de tocarlo.
+
+| Hallazgo | Veredicto | Evidencia y cambio |
+|---|---|---|
+| P1. El `PAIR` de un bloqueado toma ranura | **Confirmado; regresión de T-51** | `net.c` llamaba a `app_peer()` antes de mirar el bloqueo. Un bloqueado ausente ocupaba una ranura, aparecía en línea, movía el cursor si el lobby estaba vacío y quedaba sin `listed[slot]`. Con las 16 ranuras llenas avisaba «No room for another chat». Contactos no puede saber si un serial ausente está bloqueado: el registro es la lista guardada. `peer_blocked(serial)` vuelve a `peer_directory.h` y se consulta antes de asignar ranura. La composición lo sirve desde `saved_is_blocked` (`defc` en el cartucho, sin coste). `PEER_BLOCKED` desaparece. La regresión de `test_net.c` (bloqueado ausente con lobby vacío y con 16 ranuras llenas) falla sobre `93358e7` y pasa ahora. |
+| P2. `nm` en macOS y temporales | **Confirmado** | Mach-O antepone `_` a cada símbolo C. En Darwin, `nm_symbols()` lo quita ahora antes de comparar. El directorio de trabajo es un `TemporaryDirectory`. No hay macOS en la nube para ejecutarlo: el cambio se ha comprobado leyendo el código, no ejecutándolo. |
+| P3. Guardián ciego a `#ifndef OUIJA_HOST` y al ASM en línea de `ui.c` | **Confirmado** | `test_layers.py --cartridge` compila cada unidad con SDCC y lee los objetos con `z88dk-z80nm`. Aplica las mismas reglas que en host: sin datos globales y sin símbolos no declarados en una cabecera visible. Lo ejecuta `test_net.py` cuando `zcc` está en el `PATH`; tarda unos 14 s con 4 núcleos. Detecta los dos casos que la pasada host no ve: una variable global bajo `#ifndef OUIJA_HOST` y un `EXTERN _app_facts` en el ASM de `ui.c`. |
+| P3. Rodillo sin limpiar en `_taboption_init` y `_taboption_hide` | **Confirmado; sin efecto observable** | El siguiente tick o `taboption_flush` ya lo paraba, pero ahora init y hide dejan `taboption_roll` y `taboption_roll_move` a cero (+12 B de código). |
+| P3. Auto-repetición frente al rodillo | **Parcial** | El rodillo dura 4 frames: la fase 1 con la tecla y 3 ticks. Las flechas laterales repiten cada 3 frames, así que al mantenerlas se omite la última fase. No hay error funcional, porque `taboption_flush` deja el ítem final. Cambio de sensación que la auditoría no menciona: antes el rodillo bloqueaba la lectura del teclado y una tecla mantenida avanzaba cada 7 frames (laterales) o 10 (verticales). Ahora avanza cada 3 o 6. Pendiente de FuseX. Si se prefiere el ritmo anterior, basta sumar la duración del rodillo al temporizador de repetición. |
+| P3. Redibujos de la demo al arrancar | **Confirmado** | Del arranque al primer frame: T-50 1,0 s, T-51 2,1 s y ahora 1,4 s. El roster se siembra con `contacts_peer`, que no redibuja. Las 11 filas de ejemplo llegan en 3 mensajes que se ajustan a 4, 4 y 3 filas. El borrador va directo a `conversation_edit`. Los 0,4 s que quedan son la apertura real del chat y los 3 avisos de llegada. Sembrar el estado directamente ya no es posible: es privado de cada capa. |
+| Docs. `HANDOFF.md` sin T-51 y comentario de `app.c` | **Confirmado** | T-51 y T-52 añadidos a la cabecera del handoff. El reemplazo mecánico de `facts` por `app_facts` había dejado «answer a app_facts.selected request»; ahora dice «answer the selected contact's request». |
+
+**Verificación del 2026-11-30.** Pasaron sin avisos del compilador:
+- `tools/test_layers.py --require-sdk --cartridge`;
+- `tools/test_client.py`;
+- `tools/test_net.py`, que incluye la pasada del cartucho;
+- `tools/test_ui.py` (36 comprobaciones);
+- `tools/test_renderer.py --compare-client`;
+- `tools/archive.py native` y `tools/test_archive.py` (11 pruebas);
+- `tools/build_contacts_demo.py` y `tools/test_contacts_demo.py`.
+
+| Medida | Cliente (T-51 → T-52) | Peor caso (`--service` 32 / `--stun` 63) | Demo `Contactos16` |
+|---|---:|---:|---:|
+| TAP | 32.051 → **32.048 B** | 32.141 → **32.138 B** | 18.612 → **18.656 B** |
+| Residente | 31.971 → **31.968 B** | 32.061 → **32.058 B** | 18.532 → **18.576 B** |
+| BSS / final | **8.055 B** / `$FA1A` → **`$FA17`** | `$FA8A` → **`$FA87`** | 3.868 → **3.989 B** / **`$B5E5`** |
+| Margen antes de la pila | 830 → **833 B** | 718 → **721 B** | 18.456 → **18.291 B** |
+| Pila reservada / ejercitada | 512 / **168 B** | 512 B / — | 512 / **190 B** |
+| Overlays | 0 | 0 | 0 |
+
+El parser MATCH ejercitó 93 B de pila. El búfer de 121 B con el que la demo siembra el chat explica el BSS de la demo. El archivo nativo vincula las fuentes al SHA256 del TAP del cliente (`c69d970e128e4e539653e9285d9fc57a2b533036aafbfc51f369cef8c222cde2`) y al de la demo (`0891aca014b5a4c1467c6f31ae264ab384b959a8cd6afff3fafc6909799bc665`). Prueba en cartucho físico pendiente (**HW PENDING**).

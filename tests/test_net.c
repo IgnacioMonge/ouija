@@ -229,6 +229,23 @@ static void consent_and_block(void)
     assert(saved_set_blocked(contacts[0].serial, 0) && !saved_is_blocked(id_b));
     next_api(); pair_answer(id_b, uuid_b, &peer_b); assert(links[0].stage == 1 && pair_slot == 0);
     net_close();
+
+    /* A blocked device absent from the lobby: its PAIR takes no slot and raises nothing, with
+       the lobby empty or with all 16 slots taken (it used to report a full directory). */
+    for (i = 0; i <= MAX_CONTACTS; i += MAX_CONTACTS) {
+        char id[17];
+        uint8_t n;
+        unsigned notices;
+        reset(); answer_stun(); assert(saved_set_blocked(id_b, 1));
+        for (n = 0; n < i; ++n) { sprintf(id, "%016x", n + 1); assert(app_peer(id, "Live", 1) == n); }
+        strcpy(old, instance); notices = notifications;
+        pair_answer(id_b, uuid_b, &peer_b);
+        assert(strcmp(instance, old) && pair_slot == NO_PEER && !requests && !failed_count);
+        assert(notifications == notices);
+        for (n = 0; n < MAX_CONTACTS; ++n) assert(strcmp(contacts[n].serial, id_b) && !links[n].stage);
+        assert(i || !contacts[0].peer.id);
+        assert(saved_set_blocked(id_b, 0)); net_close();
+    }
 }
 
 static ReceiveResult transcript_datagram(uint16_t id, const char *text, uint8_t ok)

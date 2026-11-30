@@ -141,9 +141,10 @@ const char *peer_serial(uint8_t slot) { return peers[slot].serial; }
 uint8_t peer_presence(uint8_t slot)
 {
     return (peers[slot].peer.id ? PEER_KNOWN : 0) | (peers[slot].peer.online ? PEER_ONLINE : 0)
-           | (trust[slot] == TRUST_ACCEPTED ? PEER_ACCEPTED : 0) | (trust[slot] == TRUST_BLOCKED ? PEER_BLOCKED : 0);
+           | (trust[slot] == TRUST_ACCEPTED ? PEER_ACCEPTED : 0);
 }
 uint8_t peer_state(uint8_t slot) { return peers[slot].peer.state; }
+uint8_t peer_blocked(const char *serial) { (void)serial; return 0; }
 uint8_t peer_local_state(void) { return local_state; }
 uint8_t app_is_ready(void) { return connected; }
 void app_ready(const char *display) { assert(!strcmp(display, expected_name)); connected = 1; ++ready_count; }

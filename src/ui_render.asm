@@ -583,7 +583,7 @@ _taboption_init:
     ld (_ui_menu_visible), a
     ld (_ui_menu_focus), a
     ld (_ui_menu_item), a
-    ret
+    jp taboption_roll_stop          ; no roll or pending move survives a restart
 _taboption_hide:
 _spectrum_gui_hide_menu:
     ld hl,taboption_visible_addr
@@ -592,7 +592,10 @@ _spectrum_gui_hide_menu:
     ret z
     xor a
     ld (hl),a
+    ld (taboption_roll_move),a      ; a hidden menu has no roll left to finish
     ld l,a
+    ld h,a
+    ld (taboption_roll),hl
     jp _spectrum_render_menu
 
 _netchesszx_asm_menu_roll:
