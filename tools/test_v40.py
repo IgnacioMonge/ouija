@@ -286,6 +286,7 @@ def check_v40():
         receive,
         sha256,
         snapshot,
+        settle_lobby,
         stubbed_client,
     )
 
@@ -427,6 +428,7 @@ def check_v40():
     call(m, "_app_request_gone", 3)
     for _ in range(12):
         key(m, 10)
+    settle_lobby(m)  # a scroll draws one name a frame; the main loop runs those frames
     assert m.memory[TABLE["_selected"]] == order[15] and m.memory[TABLE["_view"]] == 0
     snapshot(m, "ui-v40-contacts-scroll")
     # Reach both ends of the real chat window and check the 5x3 arrows against the design.
