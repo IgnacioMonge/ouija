@@ -460,15 +460,20 @@ void ui_chat_row(uint8_t index, const char *line) __z88dk_callee
     chat_arrows();
 }
 
+#define SAVED_ROWS 8
 static void draw_saved(void)
 {
-    uint8_t i, row = 1;
+    uint8_t i, row = 1, seen = 0, skip = 0;
     const char *id, *name;
     char line[44];
     ui_chat_row(0, S->saved_list == 1 ? "  Saved friends" : "  Saved blocked contacts");
-    for (i = 0; i < SAVED_LIMIT; ++i) {
+    /* Eight rows show the entries around the selected one: skip those above it past seven. */
+    for (i = 0; i < S->saved_index && i < SAVED_LIMIT; ++i) if (view_saved_entry(S->saved_list - 1, i)) ++seen;
+    if (seen > SAVED_ROWS - 1) skip = seen - (SAVED_ROWS - 1);
+    for (i = 0; i < SAVED_LIMIT && row <= SAVED_ROWS; ++i) {
         id = view_saved_entry(S->saved_list - 1, i);
         if (!id) continue;
+        if (skip) { --skip; continue; }
         line[0] = line[1] = ' '; line[2] = i == S->saved_index ? '>' : ' '; line[3] = ' ';
         strcpy(line + 4, id);
         name = view_saved_name(id);
@@ -476,7 +481,7 @@ static void draw_saved(void)
         ui_chat_row(row++, line);
     }
     if (row == 1) ui_chat_row(row++, view_saved_ready(S->saved_list - 1) ? "  No saved entries" : "  List unavailable; reconnect");
-    while (row < 9) ui_chat_row(row++, "");
+    while (row <= SAVED_ROWS) ui_chat_row(row++, "");
     ui_chat_row(9, S->saved_list == 1 ? "  CS+6/7: select  ENTER: remove" : "  CS+6/7: select  ENTER: unblock");
     ui_chat_row(10, S->saved_list == 1 ? "  TAB: blocked contacts" : "  TAB: friends");
     ui_chat_row(11, "  BREAK: return to chat");

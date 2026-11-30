@@ -549,7 +549,9 @@ def navigation_saved_test():
     m.set_memory_block(atomic, success)
     menu_choose(m, 3, 0)
     assert m.memory[TABLE["_saved_list"]] == 1 and m.memory[TABLE["_saved_index"]] == 0
-    expect_pixels(m, text_reference("000000000000000A", 20, 48))
+    # A saved serial a known contact holds shows its name after the ID (slots 0 and 1 hold 10, 11).
+    expect_pixels(m, text_reference("000000000000000A ADA", 20, 48))
+    expect_pixels(m, text_reference("000000000000000B BOB", 20, 56))
     screen = bytes(m.memory[0x4000:0x5B00]); call(m, "_ui_render", 16)
     assert bytes(m.memory[0x4000:0x5B00]) == screen, "saved view differs from full redraw"
     snapshot(m, "ui-saved-friends")
@@ -576,6 +578,17 @@ def navigation_saved_test():
     expect_pixels(m, text_reference("LIST UNAVAILABLE; RECONNECT", 12, 48))
     assert m.memory[TABLE["_saved_index"]] == 255
     assert bytes(m.memory[free:0xFD58]) == b"\xA7" * (0xFD58 - free), "saved manager wrote past BSS"
+    # 32 entries: eight rows follow the selection, and the footer rows stay the footer.
+    m.set_memory_block(TABLE["_lists_ready"], b"\x01\x01")
+    data = bytearray(LIST); data[:4] = b"OZF2"
+    for i in range(32): data[4 + i * 8:12 + i * 8] = (100 + i).to_bytes(8, "big")
+    for byte in data[:LIST - 1]: data[LIST - 1] ^= byte
+    sram_write(m, LISTS, 0, data)
+    key(m, 3); call(m, "_app_menu_config")
+    m.memory[TABLE["_saved_index"]] = 31; call(m, "_ui_render", 16)
+    expect_pixels(m, text_reference("> %016X" % 131, 12, 104))
+    expect_pixels(m, text_reference("%016X" % 124, 20, 48))
+    expect_pixels(m, text_reference("CS+6/7: SELECT", 12, 112))
     touched = [i for i, byte in enumerate(m.memory[0xFD58:0xFF58]) if byte != 0xA5]
     navigation_saved_test.stack = 512 - min(touched)
     assert navigation_saved_test.stack < 512
