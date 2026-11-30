@@ -66,6 +66,7 @@ class Link:
 class Peer:
     def __init__(self, ip, port, stun_port, service, name):
         self.ip, self.port, self.service, self.name = ip, port, service, name
+        self.state = 0  # presence shown in the lobby: 0 available, 1 away, 2 busy
         self.device = secrets.token_hex(8)
         self.session = secrets.token_bytes(4)
         self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -79,7 +80,7 @@ class Peer:
         self.instance, self.sequence = secrets.token_hex(16), 0
 
     def log(self, text):
-        print(time.strftime("%H:%M:%S"), text, flush=True)
+        print(time.strftime("%H:%M:%S"), self.name, text, flush=True)
 
     # MATCH: advertise every 2 s like the client; complete a PAIR once its link answers.
     def post(self, body):
@@ -125,7 +126,7 @@ class Peer:
                     {
                         "service": self.service,
                         "device": self.device,
-                        "name": "0|" + self.name,
+                        "name": f"{self.state}|{self.name}",
                         "transport": "udp",
                         "address": address,
                     }
@@ -160,7 +161,7 @@ class Peer:
 
     def send(self, link, kind, ident=0, body=b""):
         if kind in (b"H", b"R", b"K"):
-            body += b"\0"  # presence: available
+            body += bytes((self.state,))
         self.udp.sendto(oz1(kind, link.token, ident, body), link.endpoint)
 
     def receive(self, packet, source):
@@ -257,6 +258,8 @@ def main():
     ap.add_argument("--stun-port", type=int, default=3478)
     ap.add_argument("--service", default="ouijazx.dev")
     ap.add_argument("--name", default="ECHO")
+    ap.add_argument("--count", type=int, default=1,
+                    help="contacts NAME01..NAMEnn on consecutive ports, presences mixed")
     ap.add_argument("--spectranext", type=Path, default=ROOT.parent / "SpectraNext")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
@@ -268,7 +271,15 @@ def main():
         import dev
 
         ip = dev.lan_ip(None)
-    Peer(ip, args.port, args.stun_port, args.service, args.name).run()
+    if args.count == 1:
+        return Peer(ip, args.port, args.stun_port, args.service, args.name).run()
+    for i in range(args.count):
+        # Only the first answers STUN; the rest bind an unused ephemeral port.
+        peer = Peer(ip, args.port + i, args.stun_port if i == 0 else 0, args.service, f"{args.name}{i + 1:02d}")
+        peer.state = i % 3
+        threading.Thread(target=peer.run, daemon=True).start()
+        time.sleep(0.1)  # spread the advertise clocks over MATCH
+    threading.Event().wait()
 
 
 if __name__ == "__main__":
