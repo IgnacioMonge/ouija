@@ -351,9 +351,8 @@ static void draw_lobby(void)
     uint8_t index, slot, listed = 0, all = 0, rank = 255, visible, arrows;
     uint8_t scan, cell, *p;
     char count[8] = "(00/00)";
-    for (slot = 0; slot < MAX_CONTACTS; ++slot) {
-        all += view_peer(slot)->id != 0;
-        if (!view_listed(slot)) continue;
+    for (slot = 0; slot < MAX_CONTACTS; ++slot) all += view_peer(slot)->id != 0;
+    for (slot = view_next(255); slot < MAX_CONTACTS; slot = view_next(slot)) {
         if (slot == S->selected) rank = listed;
         ++listed;
     }
@@ -367,12 +366,11 @@ static void draw_lobby(void)
     }
     visible = listed - lobby_top;
     if (visible > LOBBY_ROWS) visible = LOBBY_ROWS;
-    for (slot = index = 0; slot < MAX_CONTACTS && index < lobby_top; ++slot)
-        if (view_listed(slot)) ++index;
+    slot = view_next(255);
+    for (index = 0; index < lobby_top; ++index) slot = view_next(slot);
     for (index = 0; index < LOBBY_ROWS; ++index) {
-        while (slot < MAX_CONTACTS && !view_listed(slot)) ++slot;
         draw_row(index, slot);
-        if (slot < MAX_CONTACTS) ++slot;
+        if (slot < MAX_CONTACTS) slot = view_next(slot);
     }
     two_digits(count + 1, visible); two_digits(count + 4, all);
     if (memcmp(count, count_cache, 7)) {

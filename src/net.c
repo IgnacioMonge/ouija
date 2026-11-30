@@ -20,7 +20,8 @@
 #define SELECT 2u
 #define COMPLETE 3u
 #define HEADER 22
-#define DEADLINE 1500u
+#define DEADLINE 750u /* 15 s: three keepalives lost */
+#define POLL 50u      /* frames between lobby replies and the next request */
 #define RING 8 /* advertise replies a request rings if its initiator never cancels */
 
 /* A link belongs to a directory slot (owner = slot + 1) and needs a chat, so MAX_CHATS of them
@@ -103,7 +104,7 @@ static void fail(uint8_t event) __z88dk_fastcall
     /* A chat request does not outlive the failure, and it is always told. */
     if (!notified || wanted != NO_PEER) { app_link_event(NO_PEER, event); notified = 1; }
     wanted = NO_PEER;
-    phase = 0; due = 100;
+    phase = 0; due = POLL;
 }
 
 void net_forget(uint8_t slot) __z88dk_fastcall
@@ -119,8 +120,31 @@ void net_forget(uint8_t slot) __z88dk_fastcall
     action = ADVERTISE;
 }
 void net_cancel_send(void) { communication_cancel(); }
+static void build_leave(void);
+static uint8_t connection_send_peer(uint8_t slot, uint8_t type, uint16_t id, uint8_t size) __z88dk_callee;
+/* DISCNT: linked peers hear 'Q' twice and MATCH drops the advert now, not after its TTL. The
+   wait for MATCH's answer is bounded to one second. */
+static void leave(void)
+{
+    uint8_t i;
+    int8_t result;
+    Link *link;
+    for (link = links, i = LINKS; i; --i, ++link)
+        if (link->stage == 2) {
+            connection_send_peer(link->owner - 1, 'Q', 0, 0); connection_send_peer(link->owner - 1, 'Q', 0, 0);
+        }
+    match_api_close();
+    build_leave();
+    if (match_api_start(discovery_request.json, instance, ++request_id) < 0) return;
+    for (i = POLL; i; --i) {
+        while ((result = match_api_poll()) == MATCH_API_PEER) {}
+        if (result) return;
+        frame_wait();
+    }
+}
 void net_close(void)
 {
+    if (active && udp.open) leave();
     match_api_close(); spxudp_close(&udp);
     active = phase = 0; pair_slot = NO_PEER;
     net_cancel_send(); memset(links, 0, sizeof links);
@@ -229,6 +253,11 @@ static void build_request(void)
     for (i = 0; i < 4; i++) { req_w = decimal_digits(req_w, public_address.ip4be[i]); *req_w++ = i == 3 ? '"' : '.'; }
     add(",\"port\":"); req_w = decimal_digits(req_w, public_address.port); add("}}"); *req_w = 0;
 }
+static void build_leave(void)
+{
+    req_w = discovery_request.json;
+    add("{\"service\":\"" OUIJA_SERVICE "\",\"device\":\""); add(serial); add("\",\"leave\":true}"); *req_w = 0;
+}
 static void issue_request(void)
 {
     if (!request_id || (request_id >= 65000 && action == ADVERTISE)) {
@@ -281,7 +310,7 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
 {
     uint8_t i, slot, state, held = ring_slot, asked = action == SELECT && wanted == select_slot;
     const char *display; Link *link;
-    phase = 0; due = 100; ring_slot = NO_PEER;
+    phase = 0; due = POLL; ring_slot = NO_PEER;
     /* The UDP link is already up, so any COMPLETE reply ends the pairing alike. A peer that completed
        first and re-registered makes MATCH answer 409 peer_cancelled (work/t24/match-complete.json). */
     if (action == COMPLETE) { notified = 0; pair_slot = NO_PEER; new_instance(); due = 1; return; }
@@ -390,6 +419,9 @@ static void udp_poll(void)
     } else if (type == 'A' && communication_ack(i, id)) {
         link->seen = ticks;
         app_receipt(i, id);
+    } else if (type == 'Q' && link->stage == 2) {
+        /* The peer disconnected: offline now, as its timeout would leave it. */
+        connection_end_pair(i); app_peer_state(i, peer_state(i), 0);
     } else if (type == 'X' && link->stage == 1) {
         connection_end_pair(i);
         if (communication_slot() == i) { net_cancel_send(); app_link_event(i, NET_EVENT_SEND_REJECTED); }

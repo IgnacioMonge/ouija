@@ -26,7 +26,8 @@ extern const AppView view_facts;
 AppView *app_test_session(void); /* host tests only: set the cursor or connection directly */
 #endif
 const ContactProfile *view_peer(uint8_t slot) __z88dk_fastcall;
-uint8_t view_listed(uint8_t slot) __z88dk_fastcall;
+/* The next listed row in display order (255 starts); MAX_CONTACTS after the last. */
+uint8_t view_next(uint8_t slot) __z88dk_fastcall;
 uint8_t view_local_state(void);
 const ConversationState *view_chat(uint8_t slot) __z88dk_fastcall;
 /* Display index as conversation_line counts it: 0 the oldest kept row. */

@@ -280,15 +280,13 @@ void app_linked(uint8_t slot) __z88dk_fastcall
     if (app_facts.selected == slot) select_contact(slot);
 }
 
-/* The lobby rows follow slot order, so moving by slot skips hidden contacts. */
+/* The cursor walks the lobby's display order: online favourites, other online, offline. */
 static void move_contact(uint8_t down) __z88dk_fastcall
 {
-    uint8_t slot = app_facts.selected < MAX_CONTACTS ? app_facts.selected : down ? 255 : MAX_CONTACTS;
-    for (;;) {
-        slot += down ? 1 : 255;
-        if (slot >= MAX_CONTACTS) return;
-        if (contact_listed(slot)) { point(slot); return; }
-    }
+    uint8_t slot = app_facts.selected;
+    if (slot < MAX_CONTACTS && !contact_listed(slot)) slot = 255;
+    slot = down ? contact_next(slot) : contact_prev(slot);
+    if (slot < MAX_CONTACTS) point(slot);
 }
 
 /* After the list changes: a chat no longer listed closes, and a cursor whose row left returns
@@ -300,7 +298,7 @@ static void settle(void)
     i = app_facts.selected;
     if (i >= MAX_CONTACTS || !contact_listed(i)) {
         i = app_facts.open;
-        if (i >= MAX_CONTACTS) for (i = 0; i < MAX_CONTACTS && !contact_listed(i); ++i);
+        if (i >= MAX_CONTACTS) i = contact_next(255);
         if (i >= MAX_CONTACTS) i = VIEW_LOBBY;
     }
     point(i);

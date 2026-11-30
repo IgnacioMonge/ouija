@@ -572,6 +572,30 @@ static void complete_refused(void)
     net_close();
 }
 
+/* DISCNT: each live link hears 'Q' twice, then MATCH gets {"leave":true}. A 'Q' from a live
+   link takes it down and its contact offline at once; with the wrong token it is ignored. */
+static void leave_and_quit(void)
+{
+    uint8_t state_byte = 1;
+    unsigned n, request;
+    reset(); answer_stun();
+    LINK(0).stage = 2; LINK(0).seen = LINK(0).sent = ticks; LINK(0).endpoint = peer_a; memcpy(LINK(0).token, token_a, 16);
+    LINK(1).stage = 2; LINK(1).seen = LINK(1).sent = ticks; LINK(1).endpoint = peer_b; memcpy(LINK(1).token, token_b, 16);
+    contacts[0].peer.online = contacts[1].peer.online = 1;
+    wire(&peer_a, token_b, 'Q', 0, &state_byte, 1);
+    assert(LINK(0).stage == 2 && LINK(1).stage == 2 && contacts[1].peer.online);
+    wire(&peer_b, token_b, 'Q', 0, &state_byte, 1);
+    assert(!LINK(1).stage && !contacts[1].peer.online && LINK(0).stage == 2 && contacts[0].peer.online);
+    n = count_type('Q'); request = api_request;
+    net_close();
+    assert(count_type('Q') == n + 2 && !LINK(0).stage);
+    assert(strstr(api_body, "\"leave\":true}") && strstr(api_body, serial) && !strstr(api_body, "\"name\""));
+    assert(api_request == request + 1);
+    n = count_type('Q'); request = api_request;
+    net_close(); /* closed: nothing more is sent */
+    assert(count_type('Q') == n && api_request == request);
+}
+
 int main(void)
 {
     uint8_t response[48], bad_token[16], state_byte = 1;
@@ -821,6 +845,7 @@ int main(void)
     forget_during_http();
     complete_refused();
     state_broadcast();
+    leave_and_quit();
     chat_request();
     request_outcomes();
     reset(); answer_stun(); pair_answer(id_a, uuid_a, &peer_a);

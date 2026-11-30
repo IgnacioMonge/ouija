@@ -20,7 +20,12 @@ const ContactProfile *view_peer(uint8_t slot) __z88dk_fastcall
 { return fixture_populated && slot < 4 ? profiles + slot : &empty_peer; }
 const ConversationState *view_chat(uint8_t slot) __z88dk_fastcall
 { return fixture_populated && !slot ? &chat : &empty_chat; }
-uint8_t view_listed(uint8_t slot) __z88dk_fastcall { return view_peer(slot)->id != 0; }
+/* The synthetic roster lists every known row in slot order. */
+uint8_t view_next(uint8_t slot) __z88dk_fastcall
+{
+    for (slot = slot < MAX_CONTACTS ? slot + 1 : 0; slot < MAX_CONTACTS && !view_peer(slot)->id; ++slot) {}
+    return slot;
+}
 const char *view_history(uint8_t slot, uint8_t row) __z88dk_callee
 { return fixture_populated && !slot && row < 2 ? history[row] : 0; }
 const char *view_saved_name(const char *serial) __z88dk_fastcall { (void)serial; return 0; }

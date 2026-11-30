@@ -48,6 +48,28 @@ int main(void)
         assert(contacts_peer(peer_serial(5), "P", 1, &changed) == 5);
         contacts_forget(5); assert(contacts_missed(5));                      /* forgetting clears */
     }
-    puts("PASS: standalone directory, 64 binary serials, lobby sweep bits, presence, consent and slot ownership");
+    /* Display order: online favourites, other online rows, offline rows; slot order in each. */
+    {
+        static const uint8_t order[] = {3, 5, 0, 2, 4, 1, 6};
+        char id[17];
+        unsigned i;
+        uint8_t at;
+        contacts_init();
+        for (i = 0; i < 7; ++i) {
+            snprintf(id, sizeof id, "%016x", i + 1);
+            assert(contacts_peer(id, "P", i != 1 && i != 6, &changed) == i);
+        }
+        contacts_favorite(3, 1); contacts_favorite(5, 1); contacts_favorite(6, 1); /* 6 is offline */
+        for (at = 255, i = 0; i < 7; ++i) assert((at = contact_next(at)) == order[i]);
+        assert(contact_next(at) == MAX_CONTACTS);
+        for (at = 255, i = 7; i--;) assert((at = contact_prev(at)) == order[i]);
+        assert(contact_prev(at) == MAX_CONTACTS);
+        contacts_toggle_favorites(); /* FAVS: only favourites, still online first */
+        assert(contact_next(255) == 3 && contact_next(3) == 5 && contact_next(5) == 6 && contact_next(6) == MAX_CONTACTS);
+        assert(contact_prev(255) == 6 && contact_prev(3) == MAX_CONTACTS);
+        contacts_toggle_favorites();
+        assert(contacts_state(3, 0, 0) && contact_next(255) == 5 && contact_prev(255) == 6 && contact_prev(6) == 3);
+    }
+    puts("PASS: standalone directory, display order, 64 binary serials, lobby sweep bits, presence, consent and slot ownership");
     return 0;
 }

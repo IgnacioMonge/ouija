@@ -755,7 +755,7 @@ La auditoría del 2026-11-29 (`main` `614faf3`) encontró que la separación por
 
 **Pruebas.**
 - `tests/test_net.c` incluye solo `net.c` (prueba de caja blanca de Conexión). `communication.c` y `saved.c` se enlazan como unidades separadas. El deduplicado se observa con `communication_accept()` y el nonce, con los datagramas `M` enviados. Las pruebas de listas guardadas que duplicaban `tests/test_saved.c` se sustituyen por una que comprueba que una lista ilegible impide abrir la red y que editar listas no la abre. Al quitar `communication_forget()` de `net_forget()`, la prueba falla (M7).
-- `tests/renderer_fixture.c` sirve la vista sintética por `view_app()`, `view_listed()` y `view_local_state()`, y `tests/renderer_ports.asm` le da `view_facts`.
+- `tests/renderer_fixture.c` sirve la vista sintética por `view_app()`, `view_next()` y `view_local_state()`, y `tests/renderer_ports.asm` le da `view_facts`.
 - La demo de 16 contactos se siembra solo con llamadas públicas (`app_peer`, `contacts_answer`/`contacts_block`, `conversation_receive`, `app_key`).
 - `tools/test_ui.py` y `tools/test_contacts_demo.py` avanzan los frames que necesita el rodillo. `test_ui.py` comprueba que el rodillo es asíncrono, que sus frames bombean la red y que una solicitud entrante lo detiene al cerrar el menú.
 

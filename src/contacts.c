@@ -185,6 +185,33 @@ uint8_t contact_listed(uint8_t slot) __z88dk_fastcall
     return c->id && (!favorites_only || c->favorite);
 }
 
+/* Display order: online favourites, other online rows, then offline rows; slot order within
+   each. 255 starts the walk and MAX_CONTACTS ends it. */
+static uint8_t group(uint8_t slot) __z88dk_fastcall
+{
+    const ContactProfile *c = contacts_profile(slot);
+    return c->online ? !c->favorite : 2;
+}
+uint8_t contact_next(uint8_t slot) __z88dk_fastcall
+{
+    uint8_t g = 0, i = 0;
+    if (slot < MAX_CONTACTS) { g = group(slot); i = slot + 1; }
+    for (; g < 3; ++g, i = 0)
+        for (; i < MAX_CONTACTS; ++i)
+            if (contact_listed(i) && group(i) == g) return i;
+    return MAX_CONTACTS;
+}
+uint8_t contact_prev(uint8_t slot) __z88dk_fastcall
+{
+    uint8_t g = 2, i = MAX_CONTACTS;
+    if (slot < MAX_CONTACTS) { g = group(slot); i = slot; }
+    for (;;) {
+        while (i) if (contact_listed(--i) && group(i) == g) return i;
+        if (!g--) return MAX_CONTACTS;
+        i = MAX_CONTACTS;
+    }
+}
+
 /* Borrowed until the next call. */
 const char *peer_serial(uint8_t slot) __z88dk_fastcall
 {

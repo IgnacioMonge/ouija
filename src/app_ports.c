@@ -12,7 +12,7 @@
 #ifdef OUIJA_HOST
 /* The cartridge binds these identical ABIs directly in resident_ports.asm. */
 const ContactProfile *view_peer(uint8_t slot) __z88dk_fastcall { return contacts_profile(slot); }
-uint8_t view_listed(uint8_t slot) __z88dk_fastcall { return contact_listed(slot); }
+uint8_t view_next(uint8_t slot) __z88dk_fastcall { return contact_next(slot); }
 uint8_t view_local_state(void) { return contacts_local(); }
 uint8_t peer_local_state(void) { return contacts_local(); }
 uint8_t peer_blocked(const char *serial) __z88dk_fastcall { return saved_is_blocked(serial); }

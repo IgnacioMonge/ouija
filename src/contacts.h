@@ -6,6 +6,10 @@
 /* Read-only profile; Contactos alone changes it through the calls below. */
 const ContactProfile *contacts_profile(uint8_t slot) __z88dk_fastcall;
 uint8_t contact_listed(uint8_t slot) __z88dk_fastcall;
+/* Listed rows in display order: online favourites, other online, offline. 255 starts the walk;
+   MAX_CONTACTS when none is left. */
+uint8_t contact_next(uint8_t slot) __z88dk_fastcall;
+uint8_t contact_prev(uint8_t slot) __z88dk_fastcall;
 /* USERS > FAVS: the lobby lists only favourites while set. */
 uint8_t contacts_filtered(void);
 void contacts_toggle_favorites(void);

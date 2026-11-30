@@ -114,10 +114,17 @@ uint8_t saved_remove(uint8_t list, uint8_t index) {
     return 1;
 }
 /* What opening a chat takes: the cursor, ENTER, and the peer's link when it had to be asked. */
+/* The cursor walks the display order, not slots: up to the first row, then down to the slot. */
+static void seek(uint8_t slot) {
+    unsigned i;
+    for (i = 0; i < MAX_CONTACTS && selected != slot; ++i) app_key(11);
+    for (i = 0; i < MAX_CONTACTS && selected != slot; ++i) app_key(10);
+    assert(selected == slot);
+}
 /* What Comunicación does when a pairing completes: the link takes a chat, then accepts. */
 static void link_up(uint8_t slot) { assert(app_link_allowed(slot)); app_linked(slot); }
 static void open_chat(uint8_t slot) {
-    while (selected != slot) app_key(selected < slot ? 10 : 11);
+    seek(slot);
     if (view != slot) { app_key(13); link_up(slot); }
     assert(view == slot);
 }
@@ -159,12 +166,12 @@ static void forget_contact(void) {
     app_receipt(0, sent_seq); assert(!conversation_state(0)->draft_len && history_rows[0][0] == '+');
     assert(app_peer("cccccccccccccccc", "New", 1) == 1);
     assert(!contacts_profile(1)->favorite && !conversation_state(1)->history_count && !conversation_state(1)->draft_len);
-    app_key(10); app_action(UI_ACTION_FORGET);
+    seek(1); app_action(UI_ACTION_FORGET);
     assert(app_peer(bruno, "Bruno returns", 1) == 1 && contacts_profile(1)->favorite);
     memset(text, 'x', TEXT_MAX); text[TEXT_MAX] = 0;
     link_up(1); history_writes = 0; history_fail_at = 2;
     assert(!app_receive(1, 99, text)); history_fail_at = 0;
-    app_key(10); app_action(UI_ACTION_FORGET);
+    seek(1); app_action(UI_ACTION_FORGET);
     assert(app_peer("cccccccccccccccc", "New", 1) == 1);
     assert(!app_receive(1, 1, "no chat")); link_up(1);
     assert(app_receive(1, 1, "fresh") && conversation_state(1)->history_count == 1);
@@ -222,7 +229,7 @@ static void consent(void) {
     assert(app_peer(bruno, "Bruno_lab", 1) == 1 && contacts_profile(1)->trust == TRUST_BLOCKED && view == VIEW_LOBBY);
     selected = VIEW_LOBBY; ui_menu_visible = 1; /* an open menu keeps its target: a newcomer waits */
     assert(app_peer("cccccccccccccccc", "Carla", 1) == 2 && selected == VIEW_LOBBY); ui_menu_visible = 0;
-    app_key(10); app_key(10); assert(view == VIEW_LOBBY && selected == 1);
+    app_key(10); assert(view == VIEW_LOBBY && selected == 1); /* the favourite comes first */
     app_action(UI_ACTION_BLOCK); /* UNBLCK opens nothing; the favourite is accepted again */
     assert(unblocks == 1 && contacts_profile(1)->trust == TRUST_ACCEPTED && view == VIEW_LOBBY && selected == 1);
     /* STATUS owns the connection: DISCNT while online; offline, any state connects with it. */
@@ -230,11 +237,11 @@ static void consent(void) {
     before = connects; app_action(UI_ACTION_STATE_BUSY); assert(connects == before + 1 && local_state == 2);
     before = connects; app_action(UI_ACTION_STATE_ONLINE); assert(connects == before + 1 && !local_state);
     /* N rejects: the requester hears it, its row stays under the cursor and the open chat too. */
-    before = rejects; app_init(); ready(); app_request(1); app_key(10); app_key('n');
+    before = rejects; app_init(); ready(); app_request(1); seek(1); app_key('n');
     assert(rejects == before + 1 && reject_slot == 1 && contacts_profile(1)->id && contacts_profile(1)->trust == TRUST_NONE);
     assert(view == 0 && selected == 1 && !asked && !strcmp(last_notice, "Request rejected"));
     /* A request from the open chat closes it and asks at once. */
-    app_key(11); app_request(0); assert(view == VIEW_LOBBY && selected == 0 && asked);
+    seek(0); app_request(0); assert(view == VIEW_LOBBY && selected == 0 && asked);
     before = net_requests; app_key('y');
     assert(view == 0 && contacts_profile(0)->trust == TRUST_ACCEPTED && !asked && net_requests == before + 1 && request_slot == 0);
 }
@@ -457,7 +464,7 @@ static void favorites_filter(void) {
     app_key(10); assert(selected == 1 && view == 0);
     before = favorites; app_action(UI_ACTION_FAVORITE);
     assert(favorites == before + 1 && contacts_profile(1)->favorite && contacts_profile(1)->trust == TRUST_ACCEPTED);
-    app_key(11); assert(selected == 0);
+    app_key(10); assert(selected == 0); /* Bruno, now a favourite, moved above Ada */
     app_action(UI_ACTION_FILTER); /* Ada is hidden: her chat closes and the cursor takes the only listed row */
     assert(favorites_only && view == VIEW_LOBBY && selected == 1 && !contact_listed(0) && !contact_listed(2));
     app_key(10); app_key(11); assert(selected == 1);
@@ -547,7 +554,7 @@ static void full_directory(void)
 
 /* MAX_CHATS chats at once: ENTER, Y and a link past them change nothing until USER > CLOSE
    frees one. A complete lobby reply then drops the rows it left out that nothing holds. */
-static void select_row(uint8_t slot) { while (selected != slot) app_key(selected < slot ? 10 : 11); }
+static void select_row(uint8_t slot) { seek(slot); }
 static void chats_and_sweep(void)
 {
     unsigned i, n;
@@ -692,6 +699,8 @@ int main(void) {
     assert(selected == MAX_CONTACTS - 1);
     app_key(10); assert(selected == MAX_CONTACTS - 1);
     for (i = 1; i < MAX_CONTACTS; ++i) app_key(11);
+    assert(selected == 1 && view == 1); /* Bruno, an online favourite, leads the list */
+    app_key(10);
     assert(selected == 0 && view == 1 && conversation_state(0)->unread); /* pointing opens nothing */
     app_key(13); assert(view == 0 && conversation_state(0)->unread == 0);
     type("1568csf");
@@ -714,7 +723,7 @@ int main(void) {
     assert(view == 2 && selected == 2 && conversation_state(2)->unread == 0);
     app_key(6);
     assert(view == 0 && selected == 0);
-    app_key(10); app_key(13); assert(view == 1);
+    app_key(11); app_key(13); assert(view == 1); /* Bruno, the favourite, sits above Ada */
     n = chat_renders; previous = chat_scrolls;
     app_key(128); assert(conversation_state(1)->scroll == 1);
     app_key(131); assert(conversation_state(1)->scroll == 2);
@@ -726,7 +735,7 @@ int main(void) {
     app_key(130); assert(conversation_state(1)->scroll == 0 && chat_renders == n + 1);
     app_key(128); assert(conversation_state(1)->scroll == 1);
     app_key(133); assert(conversation_state(1)->scroll == 0);
-    app_key(11); app_key(13); assert(view == 0);
+    app_key(10); app_key(13); assert(view == 0);
     n = conversation_state(0)->history_count;
     memset(text, 'a', TEXT_MAX); text[TEXT_MAX] = 0;
     assert(app_receive(0, 1, text) && conversation_state(0)->history_count == n + 4);
