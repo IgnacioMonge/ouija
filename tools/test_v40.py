@@ -124,6 +124,7 @@ def check_roster():
         peer,
         ready,
         receive,
+        settle_lobby,
         stubbed_client,
         text_reference,
     )
@@ -134,6 +135,7 @@ def check_roster():
     peers = [f"PEER{i:02d}" for i in range(16)]
 
     def window(listed, top, total, selected):
+        settle_lobby(m)  # the frames a scroll or a filter spreads its names over
         assert m.memory[TABLE["_selected"]] == selected
         visible = listed[top : top + 12]
         for row in range(12):
