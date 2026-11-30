@@ -94,6 +94,7 @@ void net_cancel_send(void) {}
 void net_forget(uint8_t slot) __z88dk_fastcall { (void)slot; }
 void net_reject(uint8_t slot) __z88dk_fastcall { (void)slot; }
 uint8_t net_request(uint8_t slot) __z88dk_fastcall { (void)slot; return 0; }
+uint8_t net_hold(uint8_t slot) __z88dk_fastcall { (void)slot; return 0; }
 uint8_t net_set_state(uint8_t state) __z88dk_fastcall { (void)state; return 0; }
 uint8_t saved_is_favorite(const char *id) __z88dk_fastcall { (void)id; return 0; }
 uint8_t saved_is_blocked(const char *id) __z88dk_fastcall { (void)id; return 0; }

@@ -38,6 +38,7 @@ def main():
         "src/roster_prefs.h",
         "src/abi.h",
         "src/contacts.h",
+        "src/codec.h",
         "src/conversation.h",
         "src/frame.h",
         "src/net.h",
