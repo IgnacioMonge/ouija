@@ -236,6 +236,9 @@ def nm_symbols(obj):
         name, kind = parts[0], parts[1]
         if prefixed and name.startswith("_"):
             name = name[1:]
+        # MinGW (Windows): .refptr.* are linker-made pointers to extern data, and main calls __main.
+        if name.startswith(".refptr.") or name == "__main":
+            continue
         if kind == "U":
             undefined.add(name)
         elif kind in "TBDCRGS":  # local (lower-case) symbols are static: not this check's business
