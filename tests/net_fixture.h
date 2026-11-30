@@ -108,7 +108,23 @@ int8_t match_api_start(const char *text, const char *identity, uint16_t request)
     api_result = 0; ++api_starts;
     return 0;
 }
-int8_t match_api_poll(void) { int8_t result = api_result; api_result = 0; return result; }
+/* The production parser streams lobby rows through MATCH_API_PEER; the fake does too. */
+typedef struct { char device[17], name[24]; } FakePeer;
+static FakePeer fake_peers[64];
+static uint8_t fake_peer_count, fake_peer_next;
+int8_t match_api_poll(void)
+{
+    int8_t result;
+    if (api_result == 1 && api_answer.type == MATCH_REPLY_PEERS && fake_peer_next < fake_peer_count) {
+        strcpy(api_answer.device, fake_peers[fake_peer_next].device);
+        strcpy(api_answer.name, fake_peers[fake_peer_next].name);
+        api_answer.count = ++fake_peer_next;
+        return MATCH_API_PEER;
+    }
+    result = api_result; api_result = 0;
+    if (result) fake_peer_next = fake_peer_count = 0;
+    return result;
+}
 const MatchReply *match_api_reply(void) { return &api_answer; }
 void match_api_close(void) { ++api_closes; }
 uint8_t history_init(void) { return 1; }

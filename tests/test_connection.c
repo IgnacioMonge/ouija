@@ -128,7 +128,23 @@ int8_t match_api_start(const char *text, const char *identity, uint16_t request)
     api_result = 0; ++api_starts;
     return 0;
 }
-int8_t match_api_poll(void) { int8_t r = api_result; api_result = 0; return r; }
+/* The production parser streams lobby rows through MATCH_API_PEER; the fake does too. */
+typedef struct { char device[17], name[24]; } FakePeer;
+static FakePeer fake_peers[64];
+static uint8_t fake_peer_count, fake_peer_next;
+int8_t match_api_poll(void)
+{
+    int8_t result;
+    if (api_result == 1 && api_answer.type == MATCH_REPLY_PEERS && fake_peer_next < fake_peer_count) {
+        strcpy(api_answer.device, fake_peers[fake_peer_next].device);
+        strcpy(api_answer.name, fake_peers[fake_peer_next].name);
+        api_answer.count = ++fake_peer_next;
+        return MATCH_API_PEER;
+    }
+    result = api_result; api_result = 0;
+    if (result) fake_peer_next = fake_peer_count = 0;
+    return result;
+}
 const MatchReply *match_api_reply(void) { return &api_answer; }
 void match_api_close(void) {}
 
@@ -320,9 +336,9 @@ int main(void)
     assert(strstr(api_body, "\"port\":54321") && strstr(api_body, expected_name));
 
     memset(&api_answer, 0, sizeof api_answer);
-    api_answer.type = MATCH_REPLY_PEERS; api_answer.status = 200; api_answer.count = 2;
-    strcpy(api_answer.u.peers[0].device, id_a); strcpy(api_answer.u.peers[0].name, "0|Ada");
-    strcpy(api_answer.u.peers[1].device, id_b); strcpy(api_answer.u.peers[1].name, "2|Bruno");
+    api_answer.type = MATCH_REPLY_PEERS; api_answer.status = 200; fake_peer_count = 2;
+    strcpy(fake_peers[0].device, id_a); strcpy(fake_peers[0].name, "0|Ada");
+    strcpy(fake_peers[1].device, id_b); strcpy(fake_peers[1].name, "2|Bruno");
     answer_api();
     assert(connected && ready_count == 1 && peer_presence(0) == 7 && peer_state(1) == 2);
 

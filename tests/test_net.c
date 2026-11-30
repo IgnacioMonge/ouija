@@ -119,8 +119,8 @@ static void saved_lists_gate_network(void)
 static void peers_answer(const char *id)
 {
     memset(&api_answer, 0, sizeof api_answer);
-    api_answer.type = MATCH_REPLY_PEERS; api_answer.status = 200; api_answer.count = 1;
-    strcpy(api_answer.u.peers[0].device, id); strcpy(api_answer.u.peers[0].name, "1|Bruno");
+    api_answer.type = MATCH_REPLY_PEERS; api_answer.status = 200; fake_peer_count = 1;
+    strcpy(fake_peers[0].device, id); strcpy(fake_peers[0].name, "1|Bruno");
     answer_api();
 }
 
@@ -131,10 +131,10 @@ static void sixteen_peers(void)
     uint8_t state_byte = 1;
     reset(); answer_stun();
     memset(&api_answer, 0, sizeof api_answer);
-    api_answer.type = MATCH_REPLY_PEERS; api_answer.status = 200; api_answer.count = 16;
+    api_answer.type = MATCH_REPLY_PEERS; api_answer.status = 200; fake_peer_count = 16;
     for (i = 0; i < MAX_CONTACTS; ++i) {
-        sprintf(api_answer.u.peers[i].device, "%016x", i + 1000);
-        sprintf(api_answer.u.peers[i].name, "%u|Peer_%u", i % 3, i);
+        sprintf(fake_peers[i].device, "%016x", i + 1000);
+        sprintf(fake_peers[i].name, "%u|Peer_%u", i % 3, i);
     }
     answer_api();
     assert(connected && contacts[15].peer.id == 16 && !strcmp(contacts[15].peer.name, "Peer_15"));
@@ -265,8 +265,8 @@ static uint32_t first_send_session(const char *uuid, const uint8_t *token)
     uint32_t first;
     reset(); answer_stun();
     memset(&api_answer, 0, sizeof api_answer);
-    api_answer.type = MATCH_REPLY_PEERS; api_answer.status = 200; api_answer.count = 1;
-    strcpy(api_answer.u.peers[0].device, id_a); strcpy(api_answer.u.peers[0].name, "Ada");
+    api_answer.type = MATCH_REPLY_PEERS; api_answer.status = 200; fake_peer_count = 1;
+    strcpy(fake_peers[0].device, id_a); strcpy(fake_peers[0].name, "Ada");
     answer_api(); strcpy(drafts[0], "first");
     assert(net_send_message(0, 1, drafts[0]) && !count_type('M'));
     next_api(); pair_answer(id_a, uuid, &peer_a);
@@ -601,9 +601,9 @@ int main(void)
     assert(times == 1 && time_h == (unsigned)(12 + OUIJA_UTC_OFFSET / 60) && !time_m && !time_s);
 
     memset(&api_answer, 0, sizeof api_answer);
-    api_answer.type = MATCH_REPLY_PEERS; api_answer.status = 200; api_answer.count = 2;
-    strcpy(api_answer.u.peers[0].device, id_a); strcpy(api_answer.u.peers[0].name, "1|Ada");
-    strcpy(api_answer.u.peers[1].device, id_b); strcpy(api_answer.u.peers[1].name, "2|Bruno");
+    api_answer.type = MATCH_REPLY_PEERS; api_answer.status = 200; fake_peer_count = 2;
+    strcpy(fake_peers[0].device, id_a); strcpy(fake_peers[0].name, "1|Ada");
+    strcpy(fake_peers[1].device, id_b); strcpy(fake_peers[1].name, "2|Bruno");
     answer_api();
     assert(connected && ready_count == 1 && !strcmp(contacts[0].peer.name, "Ada") && contacts[1].peer.state == 2);
     strcpy(drafts[0], "Hello A");
@@ -647,8 +647,8 @@ int main(void)
     memset(&api_answer, 0, sizeof api_answer); api_answer.status = 200; api_answer.type = MATCH_REPLY_EMPTY;
     answer_api(); next_api(); assert(strstr(api_body, "\"name\":\"0|"));
     memset(&api_answer, 0, sizeof api_answer);
-    api_answer.type = MATCH_REPLY_PEERS; api_answer.status = 200; api_answer.count = 1;
-    strcpy(api_answer.u.peers[0].device, id_b); strcpy(api_answer.u.peers[0].name, "2|Bruno"); answer_api();
+    api_answer.type = MATCH_REPLY_PEERS; api_answer.status = 200; fake_peer_count = 1;
+    strcpy(fake_peers[0].device, id_b); strcpy(fake_peers[0].name, "2|Bruno"); answer_api();
     assert(udp_opens == 1 && !udp_closes && contacts[0].peer.online);
     strcpy(drafts[1], "Hello B");
     assert(net_send_message(1, 9, drafts[1])); next_api();
@@ -760,9 +760,9 @@ int main(void)
     /* A cancelled SELECT's late 409 cannot cancel the next contact's send. */
     reset(); answer_stun();
     memset(&api_answer, 0, sizeof api_answer);
-    api_answer.type = MATCH_REPLY_PEERS; api_answer.status = 200; api_answer.count = 2;
-    strcpy(api_answer.u.peers[0].device, id_a); strcpy(api_answer.u.peers[0].name, "Ada");
-    strcpy(api_answer.u.peers[1].device, id_b); strcpy(api_answer.u.peers[1].name, "Bruno");
+    api_answer.type = MATCH_REPLY_PEERS; api_answer.status = 200; fake_peer_count = 2;
+    strcpy(fake_peers[0].device, id_a); strcpy(fake_peers[0].name, "Ada");
+    strcpy(fake_peers[1].device, id_b); strcpy(fake_peers[1].name, "Bruno");
     answer_api();
     strcpy(drafts[0], "cancel A"); strcpy(drafts[1], "send B");
     assert(net_send_message(0, 1, drafts[0])); next_api();

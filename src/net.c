@@ -248,6 +248,17 @@ static void connection_end_pair(uint8_t slot) __z88dk_fastcall
         due = 1;
     }
 }
+/* One streamed row of the lobby. Blocked devices stay listed so USERS > UNBLCK can reach them;
+   their PAIR is dropped. */
+static void lobby_row(const MatchReply *reply) __z88dk_fastcall
+{
+    uint8_t slot, state;
+    const char *display;
+    if (!strcmp(reply->device, serial)) return;
+    peer_name(reply->name, &display, &state);
+    slot = app_peer(reply->device, display, 1);
+    if (slot < MAX_CONTACTS) { listed[slot] = ticks; app_peer_state(slot, state, 1); }
+}
 static void handle_reply(const MatchReply *reply) __z88dk_fastcall
 {
     uint8_t i, slot, state, held = ring_slot, asked = action == SELECT && wanted == select_slot;
@@ -276,13 +287,6 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
     }
     if (reply->type == MATCH_REPLY_PEERS) {
         notified = 0;
-        for (i = 0; i < reply->count; i++) {
-            /* Blocked devices stay listed so USERS > UNBLCK can reach them; their PAIR is dropped. */
-            if (!strcmp(reply->u.peers[i].device, serial)) continue;
-            peer_name(reply->u.peers[i].name, &display, &state);
-            slot = app_peer(reply->u.peers[i].device, display, 1);
-            if (slot < MAX_CONTACTS) { listed[slot] = ticks; app_peer_state(slot, state, 1); }
-        }
         if (!app_is_ready()) app_ready(name);
         i = communication_slot();
         if (wanted != NO_PEER || (i != NO_PEER && !link_at(i)->stage)) due = 1;
@@ -468,7 +472,8 @@ void net_poll(void)
             udp_send(discovery_request.stun, sizeof discovery_request.stun, &stun); started = ticks;
         }
     } else if (phase == 2) {
-        int8_t result = match_api_poll();
+        int8_t result;
+        while ((result = match_api_poll()) == MATCH_API_PEER) lobby_row(match_api_reply());
         if (result > 0) {
             i = ring_slot;
             handle_reply(match_api_reply());
