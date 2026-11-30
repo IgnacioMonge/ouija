@@ -246,8 +246,9 @@ static void answer_stun(void)
     uint8_t response[32];
     stun_response(response); queue(response, sizeof response, &stun); net_poll();
 }
+static unsigned answered_starts;
 static void answer_api(void)
-{ api_result = 1; net_poll(); }
+{ answered_starts = api_starts; api_result = 1; net_poll(); }
 static uint8_t peer_session[COMM_SESSION] = {1, 2, 3, 4};
 static void wire(const struct spxudp_endpoint *endpoint, const uint8_t *token,
                  uint8_t type, uint16_t seq, const void *payload, unsigned size)
@@ -270,9 +271,13 @@ static void pair_answer(const char *id, const char *uuid, const struct spxudp_en
 static void next_api(void)
 {
     unsigned old = api_starts, limit = 300;
-    while (phase != 1 && --limit) net_poll();
+    /* Up to the next request. A fresh STUN answer is reused, so it may already be out, or go
+       out without a STUN round. */
+    if (phase == 2 && api_starts > answered_starts) return;
+    while (phase != 1 && api_starts == old && --limit) net_poll();
     assert(limit);
-    answer_stun(); assert(api_starts == old + 1);
+    if (phase == 1) answer_stun();
+    assert(phase == 2 && api_starts == old + 1);
 }
 static void reset(void)
 {
@@ -285,7 +290,7 @@ static void reset(void)
     memcpy(peer_session, "\1\2\3\4", COMM_SESSION);
     memset(receive_resets, 0, sizeof receive_resets);
     connected = local_state = queued = 0;
-    sent_count = udp_opens = udp_closes = api_starts = api_closes = 0;
+    sent_count = udp_opens = udp_closes = api_starts = api_closes = answered_starts = 0;
     ready_count = received_count = receive_calls = receipt_count = failed_count = times = 0;
     notifications = 0; notification[0] = 0; mapped_port = 54321;
     api_result = 0; receive_ok = 1;

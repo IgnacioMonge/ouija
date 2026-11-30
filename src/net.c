@@ -22,6 +22,7 @@
 #define HEADER 22
 #define DEADLINE 750u /* 15 s: three keepalives lost */
 #define POLL 50u      /* frames between lobby replies and the next request */
+#define STUN_EVERY 1000u /* 20 s: the public address is reused, and the NAT mapping kept */
 #define RING 8 /* advertise replies a request rings if its initiator never cancels */
 
 /* A link belongs to a directory slot (owner = slot + 1) and needs a chat, so MAX_CHATS of them
@@ -99,8 +100,11 @@ static uint8_t same_endpoint(const struct spxudp_endpoint *a, const struct spxud
 {
     return a->port == b->port && !memcmp(a->ip4be, b->ip4be, 4);
 }
+static uint16_t stun_at;
+static uint8_t stun_fresh;
 static void fail(uint8_t event) __z88dk_fastcall
 {
+    stun_fresh = 0; /* a failure may be a new address: ask STUN again */
     /* A chat request does not outlive the failure, and it is always told. */
     if (!notified || wanted != NO_PEER) { app_link_event(NO_PEER, event); notified = 1; }
     wanted = NO_PEER;
@@ -392,7 +396,7 @@ static void udp_poll(void)
         return;
     }
     if (same_endpoint(&source, &stun)) {
-        if (phase == 1 && parse_stun(size)) issue_request();
+        if (phase == 1 && parse_stun(size)) { stun_fresh = 1; stun_at = ticks; issue_request(); }
         return;
     }
     if (size < HEADER || memcmp(packet, "OZ1", 3)) return;
@@ -492,7 +496,7 @@ void net_connect(void)
     stun.port = OUIJA_STUN_PORT; stun.local_port = 0;
     active = 1; ticks = request_id = 0; pair_slot = wanted = NO_PEER; communication_reset(); pair_id[0] = 0;
     memset(links, 0, sizeof links);
-    action = ADVERTISE; retry = notified = 0; start_stun();
+    action = ADVERTISE; retry = notified = stun_fresh = 0; start_stun();
 }
 void net_poll(void)
 {
@@ -563,6 +567,9 @@ void net_poll(void)
             action = i != NO_PEER && !link_at(i)->stage && i != ring_slot ? SELECT : ADVERTISE;
             if (action == SELECT) select_slot = i;
         }
-        start_stun();
+        /* STUN only every STUN_EVERY: each request otherwise waits a UDP round trip for an
+           address that rarely changes. Its datagram also keeps the NAT mapping open. */
+        if (stun_fresh && elapsed(stun_at) < STUN_EVERY) issue_request();
+        else start_stun();
     }
 }

@@ -86,6 +86,7 @@ static void expiry_during_http(void)
     }
     reset(); answer_stun(); pair_answer(id_a, uuid_a, &peer_a);
     wire(&peer_a, token_a, 'H', 0, &state_byte, 1);
+    stun_fresh = 0; /* the link expires while STUN is still outstanding */
     while (phase != 1) net_poll();
     assert(action == COMPLETE);
     ticks = (uint16_t)(LINK(0).seen + DEADLINE - 1u);
@@ -641,6 +642,17 @@ int main(void)
     strcpy(fake_peers[1].device, id_b); strcpy(fake_peers[1].name, "2|Bruno");
     answer_api();
     assert(connected && ready_count == 1 && !strcmp(contacts[0].peer.name, "Ada") && contacts[1].peer.state == 2);
+    /* A fresh STUN answer is reused: the next request goes out with no STUN datagram. */
+    assert(stun_fresh && elapsed(stun_at) < STUN_EVERY);
+    {
+        unsigned stuns = 0, i;
+        uint16_t before = api_request;
+        for (i = sent_count; api_request == before; ) net_poll();
+        for (; i < sent_count; ++i) stuns += same_endpoint(&sent[i].endpoint, &stun);
+        assert(!stuns && phase == 2);
+        answer_api();
+        ticks = (uint16_t)(stun_at + STUN_EVERY); /* stale: the next request asks STUN first */
+    }
     strcpy(drafts[0], "Hello A");
     assert(net_send_message(0, 7, drafts[0]));
     while (phase != 1) net_poll();

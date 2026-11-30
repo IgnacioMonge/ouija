@@ -287,13 +287,17 @@ static void answer_stun(void)
     queue_inbound(out, sizeof out, &stun_endpoint);
     net_poll();
 }
-static void answer_api(void) { api_result = 1; net_poll(); }
+static unsigned answered_starts;
+static void answer_api(void) { answered_starts = api_starts; api_result = 1; net_poll(); }
 static void next_api(void)
 {
     unsigned before_stun = stun_requests, before_api = api_starts, limit = 300;
-    while (stun_requests == before_stun && --limit) net_poll();
+    /* A fresh STUN answer is reused: the request may already be out, or go out without a
+       STUN round. */
+    if (api_starts > answered_starts) return;
+    while (stun_requests == before_stun && api_starts == before_api && --limit) net_poll();
     assert(limit);
-    answer_stun();
+    if (stun_requests != before_stun) answer_stun();
     assert(api_starts == before_api + 1);
 }
 static void pair_answer(const char *id, const char *uuid, const struct spxudp_endpoint *endpoint)
