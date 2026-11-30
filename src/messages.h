@@ -5,6 +5,7 @@
    the text. A text a resident caller needs without the cartridge stays a literal. GPL-2.0-only. */
 #ifndef OUIJA_MESSAGES_H
 #define OUIJA_MESSAGES_H
+#include <stdint.h>
 
 #define MESSAGE_BYTES 37u   /* the 36-column notice and its NUL */
 #define OUIJA_MESSAGES(X) \
@@ -58,8 +59,8 @@
 enum { OUIJA_MESSAGES(MESSAGE_ID) MESSAGE_COUNT };
 #undef MESSAGE_ID
 /* References run from 1, so a null pointer is never one. */
-#define MSG(name) ((const char *)(unsigned)(MESSAGE_##name + 1u))
+#define MSG(name) ((const char *)(uintptr_t)(MESSAGE_##name + 1u))
 /* One of two references; SDCC drops const from a ?: between two casts. */
-#define MSG_IF(c, yes, no) ((const char *)(unsigned)((c) ? MESSAGE_##yes + 1u : MESSAGE_##no + 1u))
+#define MSG_IF(c, yes, no) ((const char *)(uintptr_t)((c) ? MESSAGE_##yes + 1u : MESSAGE_##no + 1u))
 #define MESSAGE_REFERENCE_END 256u
 #endif
