@@ -284,6 +284,18 @@ uint8_t contact_next(uint8_t slot) __z88dk_fastcall
     else { p = place(slot); if (position[slot] != UNLISTED) ++p; }
     return p < order_count ? order[p] : MAX_CONTACTS;
 }
+uint8_t contact_total(void) { if (!order_clean) order_build(); return order_count; }
+uint8_t contact_rank(uint8_t slot) __z88dk_fastcall
+{
+    if (slot >= MAX_CONTACTS) return UNLISTED;
+    if (!order_clean) order_build();
+    return position[slot];
+}
+uint8_t contact_at(uint8_t rank) __z88dk_fastcall
+{
+    if (!order_clean) order_build();
+    return rank < order_count ? order[rank] : MAX_CONTACTS;
+}
 uint8_t contact_prev(uint8_t slot) __z88dk_fastcall
 {
     uint8_t p;

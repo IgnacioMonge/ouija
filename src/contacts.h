@@ -16,6 +16,11 @@ uint8_t contacts_count(void);   /* known rows, listed or not */
 uint8_t contact_listed(uint8_t slot) __z88dk_fastcall;
 /* Listed rows in display order: online favourites, other online, offline. 255 starts the walk;
    MAX_CONTACTS when none is left. */
+/* The display order by rank: listed rows, a row's rank (255 if not listed), the row at a rank
+   (MAX_CONTACTS past the end). */
+uint8_t contact_total(void);
+uint8_t contact_rank(uint8_t slot) __z88dk_fastcall;
+uint8_t contact_at(uint8_t rank) __z88dk_fastcall;
 uint8_t contact_next(uint8_t slot) __z88dk_fastcall;
 uint8_t contact_prev(uint8_t slot) __z88dk_fastcall;
 /* USERS > FAVS: the lobby lists only favourites while set. */

@@ -363,14 +363,12 @@ static const uint8_t arrow_down[] = {0, 0x3E, 0x1C, 0x08, 0, 0};
 
 static void draw_lobby(void)
 {
-    uint8_t index, slot, listed = 0, all = 0, rank = 255, visible, arrows;
+    uint8_t index, listed, all, rank, visible, arrows;
     uint8_t scan, cell, *p;
     char count[9] = "(00/00) ";
     all = view_count();
-    for (slot = view_next(255); slot < MAX_CONTACTS; slot = view_next(slot)) {
-        if (slot == S->selected) rank = listed;
-        ++listed;
-    }
+    listed = view_listed();
+    rank = view_rank(S->selected);
     if (listed <= LOBBY_ROWS) lobby_top = 0;
     else {
         if (lobby_top > listed - LOBBY_ROWS) lobby_top = listed - LOBBY_ROWS;
@@ -381,12 +379,7 @@ static void draw_lobby(void)
     }
     visible = listed - lobby_top;
     if (visible > LOBBY_ROWS) visible = LOBBY_ROWS;
-    slot = view_next(255);
-    for (index = 0; index < lobby_top; ++index) slot = view_next(slot);
-    for (index = 0; index < LOBBY_ROWS; ++index) {
-        draw_row(index, slot);
-        if (slot < MAX_CONTACTS) slot = view_next(slot);
-    }
+    for (index = 0; index < LOBBY_ROWS; ++index) draw_row(index, view_at(lobby_top + index));
     /* "(12/64)" or, from 100 rows, "(12/128)": MAX_CONTACTS stays below 200. */
     two_digits(count + 1, visible);
     if (all < 100) two_digits(count + 4, all);
