@@ -246,6 +246,7 @@ def check_mono_presence():
         for slot in range(2):
             peer_state(m, slot, 0)
         m.memory[TABLE["_selected"]] = 0
+        call(m, "_ui_render", 16)
         seen = set()
         for step in (10, 10):  # online the favourite leads, offline slot order: 0, then 1
             key(m, step)
