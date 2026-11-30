@@ -12,7 +12,8 @@ from build import ROOT, sha256, symbols
 BUILD = ROOT / "build"
 TABLE = symbols(BUILD / "OuijaZX.map")
 # Layer state is private: these are the addresses of its fields in the linked image.
-ENTRY, CHAT, PEER = 36, 127, 19  # ContactEntry, ConversationState, ContactProfile sizes
+ENTRY, CHAT, PEER = 27, 127, 19  # ContactEntry, ConversationState, ContactProfile sizes
+CONTACTS, CHATS, ROWS = 64, 8, 32  # directory slots, chats, history rows per chat
 for _offset, _field in enumerate(("connected", "selected", "view", "saved_list", "saved_index",
                                   "clock_valid", "clock_hour", "clock_minute", "clock_second")):
     TABLE["_" + _field] = TABLE["_app_facts"] + _offset
@@ -22,8 +23,16 @@ def trust_at(slot):
     return TABLE["_contacts"] + ENTRY * slot + PEER - 1
 
 
-def chat_at(slot, offset):
-    return TABLE["_conversation_states"] + CHAT * slot + offset
+def chat_index(machine, slot):
+    """The chat a directory slot owns (owner = slot + 1), or None."""
+    owners = bytes(machine.memory[TABLE["_owners"]:TABLE["_owners"] + CHATS])
+    return owners.index(slot + 1) if slot + 1 in owners else None
+
+
+def chat_at(machine, slot, offset):
+    index = chat_index(machine, slot)
+    assert index is not None, ("no chat", slot)
+    return TABLE["_conversation_states"] + CHAT * index + offset
 
 
 FONT = (ROOT / "assets/font64.bin").read_bytes()
@@ -54,7 +63,7 @@ def call(machine, name, arg=0, *, iff=0, stack_args=b""):
                 args = bytes(machine.memory[machine.sp + 2:machine.sp + 6])
                 index, pointer = struct.unpack("<HH", args)
                 text = bytes(machine.memory[pointer:pointer + 64]).split(b"\0", 1)[0]
-                assert index < 512 and len(text) <= 63
+                assert index < CHATS * ROWS and len(text) <= 63
                 machine.history_writes += 1
                 if machine.history_writes == machine.history_fail_at:
                     machine.hl = 0
@@ -155,7 +164,17 @@ def peer_state(machine, slot, state, online=1):
     call(machine, "_app_peer_state", stack_args=bytes((slot, state, online)))
 
 
+def link(machine, slot):
+    """What a completed pairing does: the link takes a chat, then accepts."""
+    call(machine, "_app_link_allowed", slot)
+    assert machine.hl & 255 == 1, ("no free chat", slot)
+    call(machine, "_app_linked", slot)
+
+
 def receive(machine, slot, seq, text):
+    """A message only arrives over a link, and a link holds a chat."""
+    call(machine, "_app_link_allowed", slot)
+    assert machine.hl & 255 == 1, ("no free chat", slot)
     encoded = text.encode("ascii")
     assert 1 <= len(encoded) <= 120
     machine.set_memory_block(0x2200, encoded + b"\0")
@@ -193,13 +212,16 @@ def rows(machine, first, last):
 
 
 def contact(machine, slot, offset, size=1):
-    # Split storage: ContactEntry (36 B = peer 19 B + serial 17 B) and ConversationState (127 B).
+    # Split storage: ContactEntry (27 B = peer 19 B + binary serial 8 B) and, for a slot with a
+    # chat, its ConversationState (127 B); without one the chat reads as zeros.
     # The 161-byte view keeps the T-46 record: peer without trust, chat without cursor, serial.
     entry = TABLE["_contacts"] + slot * ENTRY
-    chat = TABLE["_conversation_states"] + slot * CHAT
-    full = (bytes(machine.memory[entry:entry + PEER - 1])
-            + bytes(machine.memory[chat:chat + 123]) + bytes(machine.memory[chat + 124:chat + CHAT])
-            + bytes(machine.memory[entry + PEER:entry + ENTRY]))
+    index = chat_index(machine, slot)
+    state = (bytes(CHAT) if index is None else
+             bytes(machine.memory[TABLE["_conversation_states"] + CHAT * index:][:CHAT]))
+    binary = bytes(machine.memory[entry + PEER:entry + ENTRY])
+    serial = binary.hex().encode() + b"\0" if machine.memory[entry] else bytes(17)
+    full = bytes(machine.memory[entry:entry + PEER - 1]) + state[:123] + state[124:] + serial
     return full[offset:offset + size]
 
 
@@ -209,7 +231,8 @@ def cstring(data):
 
 def history(machine, slot):
     count, head = contact(machine, slot, 141, 2)
-    return [cstring(machine.history_rows.get(slot * 32 + ((head + n) % 32), bytes(64)))
+    base = (chat_index(machine, slot) or 0) * ROWS
+    return [cstring(machine.history_rows.get(base + ((head + n) % ROWS), bytes(64)))
             for n in range(count)]
 
 
@@ -423,6 +446,7 @@ def stubbed_client():
     machine.set_memory_block(TABLE["_saved_set_blocked"], b"\xC1\xD1\x33\xC5\x2E\x01\xC9")
     machine.set_memory_block(TABLE["_net_set_state"], bytes.fromhex("2e01c9"))
     machine.set_memory_block(TABLE["_net_request"], b"\x2E\x01\xC9")
+    machine.set_memory_block(TABLE["_net_hold"], b"\x2E\x00\xC9")
     for symbol in ("_net_cancel_send", "_net_close", "_net_forget", "_net_reject", "_frame_wait"):
         machine.set_memory_block(TABLE[symbol], b"\xC9")
     machine.set_memory_block(TABLE["_net_poll"], b"\x21\x00\x21\x34\xC9")
@@ -524,7 +548,7 @@ def navigation_saved_test():
 
 
 def full_roster_test():
-    """All sixteen arrivals stay inside the twelve-row panel and its footer."""
+    """All 64 arrivals stay inside the twelve-row panel and its footer."""
     machine = stubbed_client()
     call(machine, "_app_init"); ready(machine)
     allowed = cells(5, 16, 24, 31) | cells(18, 18, 24, 31)
@@ -535,34 +559,38 @@ def full_roster_test():
 
     machine.mark_addrs(0x4000, 0x1B00, machine.WRITE_MARK)
     machine.set_write_callback(record)
-    for slot in range(16):
+    for slot in range(CONTACTS):
         writes.clear()
         peer(machine, slot, f"Peer_{slot:02d}")
         assert set(writes) <= allowed, ("roster arrival outside panel", slot, set(writes) - allowed)
         counts[f"roster arrival {slot + 1}"] = len(writes)
-    assert bytes(machine.memory[TABLE["_count_cache"]:TABLE["_count_cache"] + 7]) == b"(12/16)"
+    assert bytes(machine.memory[TABLE["_count_cache"]:TABLE["_count_cache"] + 7]) == b"(12/64)"
     assert machine.memory[TABLE["_lobby_arrows"]] == 2 and machine.memory[TABLE["_lobby_top"]] == 0
     assert machine.memory[TABLE["_selected"]] == 0 and machine.memory[TABLE["_view"]] == 255
     writes.clear(); call(machine, "_ui_render", 1)
     assert not writes, "unchanged full roster repainted VRAM"
     counts["roster unchanged"] = len(writes)
 
-    before = (bytes(machine.memory[TABLE["_contacts"]:TABLE["_contacts"] + 16 * ENTRY]),
-              bytes(machine.memory[TABLE["_conversation_states"]:TABLE["_conversation_states"] + 16 * CHAT]))
+    before = (bytes(machine.memory[TABLE["_contacts"]:TABLE["_contacts"] + CONTACTS * ENTRY]),
+              bytes(machine.memory[TABLE["_conversation_states"]:TABLE["_conversation_states"] + CHATS * CHAT]))
     machine.set_memory_block(0x2200, b"000000000000ffff\0")
     machine.set_memory_block(0x2220, b"Overflow\0")
     call(machine, "_app_peer", stack_args=struct.pack("<HHB", 0x2200, 0x2220, 1))
-    assert machine.hl & 255 == 16 and not writes
-    assert (bytes(machine.memory[TABLE["_contacts"]:TABLE["_contacts"] + 16 * ENTRY]),
-            bytes(machine.memory[TABLE["_conversation_states"]:TABLE["_conversation_states"] + 16 * CHAT])) == before
+    assert machine.hl & 255 == CONTACTS and not writes
+    assert (bytes(machine.memory[TABLE["_contacts"]:TABLE["_contacts"] + CONTACTS * ENTRY]),
+            bytes(machine.memory[TABLE["_conversation_states"]:TABLE["_conversation_states"] + CHATS * CHAT])) == before
 
-    # The highest live slot owns actual history keys 480..511, not an 8-bit alias.
-    for seq in range(1, 33): receive(machine, 15, seq, f"High row {seq}")
-    assert sorted(machine.history_rows) == list(range(480, 512))
-    assert history(machine, 15)[-1] == b"> High row 32"
-    assert contact(machine, 15, 141) == b"\x20" and contact(machine, 7, 141) == b"\0"
+    # The last chat, held by the highest slot, owns actual history keys 224..255.
+    for slot in range(CHATS - 1):
+        call(machine, "_app_link_allowed", slot); assert machine.hl & 255 == 1
+    for seq in range(1, 33): receive(machine, CONTACTS - 1, seq, f"High row {seq}")
+    assert chat_index(machine, CONTACTS - 1) == CHATS - 1
+    assert sorted(machine.history_rows) == list(range((CHATS - 1) * ROWS, CHATS * ROWS))
+    assert history(machine, CONTACTS - 1)[-1] == b"> High row 32"
+    assert contact(machine, CONTACTS - 1, 141) == b"\x20" and contact(machine, 7, 141) == b"\0"
+    call(machine, "_app_link_allowed", 7); assert machine.hl & 255 == 0, "a ninth chat opened"
     assert not writes, "offscreen background history repainted the visible panel"
-    counts["roster offscreen history 480..511"] = len(writes)
+    counts["roster offscreen history 224..255"] = len(writes)
     return counts
 
 
@@ -612,7 +640,7 @@ def long_draft_test():
 
 
 def history_wrap_test():
-    """Real history I/O retains high row bits, caches across 255/256 and stops at row 512."""
+    """Real history I/O keeps the 9-bit next row, caches up to the last row (255) and stops at 256."""
     text = (BUILD / "OuijaZX.map").read_text()
 
     def local(name):
@@ -628,48 +656,43 @@ def history_wrap_test():
     machine.set_memory_block(local("_next"), (255).to_bytes(2, "little"))
     call(machine, "_history_read", 255)
     assert int.from_bytes(machine.memory[local("_next"):local("_next") + 2], "little") == 256, "row 255 lost the high next byte"
-    machine.set_memory_block(local("_allocated"), (512).to_bytes(2, "little"))
     window = local("_window")
 
     def start(first):
         machine.memory[local("_loaded")] = machine.memory[0x2000] = 0
         machine.set_memory_block(local("_next"), first.to_bytes(2, "little"))
 
-    # The original low page plus a high page: two six-row transfers, no extra seek.
-    for first in (48, 300):
+    # A low page plus the last chat's page: two six-row transfers, no extra seek.
+    for first in (48, 230):
         start(first)
         for key in range(first, first + 12):
             call(machine, "_history_read", key)
             assert machine.hl == window + (key - first) % 6 * 64, ("row pointer", key, hex(machine.hl))
         assert machine.memory[0x2000] == 2, ("spxf_read calls for a page", first, machine.memory[0x2000])
         assert int.from_bytes(machine.memory[local("_next"):local("_next") + 2], "little") == first + 12
-    start(255)
-    for key in range(255, 261):
+    start(250)
+    for key in range(250, 256):
         call(machine, "_history_read", key)
-        assert machine.hl == window + (key - 255) * 64
-    assert machine.memory[0x2000] == 1, "cache crossing 255/256 reread the window"
-    assert int.from_bytes(machine.memory[local("_next"):local("_next") + 2], "little") == 261
-    start(511)
-    call(machine, "_history_read", 511)
-    assert machine.hl == window and machine.memory[0x2000] == 1
-    assert int.from_bytes(machine.memory[local("_next"):local("_next") + 2], "little") == 512
-    call(machine, "_history_read", 512)
-    assert machine.hl == 0 and machine.memory[0x2000] == 1, "row 512 reached XFS"
+        assert machine.hl == window + (key - 250) * 64
+    assert machine.memory[0x2000] == 1, "cache up to the last row reread the window"
+    assert int.from_bytes(machine.memory[local("_next"):local("_next") + 2], "little") == 256
+    call(machine, "_history_read", 256)
+    assert machine.hl == 0 and machine.memory[0x2000] == 1, "row 256 reached XFS"
 
-    # Actual seek_row(511) must pass offset 32704 and retain the final-row write bounds.
+    # Actual seek_row(255) must pass offset 16320 and retain the final-row write bounds.
     # spxf_seek callee: unpack fd/offset/whence/position, record low offset, return position.
     machine.set_memory_block(TABLE["_spxf_seek"], bytes.fromhex("e1c1d1f1e3783202207b3203207023732372233600210000c9"))
     machine.set_memory_block(TABLE["_spxf_write"], bytes.fromhex("21042034d133c1e1d5c9"))
     machine.memory[0x2004] = 0
     machine.set_memory_block(0x2300, b"> High row\0")
-    call(machine, "_history_write", stack_args=struct.pack("<HH", 511, 0x2300))
+    call(machine, "_history_write", stack_args=struct.pack("<HH", 255, 0x2300))
     assert machine.hl & 255 == 1 and machine.memory[0x2004] == 2
-    assert bytes(machine.memory[0x2002:0x2004]) == (511 * 64).to_bytes(2, "little")
-    call(machine, "_history_write", stack_args=struct.pack("<HH", 512, 0x2300))
-    assert machine.hl & 255 == 0 and machine.memory[0x2004] == 2, "write row 512 reached XFS"
+    assert bytes(machine.memory[0x2002:0x2004]) == (255 * 64).to_bytes(2, "little")
+    call(machine, "_history_write", stack_args=struct.pack("<HH", 256, 0x2300))
+    assert machine.hl & 255 == 0 and machine.memory[0x2004] == 2, "write row 256 reached XFS"
     machine.set_memory_block(local("_allocated"), b"\0\0")
     machine.set_memory_block(0x2002, b"##\0")
-    call(machine, "_history_write", stack_args=struct.pack("<HH", 512, 0x2300))
+    call(machine, "_history_write", stack_args=struct.pack("<HH", 256, 0x2300))
     assert machine.hl & 255 == 0 and machine.memory[0x2004] == 0, "invalid row preallocated records"
     assert bytes(machine.memory[0x2002:0x2004]) == b"##", "invalid row reached seek"
     assert bytes(machine.memory[local("_allocated"):local("_allocated") + 2]) == b"\0\0"
@@ -903,11 +926,17 @@ def main():
     for name, digest in report["artifact_sha256"].items():
         assert sha256(BUILD / name) == digest, ("stale artifact", name)
     layout = stubbed_client()
-    for slot in range(16):
+    for slot in range(CONTACTS):
         call(layout, "_contacts_profile", slot)
         assert layout.hl == TABLE["_contacts"] + ENTRY * slot, ("ContactEntry ABI", slot)
         call(layout, "_conversation_state", slot)
-        assert layout.hl == TABLE["_conversation_states"] + CHAT * slot, ("ConversationState ABI", slot)
+        assert layout.hl == TABLE["_no_chat"], ("a slot without a chat reads the empty state", slot)
+    for index in range(CHATS):  # chats follow opening order, whatever the slot
+        call(layout, "_conversation_open", CONTACTS - 1 - 9 * index); assert layout.hl & 255 == 1
+    call(layout, "_conversation_open", 1); assert layout.hl & 255 == 0, "a ninth chat opened"
+    for index in range(CHATS):
+        call(layout, "_conversation_state", CONTACTS - 1 - 9 * index)
+        assert layout.hl == TABLE["_conversation_states"] + CHAT * index, ("ConversationState ABI", index)
     for part in ("visible", "focus", "item"):
         assert TABLE[f"taboption_{part}_addr"] == TABLE[f"_ui_menu_{part}"]
     assert TABLE["taboption_cache"] == TABLE["timer_roll_buffer"] + 5
@@ -977,8 +1006,8 @@ def main():
     checks += ["real CRT/main boot without cartridge; unchanged Contact and taboption ABI",
                "clock seconds advance every 50 ticks, touch changed digits only, reject invalid samples",
                "linked codec byte/range/time checks and MATCH parser malformed/overflow/nesting checks",
-               "16-contact ABI and roster arrivals stay inside twelve rows and footer; slot 15 owns history 480..511",
-               "real XFS reads cache across rows 255/256, retain high-page pointers and reject row 512 after row 511",
+               "64-contact/8-chat ABI and roster arrivals stay inside twelve rows and footer; the last chat owns history 224..255",
+               "real XFS reads keep the 9-bit next row, cache to row 255 and reject row 256",
                "longer renamed contacts retain every stored first-row character across redraws/themes",
                "EDIT opens on the exact v40 STATUS selection, navigation preserves action text and close hides the entire rail",
                "12-row CPU scroll preserves surrounding screen/cache and ABI with IFF 0/1"]
@@ -1020,7 +1049,7 @@ def main():
     assert machine.memory[TABLE["_view"]] == 0 and machine.memory[TABLE["_selected"]] == 1
     measured("request", lambda: key(machine, 13), set(), 0)
     assert machine.memory[TABLE["_view"]] == 0 and not history(machine, 1)
-    call(machine, "_app_linked", 1)
+    link(machine, 1)
     assert machine.memory[TABLE["_view"]] == 1 and machine.memory[trust_at(1)] == 2
     for char in "Draft to Ben": key(machine, char)
     key(machine, 11); key(machine, "!")
@@ -1058,12 +1087,12 @@ def main():
     assert machine.memory[TABLE["_view"]] == 255 and machine.memory[trust_at(1)] == 3
     menu_choose(machine, 1, 1)
     assert machine.memory[TABLE["_view"]] == 255 and machine.memory[trust_at(1)] == 0
-    assert cstring(contact(machine, 1, 19, 121)) == b"Draft to Ben"
+    assert chat_index(machine, 1) is None and not contact(machine, 1, 19)[0]  # BLOCK freed its chat
     key(machine, 11); key(machine, 13); tick(258)
     checks += ["four themes preserve cache/history contracts and incremental/full redraw equivalence",
                "insert/delete and per-peer drafts survive selection, requests, TAB and menu navigation",
                "six tabs, initial STATUS focus, direct CONFIG/HELP/ABOUT and cooperative network pumping",
-               "favorite/filter and block/unblock preserve contact and draft semantics"]
+               "favorite/filter and block/unblock keep the contact; BLOCK frees its chat"]
 
     reads = machine.history_reads
     measured("send", lambda: key(machine, 13), cells(5, 5, 1, 22) | editor)
@@ -1071,13 +1100,14 @@ def main():
     assert machine.memory[0x58A1] == 0x43
     theme_marks("pending")
     assert contact(machine, 0, 140) == b"\0"
+    call(machine, "_app_link_allowed", 1); assert chat_index(machine, 1) == 1
     machine.history_rows[32] = b"+ Confirmado".ljust(64, b"\0")
-    machine.memory[chat_at(1, 124)] = 1
-    key(machine, 10); key(machine, 13); call(machine, "_app_linked", 1)
+    machine.memory[chat_at(machine, 1, 124)] = 1
+    key(machine, 10); key(machine, 13); link(machine, 1)
     assert machine.memory[0x58A1] == 0x43
     key(machine, 11); key(machine, 13)
     assert machine.memory[0x58A1] == 0x43
-    del machine.history_rows[32]; machine.memory[chat_at(1, 124)] = 0
+    del machine.history_rows[32]; machine.memory[chat_at(machine, 1, 124)] = 0
     measured("stale ACK", lambda: (receipt(machine, 1, 1), receipt(machine, 0, 2)), set(), 0)
     reads = machine.history_reads
     measured("ACK", lambda: receipt(machine, 0, 1), cells(5, 5, 3, 4), 9)
@@ -1191,14 +1221,15 @@ def main():
     menu_choose(machine, 1, 3); machine.history_fail_at = 0; receive(machine, 0, 99, "z" * 120)
     assert history(machine, 0) == [b"> " + b"z" * 31, b"i " + b"z" * 40, b"i " + b"z" * 40, b"i " + b"z" * 9]
     menu_choose(machine, 1, 2)
-    assert contact(machine, 0, 0, 161) == bytes(161) and machine.memory[chat_at(0, 123)] == 0
+    assert contact(machine, 0, 0, 161) == bytes(161) and chat_index(machine, 0) is None
     assert machine.memory[TABLE["_view"]] == 255 and machine.memory[TABLE["_selected"]] == 1
     menu_choose(machine, 1, 2)
     assert machine.memory[TABLE["_view"]] == machine.memory[TABLE["_selected"]] == 255
-    assert all(byte == 0 for byte in machine.memory[TABLE["_contacts"]:TABLE["_contacts"] + 16 * ENTRY])
-    assert all(byte == 0 for byte in machine.memory[TABLE["_conversation_states"]:TABLE["_conversation_states"] + 16 * CHAT])
+    assert all(byte == 0 for byte in machine.memory[TABLE["_contacts"]:TABLE["_contacts"] + CONTACTS * ENTRY])
+    assert all(byte == 0 for byte in machine.memory[TABLE["_owners"]:TABLE["_owners"] + CHATS])
+    assert all(byte == 0 for byte in machine.memory[TABLE["_no_chat"]:TABLE["_no_chat"] + CHAT])
     checks += ["bounded notices replace prior notices and expire without damaging other zones",
-               "STATUS reconnect, CLEAR partial-receive reset and FORGET pending-ACK protection retain semantics"]
+               "STATUS reconnect, CLOSE partial-receive reset and FORGET pending-ACK protection retain semantics"]
 
     ready(machine); peer(machine, 0, "Carla_lab"); call(machine, "_app_request", 0)
     assert machine.memory[TABLE["_view"]] == 255 and machine.memory[TABLE["_selected"]] == 0
