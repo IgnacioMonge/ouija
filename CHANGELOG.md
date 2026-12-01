@@ -80,6 +80,7 @@ Cambios relevantes de OuijaZX. El proyecto todavía no tiene una versión public
 
 ### Fixed
 
+- En el TNFS de prueba del cartucho, `%load "ACABADO.zx"` carga el TAP LAN integrado con los separadores de contactos y el parche S1/O1 + S2. El cargador `DEV.zx` de ese montaje corresponde a T-56.
 - El cliente ignora los acuses anteriores a un envío efectivo y las filas recibidas en respuestas HTTP de error. Si UDP falla mientras MATCH espera para enviar, el cliente cierra la sesión una vez y muestra OFFLINE. Desde STATUS > ONLINE se puede volver a conectar. La salida normal conserva el aviso a los pares y a MATCH.
 - Un aviso que llega mientras se muestra Y/N puede avanzar y caducar sin reescribir la pantalla. Al expirar se libera su indicador de solicitud. La copia de las teclas termina en el primer NUL o al alcanzar el ancho del pie.
 - Buscar un favorito o bloqueo conserva la caché del historial. El serial de dieciséis ceros ya no coincide con las plazas vacías.

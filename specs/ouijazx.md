@@ -1048,4 +1048,6 @@ Los cuatro clientes corregidos y los cuatro del ensayo pasaron 41 comprobaciones
 
 El 2026-12-01 se incorporó el parche S1/O1 + S2 a `codex/desarrollo` sobre las correcciones de §31.1. El TAP para la prueba física usa el nombre del cartucho, el servicio `ouijazx.dev`, STUN en `192.168.0.211:3478` y hora local UTC+1. El cargador local `build/DEV.zx` selecciona `lan/OuijaZX.tap` al montar `build/` por TNFS.
 
+El TNFS de prueba del cartucho en `192.168.0.211` sirve `build/tnfs-t56/`. En ese montaje, `%load "ACABADO.zx"` carga el TAP integrado y `%load "DEV.zx"` carga T-56. Se recuperaron por TNFS el cargador y los 39.410 B de `ACABADO.tap`, con SHA256 `46edcc9668aad4056b16c3cdd66fe12959c15516697ae6b04768644f5f1a1615`. En Z80 se verificaron los píxeles de los cuatro grupos con un contacto en cada uno y el rótulo LOBBY con un único contacto ordinario.
+
 El TAP LAN ocupa 39.410 B. El residente ocupa 35.964 B desde $5DC0 y la BSS, incluidos los búferes de red, 4.387 B hasta $FB5F. Quedan 505 B hasta el suelo de pila en $FD58. La reserva es de 512 B, con 125 B ejercitados por la aplicación y 66 B por el parser MATCH. La página fría ocupa 3.322 B y hay cero overlays. `build/lan/build.json` y `build/lan/ui-tests.json` vinculan fuentes, configuración, mapa, CODE y TAP con las pruebas. **HW PENDING**.

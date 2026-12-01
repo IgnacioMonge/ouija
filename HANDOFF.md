@@ -1,6 +1,6 @@
 # Continuación de OuijaZX
 
-El TAP LAN integrado en `codex/desarrollo` está en `build/lan/OuijaZX.tap`. Incluye las correcciones de MATCH y Y/N y el parche S1/O1 + S2. El cargador local `build/DEV.zx` selecciona ese TAP. Medidas, configuración y prueba física pendiente en [§31.2 del dossier](specs/ouijazx.md#312-tap-lan-integrado-para-cartucho).
+Para probar el TAP LAN integrado en el cartucho, selecciona el montaje TNFS de `192.168.0.211` y ejecuta `%load "ACABADO.zx"`. Ese cargador abre la copia verificada de `build/lan/OuijaZX.tap`, con las correcciones de MATCH y Y/N y el parche S1/O1 + S2. En ese montaje, `DEV.zx` carga T-56. Medidas, configuración y prueba física pendiente en [§31.2 del dossier](specs/ouijazx.md#312-tap-lan-integrado-para-cartucho).
 
 La rama `codex/desarrollo` continúa sobre la integración publicada en `main` (`a98e5f2`). El TAP LAN de `c6bf225` se publicó como `ACABADO.tap` con el cargador `ACABADO.zx`. Configuración, comportamiento y límites medidos en [§31 del dossier](specs/ouijazx.md#31-conexión-mensajería-y-directorio-de-contactos).
 
