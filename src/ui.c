@@ -1198,6 +1198,13 @@ static void notify(const char *message, uint8_t request) __z88dk_callee
     if (redraw && !(ask_on & 1)) notice_text();
 }
 void ui_notify(const char *message) __z88dk_fastcall { notify(message, 0); }
+/* A synchronous cartridge operation can take several frames without a ui_tick. */
+void ui_notify_now(const char *message) __z88dk_fastcall
+{
+    notify(message, 0);
+    notif_slide_pos = notif_slide_len;
+    notice_text();
+}
 void ui_request(const char *name) __z88dk_fastcall { notify(name, 2); }
 
 void ui_tick(void)

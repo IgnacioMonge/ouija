@@ -587,7 +587,7 @@ def stubbed_client():
     machine.set_memory_block(TABLE["_net_set_state"], bytes.fromhex("2e01c9"))
     machine.set_memory_block(TABLE["_net_request"], b"\x2E\x01\xC9")
     machine.set_memory_block(TABLE["_net_hold"], b"\x2E\x00\xC9")
-    for symbol in ("_net_cancel_send", "_net_close", "_net_forget", "_net_reject", "_frame_wait"):
+    for symbol in ("_net_cancel_send", "_net_close", "_net_forget", "_net_block", "_net_reject", "_frame_wait"):
         machine.set_memory_block(TABLE[symbol], b"\xC9")
     machine.set_memory_block(TABLE["_net_poll"], b"\x21\x00\x21\x34\xC9")
     machine.set_memory_block(TABLE["_net_identify"], bytes.fromhex("210024c9"))  # borrowed boot scratch
@@ -1582,13 +1582,23 @@ def main():
     point_at(1); key(machine, 13)
     ben_chat = chat_index(machine, 1)
     assert ben_chat is not None
+    # Both menu actions must finish painting the notice before synchronous storage begins.
+    footer = TABLE["_footer_cache"]
+    def save_block():
+        assert bytes(machine.memory[footer:footer + 36]).rstrip(b" ") == b"SAVING BLOCK LIST..."
+        machine.hl = 1
+    save = TABLE["_saved_set_blocked"]
+    machine.sdk_stubs = {save: (save_block, 5)}  # return address, serial pointer and flag
+    machine.set_breakpoint(save)
     menu_choose(machine, 1, 1)
+    assert bytes(machine.memory[footer:footer + 36]).rstrip(b" ") == b"BLOCKED (USER > UNBLCK)"
     assert machine.memory[TABLE["_view"]] == 255 and trust(machine, 1) == 3
     assert chat_index(machine, 1) == ben_chat
     assert cstring(contact(machine, 1, 19, 121)) == b"Draft to Ben"
     call(machine, "_app_link_allowed", 1)
     assert not (machine.hl & 255)
     menu_choose(machine, 1, 1)
+    assert bytes(machine.memory[footer:footer + 36]).rstrip(b" ") == b"CONTACT UNBLOCKED"
     assert machine.memory[TABLE["_view"]] == 255 and trust(machine, 1) == 0
     assert chat_index(machine, 1) == ben_chat and cstring(contact(machine, 1, 19, 121)) == b"Draft to Ben"
     point_at(0); key(machine, 13); tick(258)

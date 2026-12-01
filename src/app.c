@@ -405,12 +405,14 @@ static void saved_key(uint8_t key) __z88dk_fastcall
             if (saved_entry(app_facts.saved_list - 1, i)) { app_facts.saved_index = i; break; }
         }
     } else if (key == 13) {
-        uint8_t r = roster_remove_saved(app_facts.saved_list, app_facts.saved_index);
-        if (!r) return;
-        if (r < 3) { ui_notify(MSG_IF(r == 1, LIST_UNCHANGED, LIST_UNVERIFIED)); return; }
+        uint8_t r;
+        if (app_facts.saved_index >= SAVED_LIMIT) return;
+        if (app_facts.saved_list == 2) ui_notify_now(MSG(SAVING_BLOCKS));
+        r = roster_remove_saved(app_facts.saved_list, app_facts.saved_index);
+        if (r < 3) { ui_notify_now(MSG_IF(r == ROSTER_UNVERIFIED, LIST_UNVERIFIED, LIST_UNCHANGED)); return; }
         if (r == 4) settle();
         saved_first();
-        ui_notify(MSG_IF(app_facts.saved_list == 1, FRIEND_REMOVED, UNBLOCKED));
+        ui_notify_now(MSG_IF(app_facts.saved_list == 1, FRIEND_REMOVED, UNBLOCKED));
     } else return;
     ui_render(UI_CHAT | UI_STATUS | UI_LOBBY);
 }
@@ -509,7 +511,6 @@ static void app_menu_open(void)
 /* Suspend a chat without releasing its history and draft. */
 static void suspend_chat(uint8_t slot) __z88dk_fastcall
 {
-    net_forget(slot);
     mark_read(slot);
     app_reset_receive(slot);
     if (app_facts.open == slot) close_chat();
@@ -518,6 +519,7 @@ static void suspend_chat(uint8_t slot) __z88dk_fastcall
 /* CLOSE additionally releases the chat; its contact and consent stay. */
 static void end_chat(uint8_t slot) __z88dk_fastcall
 {
+    net_forget(slot);
     suspend_chat(slot);
     conversation_forget(slot);
 }
@@ -552,7 +554,7 @@ static uint8_t saved_ok(uint8_t result, const char *failed) __z88dk_callee
 {
     if (result == 1) return 1;
     if (result == ROSTER_UNVERIFIED) failed = MSG(LIST_UNVERIFIED);
-    ui_notify(failed);
+    ui_notify_now(failed);
     return 0;
 }
 
@@ -562,11 +564,13 @@ static void app_menu_block(void)
     uint8_t slot = settled_target(), on;
     if (slot >= MAX_CONTACTS) return;
     on = trust_of(slot) != TRUST_BLOCKED;
+    ui_notify_now(MSG(SAVING_BLOCKS));
     if (!saved_ok(roster_save_block(slot, on), blocks_unsaved)) return;
     if (on) {
+        net_block(slot);
         suspend_chat(slot);
-        ui_notify(blocked_notice);
     }
+    ui_notify_now(MSG_IF(on, BLOCKED, UNBLOCKED));
     ui_render(UI_LOBBY);
 }
 

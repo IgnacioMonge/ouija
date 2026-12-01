@@ -65,6 +65,7 @@ void ui_input_dirty(uint8_t spec) { (void)spec; }
 void ui_chat_mark(uint8_t row, char marker) { (void)row; (void)marker; draws++; }
 void ui_notify(const char *s) { strncpy(last_notice, memory_text(s), sizeof last_notice - 1); draws++; notices++; }
 void ui_request(const char *name) { ui_notify(name); }
+void ui_notify_now(const char *s) { ui_notify(s); }
 static uint8_t asked;
 void ui_ask(uint8_t on) { asked = on; }
 void frame_wait(void) {}
@@ -74,6 +75,7 @@ void net_close(void) { closes++; }
 void net_poll(void) {}
 void net_cancel_send(void) { cancels++; }
 void net_forget(uint8_t slot) { assert(slot < MAX_CONTACTS && contacts_profile(slot)->id); forgets++; }
+void net_block(uint8_t slot) { assert(contacts_profile(slot)->trust == TRUST_BLOCKED); net_forget(slot); }
 uint8_t net_request(uint8_t slot) { net_requests++; request_slot = slot; return !request_failure; }
 void net_reject(uint8_t slot) { rejects++; reject_slot = slot; }
 static uint8_t holds[MAX_CONTACTS];
@@ -97,6 +99,7 @@ static int block_failure;
 static char blocked_serial[17];
 uint8_t saved_set_blocked(const char *serial, uint8_t value) {
     assert(serial && serial[0]);
+    assert(!strcmp(last_notice, "Saving block list..."));
     if (value) blocks++; else unblocks++;
     if (!block_failure) strcpy(blocked_serial, value ? serial : "");
     return !block_failure;
@@ -111,6 +114,7 @@ const char *saved_entry(uint8_t list, uint8_t index) {
 uint8_t saved_ready(uint8_t list) { return list < 2 && !saved_unavailable[list]; }
 uint8_t saved_remove(uint8_t list, uint8_t index) {
     const char *id = saved_entry(list, index);
+    if (list && id) assert(!strcmp(last_notice, "Saving block list..."));
     if (!id || (list ? block_failure : favorite_failure)) return 0;
     if (!strcmp(id, list ? blocked_serial : favorite_serial)) (list ? blocked_serial : favorite_serial)[0] = 0;
     saved_entries[list][index][0] = 0;
@@ -235,6 +239,7 @@ static void consent(void) {
     app_key(10); assert(view == VIEW_LOBBY && selected == 0); /* direct link first */
     seek(1); /* blocking takes precedence over the saved star */
     app_action(UI_ACTION_BLOCK); /* UNBLCK opens nothing; the favourite is accepted again */
+    assert(!strcmp(last_notice, "Contact unblocked"));
     assert(unblocks == 1 && contacts_profile(1)->trust == TRUST_ACCEPTED && view == VIEW_LOBBY && selected == 1);
     /* STATUS owns the connection: DISCNT while online; offline, any state connects with it. */
     before = closes; app_action(UI_ACTION_STATE_ONLINE); assert(!connected && closes == before + 1); /* DISCNT */

@@ -119,10 +119,16 @@ static void fail(uint8_t event) __z88dk_fastcall
     phase = 0; due = POLL * failures;
 }
 
+static void clear_peer_link(uint8_t slot) __z88dk_fastcall
+{
+    memset(link_at(slot), 0, sizeof(Link));
+    communication_forget(slot);
+}
+
 void net_forget(uint8_t slot) __z88dk_fastcall
 {
     if (slot >= MAX_CONTACTS) return;
-    memset(link_at(slot), 0, sizeof(Link)); communication_forget(slot);
+    clear_peer_link(slot);
     if (pair_slot == slot) pair_slot = NO_PEER;
     if (wanted == slot) wanted = NO_PEER;
     /* A pending discovery reply may name this contact before the slot is reused. */
@@ -130,6 +136,13 @@ void net_forget(uint8_t slot) __z88dk_fastcall
     if (ring_slot == slot) ring_slot = NO_PEER;
     if (ring_slot == NO_PEER) new_instance(); /* a new instance would release another contact's ringing PAIR */
     action = ADVERTISE;
+}
+void net_block(uint8_t slot) __z88dk_fastcall
+{
+    if (slot >= MAX_CONTACTS) return;
+    if (pair_slot == slot || ring_slot == slot || wanted == slot ||
+        (phase && action == SELECT && select_slot == slot)) net_forget(slot);
+    else clear_peer_link(slot); /* handle_reply checks the stored block before accepting a PAIR. */
 }
 void net_cancel_send(void) { communication_cancel(); }
 static int8_t send_request(void);

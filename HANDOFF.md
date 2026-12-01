@@ -1,6 +1,6 @@
 # Continuación de OuijaZX
 
-El [TAP LAN de main](build/lan/OuijaZX.tap) está listo para el cartucho. En el TNFS de `192.168.0.211`, `%load "ACABADO.zx"` y el arranque habitual con `DEV.zx` cargan ese mismo binario con los separadores de contactos y S1/O1 + S2. Medidas, configuración y prueba física pendiente en [§31.2 del dossier](specs/ouijazx.md#312-tap-lan-integrado-para-cartucho).
+El [TAP LAN de main](build/lan/OuijaZX.tap) está listo para el cartucho. En el TNFS de `192.168.0.211`, `%load "DEV.zx"` y `%load "ACABADO.zx"` cargan el mismo binario. BLOCK y UNBLCK muestran el resultado del guardado y el lobby conserva su conexión al bloquear un contacto ajeno a la negociación. [Pruebas y medidas](specs/ouijazx.md#313-bloqueo-y-desbloqueo-en-el-cartucho).
 
 La integración de `c6bf225` introdujo el directorio por grupos sobre `a98e5f2`. Configuración, comportamiento y límites medidos en [§31 del dossier](specs/ouijazx.md#31-conexión-mensajería-y-directorio-de-contactos).
 

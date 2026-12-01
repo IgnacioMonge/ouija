@@ -1048,6 +1048,16 @@ Los cuatro clientes corregidos y los cuatro del ensayo pasaron 41 comprobaciones
 
 El 2026-12-01 se incorporó el parche S1/O1 + S2 a `codex/desarrollo` sobre las correcciones de §31.1. El TAP para la prueba física usa el nombre del cartucho, el servicio `ouijazx.dev`, STUN en `192.168.0.211:3478` y hora local UTC+1. El cargador local `build/DEV.zx` selecciona `lan/OuijaZX.tap` al montar `build/` por TNFS.
 
-La integración pasó a `main` y se recompiló el TAP en el checkout principal. El [TAP LAN de main](../build/lan/OuijaZX.tap) y las dos rutas del TNFS de prueba en `192.168.0.211` entregan los mismos 39.410 B, con SHA256 `46edcc9668aad4056b16c3cdd66fe12959c15516697ae6b04768644f5f1a1615`. En ese montaje, `%load "ACABADO.zx"` abre `ACABADO.tap` y `%load "DEV.zx"` abre `OuijaZX.tap`. En Z80 se verificaron los píxeles de los cuatro grupos con un contacto en cada uno y el rótulo LOBBY con un único contacto ordinario.
+La integración pasó a `main` y se recompiló el TAP en el checkout principal. En esa revisión, el TAP LAN y las dos rutas del TNFS de prueba en `192.168.0.211` entregaron los mismos 39.410 B, con SHA256 `46edcc9668aad4056b16c3cdd66fe12959c15516697ae6b04768644f5f1a1615`. En ese montaje, `%load "ACABADO.zx"` abre `ACABADO.tap` y `%load "DEV.zx"` abre `OuijaZX.tap`. En Z80 se verificaron los píxeles de los cuatro grupos con un contacto en cada uno y el rótulo LOBBY con un único contacto ordinario.
 
 El TAP LAN ocupa 39.410 B. El residente ocupa 35.964 B desde $5DC0 y la BSS, incluidos los búferes de red, 4.387 B hasta $FB5F. Quedan 505 B hasta el suelo de pila en $FD58. La reserva es de 512 B, con 125 B ejercitados por la aplicación y 66 B por el parser MATCH. La página fría ocupa 3.322 B y hay cero overlays. `build/lan/build.json` y `build/lan/ui-tests.json` vinculan fuentes, configuración, mapa, CODE y TAP con las pruebas. **HW PENDING**.
+
+### 31.3 Bloqueo y desbloqueo en el cartucho
+
+USER > BLOCK y UNBLCK dibujan «Saving block list...» antes de entrar en XFS. El pie confirma el resultado al volver de la escritura. CONFIG también indica el guardado al quitar un bloqueo. La fila cambia de grupo cuando se confirma el archivo. Si el guardado falla, el aviso indica el error y se conserva el último estado conocido. El SDK sigue escribiendo y verificando la lista de forma atómica.
+
+Antes, bloquear cualquier fila cerraba HTTPS y cancelaba la petición MATCH en curso. Ahora se borra el enlace UDP del contacto y se conserva una petición ajena. Una negociación que implica al bloqueado se cancela. La prueba de red cubre un enlace activo, una petición de lobby en vuelo y la llegada posterior de mensajes de enlace y de emparejamiento del contacto bloqueado.
+
+En el TAP LAN, con un contacto de prueba, el aviso completo ya estaba dibujado a la entrada de `spxf_replace_atomic`: 77.327 ciclos Z80 desde la acción BLOCK y 62.493 desde UNBLCK. La medición usa CPU con SRAM simulada y excluye la duración de la escritura en el cartucho. Pasaron 41 comprobaciones Z80, las pruebas host de persistencia y red, la comparación de tres pantallas con el renderer aislado y la demo de 16 contactos.
+
+TAP LAN de 39.563 B, SHA256 `81aff79a7bf6e25db1a542c0bd34c433e145b0653da97f3febfbab0fbfb633dc`. Residente de 36.080 B desde $5DC0 y BSS de 4.387 B hasta $FBD3. Quedan 389 B hasta la pila de 512 B en $FD58, con 125 B ejercitados en la aplicación y 66 B en el parser MATCH. Página fría de 3.359 B y cero overlays. Tiempo de guardado y comportamiento en el cartucho físico pendientes (**HW PENDING**).

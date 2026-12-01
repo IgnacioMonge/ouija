@@ -10,6 +10,7 @@
 #define MESSAGE_BYTES 37u   /* the 36-column notice and its NUL */
 #define OUIJA_MESSAGES(X) \
     X(BLOCKS_UNSAVED, "Blocks not saved") \
+    X(SAVING_BLOCKS, "Saving block list...") \
     X(BLOCKED, "Blocked (USER > UNBLCK)") \
     X(CHATS_FULL, "16 chats open: USER > CLOSE one") \
     X(RENEW, "Reconnect to renew the session") \

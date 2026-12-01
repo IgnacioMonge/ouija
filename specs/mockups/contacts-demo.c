@@ -96,6 +96,7 @@ void net_close(void) {}
 void net_poll(void) {}
 void net_cancel_send(void) {}
 void net_forget(uint8_t slot) __z88dk_fastcall { (void)slot; }
+void net_block(uint8_t slot) __z88dk_fastcall { (void)slot; }
 void net_reject(uint8_t slot) __z88dk_fastcall { (void)slot; }
 uint8_t net_request(uint8_t slot) __z88dk_fastcall { (void)slot; return 0; }
 uint8_t net_hold(uint8_t slot) __z88dk_fastcall { (void)slot; return 0; }

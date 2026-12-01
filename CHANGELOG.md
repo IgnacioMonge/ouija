@@ -81,6 +81,7 @@ Cambios relevantes de OuijaZX. El proyecto todavía no tiene una versión public
 
 ### Fixed
 
+- USER > BLOCK y UNBLCK muestran el guardado antes de escribir en XFS y confirman el resultado en pantalla. CONFIG también avisa al desbloquear. Bloquear un contacto conserva la conexión HTTPS del lobby y las peticiones de otros contactos cuando el bloqueado no tiene un emparejamiento pendiente.
 - El [TAP LAN de main](build/lan/OuijaZX.tap) se puede descargar desde el repositorio. En el TNFS de prueba del cartucho, tanto el arranque con `DEV.zx` como `ACABADO.zx` cargan esa compilación con los separadores de contactos y el parche S1/O1 + S2.
 - El cliente ignora los acuses anteriores a un envío efectivo y las filas recibidas en respuestas HTTP de error. Si UDP falla mientras MATCH espera para enviar, el cliente cierra la sesión una vez y muestra OFFLINE. Desde STATUS > ONLINE se puede volver a conectar. La salida normal conserva el aviso a los pares y a MATCH.
 - Un aviso que llega mientras se muestra Y/N puede avanzar y caducar sin reescribir la pantalla. Al expirar se libera su indicador de solicitud. La copia de las teclas termina en el primer NUL o al alcanzar el ancho del pie.

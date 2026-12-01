@@ -431,6 +431,19 @@ static void consent_and_block(void)
     assert(contacts[0].peer.id && !saved_set_blocked(contacts[1].serial, 1));
     atomic_failure = 1; assert(!saved_set_blocked(contacts[0].serial, 1) && !saved_is_blocked(id_b)); atomic_failure = 0;
     assert(saved_set_blocked(contacts[0].serial, 1) && saved_is_blocked(id_b) && !memcmp(saved_blocked, "OZB2", 4));
+    next_api(); /* A normal lobby request is in flight when this row is blocked. */
+    {
+        unsigned closes = api_closes;
+        Link *link = link_take(0);
+        link->stage = 2; link->endpoint = peer_b; memcpy(link->token, token_b, sizeof link->token);
+        strcpy(old, instance);
+        net_block(0);
+        assert(!link->stage && api_closes == closes && phase == 2 && !strcmp(instance, old));
+        wire(&peer_b, token_b, 'H', 0, &state, 1);
+        assert(!link->stage && !count_type('R'));
+        pair_answer(id_b, uuid_b, &peer_b);
+        assert(!requests && !LINK(0).stage && pair_slot == NO_PEER);
+    }
     memset(contacts, 0, sizeof contacts); favorite_open = 1;
     assert(saved_load_all()); /* Keep BLK readable for rollback of the failed unblock below. */
     assert(saved_ready(1) && saved_is_blocked(id_b) && !saved_is_favorite(id_b));
@@ -716,7 +729,7 @@ static void request_outcomes(void)
     pair_answer(id_b, uuid_b, &peer_b); strcpy(old, instance);
     net_forget(0); assert(ring_slot == 1 && !strcmp(instance, old));
     next_api(); pair_answer(id_b, uuid_b, &peer_b); assert(ring_slot == 1 && requests == 1);
-    net_forget(1); assert(ring_slot == NO_PEER && strcmp(instance, old) && !gones);
+    net_block(1); assert(ring_slot == NO_PEER && strcmp(instance, old) && !gones);
     net_close();
 }
 
