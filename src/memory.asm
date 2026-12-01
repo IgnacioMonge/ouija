@@ -1,0 +1,130 @@
+; Memoria: the only code that pages cartridge SRAM. docs/memory.md (SpectraNext): keep
+; interrupts disabled from before PAGEIN until after PAGEOUT; PUSHPAGEB/POPPAGEB are a pair
+; inside one stack frame; RESERVEPAGE takes a non-zero owner tag in A. The ROM promises
+; neither IX (SDCC's frame pointer) nor IY (sdcc_iy), so both are kept. GPL-2.0-only.
+SECTION code_user
+PUBLIC _memory_copy, _memory_reserve, _memory_read, _memory_write
+EXTERN asm_z80_push_di, asm_z80_pop_ei, asm_dzx0_standard
+defc PAGEIN      = $3FF9
+defc PAGEOUT     = $007C
+defc PUSHPAGEB   = $3E87
+defc POPPAGEB    = $3E8A
+defc RESERVEPAGE = $3E9F
+defc WINDOW      = $2000          ; MEMORY_WINDOW in memory_map.h
+defc PAGE_BYTES  = 4096           ; MEMORY_PAGE_BYTES
+defc OWNER       = $4F            ; MEMORY_OWNER
+
+SECTION bss_user
+PUBLIC _memory_page, _memory_writes, _memory_offset, _memory_buffer, _memory_length, _memory_pages
+defc REGIONS = 4                  ; MEMORY_REGIONS
+_memory_pages:  defs REGIONS     ; the page each region holds, 0 before memory_init
+_memory_page:   defs 1
+_memory_writes: defs 1
+_memory_offset: defs 2
+_memory_buffer: defs 2
+_memory_length: defs 2
+source:         defs 2
+reserved:       defs 1
+
+SECTION code_user
+; void memory_read(uint8_t region, uint16_t offset, void *to, uint16_t length) __z88dk_callee
+; void memory_write(uint8_t region, uint16_t offset, const void *from, uint16_t length) __z88dk_callee
+; Stack: return, region (one byte), offset, buffer, length.
+_memory_read:
+    ld   c, 0
+    jr   take_arguments
+_memory_write:
+    ld   c, 1
+take_arguments:
+    pop  hl                       ; return
+    dec  sp
+    pop  af                       ; A = region
+    pop  de
+    ld   (_memory_offset), de
+    pop  de
+    ld   (_memory_buffer), de
+    pop  de
+    ld   (_memory_length), de
+    push hl
+    ld   hl, _memory_pages
+    add  a, l
+    ld   l, a
+    adc  a, h
+    sub  l
+    ld   h, a
+    ld   a, (hl)
+    ld   (_memory_page), a
+    ld   a, c
+    ld   (_memory_writes), a
+    ; fall through
+; void memory_copy(void): memory_length bytes between memory_buffer and the page's
+; memory_offset: 0 reads, 1 writes, 2 expands the ZX0 data there into memory_buffer (length 1
+; for the bounds check). Nothing for zero bytes or past the page.
+_memory_copy:
+    ld   a, (_memory_page)
+    or   a
+    ret  z                       ; never map an unreserved region, especially page 0
+    ld   bc, (_memory_length)
+    ld   a, b
+    or   c
+    ret  z
+    ld   hl, (_memory_offset)
+    add  hl, bc
+    ret  c
+    ld   de, PAGE_BYTES + 1
+    sbc  hl, de                   ; carry clear from the add above
+    ret  nc                       ; ends past the page
+    ld   hl, (_memory_offset)
+    ld   de, WINDOW
+    add  hl, de
+    ld   de, (_memory_buffer)
+    ld   a, (_memory_writes)
+    dec  a
+    jr   nz, direction_set
+    ex   de, hl                   ; write: from the buffer into the window
+direction_set:
+    ld   (source), hl
+    ld   (_memory_buffer), de     ; now the target
+    call asm_z80_push_di
+    push ix
+    push iy
+    call PAGEIN
+    ld   a, (_memory_page)
+    call PUSHPAGEB
+    ld   hl, (source)
+    ld   de, (_memory_buffer)
+    ld   a, (_memory_writes)
+    cp   2
+    jr   z, expand
+    ld   bc, (_memory_length)
+    ldir
+    jr   copied
+expand:
+    call asm_dzx0_standard
+copied:
+    call POPPAGEB
+    call PAGEOUT
+    pop  iy
+    pop  ix
+    call asm_z80_pop_ei
+    ret
+
+; uint8_t memory_reserve(void): a new page, 0 when none is left.
+_memory_reserve:
+    call asm_z80_push_di
+    push ix
+    push iy
+    call PAGEIN
+    ld   a, OWNER
+    call RESERVEPAGE
+    jr   nc, reserve_ok
+    xor  a
+reserve_ok:
+    ld   (reserved), a
+    call PAGEOUT
+    pop  iy
+    pop  ix
+    call asm_z80_pop_ei
+    ld   a, (reserved)
+    ld   l, a
+    ret

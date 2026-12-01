@@ -9,6 +9,7 @@
 #include "peer_directory.h"
 #include "ui.h"
 #include "history.h"
+#include "memory.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -39,7 +40,7 @@ static uint8_t request_slot, reject_slot;
 static int request_failure;
 static char last_notice[64];
 static const char ada[] = "aaaaaaaaaaaaaaaa", bruno[] = "bbbbbbbbbbbbbbbb";
-uint8_t saved_load_all(char *scratch) __z88dk_fastcall { assert(scratch); return !lists_fail; }
+uint8_t saved_load_all(void) { return !lists_fail; }
 uint8_t history_init(void) { memset(history_rows, 0, sizeof history_rows); return !history_init_fails; }
 void history_expect_older(void) {}
 const char *history_read(uint16_t key) { return key < MAX_CONTACTS * HISTORY_ROWS ? history_rows[key] : 0; }
@@ -62,7 +63,7 @@ uint8_t ui_menu_shown(void) { return ui_menu_visible; }
 void ui_menu_hide(void) { ui_menu_visible = 0; }
 void ui_input_dirty(uint8_t spec) { (void)spec; }
 void ui_chat_mark(uint8_t row, char marker) { (void)row; (void)marker; draws++; }
-void ui_notify(const char *s) { strncpy(last_notice, s, sizeof last_notice - 1); draws++; notices++; }
+void ui_notify(const char *s) { strncpy(last_notice, memory_text(s), sizeof last_notice - 1); draws++; notices++; }
 static uint8_t asked;
 void ui_ask(uint8_t on) { asked = on; }
 void frame_wait(void) {}
@@ -74,6 +75,8 @@ void net_cancel_send(void) { cancels++; }
 void net_forget(uint8_t slot) { assert(slot < MAX_CONTACTS && contacts_profile(slot)->id); forgets++; }
 uint8_t net_request(uint8_t slot) { net_requests++; request_slot = slot; return !request_failure; }
 void net_reject(uint8_t slot) { rejects++; reject_slot = slot; }
+static uint8_t holds[MAX_CONTACTS];
+uint8_t net_hold(uint8_t slot) { assert(slot < MAX_CONTACTS); return holds[slot]; }
 uint8_t net_send_message(uint8_t slot, uint16_t seq, const char *text) {
     sends++; sent_slot = slot; sent_seq = seq; strcpy(sent, text); return !send_failure;
 }
@@ -113,10 +116,26 @@ uint8_t saved_remove(uint8_t list, uint8_t index) {
     return 1;
 }
 /* What opening a chat takes: the cursor, ENTER, and the peer's link when it had to be asked. */
+/* The cursor walks the display order, not slots: up to the first row, then down to the slot. */
+static void seek(uint8_t slot) {
+    unsigned i;
+    for (i = 0; i < MAX_CONTACTS && selected != slot; ++i) app_key(11);
+    for (i = 0; i < MAX_CONTACTS && selected != slot; ++i) app_key(10);
+    assert(selected == slot);
+}
+/* What Comunicación does when a pairing completes: the link takes a chat, then accepts. */
+static void link_up(uint8_t slot) { assert(app_link_allowed(slot)); app_linked(slot); }
 static void open_chat(uint8_t slot) {
-    while (selected != slot) app_key(selected < slot ? 10 : 11);
-    if (view != slot) { app_key(13); app_linked(slot); }
+    seek(slot);
+    if (view != slot) { app_key(13); link_up(slot); }
     assert(view == slot);
+}
+/* USER > CLOSE frees the chat with its history; ENTER opens a fresh one. */
+static void reopen(uint8_t slot) {
+    app_action(UI_ACTION_CLOSE);
+    assert(!conversation_has(slot) && view == VIEW_LOBBY);
+    open_chat(slot);
+    assert(conversation_has(slot) && !conversation_state(slot)->history_count);
 }
 static void ready(void) {
     app_connect(); app_ready("Ignacio");
@@ -149,13 +168,14 @@ static void forget_contact(void) {
     app_receipt(0, sent_seq); assert(!conversation_state(0)->draft_len && history_rows[0][0] == '+');
     assert(app_peer("cccccccccccccccc", "New", 1) == 1);
     assert(!contacts_profile(1)->favorite && !conversation_state(1)->history_count && !conversation_state(1)->draft_len);
-    app_key(10); app_action(UI_ACTION_FORGET);
+    seek(1); app_action(UI_ACTION_FORGET);
     assert(app_peer(bruno, "Bruno returns", 1) == 1 && contacts_profile(1)->favorite);
     memset(text, 'x', TEXT_MAX); text[TEXT_MAX] = 0;
-    history_writes = 0; history_fail_at = 2;
+    link_up(1); history_writes = 0; history_fail_at = 2;
     assert(!app_receive(1, 99, text)); history_fail_at = 0;
-    app_key(10); app_action(UI_ACTION_FORGET);
+    seek(1); app_action(UI_ACTION_FORGET);
     assert(app_peer("cccccccccccccccc", "New", 1) == 1);
+    assert(!app_receive(1, 1, "no chat")); link_up(1);
     assert(app_receive(1, 1, "fresh") && conversation_state(1)->history_count == 1);
     assert(!strcmp(history_rows[HISTORY_ROWS], "> fresh"));
     for (i = 0; i < MAX_CONTACTS; ++i) app_action(UI_ACTION_FORGET);
@@ -169,10 +189,10 @@ static void send_restores_input(void) {
     type("uno"); app_key(13);
     assert(!conversation_state(0)->draft_len && !strcmp(sent, "uno"));
     type("dos"); app_send_failed("x"); /* a newer draft is never overwritten */
-    assert(!strcmp(conversation_state(0)->draft, "dos") && history_rows[0][0] == '!');
+    assert(!strcmp(conversation_draft(0), "dos") && history_rows[0][0] == '!');
     app_key(13); assert(!conversation_state(0)->draft_len && !strcmp(sent, "dos"));
     app_disconnect("Corte"); /* unknown outcome: the text returns for review */
-    assert(!strcmp(conversation_state(0)->draft, "dos") && conversation_state(0)->cursor == 3 && history_rows[1][0] == '?');
+    assert(!strcmp(conversation_draft(0), "dos") && conversation_state(0)->cursor == 3 && history_rows[1][0] == '?');
 }
 
 static void consent(void) {
@@ -198,10 +218,11 @@ static void consent(void) {
     app_key(13); assert(view == 1); /* accepted: ENTER opens at once */
     block_failure = 1; app_action(UI_ACTION_BLOCK); assert(blocks == 1 && view == 1 && contacts_profile(1)->trust == TRUST_ACCEPTED);
     block_failure = 0; old_forgets = forgets; type("kept"); app_action(UI_ACTION_BLOCK);
-    /* BLOCK keeps the row, its history and draft; the link drops and the chat closes. */
+    /* BLOCK keeps the row, chat, history and draft; its link and visible panel close. */
     assert(blocks == 2 && forgets == old_forgets + 1 && contacts_profile(1)->id && contacts_profile(1)->trust == TRUST_BLOCKED);
     assert(view == VIEW_LOBBY && selected == 1 && contact_listed(1) && !asked);
-    type("x"); app_key(13); assert(!strcmp(conversation_state(1)->draft, "kept")); /* keys never reach it */
+    assert(conversation_has(1) && !strcmp(conversation_draft(1), "kept"));
+    type("x"); app_key(13); assert(!strcmp(conversation_draft(1), "kept")); /* keys never reach it */
     app_key(11); app_key(13); assert(view == 0);
     app_key(10); app_key(13); assert(view == 0 && selected == 1); /* ENTER on a blocked row opens nothing */
     app_action(UI_ACTION_FAVORITE); assert(contacts_profile(1)->favorite && contacts_profile(1)->trust == TRUST_BLOCKED); /* never unblocks */
@@ -210,7 +231,7 @@ static void consent(void) {
     assert(app_peer(bruno, "Bruno_lab", 1) == 1 && contacts_profile(1)->trust == TRUST_BLOCKED && view == VIEW_LOBBY);
     selected = VIEW_LOBBY; ui_menu_visible = 1; /* an open menu keeps its target: a newcomer waits */
     assert(app_peer("cccccccccccccccc", "Carla", 1) == 2 && selected == VIEW_LOBBY); ui_menu_visible = 0;
-    app_key(10); app_key(10); assert(view == VIEW_LOBBY && selected == 1);
+    app_key(10); assert(view == VIEW_LOBBY && selected == 1); /* the favourite comes first */
     app_action(UI_ACTION_BLOCK); /* UNBLCK opens nothing; the favourite is accepted again */
     assert(unblocks == 1 && contacts_profile(1)->trust == TRUST_ACCEPTED && view == VIEW_LOBBY && selected == 1);
     /* STATUS owns the connection: DISCNT while online; offline, any state connects with it. */
@@ -218,11 +239,11 @@ static void consent(void) {
     before = connects; app_action(UI_ACTION_STATE_BUSY); assert(connects == before + 1 && local_state == 2);
     before = connects; app_action(UI_ACTION_STATE_ONLINE); assert(connects == before + 1 && !local_state);
     /* N rejects: the requester hears it, its row stays under the cursor and the open chat too. */
-    before = rejects; app_init(); ready(); app_request(1); app_key(10); app_key('n');
+    before = rejects; app_init(); ready(); app_request(1); seek(1); app_key('n');
     assert(rejects == before + 1 && reject_slot == 1 && contacts_profile(1)->id && contacts_profile(1)->trust == TRUST_NONE);
     assert(view == 0 && selected == 1 && !asked && !strcmp(last_notice, "Request rejected"));
     /* A request from the open chat closes it and asks at once. */
-    app_key(11); app_request(0); assert(view == VIEW_LOBBY && selected == 0 && asked);
+    seek(0); app_request(0); assert(view == VIEW_LOBBY && selected == 0 && asked);
     before = net_requests; app_key('y');
     assert(view == 0 && contacts_profile(0)->trust == TRUST_ACCEPTED && !asked && net_requests == before + 1 && request_slot == 0);
 }
@@ -242,15 +263,15 @@ static void chat_requests(void) {
     assert(view == VIEW_LOBBY && contacts_profile(1)->trust == TRUST_NONE && !conversation_state(1)->history_count);
     request_failure = 1; app_key(13); request_failure = 0;
     assert(!strcmp(last_notice, "Chat request not sent") && view == VIEW_LOBBY);
-    app_linked(1); /* accepted, and the cursor is still there */
+    link_up(1); /* accepted, and the cursor is still there */
     assert(contacts_profile(1)->trust == TRUST_ACCEPTED && view == 1 && selected == 1 && !strcmp(last_notice, "Bruno accepted your request"));
-    n = notices; app_linked(1); assert(notices == n && view == 1); /* a relink says nothing */
+    n = notices; link_up(1); assert(notices == n && view == 1); /* a relink says nothing */
     /* Typing belongs to the open chat, and the cursor returns to it. */
     app_key(11); assert(selected == 0 && view == 1);
-    type("y"); assert(selected == 1 && !strcmp(conversation_state(1)->draft, "y") && !conversation_state(0)->draft_len);
+    type("y"); assert(selected == 1 && !strcmp(conversation_draft(1), "y") && !conversation_state(0)->draft_len);
     app_key(12);
     /* Accepted with the cursor elsewhere: the chat waits, and ENTER opens it at once. */
-    app_key(11); app_key(13); app_key(10); app_linked(0);
+    app_key(11); app_key(13); app_key(10); link_up(0);
     assert(contacts_profile(0)->trust == TRUST_ACCEPTED && view == 1 && selected == 1);
     app_key(11); n = net_requests; app_key(13);
     assert(view == 0 && selected == 0 && net_requests == n + 1);
@@ -303,14 +324,15 @@ static void partial_receive(void) {
     assert(!app_receive(0, 19, "older") && !app_receive(0, 20, "shorter"));
     app_key(13); type("own draft"); old_sends = sends; app_key(13);
     assert(sends == old_sends && conversation_state(0)->history_count == 2);
-    assert(!strcmp(conversation_state(0)->draft, "own draft"));
+    assert(!strcmp(conversation_draft(0), "own draft"));
     assert(app_receive(0, 20, text) && conversation_state(0)->history_count == 4);
     app_key(13); assert(sends == old_sends + 1);
     app_receipt(0, sent_seq);
 
     app_init(); ready(); history_writes = 0; history_fail_at = 2;
     assert(!app_receive(0, 20, text) && conversation_state(0)->history_count == 1);
-    app_action(UI_ACTION_CLEAR); history_fail_at = 0;
+    app_action(UI_ACTION_CLOSE); history_fail_at = 0;
+    assert(!conversation_has(0) && !app_receive(0, 20, text)); link_up(0);
     assert(app_receive(0, 20, text) && conversation_state(0)->history_count == 4);
     assert(history_rows[0][0] == '>' && strlen(history_rows[0]) == 33);
 
@@ -341,7 +363,7 @@ static void partial_receive(void) {
         type(text); old_sends = sends;
         history_writes = 0; history_fail_at = fail_at;
         app_key(13);
-        assert(sends == old_sends && !strcmp(conversation_state(0)->draft, text));
+        assert(sends == old_sends && !strcmp(conversation_draft(0), text));
         if (fail_at == 1) {
             assert(conversation_state(0)->history_count == (filled ? HISTORY_ROWS : 0));
             assert(conversation_state(0)->history_head == 0);
@@ -390,7 +412,7 @@ static void compact_chat_contract(void)
     }
     text[at] = 0;
     for (before = 1; before <= 6; ++before) {
-        app_action(UI_ACTION_CLEAR);
+        reopen(0);
         history_writes = 0; history_fail_at = before;
         assert(!app_receive(0, 2, text) && conversation_state(0)->history_count == before - 1);
         history_fail_at = 0;
@@ -406,11 +428,11 @@ static void compact_chat_contract(void)
     assert(app_receive(0, 1, text) && conversation_state(0)->history_count == 3);
     assert(strlen(history_rows[0]) == 33 && strlen(history_rows[1]) == 42);
     assert(history_rows[1][2] == 'a' && !strcmp(history_rows[2], "i tail"));
-    app_action(UI_ACTION_CLEAR);
+    reopen(0);
     strcpy(text, "ab "); memset(text + 3, 'x', 28); strcpy(text + 31, " next");
     assert(app_receive(0, 2, text) && conversation_state(0)->history_count == 2);
     assert(strlen(history_rows[0]) == 33 && !strcmp(history_rows[1], "i next"));
-    app_action(UI_ACTION_CLEAR);
+    reopen(0);
     strcpy(text, "Ab "); memset(text + 3, 'x', 32); strcpy(text + 35, " next");
     type(text); app_key(13);
     assert(conversation_state(0)->history_count == 2 && strlen(history_rows[0]) == 37);
@@ -432,7 +454,7 @@ static void compact_chat_contract(void)
     for (i = 0; i < 4; ++i) {
         app_action(UI_ACTION_HELP);
         assert(!strncmp(last_notice, i == 1 ? "HELP 2/3:" : i == 2 ? "HELP 3/3:" : "HELP 1/3:", 9));
-        assert(view == 0 && selected == 0 && !saved_list && !strcmp(conversation_state(0)->draft, "draft") && sends == before);
+        assert(view == 0 && selected == 0 && !saved_list && !strcmp(conversation_draft(0), "draft") && sends == before);
     }
 }
 
@@ -444,7 +466,7 @@ static void favorites_filter(void) {
     app_key(10); assert(selected == 1 && view == 0);
     before = favorites; app_action(UI_ACTION_FAVORITE);
     assert(favorites == before + 1 && contacts_profile(1)->favorite && contacts_profile(1)->trust == TRUST_ACCEPTED);
-    app_key(11); assert(selected == 0);
+    app_key(10); assert(selected == 0); /* Bruno, now a favourite, moved above Ada */
     app_action(UI_ACTION_FILTER); /* Ada is hidden: her chat closes and the cursor takes the only listed row */
     assert(favorites_only && view == VIEW_LOBBY && selected == 1 && !contact_listed(0) && !contact_listed(2));
     app_key(10); app_key(11); assert(selected == 1);
@@ -465,7 +487,7 @@ static void saved_management(void)
     strcpy(favorite_serial, ada); contacts_favorite(0, 1);
     strcpy(blocked_serial, bruno); contacts_block(1, 1);
     app_action(UI_ACTION_CONFIG); assert(saved_list == 1 && saved_index == 0);
-    before = sends; app_key('x'); assert(sends == before && !strcmp(conversation_state(0)->draft, "draft stays"));
+    before = sends; app_key('x'); assert(sends == before && !strcmp(conversation_draft(0), "draft stays"));
     app_key(10); assert(saved_index == 7); app_key(10); assert(saved_index == 7);
     favorite_failure = 1; app_key(13); assert(saved_entries[0][7][0] && saved_index == 7);
     favorite_failure = 0; app_key(13); assert(!saved_entries[0][7][0] && saved_index == 0);
@@ -474,7 +496,7 @@ static void saved_management(void)
     app_key(6); assert(saved_list == 2 && saved_index == 3);
     block_failure = 1; app_key(13); assert(contacts_profile(1)->trust == TRUST_BLOCKED);
     block_failure = 0; app_key(13); assert(contacts_profile(1)->trust == TRUST_NONE && view == 0);
-    app_key(3); assert(!saved_list && !conversation_state(0)->unread && !strcmp(conversation_state(0)->draft, "draft stays"));
+    app_key(3); assert(!saved_list && !conversation_state(0)->unread && !strcmp(conversation_draft(0), "draft stays"));
     /* The manager remains usable with no live slots and while disconnected. */
     app_init(); strcpy(saved_entries[0][7], "dddddddddddddddd");
     app_action(UI_ACTION_CONFIG); app_key(13); assert(!saved_entries[0][7][0] && !connected);
@@ -484,7 +506,64 @@ static void saved_management(void)
     ui_menu_visible = 1; app_ready("Ignacio"); assert(!ui_menu_visible);
 }
 
-static void sixteen_contacts(void)
+/* BLOCK suspends a chat; CLOSE and FORGET release it. Unblocking requires an explicit reopen. */
+static void blocked_chat(void)
+{
+    unsigned n, before;
+    ConversationState kept;
+    char text[TEXT_MAX + 1], rows[HISTORY_ROWS][64];
+    favorite_serial[0] = blocked_serial[0] = 0;
+    app_init(); ready(); open_chat(1);
+    type("kept"); app_key(8);
+    assert(app_receive(1, 1, "saved"));
+    open_chat(0); type("other send"); app_key(13);
+    assert(app_receive(1, 2, "unread") && conversation_state(1)->unread);
+    memset(text, 'x', TEXT_MAX); text[TEXT_MAX] = 0;
+    history_fail_at = history_writes + 2;
+    assert(!app_receive(1, 90, text)); history_fail_at = 0;
+    kept = *conversation_state(1); memcpy(rows, history_rows[HISTORY_ROWS], sizeof rows);
+    seek(1); n = forgets;
+    block_failure = 1; app_action(UI_ACTION_BLOCK);
+    assert(forgets == n && contacts_profile(1)->trust == TRUST_ACCEPTED && view == 0);
+    assert(!memcmp(&kept, conversation_state(1), sizeof kept));
+    block_failure = 0; app_action(UI_ACTION_BLOCK);
+    assert(forgets == n + 1 && contacts_profile(1)->trust == TRUST_BLOCKED && view == 0 && selected == 1);
+    assert(conversation_has(1) && conversation_state(1)->history_count == kept.history_count);
+    assert(!conversation_state(1)->unread && !strcmp(conversation_draft(1), "kept") && conversation_state(1)->cursor == 3);
+    assert(!memcmp(rows, history_rows[HISTORY_ROWS], sizeof rows) && conversation_busy(0));
+    n = history_writes; before = notices;
+    assert(!app_receive(1, 90, text) && history_writes == n && !app_link_allowed(1));
+    app_request(1); assert(contacts_profile(1)->trust == TRUST_BLOCKED && notices == before && !asked);
+    view = selected = 1; n = sends; type("x"); app_key(13); /* stale UI state cannot bypass the block */
+    assert(sends == n && !strcmp(conversation_draft(1), "kept")); view = 0;
+    block_failure = 1; app_action(UI_ACTION_BLOCK);
+    assert(contacts_profile(1)->trust == TRUST_BLOCKED && view == 0);
+    block_failure = 0; app_action(UI_ACTION_BLOCK);
+    assert(contacts_profile(1)->trust == TRUST_NONE && view == 0 && conversation_has(1));
+    open_chat(1);
+    assert(!strcmp(conversation_draft(1), "kept") && conversation_state(1)->history_count == kept.history_count);
+    /* A fresh sequence succeeds only if blocking discarded the partial receive cursor. */
+    assert(app_receive(1, 1, "new link"));
+    app_key(13); assert(sends == n && conversation_busy(0)); /* another send still owns the wire */
+    app_receipt(0, sent_seq); app_key(13); assert(sends == n + 1 && !strcmp(sent, "kept"));
+    n = sends; app_key(13); assert(sends == n); app_receipt(1, sent_seq);
+    /* Blocking the visible chat closes its panel while retaining it through CONFIG > UNBLCK. */
+    type("second draft"); app_action(UI_ACTION_BLOCK);
+    assert(view == VIEW_LOBBY && conversation_has(1) && !strcmp(conversation_draft(1), "second draft"));
+    memset(saved_entries, 0, sizeof saved_entries); strcpy(saved_entries[1][0], bruno);
+    app_action(UI_ACTION_CONFIG); app_key(6);
+    block_failure = 1; app_key(13); assert(contacts_profile(1)->trust == TRUST_BLOCKED && conversation_has(1));
+    block_failure = 0; app_key(13); assert(contacts_profile(1)->trust == TRUST_NONE && view == VIEW_LOBBY);
+    app_key(3); open_chat(1); assert(!strcmp(conversation_draft(1), "second draft"));
+    app_action(UI_ACTION_CLOSE); assert(!conversation_has(1));
+    open_chat(1); assert(!conversation_state(1)->history_count && !conversation_state(1)->draft_len);
+    app_action(UI_ACTION_FORGET); assert(!contacts_profile(1)->id && !conversation_has(1));
+}
+
+/* A full directory: chats follow opening order, not directory slots. Slot 0 holds chat 0, so
+   slot 63's rows start at chat 1's keys. */
+#define R0 HISTORY_ROWS
+static void full_directory(void)
 {
     unsigned i;
     char id[17], name[13], text[TEXT_MAX + 1];
@@ -496,37 +575,84 @@ static void sixteen_contacts(void)
         assert(app_peer(id, name, 1) == i);
     }
     assert(app_peer("cccccccccccccccc", "overflow", 1) == MAX_CONTACTS);
-    type("draft low"); open_chat(15); type("MiXeD"); app_key(8); type("a");
-    assert(!strcmp(conversation_state(0)->draft, "draft low") && !strcmp(conversation_state(15)->draft, "MiXeaD"));
+    type("draft low"); open_chat(63); type("MiXeD"); app_key(8); type("a");
+    assert(!strcmp(conversation_draft(0), "draft low") && !strcmp(conversation_draft(63), "MiXeaD"));
     app_key(13);
-    assert(sent_slot == 15 && !strcmp(sent, "MiXeaD") && !strcmp(history_rows[480], "? MiXeaD"));
-    app_receipt(0, sent_seq); assert(history_rows[480][0] == '?');
-    app_receipt(15, sent_seq); assert(history_rows[480][0] == '+');
-    app_linked(14); assert(app_receive(14, 1, "upper unread"));
-    app_key(6); assert(view == 14 && !conversation_state(14)->unread);
-    app_key(6); assert(view == 15);
+    assert(sent_slot == 63 && !strcmp(sent, "MiXeaD") && !strcmp(history_rows[R0], "? MiXeaD"));
+    app_receipt(0, sent_seq); assert(history_rows[R0][0] == '?');
+    app_receipt(63, sent_seq); assert(history_rows[R0][0] == '+');
+    link_up(62); assert(app_receive(62, 1, "upper unread"));
+    app_key(6); assert(view == 62 && !conversation_state(62)->unread);
+    app_key(6); assert(view == 63);
     memset(text, 'x', TEXT_MAX); text[TEXT_MAX] = 0;
     history_writes = 0; history_fail_at = 2;
-    assert(!app_receive(15, 1, text) && conversation_state(15)->history_count == 2);
+    assert(!app_receive(63, 1, text) && conversation_state(63)->history_count == 2);
     history_fail_at = 0;
     assert(app_receive(0, 1, "low history") && !strcmp(history_rows[0], "> low history"));
-    assert(app_receive(15, 1, text) && conversation_state(15)->history_count == 5);
-    assert(history_rows[481][0] == '>' && history_rows[482][0] == 'i');
-    for (i = 5; i < HISTORY_ROWS; ++i) assert(app_receive(15, i + 100, "top row"));
-    assert(conversation_state(15)->history_count == HISTORY_ROWS && !strcmp(history_rows[511], "> top row"));
-    assert(!strcmp(history_rows[0], "> low history") && !strcmp(conversation_state(0)->draft, "draft low"));
+    assert(app_receive(63, 1, text) && conversation_state(63)->history_count == 5);
+    assert(history_rows[R0 + 1][0] == '>' && history_rows[R0 + 2][0] == 'i');
+    for (i = 5; i < HISTORY_ROWS; ++i) assert(app_receive(63, i + 100, "top row"));
+    assert(conversation_state(63)->history_count == HISTORY_ROWS && !strcmp(history_rows[R0 + HISTORY_ROWS - 1], "> top row"));
+    assert(!strcmp(history_rows[0], "> low history") && !strcmp(conversation_draft(0), "draft low"));
     type("tail draft");
     memset(saved_entries, 0, sizeof saved_entries);
-    strcpy(saved_entries[0][SAVED_LIMIT - 1], peer_serial(15));
-    strcpy(favorite_serial, peer_serial(15)); contacts_favorite(15, 1);
+    strcpy(saved_entries[0][SAVED_LIMIT - 1], peer_serial(63));
+    strcpy(favorite_serial, peer_serial(63)); contacts_favorite(63, 1);
     app_action(UI_ACTION_CONFIG); assert(saved_index == SAVED_LIMIT - 1);
     app_key(10); assert(saved_index == SAVED_LIMIT - 1);
-    app_key(13); assert(!contacts_profile(15)->favorite && saved_index == VIEW_LOBBY);
-    app_key(3); assert(view == 15 && !strcmp(conversation_state(15)->draft, "tail draft"));
+    app_key(13); assert(!contacts_profile(63)->favorite && saved_index == VIEW_LOBBY);
+    app_key(3); assert(view == 63 && !strcmp(conversation_draft(63), "tail draft"));
     app_action(UI_ACTION_FORGET);
-    assert(!contacts_profile(15)->id && !conversation_state(15)->cursor && !contacts_profile(15)->trust && view == VIEW_LOBBY);
-    assert(app_peer("cccccccccccccccc", "replacement", 1) == 15);
-    assert(!conversation_state(15)->history_count && !conversation_state(15)->draft_len);
+    assert(!contacts_profile(63)->id && !conversation_state(63)->cursor && !contacts_profile(63)->trust && view == VIEW_LOBBY);
+    assert(app_peer("cccccccccccccccc", "replacement", 1) == 63);
+    assert(!conversation_state(63)->history_count && !conversation_state(63)->draft_len);
+}
+
+/* MAX_CHATS chats at once: ENTER, Y and a link past them change nothing until USER > CLOSE
+   frees one. A complete lobby reply then drops the rows it left out that nothing holds. */
+static void select_row(uint8_t slot) { seek(slot); }
+static void chats_and_sweep(void)
+{
+    /* Rows: 0..MAX_CHATS-1 take every chat; ASK rings, FAV is a favourite, MET only met. */
+    enum { ASK = MAX_CHATS + 1, FAV = MAX_CHATS + 2, MET = MAX_CHATS + 3, ROWS = MAX_CHATS + 4 };
+    unsigned i, n;
+    char id[ROWS][17];
+    favorite_serial[0] = blocked_serial[0] = 0;
+    memset(holds, 0, sizeof holds);
+    app_init(); ready();
+    strcpy(id[0], ada); strcpy(id[1], bruno);
+    for (i = 2; i < ROWS; ++i) {
+        snprintf(id[i], sizeof id[i], "%016x", i + 2000);
+        assert(app_peer(id[i], "Peer", 1) == i);
+    }
+    for (i = 1; i < MAX_CHATS; ++i) link_up(i);
+    for (i = 0; i < MAX_CHATS; ++i) assert(conversation_has(i));
+    assert(!app_link_allowed(MAX_CHATS) && !conversation_has(MAX_CHATS));
+    select_row(MAX_CHATS); n = net_requests; app_key(13);
+    assert(net_requests == n && !strcmp(last_notice, "16 chats open: USER > CLOSE one") && view == 0);
+    app_request(ASK); select_row(ASK); assert(asked);
+    app_key('y');
+    assert(contacts_profile(ASK)->trust == TRUST_REQUEST && !conversation_has(ASK) && !strcmp(last_notice, "16 chats open: USER > CLOSE one"));
+    app_key('n'); assert(!asked && contacts_profile(ASK)->trust == TRUST_NONE);
+    /* CLOSE frees the chat; the row and its consent stay. */
+    select_row(1); n = forgets; app_action(UI_ACTION_CLOSE);
+    assert(!conversation_has(1) && forgets == n + 1 && contacts_profile(1)->id && contacts_profile(1)->trust == TRUST_ACCEPTED);
+    assert(view == 0 && app_link_allowed(MAX_CHATS) && conversation_has(MAX_CHATS));
+    n = forgets; app_action(UI_ACTION_CLOSE); assert(forgets == n); /* no chat, nothing to close */
+    /* The sweep: 0 and 5..7 are listed; 2 is linked; 3, 4 and 8..MAX_CHATS have chats. */
+    app_lobby_complete(); /* everyone was listed while setting up */
+    assert(contacts_profile(MET)->id && contacts_profile(1)->online);
+    holds[2] = NET_LINKED; app_request(ASK); contacts_favorite(FAV, 1);
+    for (i = 0; i < ROWS; ++i) if (!i || (i >= 5 && i <= 7)) assert(app_peer(id[i], i ? "Peer" : "Ada_lab", 1) == i);
+    app_lobby_complete();
+    assert(!contacts_profile(1)->id && !contacts_profile(MET)->id);
+    assert(contacts_profile(2)->online && contacts_profile(0)->online && contacts_profile(7)->online);
+    for (i = 3; i <= FAV; ++i) if (i < 5 || i > 7) assert(contacts_profile(i)->id && !contacts_profile(i)->online);
+    assert(contacts_profile(ASK)->trust == TRUST_REQUEST && contacts_profile(FAV)->favorite);
+    holds[2] = NET_HELD; app_lobby_complete();
+    assert(contacts_profile(2)->id && !contacts_profile(2)->online && !contacts_profile(0)->online);
+    holds[2] = 0;
+    assert(app_peer(id[MET], "Again", 1) == 1); /* a dropped row frees its slot */
 }
 
 int main(void) {
@@ -556,12 +682,12 @@ int main(void) {
     app_key(11); app_key(8); app_key(9);
     assert(view == 0 && selected == 0);
     type("borrador de Ada"); open_chat(1);
-    assert(!strcmp(conversation_state(0)->draft, "borrador de Ada"));
+    assert(!strcmp(conversation_draft(0), "borrador de Ada"));
     type("Hola Bruno");
     assert(app_receive(0, 1, "Hola desde Ada"));
     app_peer_state(1, 2, 1);
     assert(conversation_state(0)->unread == 1 && conversation_state(0)->history_count == 1 && conversation_state(1)->history_count == 0);
-    assert(contacts_profile(1)->state == 2 && !strcmp(conversation_state(1)->draft, "Hola Bruno"));
+    assert(contacts_profile(1)->state == 2 && !strcmp(conversation_draft(1), "Hola Bruno"));
     app_key(13);
     assert(sent_slot == 1 && sent_seq == 1 && !strcmp(sent, "Hola Bruno"));
     assert(!conversation_state(1)->draft_len && !conversation_state(1)->cursor && history_rows[HISTORY_ROWS][0] == '?');
@@ -569,14 +695,14 @@ int main(void) {
     assert(!conversation_state(1)->draft_len && history_rows[HISTORY_ROWS][0] == '?');
     n = conversation_state(1)->history_count; old_sends = sends;
     app_key('x'); app_key(13); /* typing continues; the second send waits for the ACK */
-    assert(sends == old_sends && conversation_state(1)->history_count == n && !strcmp(conversation_state(1)->draft, "x"));
+    assert(sends == old_sends && conversation_state(1)->history_count == n && !strcmp(conversation_draft(1), "x"));
     app_receipt(1, 1);
-    assert(history_rows[HISTORY_ROWS][0] == '+' && !strcmp(conversation_state(1)->draft, "x"));
+    assert(history_rows[HISTORY_ROWS][0] == '+' && !strcmp(conversation_draft(1), "x"));
     app_key(12); assert(!conversation_state(1)->draft_len);
     app_peer_state(0, 0, 0); app_peer_state(0, 0, 1);
     assert(app_receive(0, 1, "Nueva sesion"));
     assert(conversation_state(0)->history_count == 2);
-    for (i = 2; i < 35; i++) {
+    for (i = 2; i < HISTORY_ROWS + 3; i++) {
         snprintf(text, sizeof text, "Linea de historial %u", i); assert(app_receive(1, i, text));
     }
     assert(conversation_state(1)->history_count == HISTORY_ROWS);
@@ -602,19 +728,19 @@ int main(void) {
     app_action(UI_ACTION_STATE_ONLINE); assert(sent_state == 0 && local_state == 0);
     app_action(UI_ACTION_STATE_AWAY); assert(sent_state == 1 && local_state == 1);
     app_key(130); type("conservar"); send_failure = 1; app_key(13);
-    assert(connected && !strcmp(conversation_state(1)->draft, "conservar"));
+    assert(connected && !strcmp(conversation_draft(1), "conservar"));
     n = (conversation_state(1)->history_head + conversation_state(1)->history_count - 1) % HISTORY_ROWS;
     assert(history_rows[HISTORY_ROWS + n][0] == '!');
     send_failure = 0; app_key(13);
     assert(!conversation_state(1)->draft_len && !strcmp(sent, "conservar"));
     for (i = 0; i < 1499; i++) app_tick();
     assert(!cancels); app_tick(); assert(cancels == 1);
-    assert(!strcmp(conversation_state(1)->draft, "conservar") && conversation_state(1)->cursor == 9);
-    app_receipt(1, sent_seq); assert(!strcmp(conversation_state(1)->draft, "conservar"));
-    app_key(12); assert(!strcmp(conversation_state(1)->draft, "conserva"));
+    assert(!strcmp(conversation_draft(1), "conservar") && conversation_state(1)->cursor == 9);
+    app_receipt(1, sent_seq); assert(!strcmp(conversation_draft(1), "conservar"));
+    app_key(12); assert(!strcmp(conversation_draft(1), "conserva"));
     n = conversation_state(0)->history_count; ready();
-    assert(!strcmp(conversation_state(0)->draft, "borrador de Ada") && conversation_state(0)->history_count == n);
-    assert(!strcmp(conversation_state(1)->draft, "conserva") && contacts_profile(1)->favorite);
+    assert(!strcmp(conversation_draft(0), "borrador de Ada") && conversation_state(0)->history_count == n);
+    assert(!strcmp(conversation_draft(1), "conserva") && contacts_profile(1)->favorite);
     assert(app_peer(ada, "Nombre con espacio largo", 1) == 0);
     assert(!strcmp(peer_serial(0), ada) && !strcmp(contacts_profile(0)->name, "Nombre con e"));
     assert(app_peer("short", "Bad", 1) == MAX_CONTACTS);
@@ -630,29 +756,31 @@ int main(void) {
     assert(selected == MAX_CONTACTS - 1);
     app_key(10); assert(selected == MAX_CONTACTS - 1);
     for (i = 1; i < MAX_CONTACTS; ++i) app_key(11);
+    assert(selected == 1 && view == 1); /* Bruno, an online favourite, leads the list */
+    app_key(10);
     assert(selected == 0 && view == 1 && conversation_state(0)->unread); /* pointing opens nothing */
     app_key(13); assert(view == 0 && conversation_state(0)->unread == 0);
     type("1568csf");
-    assert(!strcmp(conversation_state(0)->draft, "borrador de Ada1568csf"));
+    assert(!strcmp(conversation_draft(0), "borrador de Ada1568csf"));
     for (i = 0; i < 7; ++i) app_key(12);
     /* Cursor movement and mid-line insert/delete (SpecTalkZX editor). */
-    assert(!strcmp(conversation_state(0)->draft, "borrador de Ada") && conversation_state(0)->cursor == 15);
+    assert(!strcmp(conversation_draft(0), "borrador de Ada") && conversation_state(0)->cursor == 15);
     app_key(8); app_key(8); app_key(8);
     assert(conversation_state(0)->cursor == 12);
     type("gran ");
-    assert(!strcmp(conversation_state(0)->draft, "borrador de gran Ada") && conversation_state(0)->cursor == 17);
+    assert(!strcmp(conversation_draft(0), "borrador de gran Ada") && conversation_state(0)->cursor == 17);
     for (i = 0; i < 5; ++i) app_key(12);
-    assert(!strcmp(conversation_state(0)->draft, "borrador de Ada") && conversation_state(0)->cursor == 12);
+    assert(!strcmp(conversation_draft(0), "borrador de Ada") && conversation_state(0)->cursor == 12);
     for (i = 0; i < 10; ++i) app_key(9);
     assert(conversation_state(0)->cursor == 15);
     /* Direct scroll keys (CS+3/4, SS+Q/W/E/I) and Fast-Reply TAB (CS+2 = 6). */
-    app_linked(2); assert(app_receive(2, 1, "Urgente desde Extra"));
+    link_up(2); assert(app_receive(2, 1, "Urgente desde Extra"));
     assert(conversation_state(2)->unread == 1);
     app_key(6);
     assert(view == 2 && selected == 2 && conversation_state(2)->unread == 0);
     app_key(6);
     assert(view == 0 && selected == 0);
-    app_key(10); app_key(13); assert(view == 1);
+    app_key(11); app_key(13); assert(view == 1); /* Bruno, the favourite, sits above Ada */
     n = chat_renders; previous = chat_scrolls;
     app_key(128); assert(conversation_state(1)->scroll == 1);
     app_key(131); assert(conversation_state(1)->scroll == 2);
@@ -664,7 +792,7 @@ int main(void) {
     app_key(130); assert(conversation_state(1)->scroll == 0 && chat_renders == n + 1);
     app_key(128); assert(conversation_state(1)->scroll == 1);
     app_key(133); assert(conversation_state(1)->scroll == 0);
-    app_key(11); app_key(13); assert(view == 0);
+    app_key(10); app_key(13); assert(view == 0);
     n = conversation_state(0)->history_count;
     memset(text, 'a', TEXT_MAX); text[TEXT_MAX] = 0;
     assert(app_receive(0, 1, text) && conversation_state(0)->history_count == n + 4);
@@ -672,7 +800,7 @@ int main(void) {
     assert(contacts_profile(0)->state == 0);
     app_disconnect("Corte");
     assert(!connected && !contacts_profile(0)->online && !contacts_profile(1)->online);
-    assert(!strcmp(conversation_state(0)->draft, "borrador de Ada"));
+    assert(!strcmp(conversation_draft(0), "borrador de Ada"));
     assert(!app_receive(0, 1, "Offline"));
     assert(closes && connects);
     partial_receive();
@@ -683,16 +811,14 @@ int main(void) {
     chat_requests();
     favorites_filter();
     saved_management();
-    sixteen_contacts();
-    {
-        char scratch[141];
-        lists_fail = history_init_fails = 1;
-        assert(!app_prepare_storage(scratch) && !strcmp(last_notice, "Saved lists unreadable; retry ONLINE"));
-        lists_fail = 0;
-        assert(!app_prepare_storage(scratch) && !strcmp(last_notice, "Cannot open the XFS history"));
-        history_init_fails = 0;
-        assert(app_prepare_storage(scratch));
-    }
-    puts("PASS: 16 P2P contacts, slot15 drafts/receipts/history511, eight-entry saved lists, events/retries/requests/clock/idle");
+    blocked_chat();
+    full_directory(); chats_and_sweep();
+    lists_fail = history_init_fails = 1;
+    assert(!app_prepare_storage() && !strcmp(last_notice, "Saved lists unreadable; retry ONLINE"));
+    lists_fail = 0;
+    assert(!app_prepare_storage() && !strcmp(last_notice, "Cannot open the XFS history"));
+    history_init_fails = 0;
+    assert(app_prepare_storage());
+    printf("PASS: %u contacts and %u chats (limit, CLOSE, lobby sweep), slot63 drafts/receipts/history, saved lists, events/retries/requests/clock/idle\n", MAX_CONTACTS, MAX_CHATS);
     return 0;
 }

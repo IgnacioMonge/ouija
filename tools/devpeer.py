@@ -66,6 +66,7 @@ class Link:
 class Peer:
     def __init__(self, ip, port, stun_port, service, name):
         self.ip, self.port, self.service, self.name = ip, port, service, name
+        self.interval = 2.0  # seconds between advertisements; --count stretches it
         self.state = 0  # presence shown in the lobby: 0 available, 1 away, 2 busy
         self.device = secrets.token_hex(8)
         self.session = secrets.token_bytes(4)
@@ -150,7 +151,7 @@ class Peer:
                         self.new_instance()
             except (OSError, ValueError) as error:
                 self.log(f"MATCH error: {error}")
-            time.sleep(2)
+            time.sleep(self.interval)
 
     def stun_loop(self):
         while True:
@@ -273,12 +274,17 @@ def main():
         ip = dev.lan_ip(None)
     if args.count == 1:
         return Peer(ip, args.port, args.stun_port, args.service, args.name).run()
+    # MATCH answers 503/429 to bursts of about 5 requests/s from one public IP, which the
+    # Spectrum under test shares: keep the whole group near 1.5 requests/s, and each one
+    # inside the ~41 s presence TTL.
+    interval = min(25.0, max(2.0, args.count / 1.5))
     for i in range(args.count):
         # Only the first answers STUN; the rest bind an unused ephemeral port.
         peer = Peer(ip, args.port + i, args.stun_port if i == 0 else 0, args.service, f"{args.name}{i + 1:02d}")
         peer.state = i % 3
+        peer.interval = interval
         threading.Thread(target=peer.run, daemon=True).start()
-        time.sleep(0.1)  # spread the advertise clocks over MATCH
+        time.sleep(interval / args.count)  # spread the advertise clocks over MATCH
     threading.Event().wait()
 
 

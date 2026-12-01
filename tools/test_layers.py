@@ -33,24 +33,26 @@ SDK = re.compile(r"^(spx\w*\.h|client_config\.h)$")
 SYSTEM = {"string.h", "stddef.h", "stdint.h", "intrinsic.h", "arch/zx.h"}
 
 # Direct includes. Layers: Conexión (net, match_api), Comunicación, Contactos, Conversaciones,
-# Persistencia (history, saved), UX (ui). app*, link_notices and main compose them.
+# Persistencia (history, saved), Memoria (memory), UX (ui). app*, link_notices and main compose them.
 MODULES = {
-    "ui.c": {"ui.h", "ui_internal.h", "view.h"},
-    "contacts.c": {"contacts.h", "peer_directory.h"},
-    "conversation.c": {"conversation.h", "conversation_ports.h", "history_row.h"},
+    "ui.c": {"ui.h", "ui_internal.h", "view.h", "messages.h"},
+    "contacts.c": {"contacts.h", "peer_directory.h", "codec.h", "memory.h"},
+    "conversation.c": {"conversation.h", "conversation_ports.h", "history_row.h", "memory.h"},
+    "memory.c": {"memory.h"},
     "communication.c": {"communication.h"},
     "net.c": {"peer_directory.h", "client_limits.h", "net.h", "frame.h", "session_events.h",
               "link_events.h", "communication.h", "match_api.h", "codec.h"},
     "match_api.c": {"match_api.h", "codec.h"},
-    "history.c": {"history.h"},
-    "saved.c": {"saved.h", "codec.h"},
+    "history.c": {"history.h", "storage_scratch.h"},
+    "saved.c": {"saved.h", "codec.h", "memory.h", "storage_scratch.h"},
     "codec.c": {"codec.h"},
-    "link_notices.c": {"link_events.h", "session_events.h"},
-    "main.c": {"ui.h", "app.h", "frame.h"},
+    "link_notices.c": {"link_events.h", "session_events.h", "messages.h"},
+    "main.c": {"ui.h", "app.h", "frame.h", "net.h", "memory.h"},
     "app.c": {"app.h", "view.h", "frame.h", "net.h", "ui.h", "history.h", "contacts.h", "conversation.h",
-              "conversation_ports.h", "roster_prefs.h", "saved.h", "session_events.h", "link_events.h"},
+              "conversation_ports.h", "roster_prefs.h", "saved.h", "session_events.h", "link_events.h",
+              "memory.h", "messages.h"},
     "app_ports.c": {"contacts.h", "conversation.h", "peer_directory.h", "roster_prefs.h", "saved.h",
-                    "view.h", "conversation_ports.h", "history.h"},
+                    "view.h", "conversation_ports.h", "history.h", "memory.h"},
 }
 SDK_USERS = {"net.c", "match_api.c", "history.c", "saved.c"}
 HEADERS = {
@@ -78,7 +80,18 @@ HEADERS = {
     "ui.h": {"abi.h"},
     "ui_internal.h": {"ui.h", "client_limits.h"},
     "app.h": {"abi.h"},
+    "memory_map.h": {"client_limits.h", "messages.h"},
+    "messages.h": set(),
+    "memory.h": {"memory_map.h"},
+    "storage_scratch.h": {"client_limits.h"},
 }
+# Memoria pages; nothing else may. Its C half reaches its ASM half through these, undeclared.
+MEMORY_UNITS = {"memory.c", "memory.asm", "memory_map.h"}
+MEMORY_ASM = {"memory_page", "memory_writes", "memory_offset", "memory_buffer", "memory_length", "memory_copy", "memory_reserve",
+              "memory_pages"}
+PAGING = re.compile(r"\b(PAGEIN|PAGEOUT|SETPAGE[AB]|PUSHPAGE[AB]|POPPAGE[AB]|RESERVEPAGE|FREEPAGE)\b|"
+                    r"(\$|0x)(3FF9|007C|3E33|3E36|3E8[1-9A]|3E9F|3EA2)\b|\b_?memory_(pages?|writes|offset|buffer|length|copy|reserve)\b",
+                    re.IGNORECASE)
 # Data the ASM renderer shares with ui.c, declared in ui_internal.h only.
 ASM_DATA_HEADER = "ui_internal.h"
 # ROM FRAMES, written only by the ROM interrupt: read-only for every layer.
@@ -90,7 +103,7 @@ ASM_DATA = {"current_theme", "g_ps64_y", "g_ps64_col", "g_ps64_attr", "ui_menu_l
             "ui_menu_visible", "ui_menu_focus", "ui_menu_item", "ui_menu_counts", "chat_cache"}
 LIBC = {"memset", "memcpy", "memmove", "memcmp", "strcpy", "strncpy", "strcmp", "strncmp", "strlen",
         "__stack_chk_fail", "__memcpy_chk", "__memmove_chk", "__memset_chk", "__strcpy_chk",
-        "__strncpy_chk", "__strcat_chk", "strchr", "zx_border"}
+        "__strncpy_chk", "__strcat_chk", "strchr", "memchr", "memchr_callee", "zx_border"}
 RENDERER_EXTERNS = {
     "_g_ps64_y", "_g_ps64_col", "_g_ps64_attr", "_current_theme",
     "___sdcc_enter_ix", "asm_dzx0_standard",
@@ -239,6 +252,9 @@ def nm_symbols(obj):
         name, kind = parts[0], parts[1]
         if prefixed and name.startswith("_"):
             name = name[1:]
+        # MinGW (Windows): .refptr.* are linker-made pointers to extern data, and main calls __main.
+        if name.startswith(".refptr.") or name == "__main":
+            continue
         if kind == "U":
             undefined.add(name)
         elif kind in "TBDCRGS":  # local (lower-case) symbols are static: not this check's business
@@ -317,6 +333,8 @@ def check_symbols(decls, objects, cartridge=False):
                    if any(h in visible_headers(unit) for h, _, _ in places)}
         if unit in SDK_USERS:
             allowed |= {n for n in undefined if n.startswith("spx")}
+        if unit == "memory.c":
+            allowed |= MEMORY_ASM
         for name in sorted(undefined - allowed - LIBC):
             if cartridge and (Z80_RUNTIME.match(name) or z80_libc(name)):
                 continue
@@ -334,6 +352,22 @@ def check_renderer():
         externs.update(sym.strip() for sym in line.split(",") if sym.strip())
     unexpected = externs - RENDERER_EXTERNS
     return [f"ui_render.asm EXTERN outside allowlist: {sorted(unexpected)}"] if unexpected else []
+
+
+def check_paging():
+    """Only Memoria selects a page, reserves one or reaches its copy routine."""
+    errors = []
+    for path in sorted([*SRC.glob("*.c"), *SRC.glob("*.h"), *SRC.glob("*.asm")]):
+        if path.name in MEMORY_UNITS:
+            continue
+        text = path.read_text(encoding="utf-8")
+        if path.suffix != ".asm":
+            text = strip_comments(text)
+        else:
+            text = re.sub(r";[^\n]*", "", text)
+        for match in PAGING.finditer(text):
+            errors.append(f"{path.name} pages ({match.group(0)}): only Memoria may")
+    return errors
 
 
 def check_resident_ports(decls):
@@ -374,14 +408,15 @@ def check_layers(require_sdk=False, cartridge=False):
         work = Path(tmp)
         objects, skipped = compile_units(require_sdk, work)
         errors = (check_includes() + check_headers(decls) + check_symbols(decls, objects)
-                  + check_renderer() + check_resident_ports(decls))
+                  + check_renderer() + check_resident_ports(decls) + check_paging())
         if cartridge:
             errors += check_symbols(decls, compile_cartridge(work), cartridge=True)
     if errors:
         raise AssertionError("layer isolation broken:\n  " + "\n  ".join(errors))
     note = f" (symbols not checked for {', '.join(skipped)}: run tools/build.py)" if skipped else ""
     scope = "host and cartridge objects" if cartridge else "host objects"
-    print(f"PASS: include allowlists, header ownership, linked symbols ({scope}), ASM EXTERN and resident_ports ABI{note}")
+    print(f"PASS: include allowlists, header ownership, linked symbols ({scope}), ASM EXTERN, resident_ports ABI "
+          f"and paging confined to Memoria{note}")
 
 
 if __name__ == "__main__":

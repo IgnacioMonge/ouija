@@ -30,7 +30,7 @@ static const uint8_t heart[] = {0,0,20,42,34,20,8,0}; /* same favourite mark as 
    ONLINE|DISCNT and ADDFAV|REMFAV follow the mock state; BLOCK and FAVS are client-only. */
 const char ui_menu_tabs[] = "STATUS\0USERS \0THEME \0CONFIG\0ABOUT \0";
 char ui_menu_labels[] = "STATUSONLINE AWAY  BUSY "
-                        "USERS ADDFAVBLOCK FORGETCLEAR  FAVS "
+                        "USERS ADDFAVBLOCK FORGETCLOSE  FAVS "
                         "THEME SPCTNXTERMNLCOMNDRALTOX ";
 
 /* One pixel right along n bytes of a scanline; the last byte's bit 0 must be blank. */

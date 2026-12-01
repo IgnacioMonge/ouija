@@ -25,13 +25,39 @@ extern const AppView view_facts;
 #ifdef OUIJA_HOST
 AppView *app_test_session(void); /* host tests only: set the cursor or connection directly */
 #endif
+/* Borrowed until the next view_peer of another slot. */
 const ContactProfile *view_peer(uint8_t slot) __z88dk_fastcall;
-uint8_t view_listed(uint8_t slot) __z88dk_fastcall;
+/* view_peer without the name: cheap, for rows whose name is already on screen. */
+const ContactProfile *view_status(uint8_t slot) __z88dk_fastcall;
+/* Changes whenever a row's name may have changed. */
+uint8_t view_names(void);
+/* A byte that changes whenever the slot's view_status would; 0 for an unknown slot. */
+uint8_t view_bits(uint8_t slot) __z88dk_fastcall;
+/* The row asks for a chat: its marker blinks. */
+uint8_t view_asking(uint8_t slot) __z88dk_fastcall;
+uint8_t view_count(void);   /* known rows, listed or not */
+/* The next listed row in display order (255 starts); MAX_CONTACTS after the last. */
+uint8_t view_next(uint8_t slot) __z88dk_fastcall;
+/* The same order by rank: rows listed, a row's rank (255 unlisted), the row at a rank. */
+uint8_t view_listed(void);
+uint8_t view_order(void); /* changes whenever the order is rebuilt */
+uint8_t view_rank(uint8_t slot) __z88dk_fastcall;
+uint8_t view_at(uint8_t rank) __z88dk_fastcall;
 uint8_t view_local_state(void);
 const ConversationState *view_chat(uint8_t slot) __z88dk_fastcall;
+/* The chat's draft, draft_len characters; borrowed until another chat's draft is read. */
+const char *view_draft(uint8_t slot) __z88dk_fastcall;
 /* Display index as conversation_line counts it: 0 the oldest kept row. */
 const char *view_history(uint8_t slot, uint8_t row) __z88dk_callee;
 const char *view_saved_name(const char *serial) __z88dk_fastcall;
 const char *view_saved_entry(uint8_t list, uint8_t index) __z88dk_callee;
 uint8_t view_saved_ready(uint8_t list) __z88dk_fastcall;
+/* A catalogue reference's text (messages.h), borrowed until the next one; other text as is. */
+const char *view_text(const char *text) __z88dk_fastcall;
+/* Expands the empty v40 frame into the display file. */
+void view_frame(void);
+/* Expands theme 1..4's attribute plane (rows 0..22) over the display; the pixels stay. */
+void view_theme(uint8_t theme) __z88dk_fastcall;
+/* Restore the six root labels. Optionally copy the reference's 32 attributes into attrs. */
+void view_menu(uint8_t *attrs) __z88dk_fastcall;
 #endif

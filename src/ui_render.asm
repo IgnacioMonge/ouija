@@ -15,76 +15,12 @@ _ui_reset_cache:
     ld (cache_row_y), a
     ret
 
-PUBLIC _v40_frame, _v40_theme_attrs, _v40_palettes, _v40_menu_root, _v40_clock_char
+PUBLIC _v40_palettes, _v40_menu_action, _v40_clock_char
 EXTERN asm_dzx0_standard
-; Expand the empty reference frame into the ULA display file once on full redraw.
-_v40_frame:
-    ld hl,v40_frame_data
-    ld de,0x4000
-    jp asm_dzx0_standard
+; The empty reference frame is cold data in cartridge SRAM: view_frame expands it.
 
-; Expand only the selected colour plane (rows 0..22), preserving all bitmap bytes.
-_v40_theme_attrs:
-    dec l                   ; theme 1..4
-    ld h,0
-    add hl,hl
-    ld de,v40_attr_planes
-    add hl,de
-    ld e,(hl)
-    inc hl
-    ld d,(hl)
-    ex de,hl
-    ld de,0x5800
-    jp asm_dzx0_standard
-
-; Restore the six exact root labels and highlight one 40px slot by attributes.
-_v40_menu_root:
-    push hl
-    ld hl,v40_menu_strip
-    ld de,0x52e1            ; row 23, scanline 2, cell 1
-    ld a,4
-v40_menu_scan:
-    ld bc,30
-    ldir
-    ld e,0xe1
-    inc d
-    dec a
-    jr nz,v40_menu_scan
-    ld a,(_ui_menu_visible)
-    or a
-    jr nz,v40_menu_visible
-    pop hl
-    ret
-v40_menu_visible:
-    ld a,(_current_theme)
-    dec a
-    jr z,v40_menu_reference_attrs
-    pop hl                  ; alternate palettes paint their own rail and focus
-    jr v40_menu_action
-v40_menu_reference_attrs:
-    ld de,0x5ae0
-    ld bc,32                ; include the cyan rounded ends
-    ldir
-    pop hl
-    ld a,l
-    or a
-    jr z,v40_menu_action
-    add a,a
-    add a,a
-    add a,l
-    add a,0xe1
-    ld e,a
-    ld d,0x5a
-    ld hl,0x5ae1
-    ld b,5
-v40_menu_focus:
-    ld (hl),0x69
-    ld a,0x4d
-    ld (de),a
-    inc hl
-    inc de
-    djnz v40_menu_focus
-v40_menu_action:
+; Restore the selected action after a full rail redraw.
+_v40_menu_action:
     call taboption_focus_info
     ld a,c
     or a
@@ -122,22 +58,8 @@ v40_clock_scan:
     ret
 
 SECTION rodata_user
-v40_frame_data:
-    BINARY "v40-frame.zx0"
-v40_menu_strip:
-    BINARY "v40-menu.bin"
 _v40_palettes:
     BINARY "v40-palettes.bin"
-v40_attr_planes:
-    defw v40_attrs1, v40_attrs2, v40_attrs3, v40_attrs4
-v40_attrs1:
-    BINARY "v40-attrs-1.zx0"
-v40_attrs2:
-    BINARY "v40-attrs-2.zx0"
-v40_attrs3:
-    BINARY "v40-attrs-3.zx0"
-v40_attrs4:
-    BINARY "v40-attrs-4.zx0"
 SECTION code_user
 
 _compute_screen_base:
@@ -522,38 +444,21 @@ smz_row_loop:
     ld a, l
     or 1
     ld l, a
-    ld b, 8
+    ld a, 8
 smz_scanline_loop:
-    push bc
     push hl
     push de
-    ld bc, 21
-    ; Fixed panel width: LDI avoids the repeat dispatch for every copied cell.
     REPT 21
     ldi
     ENDR
     pop de
     pop hl
-    pop bc
     inc d
     inc h
-    djnz smz_scanline_loop
-    ld a, h                 ; H = $48/$50/$58 past the third's 8 scanlines
-    rrca
-    rrca
-    rrca
-    and 3
-    add a, 0x57             ; attribute row $58 + third; L keeps row & 7 and cell 1
-    ld h, a
-    ld a, d
-    rrca
-    rrca
-    rrca
-    and 3
-    add a, 0x57
-    ld d, a
-    ld c, 21                ; B = 0 after DJNZ
-    ldir
+    dec a
+    jr nz, smz_scanline_loop
+    ld bc, 21
+    call scroll_attributes
     pop af
     pop bc
     inc a                   ; next destination: up
@@ -617,38 +522,21 @@ slp_row_loop:
     ld a, l
     or 24
     ld l, a
-    ld b, 8
+    ld a, 8
 slp_scanline_loop:
-    push bc
     push hl
     push de
-    ld bc, 7
     REPT 7
     ldi
     ENDR
     pop de
     pop hl
-    pop bc
     inc d
     inc h
-    djnz slp_scanline_loop
-    ; After scanline 7, the high byte identifies the matching attribute third.
-    ld a, h
-    rrca
-    rrca
-    rrca
-    and 3
-    add a, 0x57
-    ld h, a
-    ld a, d
-    rrca
-    rrca
-    rrca
-    and 3
-    add a, 0x57
-    ld d, a
-    ld c, 7                 ; B = 0 after DJNZ
-    ldir
+    dec a
+    jr nz, slp_scanline_loop
+    ld bc, 7
+    call scroll_attributes
     pop af
     pop bc
     inc a
@@ -659,6 +547,24 @@ slp_next:
     djnz slp_row_loop
     ret
 
+
+; After the eighth scanline H/D are $48, $50 or $58. Map to attribute pages $58..$5A.
+; HL = source, DE = destination, BC = panel width in cells.
+scroll_attributes:
+    ld a, h
+    rrca
+    rrca
+    rrca
+    add a, 0x4F
+    ld h, a
+    ld a, d
+    rrca
+    rrca
+    rrca
+    add a, 0x4F
+    ld d, a
+    ldir
+    ret
 
 ; NetChessZX 66150ddd taboption.asm + timer_roll.asm, GPL-2.0-only.
 ; Original descriptor, callback dispatch, focus and four-phase Ikkle rolling.
@@ -1164,7 +1070,7 @@ tr_blank_row:
 _ui_menu_counts:                    ; options per tab; 0 = direct tab
     defb 3, 5, 4, 0, 0, 0
 ; Label ids: STATUS 0, ONLINE 1, AWAY 2, BUSY 3; USERS 4, ADDFAV 5, BLOCK 6, FORGET 7,
-; CLEAR 8, FAVS 9; THEME 10..14. Flag bits: 0 ONLINE|DISCNT, 1 ADDFAV|REMFAV,
+; CLOSE 8, FAVS 9; THEME 10..14. Flag bits: 0 ONLINE|DISCNT, 1 ADDFAV|REMFAV,
 ; 2 BLOCK|UNBLCK, 3 FAVS|ALL. Short labels are centred with spaces.
 ui_menu_toggles:
     defb 1 * TABOPTION_WIDTH
@@ -1271,6 +1177,12 @@ ik_ignore_shift:
     ld hl, 0
     ret
 
+; uint8_t key_down(void): the key read_key last saw, 0 once released.
+_key_down:
+    ld a, (_last_k)
+    ld l, a
+    ret
+
 ; --- Translation table: 120 bytes (unshifted + CAPS + SYM) ---
 ; Row order: 0=$FEFE(CS,Z,X,C,V) 1=$FDFE(A,S,D,F,G) 2=$FBFE(Q,W,E,R,T)
 ;            3=$F7FE(1,2,3,4,5) 4=$EFFE(0,9,8,7,6) 5=$DFFE(P,O,I,U,Y)
@@ -1314,7 +1226,7 @@ ik_keytable:
 ; Uses globals: last_k, repeat_timer, debounce_zero, shortcut_k
 ; Calls: in_inkey()
 ; =============================================================================
-PUBLIC _read_key
+PUBLIC _read_key, _key_down
 
 DEFC RK_KEY_LEFT = 8
 DEFC RK_KEY_RIGHT = 9

@@ -1,4 +1,4 @@
-"""Archive replacement failures must preserve the previous six-file variant."""
+"""Archive replacement failures must preserve the previous variant."""
 import contextlib
 import io
 import json
@@ -17,6 +17,7 @@ class ArchiveTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.build = self.root / "build"
         (self.build / "config").mkdir(parents=True)
+        (self.build / "sdk").mkdir()
         (self.root / "src").mkdir()
         (self.root / "tools").mkdir()
         (self.root / "src/main.c").write_bytes(b"source")
@@ -24,10 +25,13 @@ class ArchiveTests(unittest.TestCase):
         (self.root / "tools/test_v40.py").write_bytes(b"v40 oracle")
         for name in archive.FILES[:4]:
             (self.build / name).write_bytes(name.encode())
+        license_path = self.build / "sdk" / archive.SDK_LICENSE
+        license_path.write_bytes(b"license")
         self.report = {
             "source_sha256": {"src/main.c": archive.sha256(self.root / "src/main.c")},
             "artifact_sha256": {name: archive.sha256(self.build / name) for name in archive.FILES[:3]},
             "config_sha256": archive.sha256(self.build / "config/client_config.h"),
+            "sdk_sha256": {archive.SDK_LICENSE: archive.sha256(license_path)},
             "tap_bytes": 123,
             "resident_bytes": 100,
         }
@@ -111,7 +115,8 @@ class ArchiveTests(unittest.TestCase):
         archive.archive("native")
 
     def test_changed_source_config_artifact_or_script_preserves_previous(self):
-        for name in ("src/main.c", "build/config/client_config.h", "build/OuijaZX.tap", "tools/test_ui.py", "tools/test_v40.py"):
+        for name in ("src/main.c", "build/config/client_config.h", "build/OuijaZX.tap",
+                     "tools/test_ui.py", "tools/test_v40.py", f"build/sdk/{archive.SDK_LICENSE}"):
             with self.subTest(name=name):
                 path = self.root / name
                 original = path.read_bytes()

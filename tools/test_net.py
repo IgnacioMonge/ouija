@@ -26,16 +26,19 @@ for custom_name in ("", "Ignacio"):
     tag = custom_name or "default"
     fixture = build / f"net-config-{tag}"
     fixture.mkdir(exist_ok=True)
-    text = re.sub(r'(?m)^#define OUIJA_NAME .*', f'#define OUIJA_NAME "{custom_name}"', config)
+    flags_config = config.replace("#define OUIJA_FIXED_NAME 1\n", "")
+    text = re.sub(r'(?m)^#define OUIJA_NAME .*', f'#define OUIJA_NAME "{custom_name}"', flags_config)
+    if custom_name:
+        text = '#define OUIJA_FIXED_NAME 1\n' + text
     (fixture / "client_config.h").write_text(text, encoding="ascii")
     exe = build / f"test_net_{tag}.exe"
-    subprocess.run([*flags, "-I" + str(fixture), "tests/test_net.c", "src/communication.c", "src/saved.c", "src/codec.c", "src/link_notices.c", "-o", str(exe)], cwd=ROOT, check=True)
+    subprocess.run([*flags, "-I" + str(fixture), "tests/test_net.c", "src/communication.c", "src/saved.c", "src/codec.c", "src/link_notices.c", "src/memory.c", "-o", str(exe)], cwd=ROOT, check=True)
     subprocess.run([str(exe)], cwd=ROOT, check=True)
     exe = build / f"test_connection_{tag}.exe"
     subprocess.run([*flags, "-I" + str(fixture), "src/net.c", "tests/test_connection.c", "src/codec.c", "-o", str(exe)], cwd=ROOT, check=True)
     subprocess.run([str(exe)], cwd=ROOT, check=True)
 for name in ("match_api", "history", "saved"):
     exe = build / f"test_{name}.exe"
-    extra = ["src/codec.c"] if name in ("match_api", "saved") else []
+    extra = {"match_api": ["src/codec.c"], "saved": ["src/codec.c", "src/memory.c"]}.get(name, [])
     subprocess.run([*flags, f"src/{name}.c", f"tests/test_{name}.c", *extra, "-o", str(exe)], cwd=ROOT, check=True)
     subprocess.run([str(exe)], cwd=ROOT, check=True)

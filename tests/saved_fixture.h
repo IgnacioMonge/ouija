@@ -1,13 +1,18 @@
 /* Shared scripted XFS boundary for integrated and standalone preference tests. */
 #include "spxf.h"
 #include "spxn_rom.h"
+#include "storage_scratch.h"
 #include <assert.h>
 #include <string.h>
 
 static int atomic_failure;
-static char saved_favorites[261], saved_blocked[261], *reading, *trailing_file;
-static int favorite_open, read_fault;
-static unsigned favorite_size = 141, blocked_size = 141, read_fragment = 141, read_offset, read_calls, favorite_closes;
+/* Persistencia's scratch: the history window, lent whole. */
+uint8_t *storage_scratch(void) { static uint8_t window[STORAGE_SCRATCH_BYTES]; return window; }
+static char saved_favorites[SAVED_LIST_BYTES], saved_blocked[SAVED_LIST_BYTES], *reading;
+static int favorite_open, read_fault, close_failure;
+static char *trailing_file; /* this file has one byte too many */
+static unsigned favorite_size = SAVED_LIST_BYTES, blocked_size = SAVED_LIST_BYTES;
+static unsigned read_fragment = SAVED_LIST_BYTES, read_offset, read_calls, favorite_closes;
 static int slot_failure;
 /* As in the ROM bridge, the error byte only changes on a carry; open_errno 0 is a refusal before the ROM. */
 static uint8_t rom_error, open_errno = ROM_ERR_ENOENT;
@@ -43,14 +48,22 @@ int16_t spxf_read(uint8_t fd, void *data, uint16_t size)
     memcpy(data, reading + read_offset, n); read_offset += n;
     return (int16_t)n;
 }
-int16_t spxf_close(uint8_t fd) { assert(fd == 4); ++favorite_closes; return 0; }
+int16_t spxf_close(uint8_t fd) { assert(fd == 4); ++favorite_closes; return close_failure ? -1 : 0; }
 int16_t spxf_replace_atomic(const char *target, const char *temp, const void *data, uint16_t size)
 {
     uint8_t blocked_file = !strcmp(target, "/OUIJAZX.BLK");
     assert(blocked_file ? !strcmp(temp, "/OUIJAZX.BTMP")
                         : !strcmp(target, "/OUIJAZX.FAV") && !strcmp(temp, "/OUIJAZX.FTMP"));
-    assert(size == 141);
-    if (atomic_failure) return -1;
+    assert(size == sizeof saved_favorites);
+    /* 1: fails before RENAME; 2: RENAME published the file, then the call failed. */
+    if (atomic_failure == 1) return -1;
+    memcpy(blocked_file ? saved_blocked : saved_favorites, data, size);
     if (blocked_file) blocked_size = size; else favorite_size = size;
-    memcpy(blocked_file ? saved_blocked : saved_favorites, data, size); return 0;
+    /* A foreign valid file, with the intended slot but another entry changed. */
+    if (atomic_failure == 3) {
+        char *file = blocked_file ? saved_blocked : saved_favorites;
+        file[4 + (SAVED_LIMIT - 1u) * 8u] ^= 1;
+        file[SAVED_LIST_BYTES - 1] ^= 1;
+    }
+    return atomic_failure ? -1 : 0;
 }

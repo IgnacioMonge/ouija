@@ -6,7 +6,7 @@
 enum {
     UI_MENU_NONE = 0,
     UI_ACTION_STATE_ONLINE = 1, UI_ACTION_STATE_AWAY, UI_ACTION_STATE_BUSY,
-    UI_ACTION_FAVORITE, UI_ACTION_BLOCK, UI_ACTION_FORGET, UI_ACTION_CLEAR, UI_ACTION_FILTER,
+    UI_ACTION_FAVORITE, UI_ACTION_BLOCK, UI_ACTION_FORGET, UI_ACTION_CLOSE, UI_ACTION_FILTER,
     UI_ACTION_CONFIG, UI_ACTION_HELP, UI_ACTION_ABOUT,
     UI_MENU_CONSUMED = 255
 };
@@ -17,9 +17,10 @@ enum {
 #define UI_INPUT 8
 #define UI_ALL 16
 #define UI_THEME 32 /* colours only: a theme change keeps pixels and text caches */
-#define UI_SELECTION 64 /* only the selected contact changed */
+#define UI_CURSOR 64 /* only the lobby cursor moved: its old and new rows */
 
 uint8_t read_key(void);
+uint8_t key_down(void); /* non-zero while the last key read is still held */
 /* UI reads view.h; no network or model mutation in render functions. */
 void ui_render(uint8_t flags) __z88dk_fastcall;
 void ui_input_dirty(uint8_t spec) __z88dk_fastcall;
@@ -29,6 +30,8 @@ uint8_t ui_chat_room(uint8_t rows) __z88dk_fastcall;
 void ui_chat_row(uint8_t index, const char *line) __z88dk_callee;
 void ui_chat_scroll(uint8_t older) __z88dk_fastcall;
 void ui_init(void);
+/* Resident startup message: no SRAM, and preserves the cold loader block for ENTER retry. */
+void ui_boot_error(const char *reason) __z88dk_fastcall;
 void ui_key(uint8_t key) __z88dk_fastcall;
 /* Menu keys: UI_MENU_NONE when closed, UI_MENU_CONSUMED, or the UI_ACTION_* chosen. */
 uint8_t ui_menu_key(uint8_t key) __z88dk_fastcall;

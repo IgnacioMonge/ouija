@@ -4,8 +4,8 @@
 #include "client_limits.h"
 
 uint8_t saved_ready(uint8_t list) __z88dk_fastcall;
-/* Borrowed until the corresponding list changes or reloads. */
+/* Lowercase hex, borrowed until the next call. */
 const char *saved_entry(uint8_t list, uint8_t index) __z88dk_callee;
-/* Slot * 32 + physical row, 0..511. Borrowed until the next history read. */
+/* Chat * HISTORY_ROWS + physical row, below HISTORY_KEYS. Borrowed until the next history read. */
 const char *history_read(uint16_t key) __z88dk_fastcall;
 #endif
