@@ -986,3 +986,18 @@ MATCH libera el contacto de una solicitud rechazada al terminar SELECT. Al empez
 El TAP LAN mide 39.741 B, SHA256 `2f72608226076bddf3d3af3a47a90bab85441da3a9abbf97f8033180479a4ab0`. Residente de 36.258 B, BSS de 4.475 B hasta `$FCDD` y 123 B libres antes del suelo de pila en `$FD58`. El build anterior dejaba 103 B. Los avisos de arranque llevan la página de datos de 3.285 a 3.359 B. Reserva de pila de 512 B, 171 B ejercitados por la aplicación y 66 B por el parser MATCH. Cero overlays. El perfil con nombre de 12 caracteres, servicio de 32 y host STUN de 63 deja 65 B antes de la pila.
 
 Pasaron la suite de cliente y red en host, las 38 comprobaciones del cliente Z80, tres comparaciones de SCREEN$ completos con el renderer aislado y la demo de 16 contactos con teclado y cuatro paletas. `build/build.json` y `build/ui-tests.json` identifican las fuentes, configuración y binarios comprobados. Falta la prueba con dos clientes reales y cartucho físico (**HW PENDING**).
+
+## 30. Integración de ramas
+
+El 2026-12-01 se reunieron el historial del lobby de Claude, el menú inferior, el SDK 0.15.0 y la compatibilidad XFS de T-56. El cliente usa cuatro páginas SRAM de 4 KiB para directorio, borradores, listas y recursos gráficos. Admite 128 contactos, 16 conversaciones, 64 filas por chat y 32 seriales por lista. Los archivos OZF1/OZB1 de 141 bytes se leen sin escribir. Al editar se guarda el formato OZF2/OZB2 de 261 bytes. Un fallo de cierre o una relectura incierta conserva los datos y bloquea escrituras en la lista afectada.
+
+MATCH reutiliza su memoria de transmisión durante la recepción y procesa respuestas de lobby por filas. Los reintentos conservan contenido, instancia e identificador. El historial precarga en la dirección del desplazamiento. El reloj y el indicador de conexión solo dibujan las celdas que cambian.
+
+| Perfil | TAP | Residente desde $5DC0 | BSS | Fin BSS | Libre hasta $FD58 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LAN de prueba | 39.615 B | 36.132 B | 4.335 B | $FBD3 | 389 B |
+| Nombre, servicio y STUN máximos | 39.631 B | 36.148 B | 4.335 B | $FBE3 | 373 B |
+
+La pila reservada es de 512 B. El bloque frío ocupa 3.359 B y el cliente tiene cero overlays. Los manifiestos de compilación registran hashes de fuentes, SDK y TAP. La prueba física anterior cubre el TAP de compatibilidad de T-56. **HW PENDING** para este binario.
+
+La CPU Z80 pasó 38 comprobaciones en el TAP LAN, con 171 B de pila ejercitada en la aplicación, 66 B en el parser y cero escrituras de vídeo en reposo. Se compararon los 49.152 píxeles de la pantalla en las dos fases de los avisos y tres pantallas completas del renderer aislado. Las pruebas de host cubren conexión, parser, UDP, listas e historial. El TAP LAN verificado tiene SHA256 `17cb2db78e012ec4c98ec734c0637ce084f1f6c8ed1124cb3aaad38207420c45`.

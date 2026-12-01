@@ -290,25 +290,36 @@ static void draw_context(void)
     changed_text(3, 3, name, 12, palette->chat_bar, context_cache);
 }
 
+/* The clock and connection label use the same eight half-cells and font. */
+static void header_text(const char *text, char *cache) __z88dk_callee
+{
+    uint8_t i;
+    for (i = 0; i < 8; ++i, ++g_ps64_col) {
+        if (cache[i] != text[i]) {
+            cache[i] = text[i];
+            v40_clock_char(text[i]);
+        }
+    }
+}
+
 static void draw_status(void)
 {
     static const uint8_t led[] = {0x3C, 0x3C, 0x3C, 0x3C, 0, 0};
-    uint8_t local = view_local_state();
-    const char *label = !S->connected ? "OFFLINE" : local == 1 ? "AWAY" : local == 2 ? "BUSY" : "ONLINE";
-    char text[9], clock[9] = "--:--:--";
-    uint8_t i, n = strlen(label), state = !S->connected ? 3 : local;
-    memset(text, ' ', 8); memcpy(text + 8 - n, label, n); text[8] = 0;
-    two_digits(clock, S->clock_valid ? S->clock_hour : 255);
-    two_digits(clock + 3, S->clock_valid ? S->clock_minute : 255);
-    two_digits(clock + 6, S->clock_valid ? S->clock_second : 255);
-    for (i = 0; i < 8; ++i) {
-        g_ps64_col = 52 + i; g_ps64_y = 1; g_ps64_attr = palette->ink[5];
-        if (status_cache[i] != text[i]) { v40_clock_char(text[i]); status_cache[i] = text[i]; }
-        g_ps64_col = 54 + i; g_ps64_y = 2; g_ps64_attr = palette->ink[7];
-        if (clock_cache[i] != clock[i]) { v40_clock_char(clock[i]); clock_cache[i] = clock[i]; }
+    static const char labels[] = "  ONLINE" "    AWAY" "    BUSY" " OFFLINE";
+    static const uint8_t inks[] = {4, 6, 2, 7};
+    uint8_t state = S->connected ? view_local_state() : 3;
+    char clock[9] = "--:--:--";
+    if (S->clock_valid) {
+        two_digits(clock, S->clock_hour);
+        two_digits(clock + 3, S->clock_minute);
+        two_digits(clock + 6, S->clock_second);
     }
+    g_ps64_col = 52; g_ps64_y = 1; g_ps64_attr = palette->ink[5];
+    header_text(labels + state * 8u, status_cache);
+    g_ps64_col = 54; g_ps64_y = 2; g_ps64_attr = palette->ink[7];
+    header_text(clock, clock_cache);
     if (state != status_led) {
-        icon(1, 30, led, palette->ink[state == 3 ? 7 : state == 1 ? 6 : state == 2 ? 2 : 4]);
+        icon(1, 30, led, palette->ink[inks[state]]);
         status_led = state;
     }
 }

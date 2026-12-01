@@ -16,6 +16,7 @@
 #include <string.h>
 
 #define NO_PEER 255u
+#define LEAVE 0u
 #define ADVERTISE 1u
 #define SELECT 2u
 #define COMPLETE 3u
@@ -126,7 +127,7 @@ void net_forget(uint8_t slot) __z88dk_fastcall
     action = ADVERTISE;
 }
 void net_cancel_send(void) { communication_cancel(); }
-static char *build_leave(void);
+static int8_t send_request(void);
 static uint8_t connection_send_peer(uint8_t slot, uint8_t type, uint16_t id, uint8_t size) __z88dk_callee;
 /* DISCNT: linked peers hear 'Q' twice and MATCH drops the advert now, not after its TTL. The
    wait for MATCH's answer is bounded to one second. */
@@ -139,8 +140,8 @@ static void leave(void)
         if (link->stage == 2) {
             connection_send_peer(link->owner - 1, 'Q', 0, 0); connection_send_peer(link->owner - 1, 'Q', 0, 0);
         }
-    match_api_close();
-    if (match_api_start(build_leave(), instance, ++request_id) < 0) return;
+    match_api_close(); action = LEAVE; ++request_id;
+    if (send_request() < 0) return;
     for (i = POLL; i; --i) {
         while ((result = match_api_poll()) == MATCH_API_PEER) {}
         if (result) return;
@@ -249,23 +250,20 @@ static int8_t send_request(void)
     req_w = json;
     add("{\"service\":\"" OUIJA_SERVICE "\",\"device\":\"");
     add(serial); add("\"");
-    if (action == SELECT) { add(",\"connect_to\":\""); add(peer_serial(select_slot)); add("\""); }
-    else if (action == COMPLETE) { add(",\"connection\":\""); add(pair_id); add("\",\"connected\":true"); }
+    if (action == LEAVE) add(",\"leave\":true}");
     else {
-        add(",\"name\":\"0|"); req_w[-2] += discovery_request.state;
-        add(name); add("\",\"transport\":\"udp\"");
+        if (action == SELECT) { add(",\"connect_to\":\""); add(peer_serial(select_slot)); add("\""); }
+        else if (action == COMPLETE) { add(",\"connection\":\""); add(pair_id); add("\",\"connected\":true"); }
+        else {
+            add(",\"name\":\"0|"); req_w[-2] += discovery_request.state;
+            add(name); add("\",\"transport\":\"udp\"");
+        }
+        add(",\"address\":{\"ip\":\"");
+        for (i = 0; i < 4; i++) { req_w = decimal_digits(req_w, public_address.ip4be[i]); *req_w++ = i == 3 ? '"' : '.'; }
+        add(",\"port\":"); req_w = decimal_digits(req_w, public_address.port); add("}}");
     }
-    add(",\"address\":{\"ip\":\"");
-    for (i = 0; i < 4; i++) { req_w = decimal_digits(req_w, public_address.ip4be[i]); *req_w++ = i == 3 ? '"' : '.'; }
-    add(",\"port\":"); req_w = decimal_digits(req_w, public_address.port); add("}}"); *req_w = 0;
+    *req_w = 0;
     return match_api_start(json, instance, request_id);
-}
-static char *build_leave(void)
-{
-    char *json = match_api_request_buffer();
-    req_w = json;
-    add("{\"service\":\"" OUIJA_SERVICE "\",\"device\":\""); add(serial); add("\",\"leave\":true}"); *req_w = 0;
-    return json;
 }
 static void start_request(void)
 {

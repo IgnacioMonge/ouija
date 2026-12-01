@@ -35,7 +35,7 @@ Cambios relevantes de OuijaZX. El proyecto todavía no tiene una versión public
 
 ### Changed
 
-- La migración de las listas antiguas de favoritos y bloqueados reutiliza su propio búfer. Los builds con nombre fijo omiten la consulta de nombre al firmware. El desplazamiento del chat y del lobby comparte el cálculo de las direcciones de atributos.
+- La migración de las listas antiguas reutiliza su propio búfer. La cabecera de estado, el reloj y las conversiones de números comparten rutinas para que la integración conserve la pila de 512 B. Los builds con nombre fijo omiten la consulta de nombre al firmware. El desplazamiento del chat y del lobby comparte el cálculo de las direcciones de atributos.
 
 - El cliente conserva los píxeles del chat y del editor al cambiar de tema. En el Z80, con 16 contactos y el chat lleno, el cambio consume un 88–90 % menos de ciclos. Mover la selección consume un 82 % menos y desplazar la lista una fila, un 77 % menos. Volver desde la fila anterior al chat en vivo consume un 50 % menos cuando el contacto ya estaba leído.
 - En cada fase de parpadeo, el lobby repinta solo las filas visibles con una solicitud o mensajes sin leer. Con doce contactos visibles, la fase consume un 88 % menos de ciclos sin avisos y un 71 % menos con una solicitud y un contacto sin leer.

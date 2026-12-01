@@ -2,6 +2,8 @@
 #include "codec.h"
 #include <string.h>
 
+#ifdef OUIJA_HOST
+/* The cartridge uses the register versions in codec.asm. */
 uint8_t hex_value(uint8_t c) __z88dk_fastcall
 {
     if (c >= '0' && c <= '9') return c - '0';
@@ -18,8 +20,6 @@ uint8_t valid_serial(const char *s) __z88dk_fastcall
     return 1;
 }
 
-#ifdef OUIJA_HOST
-/* The cartridge links codec.asm's versions of these two. */
 uint8_t serial_pack(const char *text, uint8_t *bytes) __z88dk_callee
 {
     uint8_t i, hi, lo;
@@ -39,7 +39,6 @@ void serial_text(const uint8_t *bytes, char *text) __z88dk_callee
     for (i = 0; i < 8; ++i) { *text++ = digits[bytes[i] >> 4]; *text++ = digits[bytes[i] & 15]; }
     *text = 0;
 }
-#endif
 
 /* Highest power first by subtraction: no 16-bit / and % per digit, no reversal buffer. */
 char *decimal_digits(char *out, uint16_t value) __z88dk_callee
@@ -56,6 +55,7 @@ char *decimal_digits(char *out, uint16_t value) __z88dk_callee
     *out = 0;
     return out;
 }
+#endif
 
 /* T-36: time of day with 16-bit sums only, so no division routine is linked. In units of
    128 s a day is 675 and 2^16 = 97 * 675 + 61; the rest of the day goes in quarters of a

@@ -456,6 +456,16 @@ def check_v40():
     for _ in range(8):
         call(m, "_ui_tick")
 
+    def blink_phase(wanted):
+        # Deferred names change how many frames the scene takes; compare a known phase.
+        for _ in range(25):
+            if m.memory[TABLE["_blink_on"]] == wanted:
+                break
+            call(m, "_ui_tick")
+        assert m.memory[TABLE["_blink_on"]] == wanted, ("blink phase timeout", wanted)
+
+    blink_phase(1)
+
     # The scene is at the top of the roster and its entire conversation fits. Move
     # the original counter ten pixels to the centre, keeping the original down arrow.
     for y in range(144, 152):
@@ -494,6 +504,22 @@ def check_v40():
     assert pixels(bytes(m.memory[0x4000:0x5B00])) == actual, (
         "v40 redraw differs from live updates"
     )
+    # Check all pixels in the resting phase too: Ada's square stops reversing and Iris
+    # regains the green presence ring. Everything outside those two cells must stay put.
+    resting = expected.copy()
+    for y in range(40, 48):
+        for x in range(192, 200):
+            at = y * 256 + x
+            resting[at] = 14 if resting[at] == 0 else 0
+    for dy, bits in enumerate((0, 56, 68, 68, 68, 56, 0, 0)):
+        for dx in range(8):
+            resting[(80 + dy) * 256 + 192 + dx] = 12 if bits & (128 >> dx) else 0
+    blink_phase(0)
+    assert pixels(bytes(m.memory[0x4000:0x5B00])) == resting, "v40 resting pixels differ"
+    call(m, "_ui_render", 16)
+    assert pixels(bytes(m.memory[0x4000:0x5B00])) == resting, "v40 resting redraw differs"
+    blink_phase(1)
+    assert pixels(bytes(m.memory[0x4000:0x5B00])) == actual, "v40 blink phase did not return"
     # The same busy scene with the rail hidden, opened, then displaying a USER action.
     for step in ("closed", "open", "action"):
         if step == "open":
@@ -558,7 +584,7 @@ def check_v40():
     check_colour_unread()
     check_icon_cells()
     return [
-        "v40: 49,152 visible colours match the twelve original rows and the centred (12/16) counter",
+        "v40: all 49,152 visible colours and full redraws match in both blink phases, with twelve original rows and the centred (12/16) counter",
         "IS ANYONE THERE? matches the approved Ikkle4 caption and remains legible in all four themes",
         "all 49,152 pixels in each alternate palette match v40 geometry with the menu hidden, open or rolled",
         "sixteen contacts accessible; roster arrows, selection, drafts, filtering and removal match the visible window",

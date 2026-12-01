@@ -27,19 +27,22 @@ static const char host[] = "match.spectranext.net";
 static const uint8_t device_runs[] = {16, 0}, uuid_runs[] = {8, 4, 4, 4, 12, 0};
 
 /* Everything start() clears in one memset. The lobby streams through the window: scan()
-   follows strings and depth as bytes arrive. Once the body opens with {"peers":[ (start is the
-   offset after it), cut is the offset after the last complete element; next_peer() validates the
+   follows strings and depth as bytes arrive. Once the body opens with {"peers":[ (start points
+   after it), cut points after the last complete element; next_peer() validates the
    elements one by one and moves the rest of the window down over them. stream: 0 undecided,
    1 inside "peers", 2 not a lobby, 3 its array closed. */
 static struct {
     MatchReply reply;
-    uint16_t control, idle, start, cut;
+    uint16_t control, idle;
+    char *start, *cut;
     uint8_t failed, framing, cr, length;
     uint8_t depth, quote, stream, later, flags, rx_at, rx_left;
 } x;
 
-/* The longest scratch request needs a 238-byte header before its 192-byte tail. */
-static char line[128], body[238u + MATCH_API_REQUEST_BYTES];
+/* Request headers/body precede receive. The response window ends where rx begins;
+   its final NUL borrows rx[0] only after reception has finished. */
+static char line[128], body[MATCH_API_WINDOW + 64u];
+#define rx (body + MATCH_API_WINDOW)
 static const char *p;
 static char *w;
 static uint16_t num, seen, allowed;
@@ -562,10 +565,10 @@ static void scan(char *s, uint8_t n) SPXN_CALLEE
         } else if (c == '{' || c == '[') {
             if (++x.depth == 2 && c == '[' && !x.stream) {
                 x.stream = 2;
-                if (peers_prefix(s)) { x.stream = 1; x.start = (uint16_t)(s + 1 - body); }
+                if (peers_prefix(s)) { x.stream = 1; x.start = s + 1; }
             }
         } else if (c == '}' || c == ']') {
-            if (x.depth-- == 3 && x.stream == 1) x.cut = (uint16_t)(s + 1 - body);
+            if (x.depth-- == 3 && x.stream == 1) x.cut = s + 1;
             else if (x.depth == 1 && x.stream == 1) x.stream = 3;
         }
     }
@@ -582,9 +585,12 @@ static uint8_t pending(void)
    a usable peer; an unusable one is skipped, as the whole-body walk skipped it. */
 static int8_t next_peer(void)
 {
-    char *first = body + x.start, *end = body + x.cut, saved;
-    uint8_t usable, raw_over = over;
-    uint16_t used, raw_left = num;
+    /* Not recursive: these temporaries avoid SDCC stack-frame traffic. */
+    static char *first, *end;
+    static char saved;
+    static uint8_t usable;
+    static uint16_t used, raw_left;
+    first = x.start; end = x.cut; raw_left = num;
     do {
         saved = *end;
         *end = 0; /* the walk cannot run past the last complete element */
@@ -595,11 +601,11 @@ static int8_t next_peer(void)
         x.later = 1;
         usable = (uint8_t)row();
         *end = saved;
-        num = raw_left; over = raw_over; x.length = 0;
+        num = raw_left; x.length = 0;
         if (x.failed) return fail();
         used = (uint16_t)(p - first);
         memmove(first, p, (uint16_t)(w - p));
-        w -= used; end -= used; x.cut -= used;
+        w -= used; end -= used; x.cut = end;
         if (usable) {
             if (x.reply.count != 255) ++x.reply.count;
             return MATCH_API_PEER;
@@ -609,7 +615,6 @@ static int8_t next_peer(void)
 }
 
 /* Received bytes not yet consumed stay in rx: a full window waits for next_peer. */
-static char rx[64];
 
 static uint8_t drain_rx(void)
 {
@@ -623,7 +628,7 @@ static uint8_t drain_rx(void)
     } else if (x.rx_left) {
         /* what the window could not take last time goes first */
     } else if (flags & SPXN_POLLIN) {
-        n = spxn_recv(rx, sizeof rx);
+        n = spxn_recv(rx, 64);
         if (n < 0) bad();
         else { x.rx_left = (uint8_t)n; x.rx_at = 0; }
     } else if (flags & SPXN_POLLHUP) {
@@ -699,6 +704,7 @@ int8_t match_api_start(const char *json, const char *instance, uint16_t request)
 
     if (stream && (state != ST_READY || spxn_poll())) match_api_close();
     memset(&x, 0, sizeof x);
+    x.start = x.cut = body;
     if (!json || (n = (uint16_t)strlen(json)) > MATCH_API_BODY_MAX) goto failed;
     s = instance;
     i = 0;

@@ -353,6 +353,12 @@ static void lobby(void)
     memset(json + n, 'p', MATCH_API_WINDOW); n += MATCH_API_WINDOW;
     strcpy(json + n, "\"}]}");
     assert(response(200, json, 64) == -1 && got == 1);
+    /* The element closes at the window boundary: its temporary NUL shares rx[0]. */
+    n = (unsigned)sprintf(json, "{\"peers\":[{\"device\":\"0123456789abcdef\",\"pad\":\"");
+    memset(json + n, 'p', MATCH_API_WINDOW - n - 2u);
+    strcpy(json + MATCH_API_WINDOW - 2u, "\"}]}");
+    for (i = 0; i < 3; ++i)
+        assert(response(200, json, splits[i]) == 1 && got == 1 && !strcmp(got_device[0], "0123456789abcdef"));
     /* Malformed after valid rows: the reply fails, the delivered rows stand. */
     invalid("{\"peers\":[{\"device\":\"0123456789abcdef\"},]}");
     invalid("{\"peers\":[,{\"device\":\"0123456789abcdef\"}]}");

@@ -17,8 +17,10 @@
 #define OLD_BYTES 141u
 #define OLD_LIMIT 8u
 static const char *const list_files[] = {"/OUIJAZX.FAV", "/OUIJAZX.FTMP", "/OUIJAZX.BLK", "/OUIJAZX.BTMP"};
-static const char list_magic[2][5] = {"OZF2", "OZB2"}, old_magic[2][5] = {"OZF1", "OZB1"};
+static const char list_magic[2][4] = {{'O','Z','F','2'}, {'O','Z','B','2'}};
+static const char old_magic[2][4] = {{'O','Z','F','1'}, {'O','Z','B','1'}};
 OUIJA_STATIC_ASSERT(list_fits_scratch, LIST_BYTES <= STORAGE_SCRATCH_BYTES);
+OUIJA_STATIC_ASSERT(saved_search_slots, SAVED_LIMIT == 32u);
 static uint8_t lists_ready[2];
 static char entry_text[17];
 static const uint8_t no_serial[8];
@@ -33,6 +35,7 @@ static uint8_t *list_load(uint8_t l) __z88dk_fastcall
     return list;
 }
 
+#ifdef OUIJA_HOST
 static uint8_t checksum(const uint8_t *data, uint16_t size) __z88dk_callee
 {
     uint8_t result = 0;
@@ -40,12 +43,39 @@ static uint8_t checksum(const uint8_t *data, uint16_t size) __z88dk_callee
     return result;
 }
 
+#else
+static uint8_t checksum(const uint8_t *data, uint16_t size) __naked __z88dk_callee
+{
+    (void)data; (void)size;
+    __asm
+        pop de
+        pop hl
+        pop bc
+        push de
+        ld d, 0
+    sum_loop:
+        ld a, b
+        or c
+        jr z, sum_end
+        ld a, (hl)
+        xor d
+        ld d, a
+        inc hl
+        dec bc
+        jr sum_loop
+    sum_end:
+        ld l, d
+        ret
+    __endasm;
+}
+#endif
+
 /* OZF1/OZB1 in place: each serial, upper or lower case, packed in its slot. */
 static uint8_t migrate(uint8_t *list) __z88dk_fastcall
 {
     uint8_t i, k, *out = list + 4;
     char *entry = (char *)out;
-    if (checksum(list, OLD_BYTES - 1) != list[OLD_BYTES - 1]) return 0;
+    if (checksum(list, OLD_BYTES)) return 0;
     /* Each 8-byte destination is at or behind its 17-byte source. */
     for (i = 0; i < OLD_LIMIT; ++i, entry += 17, out += 8) {
         if (entry[16]) return 0;
@@ -103,12 +133,54 @@ uint8_t saved_load_all(void)
 }
 
 /* The entry of the loaded list holding key, or SAVED_LIMIT. */
+#ifdef OUIJA_HOST
 static uint8_t find(const uint8_t *list, const uint8_t *key) __z88dk_callee
 {
     uint8_t i;
     for (i = 0, list += 4; i < SAVED_LIMIT; i++, list += 8) if (!memcmp(list, key, 8)) return i;
     return SAVED_LIMIT;
 }
+#else
+static uint8_t find(const uint8_t *list, const uint8_t *key) __naked __z88dk_callee
+{
+    (void)list; (void)key;
+    __asm
+        pop bc
+        pop hl
+        pop de
+        push bc
+        inc hl
+        inc hl
+        inc hl
+        inc hl
+        ld c, 0
+    find_slot:
+        push de
+        ld b, 8
+    find_byte:
+        ld a, (de)
+        cp (hl)
+        jr nz, find_miss
+        inc de
+        inc hl
+        djnz find_byte
+        pop de
+        ld l, c
+        ret
+    find_miss:
+        inc hl
+        djnz find_miss
+        pop de
+        inc c
+        ld a, c
+        cp 32
+        jr nz, find_slot
+        ld l, c
+        ret
+    __endasm;
+}
+#endif
+
 static uint8_t list_has(uint8_t l, const char *id) __z88dk_callee
 {
     uint8_t key[8];

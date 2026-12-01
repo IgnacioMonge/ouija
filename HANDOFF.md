@@ -1,5 +1,7 @@
 # Continuación de OuijaZX
 
+Integración del 2026-12-01. El cliente de 128 contactos incorpora el SDK 0.15.0, el menú inferior de la rama de Claude, el historial de 64 filas y las listas antiguas y compactas del cartucho. El TAP LAN está en `build/integracion-verificada/build/OuijaZX.tap`. [Límites y verificación](specs/ouijazx.md#30-integración-de-ramas).
+
 La revisión de compatibilidad de T-56 corrigió el aviso de listas ilegibles al arrancar T-56 con archivos de OuijaCold. El usuario ha confirmado ONLINE y hora correcta en el cartucho. El TAP LAN probado está en `build/xfs-compat/lan/OuijaZX.tap` y en el TNFS de prueba. [Datos del cartucho, límites y verificación](specs/ouijazx.md#compatibilidad-con-las-listas-de-ouijacold).
 
 T-56 (2026-12-01, integrada en `main` desde `codex/match-history-blink` sobre `b04e183`). MATCH reutiliza el búfer HTTP y recibe hasta dos bloques por turno. El historial precarga al retroceder y el lobby limita el parpadeo a las filas con avisos. Quedan 447 B antes de la pila de 512 B en el cliente público y 345 B con la configuración máxima. TAP público en `build/native/OuijaZX.tap`, LAN en `build/t56/lan/OuijaZX.tap` y demo en `build/contacts-demo/Contactos16.tap`. `build/OuijaZX.tap` conserva la personalización local `OuijaCold`. Cartucho y latencia física pendientes. [Medidas y pruebas de T-56](specs/ouijazx.md#28-memoria-match-historial-xfs-y-parpadeo-t-56).
