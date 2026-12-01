@@ -5,6 +5,10 @@
 
 uint8_t app_peer(const char *serial, const char *name, uint8_t online) __z88dk_callee;
 void app_ready(const char *name) __z88dk_fastcall;
+/* A complete lobby arrived; every row it listed was passed to app_peer first. */
+void app_lobby_complete(void);
+/* A PAIR is about to bring up a link: 1 when the contact has, or now takes, a chat. */
+uint8_t app_link_allowed(uint8_t slot) __z88dk_fastcall;
 void app_peer_state(uint8_t slot, uint8_t state, uint8_t online) __z88dk_callee;
 void app_reset_receive(uint8_t slot) __z88dk_fastcall;
 void app_request(uint8_t slot) __z88dk_fastcall;

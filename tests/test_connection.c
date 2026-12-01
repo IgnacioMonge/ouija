@@ -128,7 +128,23 @@ int8_t match_api_start(const char *text, const char *identity, uint16_t request)
     api_result = 0; ++api_starts;
     return 0;
 }
-int8_t match_api_poll(void) { int8_t r = api_result; api_result = 0; return r; }
+/* The production parser streams lobby rows through MATCH_API_PEER; the fake does too. */
+typedef struct { char device[17], name[24]; } FakePeer;
+static FakePeer fake_peers[64];
+static uint8_t fake_peer_count, fake_peer_next;
+int8_t match_api_poll(void)
+{
+    int8_t result;
+    if (api_result == 1 && api_answer.type == MATCH_REPLY_PEERS && fake_peer_next < fake_peer_count) {
+        strcpy(api_answer.device, fake_peers[fake_peer_next].device);
+        strcpy(api_answer.name, fake_peers[fake_peer_next].name);
+        api_answer.count = ++fake_peer_next;
+        return MATCH_API_PEER;
+    }
+    result = api_result; api_result = 0;
+    if (result) fake_peer_next = fake_peer_count = 0;
+    return result;
+}
 const MatchReply *match_api_reply(void) { return &api_answer; }
 void match_api_close(void) {}
 
@@ -168,6 +184,8 @@ void app_peer_state(uint8_t slot, uint8_t state, uint8_t online)
 void app_reset_receive(uint8_t slot) { assert(slot < MAX_CONTACTS); }
 void app_request(uint8_t slot) { (void)slot; assert(0); }
 void app_request_gone(uint8_t slot) { (void)slot; }
+void app_lobby_complete(void) {}
+uint8_t app_link_allowed(uint8_t slot) { return slot < MAX_CONTACTS; }
 void app_linked(uint8_t slot) { assert(slot < MAX_CONTACTS); ++linked; }
 void app_answer(uint8_t slot, const char *text) { (void)slot; (void)text; }
 uint8_t app_receive(uint8_t slot, uint16_t seq, const char *text)
@@ -269,13 +287,23 @@ static void answer_stun(void)
     queue_inbound(out, sizeof out, &stun_endpoint);
     net_poll();
 }
-static void answer_api(void) { api_result = 1; net_poll(); }
+static unsigned answered_starts;
+static void answer_api(void)
+{
+    /* net_poll takes LOBBY_PEERS rows a frame: poll until the reply itself is taken. */
+    uint8_t frames = 0;
+    answered_starts = api_starts; api_result = 1;
+    do net_poll(); while (api_result && ++frames < 100);
+}
 static void next_api(void)
 {
     unsigned before_stun = stun_requests, before_api = api_starts, limit = 300;
-    while (stun_requests == before_stun && --limit) net_poll();
+    /* A fresh STUN answer is reused: the request may already be out, or go out without a
+       STUN round. */
+    if (api_starts > answered_starts) return;
+    while (stun_requests == before_stun && api_starts == before_api && --limit) net_poll();
     assert(limit);
-    answer_stun();
+    if (stun_requests != before_stun) answer_stun();
     assert(api_starts == before_api + 1);
 }
 static void pair_answer(const char *id, const char *uuid, const struct spxudp_endpoint *endpoint)
@@ -320,9 +348,9 @@ int main(void)
     assert(strstr(api_body, "\"port\":54321") && strstr(api_body, expected_name));
 
     memset(&api_answer, 0, sizeof api_answer);
-    api_answer.type = MATCH_REPLY_PEERS; api_answer.status = 200; api_answer.count = 2;
-    api_answer.u.peers[0].device = id_a; api_answer.u.peers[0].name = "0|Ada";
-    api_answer.u.peers[1].device = id_b; api_answer.u.peers[1].name = "2|Bruno";
+    api_answer.type = MATCH_REPLY_PEERS; api_answer.status = 200; fake_peer_count = 2;
+    strcpy(fake_peers[0].device, id_a); strcpy(fake_peers[0].name, "0|Ada");
+    strcpy(fake_peers[1].device, id_b); strcpy(fake_peers[1].name, "2|Bruno");
     answer_api();
     assert(connected && ready_count == 1 && peer_presence(0) == 7 && peer_state(1) == 2);
 

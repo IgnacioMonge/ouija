@@ -126,6 +126,8 @@ def main():
                 y,
             )
 
+    # T-53 display order: online favourites, other online rows, then offline (Nico, Pixel, Teo).
+    full = [1, 5, 9, 15, 0, 2, 3, 6, 7, 11, 12, 13, 14, 4, 8, 10]
     run_to("_frame_wait")
     at = table["ikkle_packed"]
     design = design_with_subtitle(
@@ -177,27 +179,26 @@ def main():
                 (0, False, 0),
                 (1, True, 1),
                 (2, False, 2),
-                (4, False, 3),
+                (15, True, 0),  # offline rows sit below the twelfth (test_v40 checks state 3)
                 (5, True, 2),
                 (9, True, 0),
             ):
                 colours = (canvas, band) if index else (band, canvas)
                 for dy, bits in enumerate(mono_marker(favourite, state)):
-                    pos = (40 + index * 8 + dy) * 256 + 192
+                    pos = (40 + full.index(index) * 8 + dy) * 256 + 192
                     assert scr[pos : pos + 8] == bytes(
                         colours[bool(bits & (128 >> x))] for x in range(8)
                     ), (number, names[index], dy)
-    full = list(range(16))
     check(0, 0, full)
-    for i in range(1, 16):
+    for i in range(full.index(0) + 1, 16):
         tap((0, 0), (4, 4))
-        check(max(0, i - 11), i, full)
+        check(max(0, i - 11), full[i], full)
         assert m.memory[table["_view"]] == 0
     tap((0, 0), (4, 4))
-    check(4, 15, full)
+    check(4, full[15], full)
     for i in range(14, -1, -1):
         tap((0, 0), (4, 3))
-        check(min(4, i), i, full)
+        check(min(4, i), full[i], full)
     tap((1, 3))  # F
     check(0, 1, [1, 5, 9, 15])
     tap((1, 3))

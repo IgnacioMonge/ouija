@@ -6,7 +6,7 @@
 enum {
     UI_MENU_NONE = 0,
     UI_ACTION_STATE_ONLINE = 1, UI_ACTION_STATE_AWAY, UI_ACTION_STATE_BUSY,
-    UI_ACTION_FAVORITE, UI_ACTION_BLOCK, UI_ACTION_FORGET, UI_ACTION_CLEAR, UI_ACTION_FILTER,
+    UI_ACTION_FAVORITE, UI_ACTION_BLOCK, UI_ACTION_FORGET, UI_ACTION_CLOSE, UI_ACTION_FILTER,
     UI_ACTION_CONFIG, UI_ACTION_HELP, UI_ACTION_ABOUT,
     UI_MENU_CONSUMED = 255
 };
@@ -17,9 +17,10 @@ enum {
 #define UI_INPUT 8
 #define UI_ALL 16
 #define UI_THEME 32 /* colours only: a theme change keeps pixels and text caches */
-#define UI_SELECTION 64 /* only the selected contact changed */
+#define UI_CURSOR 64 /* only the lobby cursor moved: its old and new rows */
 
 uint8_t read_key(void);
+uint8_t key_down(void); /* non-zero while the last key read is still held */
 /* UI reads view.h; no network or model mutation in render functions. */
 void ui_render(uint8_t flags) __z88dk_fastcall;
 void ui_input_dirty(uint8_t spec) __z88dk_fastcall;

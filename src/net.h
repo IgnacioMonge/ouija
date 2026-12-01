@@ -11,12 +11,21 @@ uint8_t net_request(uint8_t slot) __z88dk_fastcall;
 /* Tells a ringing requester no and releases its PAIR. */
 void net_reject(uint8_t slot) __z88dk_fastcall;
 void net_forget(uint8_t slot) __z88dk_fastcall;
+/* NET_LINKED: a link answers for the contact's presence. NET_HELD: a request or pairing
+   names it, so its row must stay. 0: the lobby alone speaks for it. */
+#define NET_HELD 1
+#define NET_LINKED 2
+uint8_t net_hold(uint8_t slot) __z88dk_fastcall;
 /* Schedule presence for the next polls. The caller commits the accepted state. */
 uint8_t net_set_state(uint8_t state) __z88dk_fastcall;
 /* Detect the cartridge and identify the session. The caller may borrow its
    packet scratch until net_connect starts DNS and UDP. NULL means detection failed. */
+/* 1 when the Spectranext cartridge answers. */
+uint8_t net_cartridge(void);
 char *net_identify(void);
 void net_connect(void);
 void net_close(void);
 void net_poll(void);
+/* A key is down: the lobby waits up to two frames (net.c, QUIET_MAX). */
+void net_defer(void);
 #endif

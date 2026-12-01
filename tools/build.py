@@ -14,6 +14,7 @@ import tempfile
 from datetime import datetime
 
 from v40_assets import prepare as prepare_v40
+import cold as cold_page
 
 ROOT = Path(__file__).resolve().parents[1]
 SDK_REVISION = "7b5440e0a7e3b79a823c659c86620b797e21520a"
@@ -38,14 +39,6 @@ Z80_FLAGS = (
     "--fomit-frame-pointer",
     "-Wall",
 )
-# Never called by the client. z88dk links whole objects, so the staged copy drops them.
-SDK_UNUSED = {
-    "spxf.c": ("spxf_open_count", "spxf_open_raw", "spxf_close_all", "spxf_unlink", "spxf_mkdir",
-               "spxf_rmdir", "spxf_rename", "spxf_commit", "path_ixcall", "prime_mount", "path_bad",
-               "spxf_opendir", "spxf_readdir", "spxf_closedir"),
-    "spxn.c": ("spxn_connect", "spxn_internal_adopt_stream", "spxn_internal_stream_fd",
-               "spxn_listen", "spxn_accept", "spxn_accept_single", "spxn_proof_listen_fd"),
-}
 STACK_TOP, STACK_BYTES = 0xFF58, 512
 
 
@@ -56,21 +49,6 @@ def symbols(path):
 
 def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def drop_functions(source, names):
-    """Cut whole function definitions from C source; a missing name stops the build."""
-    text = source.decode("latin-1")
-    for name in names:
-        head = re.search(rf"^(?:static )?[\w ]+?\b{name}\([^;{{]*\)[^;{{]*\{{", text, re.M)
-        if not head:
-            raise SystemExit(f"SDK function {name} not found at {SDK_REVISION}")
-        end, depth = head.end(), 1
-        while depth:
-            depth += {"{": 1, "}": -1}.get(text[end], 0)
-            end += 1
-        text = text[:head.start()] + text[end:]
-    return text.encode("latin-1")
 
 
 def stage_sdk(sdk, build):
@@ -112,41 +90,15 @@ def stage_sdk(sdk, build):
             raise SystemExit(log)
         for name in SDK_HEADERS:
             shutil.copyfile(driver / name, staged / name)
+        # tools/test_net.py compiles the stream state machine for the host from these.
+        for name in ("spxn.c", "spxn_internal.h"):
+            shutil.copyfile(driver / name, staged / name)
+        shutil.copytree(driver / "lib/spxn", staged / "lib/spxn", dirs_exist_ok=True)
         shutil.copyfile(
             driver / "build/lib/spectranext.lib", staged / "spectranext.lib"
         )
         shutil.copyfile(root / "LICENSE", staged / SDK_LICENSE)
     return hashlib.sha256(archive).hexdigest()
-
-
-def specialize_sdk(name, source):
-    """Specialize only the pinned SDK copy: OuijaZX never owns a TCP listener."""
-    source = drop_functions(source, SDK_UNUSED.get(name, ()))
-    if name != "spxn.c":
-        return source
-    text = source.decode("latin-1")
-    replacements = (
-        ("static uint8_t listen_fd;\n", ""),
-        ("static uint8_t have_listen;\n", ""),
-        ("    if (state == ST_LISTENING) fd = listen_fd;\n"
-         "    else if (state >= ST_CONNECTED) fd = conn_fd;\n",
-         "    if (state >= ST_CONNECTED) fd = conn_fd;\n"),
-        ("    if (state >= ST_CONNECTED) bits &= (uint8_t)~SPXN_POLLCON;\n"
-         "    if (state >= ST_CONNECTED && (bits & SPXN_POLLIN)) poll_in = 1;\n",
-         "    bits &= (uint8_t)~SPXN_POLLCON;\n"
-         "    if (bits & SPXN_POLLIN) poll_in = 1;\n"),
-        ("    /* Listener first: closing any socket re-listens a deferred ($40)\n"
-         "       listener on the freed bank, which would only be closed again. */\n"
-         "    if (have_listen) {\n"
-         "        rom_close(listen_fd);\n"
-         "        have_listen = 0;\n"
-         "    }\n", ""),
-    )
-    for before, after in replacements:
-        if text.count(before) != 1:
-            raise SystemExit(f"SDK client specialization mismatch in {name} at {SDK_REVISION}: {before!r}")
-        text = text.replace(before, after)
-    return text.encode("latin-1")
 
 
 def main():
@@ -191,13 +143,11 @@ def main():
                "-pragma-define:CRT_ORG_BSS=-1", "-pragma-define:CRT_INITIALIZE_BSS=1",
                # The first 8.7 KB load in contended RAM: the network and the SDK wrappers, not the
                # UI nor (T-36) the MATCH parser, which loops over every byte of a reply.
-               "-Isdk", "-Iconfig", "../src/main.c", "../src/net.c", "../src/communication.c", "../src/link_notices.c", "../src/saved.c",
-               "../src/match_api.c", "../src/ui.c", "../src/app.c", "../src/app_ports.c", "../src/contacts.c", "../src/conversation.c", "../src/codec.c", "../src/history.c",
-               "../src/frame.asm", "../src/ui_render.asm", "../src/resident_ports.asm",
-               "-lsdk/spectranext.lib", "-m", "-o", "OuijaZX", "-create-app"]
+               "-Isdk", "-Iconfig", "../src/main.c", "../src/net.c", "../src/communication.c", "../src/link_notices.c", "../src/saved.c", "../src/match_api.c", "../src/ui.c", "../src/app.c", "../src/app_ports.c", "../src/contacts.c", "../src/conversation.c", "../src/codec.c", "../src/history.c", "../src/memory.c",
+               "../src/frame.asm", "../src/ui_render.asm", "../src/resident_ports.asm", "../src/memory.asm", "../src/codec.asm", "-lsdk/spectranext.lib", "-m", "-o", "OuijaZX", "-create-app"]
     prepare_v40(ROOT / "assets/ui-v40.screen", build)
     sources = [*sorted((ROOT / "src").glob("*")), ROOT / "assets/font64.bin",
-               ROOT / "assets/ui-v40.screen", ROOT / "tools/v40_assets.py",
+               ROOT / "assets/ui-v40.screen", ROOT / "tools/v40_assets.py", ROOT / "tools/cold.py",
                Path(__file__).resolve()]
     source_hashes = {p.relative_to(ROOT).as_posix(): sha256(p) for p in sources}
     result = subprocess.run(command, cwd=build, capture_output=True, text=True)
@@ -207,6 +157,7 @@ def main():
         raise SystemExit(log)
     if any(sha256(ROOT / name) != digest for name, digest in source_hashes.items()):
         raise SystemExit("Sources changed during compilation; rebuild the final tree")
+    cold = cold_page.tap(build)  # the loader and the cold page's TAP block (tools/cold.py)
     map_path = build / "OuijaZX.map"
     table = symbols(map_path)
     match_code = re.findall(
@@ -232,7 +183,6 @@ def main():
         "compiler_version": next(line for line in version.stderr.splitlines() if line.startswith("zcc - ")),
         "command": command,
         "source_sha256": source_hashes,
-        "sdk_dropped": SDK_UNUSED,
         "sdk_archive_sha256": sdk_archive_sha256,
         "sdk_sha256": {
             name: sha256(build / "sdk" / name)
@@ -244,6 +194,7 @@ def main():
         "origin": table["__crt_org_code"], "bss_end": end,
         "bss_bytes": end - table["__BSS_head"],
         "headroom_to_stack": floor - end,
+        "cold_page_bytes": len(cold),
         "stack_top": STACK_TOP, "stack_reserved_bytes": STACK_BYTES,
         "stack_high_water": "NOT MEASURED", "overlays": [],
         "hardware": "PENDING",
@@ -252,7 +203,7 @@ def main():
                                  ("OuijaZX.tap", "OuijaZX_CODE.bin", "OuijaZX.map")}
     (build / "build.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(f"TAP {report['tap_bytes']} B; resident {report['resident_bytes']} B; "
-          f"BSS end ${end:04X}; headroom to stack {floor - end} B; stack {STACK_BYTES} B; overlays 0")
+          f"BSS end ${end:04X}; headroom to stack {floor - end} B; stack {STACK_BYTES} B; cold page {len(cold)} B; overlays 0")
 
 
 if __name__ == "__main__":

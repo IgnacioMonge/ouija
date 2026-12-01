@@ -1,13 +1,17 @@
 /* Shared scripted XFS boundary for integrated and standalone preference tests. */
 #include "spxf.h"
 #include "spxn_rom.h"
+#include "storage_scratch.h"
 #include <assert.h>
 #include <string.h>
 
 static int atomic_failure;
-static char saved_favorites[141], saved_blocked[141], *reading, *trailing_file;
+/* Persistencia's scratch: the history window, lent whole. */
+uint8_t *storage_scratch(void) { static uint8_t window[STORAGE_SCRATCH_BYTES]; return window; }
+static char saved_favorites[SAVED_LIST_BYTES], saved_blocked[SAVED_LIST_BYTES], *reading;
 static int favorite_open, read_fault;
-static unsigned favorite_size = 141, read_fragment = 141, read_offset, read_calls, favorite_closes;
+static char *trailing_file; /* this file has one byte too many */
+static unsigned favorite_size = SAVED_LIST_BYTES, read_fragment = SAVED_LIST_BYTES, read_offset, read_calls, favorite_closes;
 static int slot_failure;
 /* As in the ROM bridge, the error byte only changes on a carry; open_errno 0 is a refusal before the ROM. */
 static uint8_t rom_error, open_errno = ROM_ERR_ENOENT;
@@ -50,6 +54,8 @@ int16_t spxf_replace_atomic(const char *target, const char *temp, const void *da
     assert(blocked_file ? !strcmp(temp, "/OUIJAZX.BTMP")
                         : !strcmp(target, "/OUIJAZX.FAV") && !strcmp(temp, "/OUIJAZX.FTMP"));
     assert(size == sizeof saved_favorites);
-    if (atomic_failure) return -1;
-    memcpy(blocked_file ? saved_blocked : saved_favorites, data, size); return 0;
+    /* 1: fails before RENAME; 2: RENAME published the file, then the call failed. */
+    if (atomic_failure == 1) return -1;
+    memcpy(blocked_file ? saved_blocked : saved_favorites, data, size);
+    return atomic_failure ? -1 : 0;
 }

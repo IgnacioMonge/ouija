@@ -20,21 +20,42 @@
 #define SELECT 2u
 #define COMPLETE 3u
 #define HEADER 22
-#define DEADLINE 1500u
+#define DEADLINE 750u /* 15 s: three keepalives lost */
+#define LOBBY_PEERS 2u /* MATCH rows processed per frame */
+#define POLL 50u      /* frames between lobby replies and the next request */
+#define STUN_EVERY 1000u /* 20 s: the public address is reused, and the NAT mapping kept */
 #define RING 8 /* advertise replies a request rings if its initiator never cancels */
 
+/* A link belongs to a directory slot (owner = slot + 1) and needs a chat, so MAX_CHATS of them
+   carry traffic; the spare one holds the PAIR of a ringing request. An entry at stage 0 is free
+   to take. A slot without an entry reads as no_link, which stays all zero. */
+#define LINKS (MAX_CHATS + 1)
 typedef struct {
     struct spxudp_endpoint endpoint;
-    uint8_t token[16], stage;
+    uint8_t token[16], stage, owner;
     uint16_t seen, sent;
 } Link;
-static Link links[MAX_CONTACTS];
-static Link *link_at(uint8_t i) __z88dk_fastcall { return links + i; }
+static Link links[LINKS], no_link;
+static Link *link_at(uint8_t slot) __z88dk_fastcall
+{
+    Link *link = links;
+    uint8_t i;
+    for (++slot, i = LINKS; i; --i, ++link) if (link->owner == slot) return link;
+    return &no_link;
+}
+static Link *link_take(uint8_t slot) __z88dk_fastcall
+{
+    Link *link = link_at(slot);
+    uint8_t i;
+    if (link != &no_link) return link;
+    for (link = links, i = LINKS; i; --i, ++link)
+        if (!link->stage) { memset(link, 0, sizeof *link); link->owner = slot + 1; return link; }
+    return &no_link; /* unreachable: at most MAX_CHATS links carry traffic */
+}
 static const char hex_digits[] = "0123456789abcdef";
 static struct spxudp_socket udp;
 static struct spxudp_endpoint stun, public_address, source, ntp;
 static uint8_t packet[148];
-OUIJA_STATIC_ASSERT(packet_fits_saved_list, sizeof(packet) >= SAVED_LIST_BYTES);
 /* STUN retries finish before MATCH starts; HTTP retries retain the original JSON.
    COMPLETE needs 159 bytes for its fixed fields, plus the service and its NUL. */
 static union {
@@ -44,10 +65,9 @@ static union {
 static char serial[17], name[13], instance[33], pair_id[sizeof(((MatchReply *)0)->u.pair.connection)];
 static uint32_t random_state;
 static uint16_t ticks, request_id, due, started;
-static uint16_t listed[MAX_CONTACTS];
 static uint8_t active, phase, action, retry, stun_attempts, pair_slot = NO_PEER;
 static uint8_t wanted; /* ENTER asked for a link: its SELECT has not been answered yet */
-static uint8_t select_slot = NO_PEER, notified, ring_slot = NO_PEER;
+static uint8_t select_slot = NO_PEER, notified, failures, ring_slot = NO_PEER;
 static uint8_t ring;
 static uint8_t clock_cookie[8];
 static uint8_t ntp_available;
@@ -80,19 +100,26 @@ static uint8_t same_endpoint(const struct spxudp_endpoint *a, const struct spxud
 {
     return a->port == b->port && !memcmp(a->ip4be, b->ip4be, 4);
 }
+static uint16_t stun_at;
+static uint8_t stun_fresh;
+/* MATCH answers a burst with 503/429; one such reply is not an outage. Each failure in a row
+   waits one more POLL before the next request (at most FAIL_SILENT of them), and the notice
+   appears only from the FAIL_SILENT-th. A reply resets the count. */
+#define FAIL_SILENT 3u
 static void fail(uint8_t event) __z88dk_fastcall
 {
+    stun_fresh = 0; /* a failure may be a new address: ask STUN again */
+    if (failures < FAIL_SILENT) ++failures;
     /* A chat request does not outlive the failure, and it is always told. */
-    if (!notified || wanted != NO_PEER) { app_link_event(NO_PEER, event); notified = 1; }
+    if ((!notified && failures == FAIL_SILENT) || wanted != NO_PEER) { app_link_event(NO_PEER, event); notified = 1; }
     wanted = NO_PEER;
-    phase = 0; due = 100;
+    phase = 0; due = POLL * failures;
 }
 
 void net_forget(uint8_t slot) __z88dk_fastcall
 {
     if (slot >= MAX_CONTACTS) return;
     memset(link_at(slot), 0, sizeof(Link)); communication_forget(slot);
-    listed[slot] = ticks; /* a row that stays (N, BLOCK) is not offline */
     if (pair_slot == slot) pair_slot = NO_PEER;
     if (wanted == slot) wanted = NO_PEER;
     /* A pending discovery reply may name this contact before the slot is reused. */
@@ -102,8 +129,31 @@ void net_forget(uint8_t slot) __z88dk_fastcall
     action = ADVERTISE;
 }
 void net_cancel_send(void) { communication_cancel(); }
+static void build_leave(void);
+static uint8_t connection_send_peer(uint8_t slot, uint8_t type, uint16_t id, uint8_t size) __z88dk_callee;
+/* DISCNT: linked peers hear 'Q' twice and MATCH drops the advert now, not after its TTL. The
+   wait for MATCH's answer is bounded to one second. */
+static void leave(void)
+{
+    uint8_t i;
+    int8_t result;
+    Link *link;
+    for (link = links, i = LINKS; i; --i, ++link)
+        if (link->stage == 2) {
+            connection_send_peer(link->owner - 1, 'Q', 0, 0); connection_send_peer(link->owner - 1, 'Q', 0, 0);
+        }
+    match_api_close();
+    build_leave();
+    if (match_api_start(discovery_request.json, instance, ++request_id) < 0) return;
+    for (i = POLL; i; --i) {
+        while ((result = match_api_poll()) == MATCH_API_PEER) {}
+        if (result) return;
+        frame_wait();
+    }
+}
 void net_close(void)
 {
+    if (active && udp.open) leave();
     match_api_close(); spxudp_close(&udp);
     active = phase = 0; pair_slot = NO_PEER;
     net_cancel_send(); memset(links, 0, sizeof links);
@@ -127,12 +177,13 @@ static int16_t udp_send(const void *data, uint16_t size, const struct spxudp_end
 
 static uint8_t connection_send_peer(uint8_t slot, uint8_t type, uint16_t id, uint8_t size) __z88dk_callee
 {
-    if (slot >= MAX_CONTACTS || !link_at(slot)->stage) return 0;
+    const Link *link = link_at(slot);
+    if (!link->stage) return 0;
     memcpy(packet, "OZ1", 3); packet[3] = type;
-    memcpy(packet + 4, link_at(slot)->token, 16);
+    memcpy(packet + 4, link->token, 16);
     packet[20] = id; packet[21] = id >> 8;
     if (type != 'M' && type != 'A') packet[HEADER + size++] = peer_local_state();
-    return udp_send(packet, HEADER + size, &link_at(slot)->endpoint) == (int16_t)(HEADER + size);
+    return udp_send(packet, HEADER + size, &link->endpoint) == (int16_t)(HEADER + size);
 }
 static uint32_t connection_nonce(uint8_t slot) __z88dk_fastcall
 {
@@ -147,7 +198,7 @@ uint8_t net_set_state(uint8_t state) __z88dk_fastcall
     if (state > 2) return 0;
     /* Schedule a 'K' per poll. The controller commits the approved state to the
        directory before the next poll reads it. No frame wait on the key path. */
-    for (i = 0; i < MAX_CONTACTS; i++) if (link_at(i)->stage == 2) link_at(i)->sent = ticks - 249u + j++;
+    for (i = 0; i < LINKS; i++) if (links[i].stage == 2) links[i].sent = ticks - 249u + j++;
     due = 0; return 1;
 }
 uint8_t net_send_message(uint8_t slot, uint16_t id, const char *text) __z88dk_callee
@@ -211,6 +262,11 @@ static void build_request(void)
     for (i = 0; i < 4; i++) { req_w = decimal_digits(req_w, public_address.ip4be[i]); *req_w++ = i == 3 ? '"' : '.'; }
     add(",\"port\":"); req_w = decimal_digits(req_w, public_address.port); add("}}"); *req_w = 0;
 }
+static void build_leave(void)
+{
+    req_w = discovery_request.json;
+    add("{\"service\":\"" OUIJA_SERVICE "\",\"device\":\""); add(serial); add("\",\"leave\":true}"); *req_w = 0;
+}
 static void issue_request(void)
 {
     if (!request_id || (request_id >= 65000 && action == ADVERTISE)) {
@@ -248,14 +304,25 @@ static void connection_end_pair(uint8_t slot) __z88dk_fastcall
         due = 1;
     }
 }
+/* One streamed row of the lobby. Blocked devices stay listed so USERS > UNBLCK can reach them;
+   their PAIR is dropped. */
+static void lobby_row(const MatchReply *reply) __z88dk_fastcall
+{
+    uint8_t slot, state;
+    const char *display;
+    if (!strcmp(reply->device, serial)) return;
+    peer_name(reply->name, &display, &state);
+    slot = app_peer(reply->device, display, 1);
+    if (slot < MAX_CONTACTS) app_peer_state(slot, state, 1);
+}
 static void handle_reply(const MatchReply *reply) __z88dk_fastcall
 {
     uint8_t i, slot, state, held = ring_slot, asked = action == SELECT && wanted == select_slot;
     const char *display; Link *link;
-    phase = 0; due = 100; ring_slot = NO_PEER;
+    phase = 0; due = POLL; ring_slot = NO_PEER;
     /* The UDP link is already up, so any COMPLETE reply ends the pairing alike. A peer that completed
        first and re-registered makes MATCH answer 409 peer_cancelled (work/t24/match-complete.json). */
-    if (action == COMPLETE) { notified = 0; pair_slot = NO_PEER; new_instance(); due = 1; return; }
+    if (action == COMPLETE) { notified = failures = 0; pair_slot = NO_PEER; new_instance(); due = 1; return; }
     /* A PAIR settles ENTER's SELECT or, when it names someone else, leaves it standing. */
     if (asked && reply->type != MATCH_REPLY_PAIR) { wanted = NO_PEER; app_link_event(select_slot, NET_EVENT_PEER_UNAVAILABLE); }
     if (reply->type == MATCH_REPLY_ERROR) {
@@ -275,15 +342,9 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
         fail(NET_EVENT_MATCH_RETRY); return;
     }
     if (reply->type == MATCH_REPLY_PEERS) {
-        notified = 0;
-        for (i = 0; i < reply->count; i++) {
-            /* Blocked devices stay listed so USERS > UNBLCK can reach them; their PAIR is dropped. */
-            if (!strcmp(reply->u.peers[i].device, serial)) continue;
-            peer_name(reply->u.peers[i].name, &display, &state);
-            slot = app_peer(reply->u.peers[i].device, display, 1);
-            if (slot < MAX_CONTACTS) { listed[slot] = ticks; app_peer_state(slot, state, 1); }
-        }
+        notified = failures = 0;
         if (!app_is_ready()) app_ready(name);
+        app_lobby_complete(); /* the whole lobby arrived: whoever it left out has gone */
         i = communication_slot();
         if (wanted != NO_PEER || (i != NO_PEER && !link_at(i)->stage)) due = 1;
     } else if (reply->type == MATCH_REPLY_PAIR) {
@@ -297,9 +358,9 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
         if (slot == MAX_CONTACTS) {
             new_instance(); fail(NET_EVENT_DIRECTORY_FULL); return;
         }
-        listed[slot] = ticks; app_peer_state(slot, state, 1);
+        app_peer_state(slot, state, 1);
         if (!app_is_ready()) app_ready(name);
-        link = link_at(slot);
+        link = link_take(slot);
         decode_token(reply->u.pair.connection, link->token);
         link->endpoint = reply->u.pair.address;
         /* Two crossed ENTERs: this PAIR is the one this client asked for, whoever opened it. */
@@ -309,9 +370,11 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
             else if (++ring >= RING) { new_instance(); return; }
             ring_slot = slot; return;
         }
-        notified = 0;
-        app_reset_receive(slot);
         if (wanted == slot) wanted = NO_PEER;
+        /* A link needs a chat: with all MAX_CHATS taken, MATCH releases the PAIR. */
+        if (!app_link_allowed(slot)) { new_instance(); app_link_event(slot, NET_EVENT_CHATS_FULL); return; }
+        notified = failures = 0;
+        app_reset_receive(slot);
         link->stage = 1;
         link->seen = ticks; link->sent = ticks - COMM_RETRY;
         pair_slot = slot; strcpy(pair_id, reply->u.pair.connection);
@@ -338,14 +401,14 @@ static void udp_poll(void)
         return;
     }
     if (same_endpoint(&source, &stun)) {
-        if (phase == 1 && parse_stun(size)) issue_request();
+        if (phase == 1 && parse_stun(size)) { stun_fresh = 1; stun_at = ticks; issue_request(); }
         return;
     }
     if (size < HEADER || memcmp(packet, "OZ1", 3)) return;
-    for (i = 0; i < MAX_CONTACTS; i++)
-        if (link_at(i)->stage && same_endpoint(&source, &link_at(i)->endpoint) && !memcmp(packet + 4, link_at(i)->token, 16)) break;
-    if (i == MAX_CONTACTS) return;
-    link = link_at(i);
+    for (link = links, i = LINKS; i; --i, ++link)
+        if (link->stage && same_endpoint(&source, &link->endpoint) && !memcmp(packet + 4, link->token, 16)) break;
+    if (!i) return;
+    i = link->owner - 1;
     type = packet[3]; id = packet[20] | ((uint16_t)packet[21] << 8);
     /* RECVFROM can join queued datagrams: controls accept the first valid prefix. */
     if ((type == 'H' || type == 'R' || type == 'K' || type == 'P') && size > HEADER && packet[HEADER] <= 2) {
@@ -365,11 +428,19 @@ static void udp_poll(void)
     } else if (type == 'A' && communication_ack(i, id)) {
         link->seen = ticks;
         app_receipt(i, id);
+    } else if (type == 'Q' && link->stage == 2) {
+        /* The peer disconnected: offline now, as its timeout would leave it. */
+        connection_end_pair(i); app_peer_state(i, peer_state(i), 0);
     } else if (type == 'X' && link->stage == 1) {
         connection_end_pair(i);
         if (communication_slot() == i) { net_cancel_send(); app_link_event(i, NET_EVENT_SEND_REJECTED); }
         app_link_event(i, NET_EVENT_PEER_REJECTED);
     }
+}
+uint8_t net_hold(uint8_t slot) __z88dk_fastcall
+{
+    if (link_at(slot)->stage) return NET_LINKED;
+    return slot == wanted || slot == select_slot || slot == pair_slot || slot == ring_slot ? NET_HELD : 0;
 }
 uint8_t net_request(uint8_t slot) __z88dk_fastcall
 {
@@ -380,9 +451,12 @@ uint8_t net_request(uint8_t slot) __z88dk_fastcall
 void net_reject(uint8_t slot) __z88dk_fastcall
 {
     uint8_t i;
+    Link *link = link_at(slot);
     /* The requester is calling this address: it hears the answer through its own hole. */
-    link_at(slot)->stage = 1;
-    for (i = 0; i < 3; ++i) connection_send_peer(slot, 'X', 0, 0);
+    if (link != &no_link) {
+        link->stage = 1;
+        for (i = 0; i < 3; ++i) connection_send_peer(slot, 'X', 0, 0);
+    }
     net_forget(slot);
 }
 void spxn_send_idle(void)
@@ -392,11 +466,13 @@ void spxn_send_idle(void)
        stream; a closed stream fails the stalled send with SPXN_EBADSTATE. */
     if (active && udp.open) udp_poll();
 }
+uint8_t net_cartridge(void) { return spxn_detect() == 1; }
+
 char *net_identify(void)
 {
     char *info = (char *)packet; /* Borrow the UDP scratch before the socket opens. */
     uint8_t i; uint16_t frame_seed = 1;
-    if (spxn_detect() != 1) { app_link_event(NO_PEER, NET_EVENT_NO_CARTRIDGE); return 0; }
+    if (!net_cartridge()) { app_link_event(NO_PEER, NET_EVENT_NO_CARTRIDGE); return 0; }
     if (spxinfo_string(SPXINFO_STRING_SERIAL, info, 65) != SPXN_OK || !valid_serial(info)) {
         app_link_event(NO_PEER, NET_EVENT_NO_IDENTITY); return 0;
     }
@@ -426,12 +502,27 @@ void net_connect(void)
     }
     stun.port = OUIJA_STUN_PORT; stun.local_port = 0;
     active = 1; ticks = request_id = 0; pair_slot = wanted = NO_PEER; communication_reset(); pair_id[0] = 0;
-    memset(links, 0, sizeof links); memset(listed, 0, sizeof listed);
-    action = ADVERTISE; retry = notified = 0; start_stun();
+    memset(links, 0, sizeof links);
+    action = ADVERTISE; retry = notified = failures = stun_fresh = 0; start_stun();
+}
+/* A held or typed key defers the lobby (SpecTalkZX parses only when no key is down): MATCH
+   keeps its bytes in the controller, UDP and the chats still run every frame. At most
+   QUIET_MAX frames in a row, so a key held for long cannot starve presence. */
+#define QUIET_MAX 100u
+static uint8_t quiet, quiet_run;
+void net_defer(void) { quiet = 2; }
+static uint8_t held(void)
+{
+    if (quiet) {
+        --quiet;
+        if (++quiet_run < QUIET_MAX) return 1;
+    }
+    quiet_run = 0;
+    return 0;
 }
 void net_poll(void)
 {
-    uint8_t i, size; uint16_t id;
+    uint8_t i, j, size; uint16_t id;
     if (!active) return;
     ++ticks; udp_poll(); if (!active) return;
     if (ntp_available && !--clock_due) {
@@ -440,8 +531,9 @@ void net_poll(void)
         memcpy(packet + 40, clock_cookie, sizeof clock_cookie);
         udp_send(packet, 48, &ntp); clock_due = 6000;
     }
-    for (i = 0; i < MAX_CONTACTS; i++) {
-        Link *link = link_at(i);
+    for (j = 0; j < LINKS; j++) {
+        Link *link = links + j;
+        i = link->owner - 1;
         if (link->stage) {
             if (elapsed(link->seen) >= DEADLINE) {
                 if (link->stage == 1) app_link_event(i, NET_EVENT_PEER_TIMEOUT);
@@ -449,8 +541,7 @@ void net_poll(void)
             } else if (elapsed(link->sent) >= (link->stage == 1 ? COMM_RETRY : 250)) {
                 connection_send_peer(i, link->stage == 1 ? 'H' : 'K', 0, 0); link->sent = ticks;
             }
-        } else if (elapsed(listed[i]) >= 3000 && (peer_presence(i) & (PEER_KNOWN | PEER_ONLINE)) == (PEER_KNOWN | PEER_ONLINE))
-            app_peer_state(i, peer_state(i), 0);
+        }
     }
     i = communication_slot();
     if (i != NO_PEER && link_at(i)->stage == 2) {
@@ -468,8 +559,15 @@ void net_poll(void)
             udp_send(discovery_request.stun, sizeof discovery_request.stun, &stun); started = ticks;
         }
     } else if (phase == 2) {
-        int8_t result = match_api_poll();
-        if (result > 0) {
+        int8_t result;
+        if (held()) return;
+        /* LOBBY_PEERS rows a frame at most: the rest wait in match_api, and the keys and the
+           screen keep their frame however long the lobby is. */
+        for (i = LOBBY_PEERS; (result = match_api_poll()) == MATCH_API_PEER; ) {
+            lobby_row(match_api_reply());
+            if (!--i) break;
+        }
+        if (result == 1) {
             i = ring_slot;
             handle_reply(match_api_reply());
             if (ring_slot != i) app_request_gone(i); /* this reply ended that ring */
@@ -488,6 +586,7 @@ void net_poll(void)
         }
     } else if (due) --due;
     else {
+        if (held()) return;
         if (pair_slot != NO_PEER) {
             if (link_at(pair_slot)->stage != 2) return;
             action = COMPLETE;
@@ -497,6 +596,9 @@ void net_poll(void)
             action = i != NO_PEER && !link_at(i)->stage && i != ring_slot ? SELECT : ADVERTISE;
             if (action == SELECT) select_slot = i;
         }
-        start_stun();
+        /* STUN only every STUN_EVERY: each request otherwise waits a UDP round trip for an
+           address that rarely changes. Its datagram also keeps the NAT mapping open. */
+        if (stun_fresh && elapsed(stun_at) < STUN_EVERY) issue_request();
+        else start_stun();
     }
 }

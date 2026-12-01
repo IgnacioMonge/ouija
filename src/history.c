@@ -2,6 +2,7 @@
    Slot 0 must be local XFS. Session file only; no explicit flash commit.
    GPL-2.0-only. */
 #include "history.h"
+#include "storage_scratch.h"
 #include "spxf.h"
 #include <string.h>
 
@@ -11,7 +12,7 @@ static uint8_t active, handle;
    T-36: one read fills up to WINDOW rows from base, so a page of 12 costs a seek and two
    reads, not 12 calls. Any write drops the window before its I/O. */
 #define NO_ROW 0xFFFFu
-#define WINDOW 6u
+#define WINDOW STORAGE_SCRATCH_ROWS
 #define LAST_KEY (HISTORY_KEYS - 1u)
 /* Records are 64 bytes so that a key becomes its file offset with a shift. */
 OUIJA_STATIC_ASSERT(record_is_64, HISTORY_ROW_BYTES == 64u);
@@ -63,6 +64,13 @@ uint8_t history_init(void)
     allocated = next = 0;
     loaded = 0;
     return 1;
+}
+
+/* The saved lists borrow the window between reads; the next read loads it again. */
+uint8_t *storage_scratch(void)
+{
+    loaded = 0;
+    return (uint8_t *)window;
 }
 
 const char *history_read(uint16_t key) SPXN_FASTCALL

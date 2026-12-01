@@ -8,11 +8,36 @@
 #include "conversation_ports.h"
 
 #include "history.h"
+#include "memory.h"
+
+void view_frame(void) { memory_unpack(MEMORY_FRAME_AT, (void *)0x4000); }
+void view_menu(uint8_t rail) __z88dk_fastcall
+{
+    uint8_t row;
+    for (row = 0; row < 4; ++row)
+        memory_read(MEMORY_COLD, MEMORY_MENU_AT + row * 30u, (void *)(uintptr_t)(0x52E1u + ((uint16_t)row << 8)), 30);
+    if (rail) memory_read(MEMORY_COLD, MEMORY_MENU_AT + 120u, (void *)0x5AE0, 32);
+}
+void view_theme(uint8_t theme) __z88dk_fastcall
+{
+    memory_unpack(MEMORY_THEMES_AT + (uint16_t)(theme - 1u) * MEMORY_THEME_SLOT, (void *)0x5800);
+}
 
 #ifdef OUIJA_HOST
 /* The cartridge binds these identical ABIs directly in resident_ports.asm. */
 const ContactProfile *view_peer(uint8_t slot) __z88dk_fastcall { return contacts_profile(slot); }
-uint8_t view_listed(uint8_t slot) __z88dk_fastcall { return contact_listed(slot); }
+const ContactProfile *view_status(uint8_t slot) __z88dk_fastcall { return contacts_status(slot); }
+uint8_t view_names(void) { return contacts_names(); }
+uint8_t view_bits(uint8_t slot) __z88dk_fastcall { return contacts_bits(slot); }
+uint8_t view_asking(uint8_t slot) __z88dk_fastcall { return contacts_asking(slot); }
+uint8_t view_next(uint8_t slot) __z88dk_fastcall { return contact_next(slot); }
+uint8_t view_listed(void) { return contact_total(); }
+uint8_t view_order(void) { return contact_order(); }
+uint8_t view_rank(uint8_t slot) __z88dk_fastcall { return contact_rank(slot); }
+uint8_t view_at(uint8_t rank) __z88dk_fastcall { return contact_at(rank); }
+uint8_t view_count(void) { return contacts_count(); }
+const char *view_draft(uint8_t slot) __z88dk_fastcall { return conversation_draft(slot); }
+const char *view_text(const char *text) __z88dk_fastcall { return memory_text(text); }
 uint8_t view_local_state(void) { return contacts_local(); }
 uint8_t peer_local_state(void) { return contacts_local(); }
 uint8_t peer_blocked(const char *serial) __z88dk_fastcall { return saved_is_blocked(serial); }
@@ -42,31 +67,35 @@ void roster_refresh_saved(void)
 {
     uint8_t i;
     for (i = 0; i < MAX_CONTACTS; ++i)
-        if (contacts_profile(i)->id) roster_restore_slot(i);
+        if (peer_presence(i) & PEER_KNOWN) roster_restore_slot(i);
 }
 
+OUIJA_STATIC_ASSERT(roster_unverified, ROSTER_UNVERIFIED == SAVED_LIST_UNVERIFIED);
 uint8_t roster_save_favorite(uint8_t slot, uint8_t on) __z88dk_callee
 {
-    if (!saved_set_favorite(peer_serial(slot), on)) return 0;
+    uint8_t r = saved_set_favorite(peer_serial(slot), on);
+    if (r != 1) return r;
     contacts_favorite(slot, on);
     return 1;
 }
 
 uint8_t roster_save_block(uint8_t slot, uint8_t on) __z88dk_callee
 {
-    if (!saved_set_blocked(peer_serial(slot), on)) return 0;
+    uint8_t r = saved_set_blocked(peer_serial(slot), on);
+    if (r != 1) return r;
     contacts_block(slot, on);
     return 1;
 }
 
 uint8_t roster_remove_saved(uint8_t list, uint8_t index) __z88dk_callee
 {
-    uint8_t l = list - 1, slot;
+    uint8_t l = list - 1, slot, r;
     const char *id = saved_entry(l, index);
     if (!id) return 0;
     slot = contacts_find(id);
-    if (!saved_remove(l, index)) return 1;
-    if (slot == MAX_CONTACTS) return 2;
+    r = saved_remove(l, index);
+    if (r != 1) return r == SAVED_LIST_UNVERIFIED ? ROSTER_UNVERIFIED : 1;
+    if (slot == MAX_CONTACTS) return 3;
     contacts_saved_removed(slot, list);
-    return 3;
+    return 4;
 }
