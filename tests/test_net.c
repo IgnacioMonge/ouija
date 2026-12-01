@@ -83,6 +83,55 @@ static void close_during_send_idle(void)
     api_idle_during_start = udp_bad_poll = 0;
 }
 
+/* A dead UDP socket during an outbound MATCH yield must not start a nested LEAVE
+   or let the failed outer request replace OFFLINE with RETRYING. */
+static void socket_lost_during_send_idle(void)
+{
+    uint8_t request_action, ready;
+    unsigned starts, closes, i;
+    for (ready = 0; ready < 2; ++ready) for (request_action = ADVERTISE; request_action <= COMPLETE; ++request_action) {
+        reset(); answer_stun();
+        app_peer(id_a, "Ada", 1);
+        if (ready) {
+            api_answer.status = 200; api_answer.type = MATCH_REPLY_PEERS; answer_api();
+            LINK(0).stage = 2;
+            LINK(0).endpoint = peer_a; memcpy(LINK(0).token, token_a, 16);
+        }
+        select_slot = 0; strcpy(pair_id, uuid_a); action = request_action;
+        starts = api_starts; closes = udp_closes;
+        api_idle_during_start = udp_bad_poll = api_start_failure = 1;
+        issue_request();
+        assert(api_starts == starts + 1 && !strstr(api_body, "\"leave\""));
+        assert(!api_start_depth && !active && !udp.open && !phase);
+        assert(!connected && lobby_state == LOBBY_OFFLINE && udp_closes == closes + 1);
+        assert(!strcmp(disconnect_reason, "UDP socket lost; use STATUS > ONLINE"));
+        for (i = 0; i < 100; ++i) net_poll();
+        assert(api_starts == starts + 1 && lobby_state == LOBBY_OFFLINE);
+        api_idle_during_start = udp_bad_poll = api_start_failure = 0;
+        start_session(); answer_stun();
+        api_answer.status = 200; api_answer.type = MATCH_REPLY_PEERS; answer_api();
+        assert(active && udp.open && connected && lobby_state == LOBBY_READY);
+        net_close();
+    }
+}
+
+static void chat_during_send_idle(void)
+{
+    uint8_t data[HEADER + COMM_SESSION + 4], state = 1;
+    unsigned starts, acknowledgements;
+    reset(); answer_stun(); pair_answer(id_a, uuid_a, &peer_a);
+    wire(&peer_a, token_a, 'H', 0, &state, 1);
+    memcpy(data, "OZ1M", 4); memcpy(data + 4, token_a, 16);
+    data[20] = 73; data[21] = 0;
+    payload_of(data + HEADER, "live"); queue(data, sizeof data, &peer_a);
+    starts = api_starts; acknowledgements = count_type('A');
+    api_idle_during_start = 1; action = ADVERTISE; issue_request();
+    assert(!queued && received_count == 1 && !strcmp(received_text, "live"));
+    assert(count_type('A') == acknowledgements + 1 && LINK(0).stage == 2);
+    assert(active && connected && udp.open && !udp_closes && phase == 2 && api_starts == starts + 1);
+    api_idle_during_start = 0; net_close();
+}
+
 static void lobby_lifecycle(void)
 {
     unsigned i, notices, changes;
@@ -1027,6 +1076,8 @@ int main(void)
     assert(notifications == 1);
     net_close();
     close_during_send_idle();
+    socket_lost_during_send_idle();
+    chat_during_send_idle();
     acknowledged_send_only();
     lobby_lifecycle();
     invalid_message_bytes();

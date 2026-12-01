@@ -36,6 +36,7 @@ Cambios relevantes de OuijaZX. El proyecto todavía no tiene una versión public
 
 ### Changed
 
+- El pintado de filas del lobby y los bucles de la fuente de 64 columnas liberan 404 B de residente. El perfil LAN deja 505 B antes de la pila y el de configuración máxima con nombre del cartucho, 413 B. En el Z80, un glifo normal cuesta 41 ciclos más y un espacio, 106.
 - El directorio agrupa hasta 128 contactos en dos pasadas y reutiliza el orden durante la navegación. La conversión del reloj ocupa 125 B menos de código. La validación Z80 del TAP cubre también los separadores, solicitudes, edición de borrador, lectura de listas y respuestas STUN.
 - La migración de las listas antiguas reutiliza su propio búfer. La cabecera de estado, el reloj y las conversiones de números comparten rutinas para que la integración conserve la pila de 512 B. Los builds con nombre fijo omiten la consulta de nombre al firmware. El desplazamiento del chat y del lobby comparte el cálculo de las direcciones de atributos.
 
@@ -79,7 +80,8 @@ Cambios relevantes de OuijaZX. El proyecto todavía no tiene una versión public
 
 ### Fixed
 
-- El cliente ignora los acuses anteriores a un envío efectivo y las filas recibidas en respuestas HTTP de error. Un fallo de UDP durante la salida de MATCH ya no repite el cierre desde el propio cierre.
+- El cliente ignora los acuses anteriores a un envío efectivo y las filas recibidas en respuestas HTTP de error. Si UDP falla mientras MATCH espera para enviar, el cliente cierra la sesión una vez y muestra OFFLINE. Desde STATUS > ONLINE se puede volver a conectar. La salida normal conserva el aviso a los pares y a MATCH.
+- Un aviso que llega mientras se muestra Y/N puede avanzar y caducar sin reescribir la pantalla. Al expirar se libera su indicador de solicitud. La copia de las teclas termina en el primer NUL o al alcanzar el ancho del pie.
 - Buscar un favorito o bloqueo conserva la caché del historial. El serial de dieciséis ceros ya no coincide con las plazas vacías.
 
 - BLOCK cierra el enlace y conserva historial, borrador y cursor. Al desbloquear, el chat se abre por iniciativa del usuario. La guía distingue BLOCK, CLOSE y FORGET.

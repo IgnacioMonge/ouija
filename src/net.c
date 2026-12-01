@@ -410,6 +410,7 @@ static int8_t send_request(void)
 }
 static void request_failed(void)
 {
+    if (!active) return; /* A send yield may already have disconnected the session. */
     phase = 3; started = ticks;
     if (!app_is_ready()) app_lobby_phase(LOBBY_RETRYING);
 }
@@ -538,7 +539,10 @@ static void udp_poll(void)
 {
     int16_t flags, size; uint8_t i, type, received; uint16_t id; Link *link;
     flags = spxudp_poll(&udp);
-    if (flags < 0 || (flags & SPXN_POLLNVAL)) { net_close(); app_link_event(NO_PEER, NET_EVENT_SOCKET_LOST); return; }
+    if (flags < 0 || (flags & SPXN_POLLNVAL)) {
+        /* Skip LEAVE on transport loss, including inside an outbound MATCH send. */
+        active = 0; net_close(); app_link_event(NO_PEER, NET_EVENT_SOCKET_LOST); return;
+    }
     if (!(flags & SPXN_POLLIN)) return;
     size = spxudp_recvfrom(&udp, packet, sizeof packet - 1, &source);
     if (size < 0) return;

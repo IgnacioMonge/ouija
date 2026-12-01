@@ -166,8 +166,8 @@ p64_not_space:
     ld (hl), a
     inc h
 
-    ; Three fixed row pairs: no per-glyph loop counter.
-    REPT 3
+    ld b, 3
+p64_left_pairs:
     ld a, (de)
     xor (hl)
     and 0xF0                ; Take the font's upper nibble (U_g:0)
@@ -185,7 +185,7 @@ p64_not_space:
     ld (hl), a
     inc de
     inc h
-    ENDR
+    djnz p64_left_pairs
     ld a, (hl)
     and 0x0F                ; Bottom padding: clear left nibble only
     ld (hl), a
@@ -198,8 +198,8 @@ p64_right:
     ld (hl), a
     inc h
 
-    ; Three fixed row pairs: no per-glyph loop counter.
-    REPT 3
+    ld b, 3
+p64_right_pairs:
     ld a, (de)
     rrca
     rrca
@@ -217,7 +217,7 @@ p64_right:
     ld (hl), a
     inc de
     inc h
-    ENDR
+    djnz p64_right_pairs
     ld a, (hl)
     and 0xF0                ; Bottom padding: clear right nibble only
     ld (hl), a
@@ -246,13 +246,13 @@ p64_space_path:
     jr nz, p64_space_clear
     ld c, 0x0F
 p64_space_clear:
-    ; All eight scanlines, without a counter in the frequent blanking path.
-    REPT 8
+    ld b, 8
+p64_clear_scan:
     ld a, (hl)
     and c
     ld (hl), a
     inc h
-    ENDR
+    djnz p64_clear_scan
     jr p64_set_attr
 
 ; Shared: HL += col/2, and B = col (for parity test by caller).

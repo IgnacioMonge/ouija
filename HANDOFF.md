@@ -1,6 +1,8 @@
 # Continuación de OuijaZX
 
-La rama `codex/desarrollo` continúa sobre la integración publicada en `main` (`a98e5f2`). El TAP LAN de esta revisión se sirve como `ACABADO.tap` con el cargador `ACABADO.zx`. Configuración, comportamiento y límites medidos en [§31 del dossier](specs/ouijazx.md#31-conexión-mensajería-y-directorio-de-contactos).
+El TAP LAN integrado en `codex/desarrollo` está en `build/lan/OuijaZX.tap`. Incluye las correcciones de MATCH y Y/N y el parche S1/O1 + S2. El cargador local `build/DEV.zx` selecciona ese TAP. Medidas, configuración y prueba física pendiente en [§31.2 del dossier](specs/ouijazx.md#312-tap-lan-integrado-para-cartucho).
+
+La rama `codex/desarrollo` continúa sobre la integración publicada en `main` (`a98e5f2`). El TAP LAN de `c6bf225` se publicó como `ACABADO.tap` con el cargador `ACABADO.zx`. Configuración, comportamiento y límites medidos en [§31 del dossier](specs/ouijazx.md#31-conexión-mensajería-y-directorio-de-contactos).
 
 Integración del 2026-12-01. El cliente de 128 contactos incorpora el SDK 0.15.0, el menú inferior de la rama de Claude, el historial de 64 filas y las listas antiguas y compactas del cartucho. El TAP LAN está en `build/integracion-verificada/build/OuijaZX.tap`. [Límites y verificación](specs/ouijazx.md#30-integración-de-ramas).
 

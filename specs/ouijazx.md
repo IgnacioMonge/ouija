@@ -1024,3 +1024,28 @@ Los cuatro perfiles pasaron 39 comprobaciones Z80 cada uno. La pila reservada es
 En la prueba de 128 contactos, la ordenación en dos pasadas consumió hasta 83.526 ciclos frente a los 166.195 de la primera implementación de los cuatro grupos. La conversión de hora ocupa 81 B de código y conserva la referencia en C para el host. Las pruebas Z80 contrastan la interfaz con el SCREEN$ y verifican los ocho barridos de cada título, la respuesta Y/N, los cuatro temas y el teclado.
 
 El TAP LAN probado tiene SHA256 `9b6f03b275e67eca799b1b3ce03bccb2a07824aaa2787c1c8959843859ab0e6c`. La verificación usa CPU Z80 con red y XFS controlados. La prueba en el cartucho de esta revisión sigue pendiente (**HW PENDING**).
+
+### 31.1 Cierre durante MATCH y avisos bajo Y/N
+
+Si UDP se pierde mientras un envío de ADVERTISE, SELECT o COMPLETE cede el control, el cliente cierra el transporte y deja la cabecera en OFFLINE. STATUS > ONLINE vuelve a conectar. Una pausa con UDP operativo permite recibir un mensaje y enviar su ACK. La salida voluntaria sigue avisando a los pares y a MATCH.
+
+El aviso de fondo avanza y caduca a los 250 ticks aunque una solicitud seleccionada mantenga Y/N en primer plano. El cliente limpia el estado del aviso al caducar. El deslizamiento bajo Y/N registra cero escrituras de vídeo en el escenario de prueba. El pie admite hasta 34 caracteres de respuesta tras el icono y su separación.
+
+| Perfil | TAP corregido | Residente | Fin BSS | Margen corregido | Margen del ensayo S1/O1 + S2 |
+|---|---:|---:|---:|---:|---:|
+| LAN | 39.814 B | 36.368 B | $FCF3 | 101 B | 505 B |
+| Público | 39.816 B | 36.370 B | $FCF5 | 99 B | 503 B |
+| Nombre fijo máximo | 39.830 B | 36.384 B | $FD03 | 85 B | 489 B |
+| Nombre del cartucho, servicio y STUN máximos | 39.906 B | 36.460 B | $FD4F | 9 B | 413 B |
+
+En los ocho clientes el residente arranca en $5DC0, la BSS ocupa 4.387 B y contiene los búferes de red. El margen se mide hasta $FD58, con 512 B de pila reservada, 125 B ejercitados por la aplicación y 66 B por el parser MATCH. La página fría ocupa 3.322 B. Hay cero overlays. El código de MATCH empieza en $8796 con nombre fijo y en $87EE en los otros perfiles.
+
+En el ensayo aislado, la variante S1/O1 dibuja los nombres con el búfer temporal de texto de la interfaz y mantiene la fila de caché en IX. Ahorra 312 B de residente. Los bucles de S2 ahorran otros 92 B a cambio de 41 ciclos por glifo normal y 106 por espacio. Juntos liberan 404 B frente al cliente corregido. Se mantiene el presupuesto de un nombre por turno. En el perfil automático, mover el cursor pasa de 25.548 a 22.113 ciclos y recibir la línea de chat del benchmark pasa de 112.434 a 114.013.
+
+Los cuatro clientes corregidos y los cuatro del ensayo pasaron 41 comprobaciones Z80 por perfil. La prueba host cubre las tres peticiones MATCH durante la entrada y con la sesión lista, el cierre, la reconexión y los ACK durante una pausa. El renderer aislado coincide con tres pantallas completas de cada cliente LAN. Ambas demos de 16 contactos arrancan desde el TAP y responden al teclado. Los manifiestos y resultados por perfil se encuentran en `build/auditoria-c6bf225`. El SHA256 del TAP LAN corregido es `b5ccfa6250b513c4eb3ee46c6a6c5d0286130f5dae60e8385ad50e6d4bb01834`. El del TAP LAN del ensayo es `46edcc9668aad4056b16c3cdd66fe12959c15516697ae6b04768644f5f1a1615`. Cartucho físico pendiente (**HW PENDING**).
+
+### 31.2 TAP LAN integrado para cartucho
+
+El 2026-12-01 se incorporó el parche S1/O1 + S2 a `codex/desarrollo` sobre las correcciones de §31.1. El TAP para la prueba física usa el nombre del cartucho, el servicio `ouijazx.dev`, STUN en `192.168.0.211:3478` y hora local UTC+1. El cargador local `build/DEV.zx` selecciona `lan/OuijaZX.tap` al montar `build/` por TNFS.
+
+El TAP LAN ocupa 39.410 B. El residente ocupa 35.964 B desde $5DC0 y la BSS, incluidos los búferes de red, 4.387 B hasta $FB5F. Quedan 505 B hasta el suelo de pila en $FD58. La reserva es de 512 B, con 125 B ejercitados por la aplicación y 66 B por el parser MATCH. La página fría ocupa 3.322 B y hay cero overlays. `build/lan/build.json` y `build/lan/ui-tests.json` vinculan fuentes, configuración, mapa, CODE y TAP con las pruebas. **HW PENDING**.

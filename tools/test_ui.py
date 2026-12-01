@@ -1264,10 +1264,10 @@ def request_notice_test():
     expect_pixels(m, {(x, y): 0 for x in range(16, 20) for y in range(144, 152)})
     m.set_memory_block(0x2200, b"Bob\0")
     before = bytes(m.memory[0x4000:0x5B00])
-    timer = bytes(m.memory[TABLE["_notif_timeout"]:TABLE["_notif_timeout"] + 2])
+    timer = m.memory[TABLE["_notif_timeout"]]
     call(m, "_ui_request", 0x2200)
     assert bytes(m.memory[0x4000:0x5B00]) == before, "repeated request repainted"
-    assert bytes(m.memory[TABLE["_notif_timeout"]:TABLE["_notif_timeout"] + 2]) == timer
+    assert m.memory[TABLE["_notif_timeout"]] == timer
     key(m, 10)
     assert glyph() == question; expect_ikkle(m, "Y/N", 5, 18)
     ticks(250)
@@ -1294,6 +1294,103 @@ def request_notice_test():
         assert not any(bits & 0xF0 for bits in glyph()); same_redraw()
     assert not m.memory[TABLE["_ui_menu_visible"]]
     return ["request footer: alias/icon and Y/N, repeat preservation, expiry/rejection/ordinary-notice cleanup and four-theme redraw equivalence"]
+
+
+def request_notice_cache_test():
+    """Count actual ULA writes, including the icon half-cell shared with notice text."""
+    m = stubbed_client()
+    call(m, "_app_init")
+    ready(m)
+    settle_lobby(m)
+    writes = []
+
+    def record(address, value):
+        writes.append(address)
+        m.memory[address] = value
+
+    m.mark_addrs(0x4000, 0x1B00, m.WRITE_MARK)
+    m.set_write_callback(record)
+    question = bytes((0, 56, 40, 24, 16, 0, 16, 0))
+
+    def glyph():
+        return bytes(m.memory[screen_address(8, 144 + y)] for y in range(8))
+
+    def redraw():
+        before = bytes(m.memory[0x4000:0x5B00])
+        call(m, "_ui_render", 16)
+        assert bytes(m.memory[0x4000:0x5B00]) == before, (
+            "cached request differs from full redraw"
+        )
+
+    for theme in (1, 2, 3, 4):
+        call(m, "_ui_key", ord(str(theme)))
+        call(m, "_ui_ask", 1)
+        assert glyph() == question
+        for request in (False, True):
+            m.set_memory_block(0x2200, b"Long notification under the prompt\0")
+            writes.clear()
+            call(m, "_ui_request" if request else "_ui_notify", 0x2200)
+            assert not writes, "hidden notice repainted the selected request"
+            for tick in range(250):
+                writes.clear()
+                call(m, "_ui_tick")
+                assert not writes, (
+                    "unchanged Y/N repainted ULA",
+                    theme,
+                    request,
+                    tick,
+                    writes,
+                )
+            assert m.memory[TABLE["_ask_on"]] == 5, (
+                "expired request flag survived under Y/N"
+            )
+            assert glyph() == question
+            expect_ikkle(m, "Y/N", 5, 18)
+            redraw()
+        call(m, "_ui_ask", 0)
+        m.set_memory_block(0x2200, b"A long request alias for scrolling\0")
+        call(m, "_ui_request", 0x2200)
+        for _ in range(6):
+            call(m, "_ui_tick")
+            assert glyph() == question
+            redraw()
+        writes.clear()
+        call(m, "_ui_request", 0x2200)
+        assert not writes, "repeated request repainted ULA"
+        for _ in range(244):
+            call(m, "_ui_tick")
+        assert m.memory[TABLE["_ask_on"]] == 0, (
+            "expired unselected request flag survived"
+        )
+        assert glyph() == bytes(8)
+        redraw()
+    return [
+        "request cache: zero ULA writes for Y/N slides/expiry, cleared request state, shared icon cell and full redraw in four themes"
+    ]
+
+
+def request_notice_length_test():
+    m = stubbed_client()
+    for text in (b"", b"Y", b"Y/N", b"YES/NO", b"X" * 40):
+        m.set_memory_block(0x2200, text + b"\0" + b"POISON" * 7)
+        m.set_memory_block(TABLE["_chat_text"], b"!" * 42)
+        call(m, "_compose_notice", 0x2200)
+        assert m.hl & 255 == 1
+        actual = cstring(
+            bytes(m.memory[TABLE["_chat_text"] : TABLE["_chat_text"] + 42])
+        )
+        assert actual == b"  " + text[:34], (
+            "request keys ignored NUL or footer width",
+            text,
+            actual,
+        )
+        end = TABLE["_chat_text"] + len(actual) + 1
+        assert bytes(m.memory[end : TABLE["_chat_text"] + 42]) == b"!" * (
+            41 - len(actual)
+        ), "request keys copied beyond NUL"
+    return [
+        "request key text: empty, short, current, longer and overlong strings respect NUL and 34-cell limit"
+    ]
 
 
 def main():
@@ -1328,7 +1425,7 @@ def main():
     boot(); scroll_test(); lobby_scroll_test(); draft_cursor_test(); long_draft_test(); draft_wrap_cursor_test(); history_wrap_test(); codec_test(); renamed_history_test(); menu_focus_test(); menu_pixels_test()
     roster_counts = full_roster_test()
     parser_stack, match_timing = match_api_test()
-    checks = check_v40() + request_notice_test()
+    checks = check_v40() + request_notice_test() + request_notice_cache_test() + request_notice_length_test()
     machine = stubbed_client()
     machine.set_memory_block(0xFD58, b"\xA5" * 512)
     free = TABLE["__BSS_END_tail"]
