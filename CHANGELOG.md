@@ -6,6 +6,7 @@ Cambios relevantes de OuijaZX. El proyecto todavía no tiene una versión public
 
 ### Added
 
+- Se conserva el [registro de la auditoría de c6bf225](work/external-audits/c6bf225/registro.md), con el original y el parche del ensayo de tamaño. El contacto LAN de prueba también está disponible con el nombre local `tools/devpeer_paced.py`.
 - El directorio del cliente de integración admite 128 contactos y 16 chats abiertos. MATCH entrega la lista en streaming. USER > CLOSE libera un chat y conserva el contacto.
 - Presencia rápida (T-53). DISCNT avisa a cada enlace con un datagrama `Q` (dos veces) y manda `{"leave":true}` a MATCH, que lo quita al instante; quien recibe `Q` ve al contacto desconectado en el acto. Cada respuesta completa del lobby barre el directorio: quien falta desaparece salvo que lo retenga un enlace, una solicitud, un chat, un favorito o un bloqueo, que quedan como desconectados. El lobby se pide cada segundo (antes 2 s) y un enlace mudo cae a los 15 s (antes 30). Los clientes anteriores ignoran `Q`. HW PENDING.
 - Rótulos CONNECTED, FAVORITES, LOBBY y BLOCKED dentro de la lista. Una línea horizontal continua de un píxel completa cada título hasta el borde derecho. El pie solo muestra el menú al pulsar EDIT. El cursor salta los rótulos y el contador muestra personas. Los favoritos y bloqueados guardados reaparecen incluso antes de recibir anuncios.
@@ -80,7 +81,7 @@ Cambios relevantes de OuijaZX. El proyecto todavía no tiene una versión public
 
 ### Fixed
 
-- En el TNFS de prueba del cartucho, `%load "ACABADO.zx"` carga el TAP LAN integrado con los separadores de contactos y el parche S1/O1 + S2. El cargador `DEV.zx` de ese montaje corresponde a T-56.
+- El [TAP LAN de main](build/lan/OuijaZX.tap) se puede descargar desde el repositorio. En el TNFS de prueba del cartucho, tanto el arranque con `DEV.zx` como `ACABADO.zx` cargan esa compilación con los separadores de contactos y el parche S1/O1 + S2.
 - El cliente ignora los acuses anteriores a un envío efectivo y las filas recibidas en respuestas HTTP de error. Si UDP falla mientras MATCH espera para enviar, el cliente cierra la sesión una vez y muestra OFFLINE. Desde STATUS > ONLINE se puede volver a conectar. La salida normal conserva el aviso a los pares y a MATCH.
 - Un aviso que llega mientras se muestra Y/N puede avanzar y caducar sin reescribir la pantalla. Al expirar se libera su indicador de solicitud. La copia de las teclas termina en el primer NUL o al alcanzar el ancho del pie.
 - Buscar un favorito o bloqueo conserva la caché del historial. El serial de dieciséis ceros ya no coincide con las plazas vacías.

@@ -8,6 +8,8 @@ La pantalla v40 muestra el chat a la izquierda y los contactos a la derecha. Baj
 
 ## Compilar para uso normal
 
+Para probar la compilación LAN de `main` en el cartucho, descarga [OuijaZX.tap](build/lan/OuijaZX.tap). En el TNFS de prueba de `192.168.0.211`, ejecuta `%load "ACABADO.zx"`. El arranque con `DEV.zx` carga el mismo TAP.
+
 La compilación requiere Python 3.11, GNU make y z88dk en PATH. El checkout de SpectraNext debe contener el commit `7b5440e` del SDK 0.15.0. Usa `--spectranext RUTA` para indicar su ubicación.
 
 ```powershell

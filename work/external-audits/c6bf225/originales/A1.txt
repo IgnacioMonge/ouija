@@ -1,0 +1,149 @@
+Analyzed communication.c:L1-83
+Analyzed match_api.c:L575-650
+Analyzed ui_render.asm:L1-280
+Analyzed ui_render.asm:L470-635
+Analyzed match_api.c:L1-250
+Analyzed match_api.c:L440-580
+Analyzed match_api.c:L645-742
+Analyzed sdcc-z88dk-quirks.md:L1-46
+Analyzed c-memory.md:L1-44
+Analyzed high-impact.md:L1-85
+Analyzed optimization-paths.md:L1-102
+Ran parse fresh acabado-auto map by section and object · Exited with code 1
+Ran inspect exact section and function spans in acabado-auto.map · Exited with code 1
+Ran parse acabado-auto.map by section, object, and function
+Ran analyze all sections, runtime helpers, RODATA/DATA, and contended RAM
+Analyzed memory.c:L1-100
+Analyzed build.py:L1-211
+Analyzed test_resident_ops.py:L1-139
+Analyzed ui_render.asm:L340-470
+Analyzed spxn_stream.h:L1-24
+Analyzed spxn.c:L1-37
+Ran locate newly changed functions in acabado-auto.map
+Ran extract exact RODATA, DATA, BSS, and ui_c function sizes
+Analyzed cold.py:L1-97
+Ran disassemble _draw_row, _net_close, _app_lobby_phase, _list_change
+Ran count CALL/JP references to SDCC/clib/SDK helpers in fresh binary
+Ran inspect IX-prefix bloat, rare helper callers, and contended placement
+Ran verify primary tree is untouched
+
+Nivel de flujo: **Medium** (análisis secuencial de solo lectura sobre árbol primario intacto; `HEAD c6bf225` en `codex/desarrollo`, artefactos frescos verificados 52/52 hashes en [build/acabado-auto/build/build.json](file:///c:/dev/OuijaZX/build/acabado-auto/build/build.json) y [build/acabado-final/build/build.json](file:///c:/dev/OuijaZX/build/acabado-final/build/build.json)).
+
+---
+
+## 1. Auditoría de últimos cambios (`audit-z80`, `a98e5f2..c6bf225`)
+
+### Hallazgos
+
+1. **[HIGH | PROVEN] Reentrada en `leave()`/`match_api_start()`/`spxn_send_all()` y bloqueo permanente en `RETRYING` si UDP falla durante un envío MATCH en pausa**
+   - **Ancla:** [net.c:156-165](file:///c:/dev/OuijaZX/src/net.c#L156-L165), [net.c:411-422](file:///c:/dev/OuijaZX/src/net.c#L411-L422), [net.c:540-541](file:///c:/dev/OuijaZX/src/net.c#L540-L541), [net.c:617-623](file:///c:/dev/OuijaZX/src/net.c#L617-L623); verificado en desensamblado de `_net_close` (`$6BD7`).
+   - **Mecanismo:** `c6bf225` puso `active = 0` en `net_close()` para impedir que `LEAVE` reentrara desde `spxn_send_idle()`. Pero durante un `ADVERTISE`/`SELECT`/`COMPLETE` normal (`active == 1`, `phase == 2`), `start_request()` -> `send_request()` -> `match_api_start()` -> `spxn_send_all()` llama a `spxn_send_idle()` ante contrapresión TCP. Si ahí `udp_poll()` recibe `flags < 0` o `SPXN_POLLNVAL`:
+     1. `udp_poll()` llama a `net_close()` **desde dentro de `spxn_send_all()`**. `was_active && udp.open` es cierto, así que `net_close()` llama a `leave()`, que cierra el stream activo, machaca `body[]` y `x` en `match_api.c` (el búfer de transmisión en vuelo del `spxn_send_all()` externo), abre una nueva conexión TLS (`spxtls_connect()`) y reentra en `spxn_send_all()` (no reentrante).
+     2. Después `udp_poll()` llama a `app_link_event(NO_PEER, NET_EVENT_SOCKET_LOST)` -> `app_disconnect()`, fijando `connected = 0` y `lobby_phase = LOBBY_OFFLINE`.
+     3. Al desenrollar la pila al `spxn_send_all()` externo, falla y devuelve `-1` a `start_request()` ([net.c:421](file:///c:/dev/OuijaZX/src/net.c#L421)), que invoca `request_failed()` ([net.c:411-415](file:///c:/dev/OuijaZX/src/net.c#L411-L415)): deja `phase = 3` y ejecuta `if (!app_is_ready()) app_lobby_phase(LOBBY_RETRYING)`. La cabecera queda atascada en **`RETRYING` (LED amarillo)** con `active == 0` y el socket muerto.
+   - **Coste/alternativa del fix:** En `net_close()`, omitir `leave()` si `phase == 2` (o recibir un parámetro / marcar `udp.open = 0` antes de cerrar en `POLLNVAL`); en `request_failed()`, salir si `!active`. Coste: ~6–10 B de código. Alternativa: no llamar a `udp_poll()` desde `spxn_send_idle()` cuando hay riesgo de cierre (empeora latencia UDP durante pausas TCP).
+
+2. **[MEDIUM | PROVEN] Higiene de estado y escrituras redundantes en el nuevo aviso con icono de solicitud**
+   - **Ancla:** [ui.c:215-282](file:///c:/dev/OuijaZX/src/ui.c#L215-L282), [ui.c:991-1025](file:///c:/dev/OuijaZX/src/ui.c#L991-L1025).
+   - **Problemas:**
+     - **Bit 1 de `ask_on` queda sucio tras expirar el aviso:** en [ui.c:1024](file:///c:/dev/OuijaZX/src/ui.c#L1024) (`!--notif_timeout`), `notice_text()` limpia el icono (bit 2) pero hace `ask_on = (ask_on & 3) | 0`, dejando el bit 1 (`ask_on == 2`) activo hasta el siguiente `ui_notify()`.
+     - **Redibujo redundante del icono `?` en cada tick de deslizamiento bajo `Y/N`:** si entra cualquier notificación mientras `ask_on & 1` (`Y/N`) está activo, `ui_tick()` llama a `notice_text()` en cada paso de `notif_slide_pos`; `changed_ikkle` no dibuja, pero [ui.c:280](file:///c:/dev/OuijaZX/src/ui.c#L280) ejecuta `icon(18, 1, question, ...)` en cada paso aunque el icono ya esté pintado (`ask_on & 4`).
+     - **Longitud 3 codificada sin aserción en `compose_notice`:** [ui.c:222](file:///c:/dev/OuijaZX/src/ui.c#L222) (`ld bc,0x0301`) asume `strlen(MSG(ASK)) == 3` sin comprobar NUL en `notice_copy` ni tener `OUIJA_STATIC_ASSERT`. Hoy coincide (`"Y/N"`), pero cualquier texto más corto leerá basura de `memory_c::_line`.
+
+3. **[LOW | PROVEN] Contactos guardados precargados muestran el serial repetido en `CONFIG`; reconexión tras `net_identify()` fallido accede a SRAM sin comprobar `prepared`**
+   - **Ancla:** [app.c:136-149](file:///c:/dev/OuijaZX/src/app.c#L136-L149), [contacts.c:140-142](file:///c:/dev/OuijaZX/src/contacts.c#L140-L142), [ui.c:802-803](file:///c:/dev/OuijaZX/src/ui.c#L802-L803).
+   - **Detalle:** `app_peer(id, 0, 0)` guarda los 12 primeros dígitos hex del serial como `name`. Al abrir `CONFIG` antes de que MATCH anuncie al contacto, `draw_saved()` muestra `> <16hex> <12hex>`. Además, si `net_identify()` fallara en una reconexión, `saved_ready(0) && saved_ready(1)` seguiría a 1 de la sesión previa y leería SRAM igualmente (sin riesgo en cartucho físico donde no se desconecta en caliente, pero inconsistente con `!net_cartridge()`).
+
+4. **[LOW | PROVEN] `OUIJA_STATIC_ASSERT` incompleto en `order_build()` ASM**
+   - **Ancla:** [contacts.c:310](file:///c:/dev/OuijaZX/src/contacts.c#L310), [contacts.c:394-433](file:///c:/dev/OuijaZX/src/contacts.c#L394-L433).
+   - **Detalle:** `order_bits` verifica `KNOWN/ONLINE/FAVORITE/MAX_CONTACTS`, pero el ASM también asume `TRUST_MASK == 96`, `LINKED == 128`, `LOBBY_CONNECTED == 128` y `LOBBY_GROUPS == 4`. Hoy todos coinciden; añadirlos al assert cuesta 0 B.
+
+### Comprobaciones verificadas sin defecto en `c6bf225`
+- **ASM/ABI/pila/flags:** `_day_time` ([codec.asm:169-226](file:///c:/dev/OuijaZX/src/codec.asm#L169-L226), limpieza 8 B exacta), `_memory_find_key` / `_memory_list_matches` / `_memory_copy` ([memory.asm:33-193](file:///c:/dev/OuijaZX/src/memory.asm#L33-L193), limpieza 3 B, `IX`/`IY` y `DI`/`PAGEIN`/`PAGEOUT` íntegros), `_lobby_heading_rule` ([ui_render.asm:291-340](file:///c:/dev/OuijaZX/src/ui_render.asm#L291-L340), limpieza 3 B, geometría 4 px), `parse_stun` ([net.c:243-372](file:///c:/dev/OuijaZX/src/net.c#L243-L372), cotas 20..147 y padding sin desbordamiento de 8 bits), `conversation_edit` ([conversation.c:391-506](file:///c:/dev/OuijaZX/src/conversation.c#L391-L506), limpieza 2 B, `IX` preservado, `lddr`/`ldir` exactos hasta `draft[120]`), `format_chat` ([ui.c:616-750](file:///c:/dev/OuijaZX/src/ui.c#L616-L750), limpieza 6 B y pila equilibrada en las 3 salidas).
+- **Lógica C:** `communication_ack()` (`!communication_wire` en [communication.c:63](file:///c:/dev/OuijaZX/src/communication.c#L63)), `next_peer()` (`!x.reply.type` en [match_api.c:609](file:///c:/dev/OuijaZX/src/match_api.c#L609)), `list_change()` ([saved.c:145-169](file:///c:/dev/OuijaZX/src/saved.c#L145-L169), scratch `261 + 8 <= 384 B`).
+
+### Perfil y cobertura
+```text
+Toolchain: zcc v24860-762578732c-20260630 + sdcc + z80asm
+Flags: -SO3 -clib=sdcc_iy --opt-code-size --max-allocs-per-node50000 --fomit-frame-pointer -startup=31 -zorg=24000
+IX: usado por SDCC vía ___sdcc_enter_ix (110 llamadas) pese a --fomit-frame-pointer
+IY: reservado por sdcc_iy; restaurado a $5C3A solo en frame_wait_plain (frame.asm)
+Target: ZX Spectrum 48K plano + cartucho Spectranext (4 páginas SRAM de 4 KiB, 0 overlays)
+Interrupciones: DI permanente salvo ventana EI; HALT; DI de frame_wait_plain
+Artefactos frescos: acabado-auto (36.446 B res, 4.388 B BSS hasta $FD42, margen 22 B) y acabado-final (margen 114 B)
+Riesgo residual más fuerte: HW PENDING (cartucho físico, XFS/SRAM reales, NAT, pila ROM/IRQ/NMI sobre los 125 B medidos; margen de 22 B sin colchón).
+```
+
+---
+
+## 2. Reducción de tamaño (`shrink-z80`)
+
+### Presión y línea base (fresca, `build/acabado-auto/build/OuijaZX.map`)
+- **Objetivo de presión:** margen hasta suelo de pila (`$FD58`, pila reservada 512 B en `$FF58`).
+  - Peor perfil (`acabado-auto`, nombre auto + servicio 32 B + STUN 63 B): **CODE 36.338 B + DATA 108 B + BSS 4.388 B = 40.834 B**, fin BSS **`$FD42`**, **margen = 22 B**.
+  - Perfil LAN (`acabado-final`): fin BSS **`$FCE6`**, **margen = 114 B**.
+  - Página fría SRAM (`MEMORY_COLD`): **3.322 / 4.096 B** (**774 B libres**).
+- **Distribución del residente:** `code_compiler` 28.446 B (`ui_c` 7.424 B, `net_c` 5.468 B, `match_api_c` 3.387 B, `app_c` 3.295 B, `contacts_c` 2.453 B, `conversation_c` 2.375 B, `saved_c` 1.701 B), `bss_compiler` 3.805 B, `code_user` 3.686 B, `code_driver` 2.291 B, `rodata_compiler` 1.122 B, `bss_user` 563 B.
+
+### Candidatos SAFE ordenados por impacto neto (independientes)
+
+| # | Mecanismo y ancla | Ahorro | Confianza | Coste / Trade-off |
+|---|---|---:|---|---|
+| **S1** | **Reescribir o partir `_draw_row` sin `char name[13]` en pila** ([ui.c:420-500](file:///c:/dev/OuijaZX/src/ui.c#L420-L500), hoy **1.438 B**, 275 prefijos `0xDD` y marco de pila de 43 B). Reutilizar `chat_text[42]` (no anida con chat/avisos) y extraer pintado de icono/nombre o pasar el núcleo a ASM. | **−300 a −800 B** CODE (y −43 B pila) | `ESTIMADO` / `REQUIERE BUILD` | Complejidad moderada si pasa a ASM; en C puro (quitar `name[13]` + reducir locales) ya ahorra parte con riesgo bajo. |
+| **S2** | **Eliminar `REPT` en `_print_str64_char`** ([ui_render.asm:170-255](file:///c:/dev/OuijaZX/src/ui_render.asm#L170-L255): `p64_not_space` 83 B, `p64_right` 66 B, `p64_space_clear` 34 B). Sustituir `REPT 3`×2 y `REPT 8` por bucles `djnz`. | **−103 B** CODE (36+36+31 B) | `EXACTO` (conteo de opcodes) | +39 T/carácter normal, +104 T/espacio (~0,5–1,2 kT por nombre de 12 letras; despreciable frente a 30 kT). |
+| **S3** | **Compactar `_draw_lobby_count`** ([ui.c:515-539](file:///c:/dev/OuijaZX/src/ui.c#L515-L539), hoy **363 B**, 41 prefijos `0xDD`). Sustituir el bucle C de desplazamiento de 2 px (`ui.c:530-535`) por ~25 B en ASM (o desplazar en `ui_render.asm`). | **−120 a −160 B** CODE | `ESTIMADO` / `REQUIERE BUILD` | Menos portable en host (mantener `#ifdef OUIJA_HOST` o helper ASM como `lobby_heading_rule`). |
+| **S4** | **Unificar `_scroll_main_zone` y `_scroll_lobby_pixels`** ([ui_render.asm:474-601](file:///c:/dev/OuijaZX/src/ui_render.asm#L474-L601), 148 B + 86 B). Ambos duplican el bucle de 8 scanlines + `scroll_attributes` (`or 1`/21 vs `or 24`/7). Extraer helper compartido (~45 B); opcionalmente cambiar `REPT 21`/`REPT 7` `ldi` por `ldir` (+46 B más). | **−45 B** (solo factorización) / **−91 B** (con `ldir`) | `EXACTO` (opcodes) / `REQUIERE BUILD` | Solo factorización: ~0 T extra. Con `ldir`: +9,2 kT en scroll de chat (~0,13 frames) y +3,1 kT en scroll de lobby. |
+| **S5** | **Eliminar `hex_digits[17]` y simplificar `new_instance()` / `net_identify()`** ([net.c:56](file:///c:/dev/OuijaZX/src/net.c#L56), [88-96](file:///c:/dev/OuijaZX/src/net.c#L88-L96), [634](file:///c:/dev/OuijaZX/src/net.c#L634)). Reusar `serial_text()` (ya en `codec.asm`) en `new_instance()` y minúscula directa en `net_identify()`. | **−30 a −55 B** (17 B RODATA + código) | `ESTIMADO` / `REQUIERE BUILD` | Ninguno funcional; `new_instance()` sigue generando 32 hex aleatorios. |
+| **S6** | **Eliminar `____sdcc_store_dehl_bcix` (1 único llamador: `start_stun`)** ([net.c:380-383](file:///c:/dev/OuijaZX/src/net.c#L380-L383), helper 15 B en `$67A5`). Escribir las 3 palabras de `random_word()` directamente con puntero `uint32_t *` o helper de 4 bytes en `discovery_request.stun + 8`. | **−35 a −55 B** CODE (incl. 15 B libpull) | `ESTIMADO` / `REQUIERE BUILD` | Verificar endianness idéntico (ya es entropía aleatoria de 96 bits para transacción STUN). |
+| **S7** | **Mover tablas frías de `ui.c` a `MEMORY_COLD` (774 B libres)** ([ui.c:373](file:///c:/dev/OuijaZX/src/ui.c#L373) `labels` 65 B, [ui.c:396](file:///c:/dev/OuijaZX/src/ui.c#L396) `mono_presence` 48 B) y deduplicar `"BLOCKED"` ([ui.c:352](file:///c:/dev/OuijaZX/src/ui.c#L352) vs [412](file:///c:/dev/OuijaZX/src/ui.c#L412), 8 B). | **−50 a −90 B** netos (RODATA − cola `memory_read`) + **−8 B** exactos `"BLOCKED"` | `ESTIMADO` / `REQUIERE BUILD` | 1 paginación SRAM al cambiar estado/tema; amortizar agrupando tablas en un único bloque. |
+| **S8** | **Recuperar BSS fácil: `_no_link` (30 B), `_order_buckets` (6 B) y `_zx_border_fastcall` (17 B)** ([net.c:39](file:///c:/dev/OuijaZX/src/net.c#L39), [contacts.c:291](file:///c:/dev/OuijaZX/src/contacts.c#L291), [ui.c:988,1031](file:///c:/dev/OuijaZX/src/ui.c#L988)). `link_at()` devolviendo `NULL`, `order_buckets` en pila de `order_build()`, borde directo con `out ($fe),a` (guardando `BORDCR`). | **−30 a −45 B** netos (36 B BSS + ~10 B CODE) | `ESTIMADO` / `REQUIERE BUILD` | `_no_link -> NULL` requiere revisar los 9 usos de `link_at()` (riesgo de desreferencia nula si se omite uno). |
+
+- **Regla de aceptación multi-objetivo:** todo candidato debe medirse en worktree desechable sobre los 4 perfiles de §31 (`LAN`, `Público`, `Fijo max`, `Auto max`) y además comprobar `match_code_start >= $8000` y la demo `Contactos16.tap`. No sumar los rangos estimados sin compilar juntos.
+- **Trampas descartadas:** NO unir `_serial_text_buffer[17]` con `_entry_text[17]` (solapan vida en `app_connect()` [app.c:143-144](file:///c:/dev/OuijaZX/src/app.c#L143-L144)); NO recortar `local_port` en `Link.endpoint` (el ROM sockaddr exige 8 B); NO quitar `lobby_cache[].names` (necesario por pintado escalonado en 12 frames).
+
+---
+
+## 3. Estrategia de optimización (`optimize-z80`, modo Triage)
+
+### Presión dominante y mapa de zonas
+- **Cuello dominante #1 (bloqueante):** margen de residente/BSS (**22 B** en `acabado-auto`). Toda optimización de velocidad con delta positivo de bytes queda **vetada** hasta liberar colchón con `shrink-z80`.
+- **Mapa de zonas (fresco `acabado-auto.map`):**
+  - **Contendida (`$5DC0..$7FFF`):** `code_driver` (SDK, 2.291 B), `main_c`, `net_c` (`_udp_poll` `$7528`, `_net_poll` `$7B22`, 5.468 B), `communication_c` (479 B), `asm_dzx0_standard` (`$66EC`, 73 B). Aceptable: el polling en reposo es corto y `build.py:170` exige `match_api_c >= $8000`.
+  - **No contendida (`$8000..$EC1D`):** `match_api_c` (`$87F0+`), `ui_c` (`$951F+`), `app_c` (`$B220+`), `contacts_c` (`$C0F0+`), `conversation_c` (`$CA05+`), `ui_render_asm` (`$D793+`), `memory_asm` (`$DFF5+`), `codec_asm` (`$E122+`). Todo el renderizado y el parser ya viven fuera de contención.
+
+### Candidatos priorizados (con restricción de tamaño)
+
+1. **[O1 | LIKELY] Camino rápido de caché y reducción de tráfico `IX` en `_draw_row` ([ui.c:420-500](file:///c:/dev/OuijaZX/src/ui.c#L420-L500))**
+   - **Zona:** Renderizado de lobby (hasta ~30 kT/fila, motivo del límite `LOBBY_NAMES = 1` = 240 ms por página).
+   - **Mecanismo:** Incluso en filas sin cambios, `_draw_row` entra en un marco `IX` de 43 B, calcula `index * 18` y llama a `_contacts_names`, `_contacts_bits`, `_view_chat` (`CPIR` de 16 chats) y `_view_asking` antes del `return 0` de [ui.c:439](file:///c:/dev/OuijaZX/src/ui.c#L439). Y cada fila activa paga 275 accesos `(ix+d)` (19 T c/u).
+   - **Efecto esperado:** **−300 a −800 B** (coincide con **S1**) y caída fuerte de T-states por fila; permite evaluar `LOBBY_NAMES = 2` (2× más rápido al paginar/conectar, 120 ms en lugar de 240 ms) si el peor frame queda < 69.888 T.
+   - **Riesgo / rollback:** Medio (regresión visual en parpadeo/selección/cabeceras); rollback trivial al commit actual; validar con `tools/test_v40.py` y `tools/bench_render.py`.
+
+2. **[O2 | LIKELY] Evitar el doble escaneo y cuádruple paginación SRAM por contacto guardado en `app_connect()` ([app.c:138-145](file:///c:/dev/OuijaZX/src/app.c#L138-L145))**
+   - **Zona:** Latencia percibida en arranque/reconexión (`CHECKING`).
+   - **Mecanismo:** Con listas llenas (hasta 64 entradas), el bucle hace por entrada: `saved_entry()` (1 `PAGEIN`), `contacts_find()` (`serial_pack` + escaneo de 128 ranuras), `app_peer()` (re-empaqueta el mismo serial + re-escanea 128 ranuras + escribe SRAM + `roster_restore_slot()` -> `peer_serial()` + `saved_is_favorite()` + `saved_is_blocked()` = 4 `PAGEIN` y 2 `serial_pack` extra). Total: hasta **~320 paginaciones SRAM y 192 `serial_pack`**.
+   - **Efecto esperado:** Recorte ~50–65 % de latencia en `CHECKING` con listas llenas y ~0 B o ligero ahorro de código (pasando directamente la lista/bandera conocida o evitando `contacts_find` + doble `roster_restore_slot`).
+   - **Riesgo / rollback:** Bajo; validar con `tests/test_client.c`, `tests/test_contacts.c` y `tools/test_ui.py`.
+
+3. **[O3 | LIKELY] Reusar `cache_scr_base` en lugar de `bitmap()` C al invertir cursor en `_draw_input` ([ui.c:925-931](file:///c:/dev/OuijaZX/src/ui.c#L925-L931))**
+   - **Zona:** Latencia por pulsación en borradores largos (`draw_input` = 826 B, 92 prefijos `0xDD`).
+   - **Mecanismo:** `print_str64_char()` acaba de calcular y cachear `(cache_scr_base)` y la columna de byte; acto seguido [ui.c:928](file:///c:/dev/OuijaZX/src/ui.c#L928) llama a `bitmap()` (38 B C con desplazamientos de 16 bits) y ejecuta el bucle XOR de 6 scanlines en C. Un pequeño helper ASM (o cursor opcional en `print_str64_char`) ahorra tanto código (~35–60 B) como ciclos en edición.
+   - **Riesgo / rollback:** Bajo; validar con `long_draft_test` en `tools/test_ui.py`.
+
+### Técnicas rechazadas (veto de política/target)
+- **SP-blitter en `_scroll_main_zone`/`_scroll_lobby_pixels`:** añade bytes (inviable con 22 B libres) y aumenta riesgo sobre la pila de 512 B.
+- **Mover `net.c` sobre `$8000` desplazando `match_api.c`/`ui.c` a RAM contendida:** viola la compuerta `match_code_start >= $8000` de [tools/build.py:170](file:///c:/dev/OuijaZX/tools/build.py#L170) y penaliza los bucles calientes de UI/JSON.
+- **Desenrollar `ikkle_draw` u `order_build`:** consume residente que no existe.
+- **Quitar `frame_wait()` al cambiar destino en `udp_send()` ([net.c:176](file:///c:/dev/OuijaZX/src/net.c#L176)):** reproduce el fallo físico R1 de T-32 (29/30 paquetes desviados).
+
+---
+
+## Próximos pasos recomendados (máx. 3 experimentos, en este orden)
+
+1. **Corregir el bug de reentrada y bloqueo en `RETRYING` en `src/net.c`** (hallazgo #1) + limpiar bit 1 y repintado redundante de `ask_on` en `src/ui.c` (hallazgo #2) con regresión en `tests/test_net.c` y `tools/test_ui.py`.
+2. **Atacar `S1`/`O1` (`_draw_row` sin `name[13]` en pila y marco reducido/ASM) + `S2` (quitar `REPT` en `_print_str64_char`)** en worktree desechable para pasar el perfil `acabado-auto` de **22 B** a **>400 B** de margen antes de tocar nada más.
+3. **Medir `S4` (unificar scrolls en `ui_render.asm`) + `S5`/`S6` (`hex_digits` + `start_stun`)** si se busca margen >600 B en los 4 perfiles y luego validar `bench_render.py`, `test_ui.py`, `test_v40.py` y `test_resident_ops.py`.
+
+Plan de validación tras cualquier cambio: compilar los 4 perfiles de [tools/build.py](file:///c:/dev/OuijaZX/tools/build.py) verificando `match_code_start >= $8000` y margen en `acabado-auto`, ejecutar `tools/test_client.py`, `tools/test_net.py`, `tools/test_ui.py`, `tools/test_v40.py`, `tools/test_renderer.py`, `tools/test_contacts_demo.py`, `tools/bench_render.py` y `git diff --check` (`HW PENDING` hasta prueba en cartucho real).
+
+Si quieres aplicar el lote de correcciones + reducción/optimización (empezando por los pasos 1 y 2 en esta rama `codex/desarrollo`), dime cuáles autorizas y paso a ejecución.

@@ -4,7 +4,7 @@
 - El dossier es la única fuente de requisitos, criterios, decisiones y tareas. El handoff solo orienta la continuación.
 - El objetivo es mensajería para el cartucho Spectranext. No confundirlo con Spectrum Next nativo.
 - Preservar lobby y presencia mientras hay conversaciones activas. Recortar esa experiencia requiere una decisión expresa del usuario.
-- Crear una rama `codex/` para cambios; no editar directamente en `main`. Preservar trabajo ajeno.
+- Trabajar, compilar y entregar desde `main` en el checkout principal. Crear ramas o worktrees adicionales solo si el usuario lo pide. Preservar trabajo ajeno.
 - El bootstrap documental no autoriza implementar el producto, desplegar servicios ni modificar los proyectos de origen.
 - Antes de incorporar código, verificar revisión, licencia, ABI, memoria y dependencias del componente reutilizado. Mantener su atribución.
 - No asumir que el firmware MATCH proporciona identidades autenticadas, estados personales o un servidor de mensajes.
