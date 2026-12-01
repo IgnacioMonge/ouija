@@ -286,7 +286,7 @@ static void reset(void)
     api_result = 0; receive_ok = 1;
 #ifndef OUIJA_CONNECTION_ONLY
     atomic_failure = favorite_open = read_fault = 0;
-    favorite_size = read_fragment = sizeof saved_favorites;
+    favorite_size = blocked_size = read_fragment = 141;
 #endif
     start_session();
     assert(udp_opens == 1 && !udp_closes && sent_count == 1 && sent[0].size == 20);

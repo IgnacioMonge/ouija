@@ -5,9 +5,9 @@
 #include <string.h>
 
 static int atomic_failure;
-static char saved_favorites[141], saved_blocked[141], *reading, *trailing_file;
+static char saved_favorites[261], saved_blocked[261], *reading, *trailing_file;
 static int favorite_open, read_fault;
-static unsigned favorite_size = 141, read_fragment = 141, read_offset, read_calls, favorite_closes;
+static unsigned favorite_size = 141, blocked_size = 141, read_fragment = 141, read_offset, read_calls, favorite_closes;
 static int slot_failure;
 /* As in the ROM bridge, the error byte only changes on a carry; open_errno 0 is a refusal before the ROM. */
 static uint8_t rom_error, open_errno = ROM_ERR_ENOENT;
@@ -25,11 +25,11 @@ int16_t spxf_open(const char *path, uint16_t flags, uint16_t mode)
 }
 int16_t spxf_read(uint8_t fd, void *data, uint16_t size)
 {
-    unsigned n;
+    unsigned n, length = reading == saved_blocked ? blocked_size : favorite_size;
     assert(fd == 4 && favorite_open); ++read_calls;
     if (read_fault && read_offset >= read_fragment) return (int16_t)read_fault;
-    if (read_offset >= favorite_size) {
-        if (read_offset == favorite_size && reading == trailing_file) {
+    if (read_offset >= length) {
+        if (read_offset == length && reading == trailing_file) {
             assert(size);
             *(char *)data = '!';
             ++read_offset;
@@ -37,7 +37,7 @@ int16_t spxf_read(uint8_t fd, void *data, uint16_t size)
         }
         return 0;
     }
-    n = favorite_size - read_offset;
+    n = length - read_offset;
     if (n > read_fragment) n = read_fragment;
     if (n > size) n = size;
     memcpy(data, reading + read_offset, n); read_offset += n;
@@ -49,7 +49,8 @@ int16_t spxf_replace_atomic(const char *target, const char *temp, const void *da
     uint8_t blocked_file = !strcmp(target, "/OUIJAZX.BLK");
     assert(blocked_file ? !strcmp(temp, "/OUIJAZX.BTMP")
                         : !strcmp(target, "/OUIJAZX.FAV") && !strcmp(temp, "/OUIJAZX.FTMP"));
-    assert(size == sizeof saved_favorites);
+    assert(size == 141);
     if (atomic_failure) return -1;
+    if (blocked_file) blocked_size = size; else favorite_size = size;
     memcpy(blocked_file ? saved_blocked : saved_favorites, data, size); return 0;
 }

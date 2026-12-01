@@ -938,3 +938,13 @@ Los manifiestos de los tres clientes vinculan 44 archivos de código, herramient
 | Demo `build/contacts-demo/Contactos16.tap` | `918a42eec18da770e644b649d87a84e2e7cfad84ede9923c78c591a6965b1a1b` |
 
 El TAP personalizado `build/OuijaZX.tap` conserva su bloque `OuijaCold` y su SHA256 `86d650c17ea1c80a0390df6f0881c14bf74ca509f6dda7efc8746ec4857f185d`. Los ciclos se midieron en CPU Z80 con red y XFS simulados. La latencia física de teclado, red y almacenamiento, y el uso de pila con la ROM del cartucho, siguen pendientes (**HW PENDING**).
+
+### Compatibilidad con las listas de OuijaCold
+
+El cartucho de la prueba contenía dos archivos de 261 bytes con cabeceras `OZF2` y `OZB2`, XOR válido y cero entradas. La lectura se verificó con el explorador del cartucho. T-56 rechazaba esos archivos antes de abrir UDP y solicitar la hora.
+
+El cliente lee las versiones 1 y 2 sin escribir en el arranque. En versión 2 recorre las 32 ranuras en cuatro bloques de 64 bytes y conserva, en orden, hasta ocho seriales por lista. Si hay un noveno, un error de lectura, un checksum incorrecto o una longitud inesperada, la lista queda protegida y el cliente sigue desconectado. Cuando el usuario edita una lista válida, la guarda mediante el reemplazo atómico habitual en versión 1. Ambos clientes leen ese formato.
+
+El TAP LAN mide 33.506 B, con 33.426 B de residente, 7.314 B de BSS hasta `$FCE4` y 116 B libres hasta la pila de 512 B. Con nombre, servicio y host máximos quedan 12 B hasta la misma pila. Ambos perfiles cargan en `$5DC0`, usan cero overlays y pasaron 38 comprobaciones en CPU Z80 con hasta 167 B de pila ejercitada. La lectura del formato compacto alcanzó 131 B con la frontera ROM simulada. La regresión host comprueba que las dos listas vacías del formato compacto permiten enviar la primera petición NTP.
+
+El SHA256 de `build/xfs-compat/lan/OuijaZX.tap` es `098d74b8665dfd014091448828932b747c763ac76c5c92f8d162d35fa1abcc53`. Se verificaron los bloques del TAP, el CODE, las fuentes y el SDK contra el manifiesto, y el archivo recuperado por TNFS. El 2026-12-01 el usuario confirmó en el cartucho el estado ONLINE y la hora correcta con las dos listas compactas vacías. Después se activaron los contactos de prueba ECHO y USR01 en `ouijazx.dev`. Cada uno recibió al otro en la lista de MATCH y el usuario confirmó que el lobby funcionaba en el cartucho. El intercambio de mensajes queda pendiente de confirmación física.

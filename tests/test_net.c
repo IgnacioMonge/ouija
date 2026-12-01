@@ -159,6 +159,20 @@ static void saved_lists_gate_network(void)
         assert(strstr(disconnect_reason, "Saved lists unreadable") && strstr(disconnect_reason, "retry ONLINE"));
         favorite_open = 0; open_errno = ROM_ERR_ENOENT;
     }
+    /* A cartridge with two empty packed lists can reach the first NTP request. */
+    reset(); net_close();
+    memset(saved_favorites, 0, 261); memcpy(saved_favorites, "OZF2", 4);
+    memset(saved_blocked, 0, 261); memcpy(saved_blocked, "OZB2", 4);
+    saved_favorites[260] = 'O' ^ 'Z' ^ 'F' ^ '2';
+    saved_blocked[260] = 'O' ^ 'Z' ^ 'B' ^ '2';
+    favorite_size = blocked_size = 261; favorite_open = 1;
+    start_session(); assert(active && saved_ready(0) && saved_ready(1));
+    net_poll();
+    assert(sent[sent_count - 1].size == 48 && sent[sent_count - 1].bytes[0] == 0x23 &&
+           same_endpoint(&sent[sent_count - 1].endpoint, &ntp));
+    net_close();
+    memcpy(saved_favorites, original[0], 141); memcpy(saved_blocked, original[1], 141);
+    favorite_size = blocked_size = 141; favorite_open = 0;
 }
 
 static void peers_answer(const char *id)

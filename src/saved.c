@@ -12,18 +12,68 @@ static const char list_magic[2][5] = {"OZF1", "OZB1"}; /* SDCC keeps one copy pe
 static char favorites[LIST_BYTES], blocked[LIST_BYTES];
 static uint8_t lists_ready[2];
 
-static uint8_t list_checksum(const char *list) __z88dk_fastcall
+static uint8_t checksum(const char *bytes, uint8_t size) __z88dk_callee
 {
-    uint8_t result = 0, i;
-    for (i = 0; i < 140; i++) result ^= list[i];
+    uint8_t result = 0;
+    while (size--) result ^= *bytes++;
     return result;
+}
+#define LIST_SUM(list) checksum(list, (uint8_t)(LIST_BYTES - 1))
+
+static uint8_t read_exact(uint8_t fd, char *out, uint8_t size) __z88dk_callee
+{
+    while (size) {
+        int16_t n = spxf_read(fd, out, size);
+        if (n <= 0 || n > size) return 0;
+        out += n;
+        size -= (uint8_t)n;
+    }
+    return 1;
+}
+
+/* OZF2/OZB2 have 32 packed serials. Compact occupied slots in order; an
+   over-capacity list must keep the network and all writes to that list closed. */
+static uint8_t read_packed(uint8_t fd, char *list) __z88dk_callee
+{
+    static const char empty[8], hex[] = "0123456789abcdef";
+    char block[64], *id, *out = list + 4;
+    uint8_t groups = 4, used = 0, j, byte, sum = checksum(list, 4);
+    while (groups--) {
+        if (!read_exact(fd, block, sizeof block)) return 0;
+        sum ^= checksum(block, sizeof block);
+        for (id = block; id < block + sizeof block; id += 8) {
+            if (!memcmp(id, empty, 8)) continue;
+            if (used++ == SAVED_LIMIT) return 0;
+            for (j = 0; j < 8; j++) {
+                byte = (uint8_t)id[j];
+                *out++ = hex[byte >> 4];
+                *out++ = hex[byte & 15];
+            }
+            ++out; /* The scratch was zeroed, including each terminator. */
+        }
+    }
+    return read_exact(fd, block, 1) && (uint8_t)*block == sum;
+}
+
+static uint8_t read_list(uint8_t fd, uint8_t l, char *list) __z88dk_callee
+{
+    uint8_t i;
+    char *entry;
+    if (!read_exact(fd, list, 4) || memcmp(list, list_magic[l], 3)) return 0;
+    if (list[3] == '2') return read_packed(fd, list);
+    if (list[3] != '1' || !read_exact(fd, list + 4, (uint8_t)(LIST_BYTES - 4)) ||
+        checksum(list, (uint8_t)LIST_BYTES)) return 0;
+    for (i = 0, entry = list + 4; i < SAVED_LIMIT; i++, entry += 17)
+        if (entry[16] || (entry[0] && !valid_serial(entry))) return 0;
+    return 1;
 }
 /* List 0 = favourites, 1 = blocked devices: magic, eight NUL-terminated serials, XOR. */
 #define LIST(l) ((l) ? blocked : favorites)
 static void load_list(uint8_t l, char *list) __z88dk_callee
 {
-    char *entry, extra;
-    int16_t fd, n; uint8_t i = 0, done = 0, ok;
+    char extra;
+    int16_t fd;
+    uint8_t ok;
     memset(list, 0, LIST_BYTES);
     /* Without slot 0 the file state is unknown: refuse writes that would replace it.
        Only ENOENT is an empty list; any other failed open or read keeps the file read-only. */
@@ -31,21 +81,14 @@ static void load_list(uint8_t l, char *list) __z88dk_callee
     spxn_rom_error_clear();
     fd = ok ? spxf_open(list_files[l << 1], SPXF_RDONLY, 0) : -1;
     if (fd >= 0) {
-        while (done < LIST_BYTES) {
-            n = spxf_read((uint8_t)fd, list + done, LIST_BYTES - done);
-            if (n <= 0 || n > (int16_t)(LIST_BYTES - done)) { ok = 0; break; }
-            done += (uint8_t)n;
-        }
-        if (ok && spxf_read((uint8_t)fd, &extra, 1) != 0) ok = 0;
+        ok = read_list((uint8_t)fd, l, list) && spxf_read((uint8_t)fd, &extra, 1) == 0;
         spxf_close((uint8_t)fd);
-        if (ok && !memcmp(list, list_magic[l], 4) && list_checksum(list) == (uint8_t)list[140])
-            for (entry = list + 4; i < SAVED_LIMIT && !entry[16] && (!entry[0] || valid_serial(entry)); ++i)
-                entry += 17;
-        if (i < SAVED_LIMIT) ok = 0;
-    } else if (ok && spxn_rom_error() == ROM_ERR_ENOENT) {
-        memcpy(list, list_magic[l], 4); list[140] = list_checksum(list);
-    } else ok = 0;
-    if (ok) memcpy(LIST(l), list, LIST_BYTES);
+    } else ok = ok && spxn_rom_error() == ROM_ERR_ENOENT;
+    if (ok) {
+        memcpy(list, list_magic[l], 4);
+        list[LIST_BYTES - 1] = LIST_SUM(list);
+        memcpy(LIST(l), list, LIST_BYTES);
+    }
     lists_ready[l] = ok;
 }
 uint8_t saved_load_all(char *scratch) __z88dk_fastcall
@@ -67,7 +110,7 @@ static uint8_t list_has(uint8_t l, const char *id) __z88dk_callee
 static uint8_t list_save(uint8_t l) __z88dk_fastcall
 {
     char *list = LIST(l);
-    memcpy(list, list_magic[l], 4); list[140] = list_checksum(list);
+    list[LIST_BYTES - 1] = LIST_SUM(list);
     return spxf_replace_atomic(list_files[l << 1], list_files[(l << 1) + 1], list, LIST_BYTES) == SPXN_OK;
 }
 static uint8_t list_change(uint8_t l, uint8_t at, const char *id) __z88dk_callee
@@ -76,7 +119,7 @@ static uint8_t list_change(uint8_t l, uint8_t at, const char *id) __z88dk_callee
     memcpy(old, entry, 17);
     if (id) strcpy(entry, id); else memset(entry, 0, 17);
     if (list_save(l)) return 1;
-    memcpy(entry, old, 17); list[140] = list_checksum(list);
+    memcpy(entry, old, 17); list[LIST_BYTES - 1] = LIST_SUM(list);
     return 0;
 }
 uint8_t saved_ready(uint8_t l) __z88dk_fastcall { return l < 2 && lists_ready[l]; }
