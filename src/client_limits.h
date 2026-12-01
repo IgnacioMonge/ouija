@@ -2,6 +2,8 @@
 #ifndef OUIJA_CLIENT_LIMITS_H
 #define OUIJA_CLIENT_LIMITS_H
 #include "abi.h"
+/* Progress of lobby discovery. A confirmed direct chat can outlive a MATCH outage. */
+enum { LOBBY_OFFLINE, LOBBY_CHECKING, LOBBY_STUN, LOBBY_JOINING, LOBBY_RETRYING, LOBBY_READY };
 /* Lobby directory rows (Contactos) and simultaneous chats (Conversaciones). A chat holds its
    history, draft, scroll and link; a directory row only the contact. Names, serials and drafts
    live in cartridge SRAM (Memoria, memory_map.h); main RAM keeps what is read every frame.

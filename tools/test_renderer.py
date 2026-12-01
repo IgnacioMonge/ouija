@@ -46,7 +46,7 @@ def address(x, y):
 
 
 def invoke(machine, table, name, arg=0):
-    spans = [(table["_fixture_view"], 9), (table["_fixture_local_state"], 1)]  # AppView and local state
+    spans = [(table["_fixture_view"], 10), (table["_fixture_local_state"], 1)]  # AppView and local state
     before = [bytes(machine.memory[start:start + size]) for start, size in spans]
     machine.set_memory_block(0x1000, b"\xcd" + table[name].to_bytes(2, "little"))
     machine.pc, machine.sp, machine.hl = 0x1000, STACK_TOP, arg
@@ -96,11 +96,33 @@ def verify_renderer(table):
     empty = machine_for(table, 0)
     populated = machine_for(table, 1)
     assert screen(empty) != screen(populated)
-    expect_text(populated, "BOB", 200, 40)  # the online favourite leads (T-53)
+    expect_text(populated, "BOB", 200, 64)  # the online favourite leads (T-53)
     expect_text(populated, "ALICE", 200, 48)
     expect_text(populated, "ALICE < HELLO FROM ALICE", 12, 40)
     expect_text(populated, "ALICE < SECOND MESSAGE", 12, 48)
     expect_text(populated, "DRAFT", 16, 160)
+    # Discovery progress is visible even while the application retains a direct chat.
+    font = (ROOT / "assets/font64.bin").read_bytes()
+    baseline = screen(populated)
+    status_cells = {address(x, y) - 0x4000 for x in range(208, 248, 8) for y in range(8, 16)}
+    status_cells |= {6144 + 32 + x for x in range(26, 31)}
+    for phase, label in enumerate(("CHECKING", "ADDRESS ", "JOINING ", "RETRYING"), 1):
+        populated.memory[table["_fixture_view"] + 9] = phase
+        invoke(populated, table, "_ui_render", 2)
+        current = screen(populated)
+        assert {i for i, (a, b) in enumerate(zip(baseline, current)) if a != b} <= status_cells
+        assert populated.memory[0x583E] == 0x46, ("waiting LED", phase)
+        for n, char in enumerate(label):
+            packed = font[3 * (ord(char) - 32):3 * (ord(char) - 32) + 3]
+            rows = [*(v for b in packed for v in (b >> 4, b & 15)), 0, 0]
+            for dy, bits in enumerate(rows):
+                for dx in range(4):
+                    x = 208 + n * 4 + dx
+                    assert populated.memory[address(x, 8 + dy)] >> (7 - x % 8) & 1 == bool(bits & (8 >> dx))
+    populated.memory[table["_fixture_view"] + 9] = 5
+    invoke(populated, table, "_ui_render", 2)
+    assert screen(populated) == baseline, "ready phase did not restore operational status"
+    populated.memory[table["_fixture_view"] + 9] = 0
     for row in range(5, 17):
         for scan in range(8):
             assert not any(empty.memory[address(8, row * 8 + scan):address(176, row * 8 + scan)]), "empty chat"
@@ -119,7 +141,7 @@ def verify_renderer(table):
     for theme in (2, 4):
         invoke(populated, table, "_ui_key", ord(str(theme)))
         # Rows in display order: BOB (favourite), ALICE, CAROL, then DAVE offline.
-        for row, (favorite, state) in enumerate(((1, 1), (0, 0), (0, 2), (0, 3))):
+        for row, favorite, state in ((1, 0, 0), (3, 1, 1), (5, 0, 2), (6, 0, 3)):
             glyph = bytes(populated.memory[address(192, (5 + row) * 8 + dy)] for dy in range(8))
             assert glyph == mono_marker(favorite, state), ("presence", theme, row)
         results[f"theme-{theme}"] = screen(populated)
@@ -141,9 +163,12 @@ def compare_client(results):
     assert screen(empty) == results["empty"], "empty renderer/native SCREEN$ mismatch"
     model = native.stubbed_client()
     native.call(model, "_app_init"); native.ready(model)
-    for slot, (name, state, favorite) in enumerate((("ALICE", 0, 0), ("BOB", 1, 1), ("CAROL", 2, 0), ("DAVE", 0, 0))):
+    for slot, (name, state, favorite) in enumerate((("ALICE", 0, 0), ("BOB", 1, 1), ("CAROL", 2, 0), ("DAVE", 0, 0), ("EVE", 0, 0))):
         native.peer(model, slot, name, state, favorite)
     native.peer_state(model, 3, 0, 0)
+    native.peer_state(model, 4, 0, 0)
+    native.call(model, "_contacts_set_linked", stack_args=bytes((0, 1)))
+    native.call(model, "_contacts_block", stack_args=bytes((4, 1)))
     model.set_memory_block(native.TABLE["_selected"], b"\0")
     model.set_memory_block(native.TABLE["_view"], b"\0")
     facts = native.TABLE["_facts"]  # trust 2 in bits 5-6 of slot 0's resident byte

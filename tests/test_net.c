@@ -39,6 +39,90 @@ static uint32_t last_nonce(void)
     return nonce;
 }
 
+/* A receipt needs a successful send and the paired endpoint, token, slot and id. */
+static void acknowledged_send_only(void)
+{
+    uint8_t state = 1;
+    struct spxudp_endpoint wrong = peer_a;
+    unsigned attempts;
+    reset(); answer_stun(); pair_answer(id_a, uuid_a, &peer_a);
+    assert(net_send_message(0, 42, "pending"));
+    wire(&peer_a, token_a, 'A', 42, 0, 0); /* queued, handshake still pending */
+    assert(!receipt_count && communication_slot() == 0 && !communication_on_wire());
+    udp_message_failure = 1;
+    wire(&peer_a, token_a, 'H', 0, &state, 1);
+    assert(udp_message_attempts == 1 && !count_type('M') && !communication_on_wire());
+    wire(&peer_a, token_a, 'A', 42, 0, 0); /* sendto failed */
+    assert(!receipt_count && communication_slot() == 0);
+    udp_message_failure = 0; attempts = udp_message_attempts;
+    while (udp_message_attempts == attempts) net_poll();
+    assert(count_type('M') == 1 && communication_on_wire());
+    wrong.port++; wire(&wrong, token_a, 'A', 42, 0, 0);
+    wrong = peer_a; wrong.ip4be[3]++; wire(&wrong, token_a, 'A', 42, 0, 0);
+    wire(&peer_a, token_b, 'A', 42, 0, 0);
+    wire(&peer_a, token_a, 'A', 41, 0, 0);
+    app_peer(id_b, "Bruno", 1); LINK(1).stage = 2;
+    LINK(1).seen = LINK(1).sent = ticks; LINK(1).endpoint = peer_b; memcpy(LINK(1).token, token_b, 16);
+    wire(&peer_b, token_b, 'A', 42, 0, 0);
+    assert(!receipt_count && communication_slot() == 0);
+    wire(&peer_a, token_a, 'A', 42, 0, 0);
+    assert(receipt_count == 1 && receipt_slot == 0 && receipt_seq == 42 && communication_slot() == COMM_IDLE);
+    wire(&peer_a, token_a, 'A', 42, 0, 0);
+    assert(receipt_count == 1);
+    net_close();
+}
+
+/* A stalled leave must not re-enter net_close through the SDK's UDP idle callback. */
+static void close_during_send_idle(void)
+{
+    unsigned starts;
+    reset(); answer_stun(); starts = api_starts;
+    api_idle_during_start = udp_bad_poll = 1;
+    net_close();
+    assert(!active && !udp.open && !api_start_depth && api_starts == starts + 1);
+    api_idle_during_start = udp_bad_poll = 0;
+}
+
+static void lobby_lifecycle(void)
+{
+    unsigned i, notices, changes;
+    reset(); assert(lobby_state == LOBBY_STUN && !connected && !ready_count);
+    api_start_failure = 1; answer_stun();
+    assert(phase == 3 && lobby_state == LOBBY_RETRYING && !connected);
+    api_start_failure = 0; next_api();
+    assert(phase == 2 && lobby_state == LOBBY_JOINING && !connected);
+    api_result = -1; net_poll();
+    for (i = 0; i < 50; ++i) net_poll();
+    assert(lobby_state == LOBBY_RETRYING && notifications == 1 && !connected && !udp_closes);
+    next_api(); api_answer.status = 503; api_answer.type = MATCH_REPLY_ERROR; answer_api();
+    assert(lobby_state == LOBBY_RETRYING && notifications == 1 && !connected);
+    next_api(); memset(&api_answer, 0, sizeof api_answer);
+    api_answer.status = 200; api_answer.type = MATCH_REPLY_PEERS; answer_api();
+    assert(lobby_state == LOBBY_READY && connected && ready_count == 1);
+    app_peer(id_a, "Ada", 1); LINK(0).stage = 2; LINK(0).endpoint = peer_a;
+    LINK(0).seen = LINK(0).sent = ticks; memcpy(LINK(0).token, token_a, 16);
+    notices = notifications; changes = lobby_changes;
+    for (i = 1; i <= FAIL_SILENT; ++i) {
+        next_api(); api_answer.status = 503; api_answer.type = MATCH_REPLY_ERROR; answer_api();
+        wire(&peer_a, token_a, 'M', i, "chat during outage", 18);
+        assert(connected && LINK(0).stage == 2 && !udp_closes && received_count == i && count_type('A') == i);
+        assert(lobby_state == (i == FAIL_SILENT ? LOBBY_RETRYING : LOBBY_READY));
+        assert(lobby_changes == changes + (i == FAIL_SILENT));
+    }
+    assert(notifications == notices + 1);
+    next_api(); api_answer.status = 200; api_answer.type = MATCH_REPLY_PEERS; answer_api();
+    assert(lobby_state == LOBBY_READY && ready_count == 2 && connected && LINK(0).stage == 2 && !failures);
+    next_api(); answer_api(); assert(ready_count == 2); /* routine polling has no visible transition */
+    wanted = 0; fail(NET_EVENT_STUN_RETRY); /* a failed peer request is not yet a lobby outage */
+    assert(lobby_state == LOBBY_READY && !notified && failures == 1);
+    fail(NET_EVENT_STUN_RETRY); assert(lobby_state == LOBBY_READY);
+    fail(NET_EVENT_STUN_RETRY); assert(lobby_state == LOBBY_RETRYING && notified);
+    net_close();
+    reset(); for (i = 0; i < 100; ++i) net_poll();
+    assert(lobby_state == LOBBY_RETRYING && notifications == 1 && !connected && !udp_closes);
+    net_close();
+}
+
 static void invalid_message_bytes(void)
 {
     unsigned value, acknowledgements;
@@ -630,6 +714,21 @@ static void state_broadcast(void)
     net_close();
 }
 
+static void complete_recovery(void)
+{
+    uint8_t error, state = 1;
+    for (error = 0; error < 2; ++error) {
+        reset(); answer_stun(); pair_answer(id_a, uuid_a, &peer_a);
+        wire(&peer_a, token_a, 'H', 0, &state, 1); next_api();
+        assert(action == COMPLETE); app_lobby_phase(LOBBY_RETRYING);
+        api_answer.status = error ? 503 : 204;
+        api_answer.type = error ? MATCH_REPLY_ERROR : MATCH_REPLY_EMPTY; answer_api();
+        assert(connected && LINK(0).stage == 2 && !udp_closes);
+        assert(lobby_state == (error ? LOBBY_RETRYING : LOBBY_READY));
+        net_close();
+    }
+}
+
 static void complete_refused(void)
 {
     uint8_t state = 1; char old[65];
@@ -927,6 +1026,9 @@ int main(void)
     pair_answer("abcdef0123456789", uuid_a, &peer_a);
     assert(notifications == 1);
     net_close();
+    close_during_send_idle();
+    acknowledged_send_only();
+    lobby_lifecycle();
     invalid_message_bytes();
     rebuilt_retry();
     expiry_during_http();
@@ -935,6 +1037,7 @@ int main(void)
     consent_and_block();
     session_pairing();
     forget_during_http();
+    complete_recovery();
     complete_refused();
     state_broadcast();
     leave_and_quit();

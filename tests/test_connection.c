@@ -19,7 +19,8 @@ static struct {
     ContactProfile peer;
     char serial[17];
 } peers[MAX_CONTACTS];
-static uint8_t connected, local_state, trust[MAX_CONTACTS];
+static uint8_t connected, local_state, trust[MAX_CONTACTS], lobby_state;
+void app_lobby_phase(uint8_t value) { lobby_state = value; }
 static const char *cartridge_name = "Cart\"\\!\x7f_123456";
 static const char *expected_name = OUIJA_NAME[0] ? OUIJA_NAME : "Cart__!__123";
 static int detect_result = 1, identity_failure, udp_open_failure;
@@ -70,6 +71,7 @@ int16_t spxinfo_string(uint8_t id, char *out, uint8_t cap)
 int16_t spxn_resolve(const char *host, uint8_t *out)
 {
     static const uint8_t time_ip[] = {192, 0, 2, 123}, stun_ip[] = {192, 0, 2, 1};
+    assert(lobby_state == LOBBY_STUN);
     memcpy(out, !strcmp(host, "time.google.com") ? time_ip : stun_ip, 4);
     return 0;
 }
@@ -165,7 +167,12 @@ uint8_t peer_state(uint8_t slot) { return peers[slot].peer.state; }
 uint8_t peer_blocked(const char *serial) { (void)serial; return 0; }
 uint8_t peer_local_state(void) { return local_state; }
 uint8_t app_is_ready(void) { return connected; }
-void app_ready(const char *display) { assert(!strcmp(display, expected_name)); connected = 1; ++ready_count; }
+void app_ready(const char *display)
+{
+    assert(!strcmp(display, expected_name));
+    if (connected && lobby_state == LOBBY_READY) return;
+    connected = 1; ++ready_count; app_lobby_phase(LOBBY_READY);
+}
 uint8_t app_peer(const char *id, const char *display, uint8_t online)
 {
     uint8_t i;
@@ -246,7 +253,7 @@ void communication_sent(uint8_t slot, uint16_t id)
 }
 uint8_t communication_ack(uint8_t slot, uint16_t id)
 {
-    if (communication_slot() != slot || communication_id() != id) return 0;
+    if (!mock_wire || communication_slot() != slot || communication_id() != id) return 0;
     communication_cancel();
     return 1;
 }

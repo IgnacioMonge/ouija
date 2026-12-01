@@ -49,6 +49,7 @@ void main(void)
         if (i == 8) contacts_block(i, 1);
         else contacts_answer(i, 1);
     }
+    contacts_set_linked(0, 1); /* the fixture's confirmed direct link */
     app_ready("Demo");
     /* Stored rows arrive first; opening FELISSA then reads them back from history_read. Only
        the row count matters: two full messages wrap to 4 rows each and a 72-character one to

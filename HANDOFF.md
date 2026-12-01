@@ -1,5 +1,7 @@
 # Continuación de OuijaZX
 
+La rama `codex/desarrollo` continúa sobre la integración publicada en `main` (`a98e5f2`). El TAP LAN de esta revisión se sirve como `ACABADO.tap` con el cargador `ACABADO.zx`. Configuración, comportamiento y límites medidos en [§31 del dossier](specs/ouijazx.md#31-conexión-mensajería-y-directorio-de-contactos).
+
 Integración del 2026-12-01. El cliente de 128 contactos incorpora el SDK 0.15.0, el menú inferior de la rama de Claude, el historial de 64 filas y las listas antiguas y compactas del cartucho. El TAP LAN está en `build/integracion-verificada/build/OuijaZX.tap`. [Límites y verificación](specs/ouijazx.md#30-integración-de-ramas).
 
 La revisión de compatibilidad de T-56 corrigió el aviso de listas ilegibles al arrancar T-56 con archivos de OuijaCold. El usuario ha confirmado ONLINE y hora correcta en el cartucho. El TAP LAN probado está en `build/xfs-compat/lan/OuijaZX.tap` y en el TNFS de prueba. [Datos del cartucho, límites y verificación](specs/ouijazx.md#compatibilidad-con-las-listas-de-ouijacold).

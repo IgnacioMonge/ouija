@@ -16,4 +16,8 @@ void memory_unpack(uint16_t offset, void *target) __z88dk_callee;
 /* A copy outside its region, or of no bytes, does nothing. */
 void memory_read(uint8_t region, uint16_t offset, void *to, uint16_t length) __z88dk_callee;
 void memory_write(uint8_t region, uint16_t offset, const void *from, uint16_t length) __z88dk_callee;
+/* Find a packed eight-byte key in saved list 0 or 1. SAVED_LIMIT means absent. */
+uint8_t memory_find_key(uint8_t list, const uint8_t *key) __z88dk_callee;
+/* Compare all 32 packed entries to their read-back copy while paging once. */
+uint8_t memory_list_matches(uint8_t list, const uint8_t *entries) __z88dk_callee;
 #endif

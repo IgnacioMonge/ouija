@@ -4,6 +4,8 @@
 #include "abi.h"
 
 uint8_t app_peer(const char *serial, const char *name, uint8_t online) __z88dk_callee;
+/* LOBBY_* from client_limits.h. Paint a changed phase before the next blocking SDK call. */
+void app_lobby_phase(uint8_t phase) __z88dk_fastcall;
 void app_ready(const char *name) __z88dk_fastcall;
 /* A complete lobby arrived; every row it listed was passed to app_peer first. */
 void app_lobby_complete(void);

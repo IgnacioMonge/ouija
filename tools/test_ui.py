@@ -731,6 +731,20 @@ def navigation_saved_test():
             "CONFIG manages all saved entries offline with full live slots, atomic rollback and background unread"]
 
 
+def lobby_rows(machine):
+    """Independent display contract: four nonempty groups, names only in the cursor walk."""
+    groups = [[] for _ in range(4)]
+    for slot in range(CONTACTS):
+        f = facts(machine, slot)
+        if not f & 1 or (machine.memory[TABLE["_favorites_only"]] and not f & 16):
+            continue
+        g = 3 if f >> 5 & 3 == 3 else 0 if f & 128 else 1 if f & 16 else 2
+        groups[g].append(slot)
+    for g in (1, 2):
+        groups[g].sort(key=lambda slot: (not bool(facts(machine, slot) & 2), slot))
+    return [row for g, slots in enumerate(groups) if slots for row in [CONTACTS + g, *slots]]
+
+
 def full_roster_test():
     """All 64 arrivals stay inside the twelve-row panel and its footer."""
     machine = stubbed_client()
@@ -748,7 +762,7 @@ def full_roster_test():
         peer(machine, slot, f"Peer_{slot:02d}")
         assert set(writes) <= allowed, ("roster arrival outside panel", slot, set(writes) - allowed)
         counts[f"roster arrival {slot + 1}"] = len(writes)
-    assert bytes(machine.memory[TABLE["_count_cache"]:TABLE["_count_cache"] + 8]) == b"(12/%d)" % CONTACTS
+    assert bytes(machine.memory[TABLE["_count_cache"]:TABLE["_count_cache"] + 8]) == b"(11/%d)" % CONTACTS
     assert machine.memory[TABLE["_lobby_arrows"]] == 2 and machine.memory[TABLE["_lobby_top"]] == 0
     assert machine.memory[TABLE["_selected"]] == 0 and machine.memory[TABLE["_view"]] == 255
     writes.clear(); call(machine, "_ui_render", 1)
@@ -763,12 +777,12 @@ def full_roster_test():
     writes.clear(); copies = machine.sram_copies
     key(machine, 10)
     assert machine.memory[TABLE["_selected"]] == 1
-    assert set(writes) <= cells(5, 6, 24, 31), ("cursor move outside its two rows", set(writes) - cells(5, 6, 24, 31))
+    assert set(writes) <= cells(6, 7, 24, 31), ("cursor move outside its two rows", set(writes) - cells(6, 7, 24, 31))
     assert machine.sram_copies - copies <= 2, ("cursor move read SRAM", machine.sram_copies - copies)
     counts["cursor move"] = len(writes)
     # Right/left page twelve rows while no chat is open; the list follows the cursor.
     key(machine, 9)
-    assert machine.memory[TABLE["_selected"]] == 13 and machine.memory[TABLE["_lobby_top"]] == 2
+    assert machine.memory[TABLE["_selected"]] == 13 and machine.memory[TABLE["_lobby_top"]] == 3
     key(machine, 9); key(machine, 8)
     assert machine.memory[TABLE["_selected"]] == 13
     key(machine, 8); key(machine, 8)
@@ -1227,10 +1241,67 @@ def menu_pixels_test():
     assert not any(rail()), "BREAK must conceal the whole row"
 
 
+def request_notice_test():
+    """The request glyph owns a separate footer cell, with alias or Y/N and no legend."""
+    m = stubbed_client(); call(m, "_app_init"); ready(m)
+    peer(m, 0, "Alice", favorite=1); peer(m, 1, "Bob")
+    question = bytes((0, 56, 40, 24, 16, 0, 16, 0))
+    def glyph(): return bytes(m.memory[screen_address(8, 144 + y)] for y in range(8))
+    def ticks(n):
+        for _ in range(n): call(m, "_ui_tick")
+    def same_redraw():
+        settle_lobby(m)
+        before = bytes(m.memory[0x4000:0x5B00]); call(m, "_ui_render", 16)
+        assert bytes(m.memory[0x4000:0x5B00]) == before, "request footer redraw differs"
+    key(m, 7)
+    menu = tuple(m.memory[TABLE["_ui_menu_" + part]] for part in ("visible", "focus", "item"))
+    call(m, "_app_request", 1); ticks(8)
+    assert tuple(m.memory[TABLE["_ui_menu_" + part]] for part in ("visible", "focus", "item")) == menu
+    key(m, 7)
+    assert cstring(bytes(m.memory[TABLE["_notif_buf"]:TABLE["_notif_buf"] + 37])) == b"Bob"
+    assert glyph() == question
+    expect_ikkle(m, "BOB", 5, 18)
+    expect_pixels(m, {(x, y): 0 for x in range(16, 20) for y in range(144, 152)})
+    m.set_memory_block(0x2200, b"Bob\0")
+    before = bytes(m.memory[0x4000:0x5B00])
+    timer = bytes(m.memory[TABLE["_notif_timeout"]:TABLE["_notif_timeout"] + 2])
+    call(m, "_ui_request", 0x2200)
+    assert bytes(m.memory[0x4000:0x5B00]) == before, "repeated request repainted"
+    assert bytes(m.memory[TABLE["_notif_timeout"]:TABLE["_notif_timeout"] + 2]) == timer
+    key(m, 10)
+    assert glyph() == question; expect_ikkle(m, "Y/N", 5, 18)
+    ticks(250)
+    assert glyph() == question; expect_ikkle(m, "Y/N", 5, 18)
+    same_redraw()
+    key(m, "n"); ticks(8)
+    assert not any(bits & 0xF0 for bits in glyph()), "rejection left request glyph"
+    expect_ikkle(m, "REQUEST REJECTED", 3, 18)
+    key(m, 11); call(m, "_app_request", 1); ticks(8)
+    assert glyph() == question
+    ticks(250)
+    assert glyph() == bytes(8), "unselected request glyph did not expire"
+    same_redraw()
+    call(m, "_ui_request", 0x2200); ticks(8)
+    # The same alias used as an ordinary notice must release the icon cell too.
+    call(m, "_ui_notify", 0x2200); ticks(8)
+    # Ordinary text restores the original x12 origin, including this cell's right nibble.
+    assert not any(bits & 0xF0 for bits in glyph()); expect_ikkle(m, "BOB", 3, 18)
+    for theme in (2, 3, 4, 1):
+        call(m, "_ui_request", 0x2200); ticks(8)
+        call(m, "_ui_key", ord(str(theme)))
+        assert glyph() == question; same_redraw()
+        m.set_memory_block(0x2220, b"Other notice\0"); call(m, "_ui_notify", 0x2220); ticks(8)
+        assert not any(bits & 0xF0 for bits in glyph()); same_redraw()
+    assert not m.memory[TABLE["_ui_menu_visible"]]
+    return ["request footer: alias/icon and Y/N, repeat preservation, expiry/rejection/ordinary-notice cleanup and four-theme redraw equivalence"]
+
+
 def main():
     from test_v40 import check_v40, pixels
+    from test_resident_ops import check_resident_ops
 
     report = json.loads((BUILD / "build.json").read_text())
+    check_resident_ops(stubbed_client(), TABLE, call)
     for name, digest in report["source_sha256"].items():
         assert sha256(ROOT / name) == digest, ("stale source", name)
     for name, digest in report["artifact_sha256"].items():
@@ -1257,7 +1328,7 @@ def main():
     boot(); scroll_test(); lobby_scroll_test(); draft_cursor_test(); long_draft_test(); draft_wrap_cursor_test(); history_wrap_test(); codec_test(); renamed_history_test(); menu_focus_test(); menu_pixels_test()
     roster_counts = full_roster_test()
     parser_stack, match_timing = match_api_test()
-    checks = check_v40()
+    checks = check_v40() + request_notice_test()
     machine = stubbed_client()
     machine.set_memory_block(0xFD58, b"\xA5" * 512)
     free = TABLE["__BSS_END_tail"]
@@ -1295,6 +1366,16 @@ def main():
 
     def tick(n):
         for _ in range(n): call(machine, "_ui_tick")
+
+    def point_at(slot):
+        # CONNECTED can move a name across groups; reach it through the real arrow handler.
+        for _ in range(CONTACTS):
+            selected = machine.memory[TABLE["_selected"]]
+            if selected == slot:
+                return
+            names = [s for s in lobby_rows(machine) if s < CONTACTS]
+            key(machine, 11 if names.index(selected) > names.index(slot) else 10)
+        raise AssertionError(("name unreachable", slot))
 
     def theme_marks(label):
         for theme in "31":
@@ -1350,7 +1431,8 @@ def main():
         snapshot(machine, f"ui-theme-{theme}")
     call(machine, "_ui_key", ord("1"))
     measured("same content", lambda: call(machine, "_ui_render", 15), set(), 0)
-    measured("favorite", lambda: call(machine, "_app_menu_favorite"), cells(5, 5, 24, 25), 9)
+    measured("favorite", lambda: (call(machine, "_app_menu_favorite"), settle_lobby(machine)), lobby)
+    same_as_redraw("favorite group change")
     assert not contact(machine, 0, 17)[0]
     measured("state", lambda: call(machine, "_app_menu_state_away"), top)
     call(machine, "_app_menu_state_busy"); call(machine, "_app_menu_state_online")
@@ -1369,9 +1451,9 @@ def main():
     link(machine, 1)
     assert machine.memory[TABLE["_view"]] == 1 and trust(machine, 1) == 2
     for char in "Draft to Ben": key(machine, char)
-    key(machine, 11); key(machine, "!")
+    point_at(0); key(machine, "!")
     assert machine.memory[TABLE["_selected"]] == 1 and cstring(contact(machine, 1, 19, 121)) == b"Draft to Ben!"
-    key(machine, 12); key(machine, 11); key(machine, 13)
+    key(machine, 12); point_at(0); key(machine, 13)
     assert cstring(contact(machine, 0, 19, 121)) == b"Hi Ada" and cstring(contact(machine, 1, 19, 121)) == b"Draft to Ben"
     tick(250)
     pumps = machine.memory[0x2100]
@@ -1396,11 +1478,11 @@ def main():
     assert contact(machine, 0, 17) == b"\x01"
     menu_choose(machine, 1, 4)
     assert machine.memory[TABLE["_favorites_only"]] == 1 and machine.memory[TABLE["_view"]] == 0
-    assert not any(machine.memory[a] for a in cells(6, 6, 25, 31) if a < 0x5800)
+    assert all(contact(machine, slot, 17)[0] for slot in lobby_rows(machine) if slot < CONTACTS)
     menu_choose(machine, 1, 4)
     assert not machine.memory[TABLE["_favorites_only"]]
     menu_choose(machine, 1, 0)
-    key(machine, 10); key(machine, 13)
+    point_at(1); key(machine, 13)
     ben_chat = chat_index(machine, 1)
     assert ben_chat is not None
     menu_choose(machine, 1, 1)
@@ -1412,7 +1494,7 @@ def main():
     menu_choose(machine, 1, 1)
     assert machine.memory[TABLE["_view"]] == 255 and trust(machine, 1) == 0
     assert chat_index(machine, 1) == ben_chat and cstring(contact(machine, 1, 19, 121)) == b"Draft to Ben"
-    key(machine, 11); key(machine, 13); tick(258)
+    point_at(0); key(machine, 13); tick(258)
     checks += ["four themes preserve cache/history contracts and incremental/full redraw equivalence",
                "insert/delete and per-peer drafts survive selection, requests, TAB and menu navigation",
                "six tabs, initial STATUS focus, direct CONFIG/HELP/ABOUT and cooperative network pumping",
@@ -1427,9 +1509,9 @@ def main():
     call(machine, "_app_link_allowed", 1); assert chat_index(machine, 1) == 1
     machine.history_rows[ROWS] = b"+ Confirmado".ljust(64, b"\0")
     machine.memory[chat_at(machine, 1, COUNT)] = 1
-    key(machine, 10); key(machine, 13); link(machine, 1)
+    point_at(1); key(machine, 13); link(machine, 1)
     assert machine.memory[0x58A1] == 0x43
-    key(machine, 11); key(machine, 13)
+    point_at(0); key(machine, 13)
     assert machine.memory[0x58A1] == 0x43
     del machine.history_rows[ROWS]; machine.memory[chat_at(machine, 1, COUNT)] = 0
     measured("stale ACK", lambda: (receipt(machine, 1, 1), receipt(machine, 0, 2)), set(), 0)
@@ -1465,7 +1547,7 @@ def main():
     receive(machine, 0, 42, "Arrives while reading")
     assert contact(machine, 0, 143) == b"\x02" and contact(machine, 0, 18) == b"\x01"
     assert bytes(machine.memory[a] for a in sorted(chat)) == before
-    key(machine, 10); key(machine, 13); key(machine, 11); key(machine, 13)
+    point_at(1); key(machine, 13); point_at(0); key(machine, 13)
     assert contact(machine, 0, 143) == b"\x02" and contact(machine, 0, 18) == b"\x01"
     reads = machine.history_reads
     measured("scroll newer", lambda: key(machine, 129), chat | notice, 3200)
@@ -1608,6 +1690,7 @@ def main():
               "artifact_sha256": report["artifact_sha256"], "source_sha256": report["source_sha256"],
               "test_sha256": sha256(Path(__file__)),
               "v40_test_sha256": sha256(ROOT / "tools/test_v40.py"),
+              "ops_test_sha256": sha256(ROOT / "tools/test_resident_ops.py"),
               "coverage": "real linked app/UI/CRT; XFS intercepted; network/frame_wait stubbed only in emulator RAM",
               "hardware": "PENDING", "fusex": "NOT RUN; desktop and interactive tests owned by user"}
     (BUILD / "ui-tests.json").write_text(json.dumps(result, indent=2) + "\n")

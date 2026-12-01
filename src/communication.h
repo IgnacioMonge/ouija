@@ -27,7 +27,7 @@ uint8_t communication_poll(uint16_t ticks, uint8_t *payload) __z88dk_callee;
 void communication_seed(uint32_t nonce) __z88dk_fastcall;
 /* Finish a synchronous send result before reusing the same (slot, id). */
 void communication_sent(uint8_t slot, uint16_t id) __z88dk_callee;
-/* True is a receipt action; pending state is cleared before adapter notification. */
+/* Only a successfully sent message can be acknowledged; clear it before adapter notification. */
 uint8_t communication_ack(uint8_t slot, uint16_t id) __z88dk_callee;
 /* Classifies borrowed bytes; no delivery is committed until the adapter stores it.
    Payload has a spare byte for NUL; consume/store synchronously before another receive.

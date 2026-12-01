@@ -14,10 +14,10 @@ uint8_t contacts_names(void);
 uint8_t contacts_bits(uint8_t slot) __z88dk_fastcall;
 uint8_t contacts_count(void);   /* known rows, listed or not */
 uint8_t contact_listed(uint8_t slot) __z88dk_fastcall;
-/* Listed rows in display order: online favourites, other online, offline. 255 starts the walk;
-   MAX_CONTACTS when none is left. */
-/* The display order by rank: listed rows, a row's rank (255 if not listed), the row at a rank
-   (MAX_CONTACTS past the end). */
+/* Listed contacts: confirmed links, favourites, lobby, blocked. Presence orders the middle
+   groups. 255 starts the contact walk; MAX_CONTACTS when none is left. */
+/* Visual ranks include nonselectable LOBBY_* group headings; contact_at returns VIEW_LOBBY
+   past the end. next/prev return contacts only, MAX_CONTACTS past either end. */
 uint8_t contact_total(void);
 /* Changes whenever the display order is rebuilt. */
 uint8_t contact_order(void);
@@ -49,6 +49,8 @@ void contacts_answer(uint8_t slot, uint8_t accept) __z88dk_callee;
 void contacts_restore(uint8_t slot, uint8_t favorite, uint8_t blocked) __z88dk_callee;
 void contacts_favorite(uint8_t slot, uint8_t value) __z88dk_callee;
 void contacts_block(uint8_t slot, uint8_t value) __z88dk_callee;
+/* Confirmed direct link, never inferred from presence or consent; 1 if the flag changed. */
+uint8_t contacts_set_linked(uint8_t slot, uint8_t on) __z88dk_callee;
 void contacts_saved_removed(uint8_t slot, uint8_t list) __z88dk_callee;
 void contacts_forget(uint8_t slot) __z88dk_fastcall;
 /* 1 when the lobby reply that just ended left the slot out; each call starts the next one. */

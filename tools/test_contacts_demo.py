@@ -89,7 +89,16 @@ def main():
     names = "FELISSA ADA BRUNO IRIS NICO VEGA LEO MARA PIXEL NORA TEO LUNA SOL ALEX NOA MAX".split()
     font = (ROOT / "assets/font64.bin").read_bytes()
 
-    def check(top, selected, roster):
+    expected_top = 0
+    def check(selected, roster):
+        nonlocal expected_top
+        rank = roster.index(selected)
+        expected_top = min(expected_top, max(0, len(roster) - 12))
+        if rank < expected_top: expected_top = rank
+        elif rank >= expected_top + 12: expected_top = rank - 11
+        if rank == expected_top and rank and roster[rank - 1] >= 128: expected_top -= 1
+        top = expected_top
+        assert m.memory[table["_lobby_top"]] == top, ("demo viewport", selected, top)
         # A filter can replace all twelve rows; the renderer draws one name per frame.
         for _ in range(16):
             if not m.memory[table["_lobby_pending"]]:
@@ -99,20 +108,32 @@ def main():
             raise AssertionError("demo lobby redraw did not finish within 16 frames")
         scr = pixels(bytes(m.memory[0x4000:0x5B00]))
         assert m.memory[table["_selected"]] == selected
+        slots = roster[top:top + 12]
         for row in range(12):
-            slots = roster[top : top + 12]
-            name = names[slots[row]] if row < len(slots) else ""
-            paper = 9 if row < len(slots) and slots[row] == selected else 0
+            slot = slots[row] if row < len(slots) else 255
+            if 128 <= slot < 132:
+                label = ("CONNECTED", "FAVORITES", "LOBBY", "BLOCKED")[slot - 128]
+                expected = [[0] * 56 for _ in range(8)]
+                for n, char in enumerate(label):
+                    at = table["ikkle_packed"] + (ord(char) - 32) * 2
+                    glyph = int.from_bytes(m.memory[at:at + 2], "big")
+                    for bit in range(16):
+                        if glyph & (0x8000 >> bit): expected[2 + bit // 4][n * 4 + bit % 4] = 13
+                start = 4 * (len(label) + 1)
+                expected[3][start:] = [13] * (56 - start)
+                for y in range(8):
+                    start = (40 + row * 8 + y) * 256 + 192
+                    assert scr[start:start + 56] == bytes(expected[y]), ("demo heading", slot, y)
+                continue
+            name = names[slot] if slot < 128 else ""
+            paper = 9 if slot == selected else 0
             for i, ch in enumerate(name.ljust(12)):
-                address = 3 * (ord(ch) - 32)
-                packed = font[address : address + 3]
+                packed = font[3 * (ord(ch) - 32):3 * (ord(ch) - 32) + 3]
                 glyph = [0, *(n for b in packed for n in (b >> 4, b & 15)), 0]
                 for y, bits in enumerate(glyph):
                     start = (40 + row * 8 + y) * 256 + 200 + i * 4
-                    assert scr[start : start + 4] == bytes(
-                        15 if bits & (8 >> x) else paper for x in range(4)
-                    ), (row, name)
-        count = f"({min(12, len(roster)):02d}/16)"
+                    assert scr[start:start + 4] == bytes(15 if bits & (8 >> x) else paper for x in range(4)), (row, name)
+        count = f"({sum(s < 128 for s in slots):02d}/16)"
         expected = [[9] * 56 for _ in range(8)]
         for i, ch in enumerate(count):
             at = table["ikkle_packed"] + 2 * (ord(ch) - 32)
@@ -138,7 +159,8 @@ def main():
             )
 
     # T-53 display order: online favourites, other online rows, then offline (Nico, Pixel, Teo).
-    full = [1, 5, 9, 15, 0, 2, 3, 6, 7, 11, 12, 13, 14, 4, 8, 10]
+    full = [128, 0, 129, 1, 5, 9, 15, 130, 2, 3, 6, 7, 11, 12, 13, 14, 4, 10, 131, 8]
+    walk = [s for s in full if s < 128]
     run_to("_frame_wait")
     at = table["ikkle_packed"]
     design = design_with_subtitle(
@@ -211,20 +233,15 @@ def main():
                     assert scr[pos : pos + 8] == bytes(
                         colours[bool(bits & (128 >> x))] for x in range(8)
                     ), (number, names[index], dy)
-    check(0, 0, full)
-    for i in range(full.index(0) + 1, 16):
-        tap((0, 0), (4, 4))
-        check(max(0, i - 11), full[i], full)
+    check(0, full)
+    for selected in walk[1:]:
+        tap((0, 0), (4, 4)); check(selected, full)
         assert m.memory[table["_view"]] == 0
-    tap((0, 0), (4, 4))
-    check(4, full[15], full)
-    for i in range(14, -1, -1):
-        tap((0, 0), (4, 3))
-        check(min(4, i), full[i], full)
-    tap((1, 3))  # F
-    check(0, 1, [1, 5, 9, 15])
-    tap((1, 3))
-    check(0, 1, full)
+    tap((0, 0), (4, 4)); check(walk[-1], full)
+    for selected in reversed(walk[:-1]):
+        tap((0, 0), (4, 3)); check(selected, full)
+    tap((1, 3)); check(1, [129, 1, 5, 9, 15])
+    tap((1, 3)); check(1, full)
     assert bytes(m.memory[free:floor]) == b"\xa7" * (floor - free)
     touched = next(i for i, b in enumerate(m.memory[floor:STACK_TOP]) if b != 0xA5)
     print(

@@ -39,6 +39,8 @@ def archive(variant):
         or ("test_sha256" in tests and tests["test_sha256"] != sha256(ROOT / "tools/test_ui.py"))
         or (("assets/ui-v40.screen" in report["source_sha256"] or "v40_test_sha256" in tests)
             and tests.get("v40_test_sha256") != sha256(ROOT / "tools/test_v40.py"))
+        or (("assets/ui-v40.screen" in report["source_sha256"] or "ops_test_sha256" in tests)
+            and tests.get("ops_test_sha256") != sha256(ROOT / "tools/test_resident_ops.py"))
     ):
         raise SystemExit(
             "ui-tests.json does not certify this build; run tools/test_ui.py first"

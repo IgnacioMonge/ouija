@@ -43,5 +43,6 @@ void ui_menu_toggle(uint8_t flags) __z88dk_fastcall;
 /* Once per frame: notices, blinking markers and menu animation advance here. */
 void ui_tick(void);
 void ui_notify(const char *message) __z88dk_fastcall;
+void ui_request(const char *name) __z88dk_fastcall;
 void ui_ask(uint8_t on) __z88dk_fastcall;
 #endif

@@ -2,13 +2,13 @@
 ; GPL-2.0-only.
 SECTION code_user
 EXTERN _ui_notify, _ui_chat_room, _ui_chat_row
-EXTERN _net_send_message, _net_cancel_send, _conversation_reset_receive, _conversation_receipt
+EXTERN _net_send_message, _net_cancel_send, _conversation_receipt
 EXTERN _contacts_profile, _contacts_status, _contacts_names, _contacts_bits, _contacts_asking, _contact_total, _contact_order, _contact_rank, _contact_at, _contact_next, _contacts_local, _contacts_count
 EXTERN _conversation_state, _conversation_draft, _conversation_line, _saved_ready, _saved_entry, _saved_is_blocked
 EXTERN _history_read, _history_write, _app_facts, _memory_text
 PUBLIC _app_notice, _conversation_room, _conversation_row, _conversation_transmit, _conversation_cancel
 PUBLIC _conversation_history_read, _conversation_history_write
-PUBLIC _app_reset_receive, _app_receipt, _view_peer, _view_next, _view_local_state, _view_chat
+PUBLIC _app_receipt, _view_peer, _view_next, _view_local_state, _view_chat
 PUBLIC _view_history, _view_saved_ready, _view_saved_entry, _peer_local_state, _view_facts
 PUBLIC _peer_blocked, _view_count, _view_draft, _view_text, _view_status, _view_names, _view_bits, _view_asking, _view_listed, _view_order, _view_rank, _view_at
 defc _app_notice = _ui_notify
@@ -18,7 +18,6 @@ defc _conversation_history_read = _history_read
 defc _conversation_history_write = _history_write
 defc _conversation_transmit = _net_send_message
 defc _conversation_cancel = _net_cancel_send
-defc _app_reset_receive = _conversation_reset_receive
 defc _app_receipt = _conversation_receipt
 defc _view_peer = _contacts_profile
 defc _view_status = _contacts_status

@@ -48,6 +48,11 @@ int main(void)
         char *file = list ? saved_blocked : saved_favorites;
         empty_lists();
         assert(!saved_entry(list, 0) && set(list, id_a, 1) && has(list, id_a));
+        {
+            unsigned before = scratch_loans;
+            assert(has(list, id_a) && !has(list, id_b) && !has(list, "0000000000000000"));
+            assert(scratch_loans == before); /* An arrival keeps the XFS scroll window warm. */
+        }
         assert(!memcmp(file, list ? "OZB2" : "OZF2", 4));
         assert(!set(list, "invalid", 1) && !set(list, 0, 1) && !set(list, "111111111111111A", 1));
         assert(!set(list, "0000000000000000", 1)); /* all zero marks a free entry */

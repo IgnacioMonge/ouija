@@ -6,8 +6,9 @@
 #include <string.h>
 
 static int atomic_failure;
+static unsigned scratch_loans;
 /* Persistencia's scratch: the history window, lent whole. */
-uint8_t *storage_scratch(void) { static uint8_t window[STORAGE_SCRATCH_BYTES]; return window; }
+uint8_t *storage_scratch(void) { static uint8_t window[STORAGE_SCRATCH_BYTES]; ++scratch_loans; return window; }
 static char saved_favorites[SAVED_LIST_BYTES], saved_blocked[SAVED_LIST_BYTES], *reading;
 static int favorite_open, read_fault, close_failure;
 static char *trailing_file; /* this file has one byte too many */

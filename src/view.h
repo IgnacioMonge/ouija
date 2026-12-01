@@ -11,6 +11,7 @@
 typedef struct {
     uint8_t connected, selected, open, saved_list, saved_index;
     uint8_t clock_valid, clock_hour, clock_minute, clock_second;
+    uint8_t lobby_phase;
 } AppView;
 
 const AppView *view_app(void);
@@ -38,7 +39,8 @@ uint8_t view_asking(uint8_t slot) __z88dk_fastcall;
 uint8_t view_count(void);   /* known rows, listed or not */
 /* The next listed row in display order (255 starts); MAX_CONTACTS after the last. */
 uint8_t view_next(uint8_t slot) __z88dk_fastcall;
-/* The same order by rank: rows listed, a row's rank (255 unlisted), the row at a rank. */
+/* Visual rows include LOBBY_* headings. rank is 255 for an unlisted contact; at returns
+   a contact, a heading, or VIEW_LOBBY past the end. Headings are never selectable slots. */
 uint8_t view_listed(void);
 uint8_t view_order(void); /* changes whenever the order is rebuilt */
 uint8_t view_rank(uint8_t slot) __z88dk_fastcall;

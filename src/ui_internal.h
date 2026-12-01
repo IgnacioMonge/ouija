@@ -10,6 +10,7 @@ extern char ui_menu_labels[];
 extern char chat_cache[CHAT_ROWS][CHAT_WIDTH + 3];
 void print_str64_char(uint8_t c) __z88dk_fastcall;
 void scroll_lobby_pixels(uint8_t up) __z88dk_fastcall;
+void lobby_heading_rule(uint8_t row, uint8_t cells, uint8_t attr) __z88dk_callee;
 /* Layout of each palette record emitted by v40_assets.py. */
 typedef struct { uint8_t ink[8], chat_bar, contacts_bar, selection; } Palette;
 extern const Palette v40_palettes[];

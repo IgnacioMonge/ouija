@@ -64,6 +64,69 @@ def row_slot(machine, row):
     return machine.memory[TABLE["_lobby_cache"] + 18 * row + 14]
 
 
+def expected_lobby(machine, canvas):
+    """Draw only the new roster/counter zones from their documented glyphs and facts."""
+    from test_ui import TABLE, CONTACTS, contact, facts, lobby_rows, screen_address
+    result = canvas.copy()
+    rows = lobby_rows(machine)
+    top = machine.memory[TABLE["_lobby_top"]]
+    selected = machine.memory[TABLE["_selected"]]
+    blink = machine.memory[TABLE["_blink_on"]]
+    labels = ("CONNECTED", "FAVORITES", "LOBBY", "BLOCKED")
+    def fill(row, x, width, colour):
+        for dy in range(8):
+            at = (row * 8 + dy) * 256 + x
+            result[at:at + width] = bytes([colour]) * width
+    def ikkle(text, x, y, colour):
+        for n, char in enumerate(text):
+            at = TABLE["_ikkle_packed"] + (ord(char) - 32) * 2
+            bits = int.from_bytes(machine.memory[at:at + 2], "big")
+            for bit in range(16):
+                if bits & (0x8000 >> bit): result[(y + bit // 4) * 256 + x + n * 4 + bit % 4] = colour
+    for index in range(12):
+        slot = rows[top + index] if top + index < len(rows) else 255
+        row = 5 + index
+        paper = 9 if slot < CONTACTS and slot == selected else 0
+        fill(row, 192, 56, paper)
+        if CONTACTS <= slot < CONTACTS + 4:
+            ikkle(labels[slot - CONTACTS], 192, row * 8 + 2, 13)
+            start = 192 + 4 * (len(labels[slot - CONTACTS]) + 1)
+            base = (row * 8 + 3) * 256
+            result[base + start:base + 248] = bytes([13]) * (248 - start)
+        elif slot < CONTACTS:
+            name = bytes(contact(machine, slot, 2, 13)).split(b"\0", 1)[0].decode().upper().ljust(12)
+            for n, char in enumerate(name):
+                at = TABLE["_font64_packed"] + (ord(char) - 32) * 3
+                packed = bytes(machine.memory[at:at + 3])
+                glyph = [0, *(v for b in packed for v in (b >> 4, b & 15)), 0]
+                for dy, bits in enumerate(glyph):
+                    for dx in range(4):
+                        result[(row * 8 + dy) * 256 + 200 + n * 4 + dx] = 15 if bits & (8 >> dx) else paper
+            f = facts(machine, slot); level = f >> 5 & 3
+            state = (f >> 2 & 3) if f & 2 else 3
+            ink = (12, 14, 10, 15)[state]
+            glyph = (0, 0, 120, 120, 120, 120, 0, 0) if f & 16 else (0, 56, 68, 68, 68, 56, 0, 0)
+            unread = bool(contact(machine, slot, 18)[0])
+            if level == 3: glyph, ink = (0, 68, 40, 16, 40, 68, 0, 0), 15
+            if blink and level == 1: glyph = (0, 56, 40, 24, 16, 0, 16, 0)
+            elif blink and unread:
+                glyph = (0, 0, 120, 120, 120, 120, 0, 0)
+                if f & 16: ink, paper = paper, ink
+            for dy, bits in enumerate(glyph):
+                for dx in range(8): result[(row * 8 + dy) * 256 + 192 + dx] = ink if bits & (128 >> dx) else paper
+    # The counter keeps the original band, with only names counted as visible rows.
+    for dy in range(8):
+        at = (144 + dy) * 256 + 192; result[at:at + 56] = bytes([9]) * 56
+    count = sum(s < CONTACTS for s in rows[top:top + 12])
+    total = sum(bool(facts(machine, s) & 1) for s in range(CONTACTS))
+    ikkle(f"({count:02d}/{total:02d})", 206 if total < 100 else 204, 146, 14)
+    for active, x, widths in ((top > 0, 195, (1, 3, 5)), (top + 12 < len(rows), 244, (5, 3, 1))):
+        if active:
+            for dy, width in enumerate(widths):
+                for dx in range(-(width // 2), width // 2 + 1): result[(146 + dy) * 256 + x + dx] = 14
+    return result
+
+
 def check_palette(reference, screen, theme, machine, top):
     """Check the recoloured v40 and the single monochrome presence cell per contact."""
     from test_ui import TABLE, contact, screen_address, trust
@@ -82,6 +145,8 @@ def check_palette(reference, screen, theme, machine, top):
         assert top == machine.memory[TABLE["_lobby_top"]]
         for index in range(12):
             slot, row = row_slot(machine, index), 5 + index
+            if slot >= 128:
+                continue
             online, state, favourite, unread = contact(machine, slot, 15, 4)
             level = trust(machine, slot)
             glyph = mono_marker(favourite, state if online else 3)
@@ -121,107 +186,61 @@ def check_palette(reference, screen, theme, machine, top):
 
 
 def check_roster():
-    """Drive the Z80 keyboard handler and check every visible name, selection and footer pixel."""
-    from test_ui import (
-        TABLE,
-        call,
-        contact,
-        cstring,
-        expect_pixels,
-        key,
-        peer,
-        ready,
-        receive,
-        settle_lobby,
-        stubbed_client,
-        text_reference,
-    )
-
-    m = stubbed_client()
-    call(m, "_app_init")
-    ready(m)
-    peers = [f"PEER{i:02d}" for i in range(16)]
-
-    def window(listed, top, total, selected):
-        settle_lobby(m)  # the frames a scroll or a filter spreads its names over
+    """The keyboard skips headings while the viewport, counts and drafts follow names."""
+    from test_ui import (TABLE, call, contact, cstring, key, peer, ready, receive,
+                         settle_lobby, stubbed_client, lobby_rows, link)
+    m = stubbed_client(); call(m, "_app_init"); ready(m)
+    top = 0
+    def window(selected):
+        nonlocal top
+        settle_lobby(m)
+        visual = lobby_rows(m)
+        if visual:
+            rank = visual.index(selected)
+            top = min(top, max(0, len(visual) - 12))
+            if rank < top: top = rank
+            elif rank >= top + 12: top = rank - 11
+            if rank == top and rank and visual[rank - 1] >= 128: top -= 1
+        else: top = 0
         assert m.memory[TABLE["_selected"]] == selected
-        visible = listed[top : top + 12]
-        for row in range(12):
-            name = peers[visible[row]] if row < len(visible) else ""
-            expect_pixels(m, text_reference(name.ljust(12), 200, (5 + row) * 8))
-            attr = 0x4F if row < len(visible) and visible[row] == selected else 0x47
-            assert m.memory[0x5800 + (5 + row) * 32 + 25] == attr, ("selection", row)
-
-        # The counter's seven Ikkle cells occupy 28 px inside the same 56 px area
-        # for zero, one or two arrows. Check the entire field, including its padding.
-        expected = {(x, y): 0 for x in range(192, 248) for y in range(144, 152)}
-        for i, char in enumerate(f"({len(visible):02d}/{total:02d})"):
-            at = TABLE["_ikkle_packed"] + (ord(char) - 32) * 2
-            glyph = int.from_bytes(m.memory[at : at + 2], "big")
-            for bit in range(16):
-                expected[206 + i * 4 + bit % 4, 146 + bit // 4] = (
-                    glyph >> (15 - bit)
-                ) & 1
-        for enabled, centre, widths in (
-            (top > 0, 195, (1, 3, 5)),
-            (top + len(visible) < len(listed), 244, (5, 3, 1)),
-        ):
-            if enabled:
-                for dy, width in enumerate(widths):
-                    for dx in range(-(width // 2), width // 2 + 1):
-                        expected[centre + dx, 146 + dy] = 1
-        expect_pixels(m, expected)
-        assert bytes(m.memory[0x5A58:0x5A5F]) == bytes([0x4E]) * 7
-
-    window([], 0, 0, 255)
+        assert selected < 128 or selected == 255, "header selected"
+        assert m.memory[TABLE["_lobby_top"]] == top, ("viewport", selected, top)
+        actual = pixels(bytes(m.memory[0x4000:0x5B00]))
+        assert actual == expected_lobby(m, actual), ("roster/counter pixels", selected)
+    window(255)
     favourites = (0, 5, 15)
-
-    def ordered(slots):  # T-53: online favourites first, then the rest, slot order in each
-        return [s for s in slots if s in favourites] + [s for s in slots if s not in favourites]
-
-    for i, name in enumerate(peers):
-        peer(m, i, name, favorite=int(i in favourites))
-        if i in (0, 11, 12, 15):
-            window(ordered(range(i + 1)), 0, i + 1, 0)
-    all_slots = ordered(range(16))
-    key(m, 13)
-    key(m, "a")
-    for i in range(1, 16):
-        key(m, 10)
-        window(all_slots, max(0, i - 11), 16, all_slots[i])
+    for i in range(16): peer(m, i, f"PEER{i:02d}", favorite=int(i in favourites))
+    order = [0, 5, 15] + [i for i in range(16) if i not in favourites]
+    window(0); key(m, 13); key(m, "a")
+    for selected in order[1:]:
+        key(m, 10); window(selected)
         assert m.memory[TABLE["_view"]] == 0
-    key(m, 10)
-    window(all_slots, 4, 16, all_slots[15])
-    for i in range(14, -1, -1):
-        key(m, 11)
-        window(all_slots, min(4, i), 16, all_slots[i])
-    key(m, 11)
-    window(all_slots, 0, 16, 0)
-
+    key(m, 10); window(order[-1])
+    for selected in reversed(order[:-1]): key(m, 11); window(selected)
+    key(m, 11); window(0)
     receive(m, 14, 1, "Message from the last contact")
-    key(m, 6)  # TAB follows the unread contact beyond the first twelve.
-    window(all_slots, 4, 16, 14)
+    key(m, 6); window(14)
     assert m.memory[TABLE["_view"]] == 14
-    key(m, "z")
-    key(m, 11)
-    key(m, "!")  # Typing points back to the open conversation.
-    window(all_slots, 4, 16, 14)
-    assert (
-        cstring(contact(m, 0, 19, 121)) == b"a"
-        and cstring(contact(m, 14, 19, 121)) == b"z!"
-    )
-    call(m, "_app_menu_filter")  # 14 is not a favourite: its chat closes, the cursor goes first
-    window([0, 5, 15], 0, 16, 0)
+    key(m, "z"); key(m, 11); key(m, "!"); window(14)
+    assert cstring(contact(m, 0, 19, 121)) == b"a" and cstring(contact(m, 14, 19, 121)) == b"z!"
+    call(m, "_app_menu_filter"); window(0)
     assert m.memory[TABLE["_view"]] == 255
-    call(m, "_app_menu_filter")
-    window(all_slots, 0, 16, 0)
-    before = bytes(m.memory[0x4000:0x5B00])
-    call(m, "_ui_render", 16)
-    assert bytes(m.memory[0x4000:0x5B00]) == before, (
-        "full redraw lost the roster position"
-    )
-    call(m, "_app_menu_forget")
-    window(all_slots[1:], 0, 15, 5)
+    call(m, "_app_menu_filter"); window(0)
+    before = bytes(m.memory[0x4000:0x5B00]); call(m, "_ui_render", 16)
+    assert bytes(m.memory[0x4000:0x5B00]) == before, "full redraw lost roster position"
+    call(m, "_app_menu_forget"); window(5)
+    # All four nonempty headings are visible at once, with real linked/blocked states.
+    m = stubbed_client(); call(m, "_app_init"); ready(m); top = 0
+    for slot in range(4): peer(m, slot, ("LINKED", "FAVOURITE", "LOBBY", "BLOCKED")[slot], favorite=int(slot == 1))
+    link(m, 0)
+    call(m, "_contacts_block", stack_args=bytes((3, 1))); call(m, "_ui_render", 1)
+    assert lobby_rows(m) == [128, 0, 129, 1, 130, 2, 131, 3]
+    for selected in range(4):
+        if selected: key(m, 10)
+        window(selected)
+        key(m, 13)
+        assert m.memory[TABLE["_view"]] == (selected if selected < 2 else 1), "ENTER activated a heading or blocked contact"
+    for selected in (2, 1, 0): key(m, 11); window(selected)
 
 
 def check_mono_presence():
@@ -245,7 +264,7 @@ def check_mono_presence():
 
     def check_icon(slot, state, attr):
         # The favourite leads while online (T-53): find the row that shows this slot.
-        row = 5 + [row_slot(m, 0), row_slot(m, 1)].index(slot)
+        row = 5 + [row_slot(m, i) for i in range(12)].index(slot)
         glyph = bytes(m.memory[screen_address(192, row * 8 + y)] for y in range(8))
         assert glyph == mono_marker(slot == 1, state), (theme, slot, state, glyph)
         assert m.memory[0x5800 + row * 32 + 24] == attr, (theme, slot, state, attr)
@@ -258,7 +277,7 @@ def check_mono_presence():
         m.memory[TABLE["_selected"]] = 0
         call(m, "_ui_render", 16)
         seen = set()
-        for step in (10, 10):  # online the favourite leads, offline slot order: 0, then 1
+        for step in (11, 10):  # favourites keep their group even when offline
             key(m, step)
             selected = m.memory[TABLE["_selected"]]
             seen.add(selected)
@@ -276,8 +295,9 @@ def check_mono_presence():
         call(m, "_ui_key", ord(str(theme)))
         for _ in range(2):  # both phases, starting from whichever the earlier frames left
             blinking = bool(m.memory[TABLE["_blink_on"]])
-            check_icon(0, 1, inverse if blinking else normal)
-            check_icon(1, 1, normal if blinking else inverse)
+            selected = m.memory[TABLE["_selected"]]
+            for slot in (0, 1):
+                check_icon(slot, 1, inverse if (slot == selected) ^ blinking else normal)
             for _ in range(25):
                 call(m, "_ui_tick")
 
@@ -307,7 +327,7 @@ def check_colour_unread():
                 phases = []
                 for _ in range(2):  # whichever phase the state change left, then the other
                     blinking = bool(m.memory[TABLE["_blink_on"]])
-                    shown = [row_slot(m, r) for r in range(2)]
+                    shown = [row_slot(m, r) for r in range(12)]
                     for slot in range(2):
                         row = 5 + shown.index(slot)
                         glyph = bytes(m.memory[screen_address(192, row * 8 + y)] for y in range(8))
@@ -420,7 +440,6 @@ def check_v40():
     # contacts below v40's twelve rows offline, the visible rows are v40's in that order.
     for slot in (12, 13, 14, 15):
         peer_state(m, slot, 0, 0)
-    order = [1, 5, 9, 0, 2, 3, 6, 7, 8, 11, 4, 10, 12, 13, 14, 15]
     call(m, "_app_request", 3)
     link(m, 0)
     clock(m, 14, 23, 9)
@@ -466,18 +485,15 @@ def check_v40():
 
     blink_phase(1)
 
-    # The scene is at the top of the roster and its entire conversation fits. Move
-    # the original counter ten pixels to the centre, keeping the original down arrow.
+    from test_ui import lobby_rows
+    settle_lobby(m)
+    visual = lobby_rows(m)
+    for row in range(12):
+        assert row_slot(m, row) == visual[row], ("display order", row)
+    # The client moved the design's original chat-side count into the roster footer.
     for y in range(144, 152):
-        pos = y * 256
-        expected[pos + 160 : pos + 176] = bytes([13]) * 16
-        expected[pos + 192 : pos + 240] = bytes([9]) * 48
-        expected[pos + 206 : pos + 234] = design[pos + 196 : pos + 224]
-    for row in range(12):  # each v40 contact row moves, whole, to its new place
-        assert row_slot(m, row) == order[row], ("display order", row)
-        for y in range(8):
-            to, frm = (40 + row * 8 + y) * 256, (40 + order[row] * 8 + y) * 256
-            expected[to + 192 : to + 256] = design[frm + 192 : frm + 256]
+        expected[y * 256 + 160:y * 256 + 176] = bytes([13]) * 16
+    expected = expected_lobby(m, expected)
     raw = bytes(m.memory[0x4000:0x5B00])
     actual = pixels(raw)
     snapshot(m, "ui-v40-live")
@@ -506,15 +522,8 @@ def check_v40():
     )
     # Check all pixels in the resting phase too: Ada's square stops reversing and Iris
     # regains the green presence ring. Everything outside those two cells must stay put.
-    resting = expected.copy()
-    for y in range(40, 48):
-        for x in range(192, 200):
-            at = y * 256 + x
-            resting[at] = 14 if resting[at] == 0 else 0
-    for dy, bits in enumerate((0, 56, 68, 68, 68, 56, 0, 0)):
-        for dx in range(8):
-            resting[(80 + dy) * 256 + 192 + dx] = 12 if bits & (128 >> dx) else 0
     blink_phase(0)
+    resting = expected_lobby(m, expected)
     assert pixels(bytes(m.memory[0x4000:0x5B00])) == resting, "v40 resting pixels differ"
     call(m, "_ui_render", 16)
     assert pixels(bytes(m.memory[0x4000:0x5B00])) == resting, "v40 resting redraw differs"
@@ -544,7 +553,7 @@ def check_v40():
     for _ in range(12):
         key(m, 10)
     settle_lobby(m)  # a scroll draws one name a frame; the main loop runs those frames
-    assert m.memory[TABLE["_selected"]] == order[15] and m.memory[TABLE["_view"]] == 0
+    assert m.memory[TABLE["_selected"]] == [s for s in visual if s < 128][12] and m.memory[TABLE["_view"]] == 0
     snapshot(m, "ui-v40-contacts-scroll")
     # Reach both ends of the real chat window and check the 5x3 arrows against the design.
     for j in range(4):
@@ -567,7 +576,7 @@ def check_v40():
         call(m, "_ui_key", ord(theme))
         screen = bytes(m.memory[0x4000:0x5B00])
         if theme != "1":
-            check_palette(scrolled, screen, int(theme), m, 4)
+            check_palette(scrolled, screen, int(theme), m, m.memory[TABLE["_lobby_top"]])
         colours = pixels(screen)
         attr = screen[6144 + 2 * 32 + 8]
         ink, paper = attr & 7, (attr >> 3) & 7
@@ -584,7 +593,7 @@ def check_v40():
     check_colour_unread()
     check_icon_cells()
     return [
-        "v40: all 49,152 visible colours and full redraws match in both blink phases, with twelve original rows and the centred (12/16) counter",
+        "v40: all 49,152 colours and full redraws match in both blink phases; group headings and the centred counter count visible people",
         "IS ANYONE THERE? matches the approved Ikkle4 caption and remains legible in all four themes",
         "all 49,152 pixels in each alternate palette match v40 geometry with the menu hidden, open or rolled",
         "sixteen contacts accessible; roster arrows, selection, drafts, filtering and removal match the visible window",

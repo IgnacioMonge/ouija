@@ -1001,3 +1001,26 @@ MATCH reutiliza su memoria de transmisión durante la recepción y procesa respu
 La pila reservada es de 512 B. El bloque frío ocupa 3.359 B y el cliente tiene cero overlays. Los manifiestos de compilación registran hashes de fuentes, SDK y TAP. La prueba física anterior cubre el TAP de compatibilidad de T-56. **HW PENDING** para este binario.
 
 La CPU Z80 pasó 38 comprobaciones en el TAP LAN, con 171 B de pila ejercitada en la aplicación, 66 B en el parser y cero escrituras de vídeo en reposo. Se compararon los 49.152 píxeles de la pantalla en las dos fases de los avisos y tres pantallas completas del renderer aislado. Las pruebas de host cubren conexión, parser, UDP, listas e historial. El TAP LAN verificado tiene SHA256 `17cb2db78e012ec4c98ec734c0637ce084f1f6c8ed1124cb3aaad38207420c45`.
+
+## 31. Conexión, mensajería y directorio de contactos
+
+La cabecera muestra CHECKING al leer identidad y listas, ADDRESS durante STUN y JOINING durante el alta en MATCH. RETRYING indica que se está recuperando la conexión. Un fallo persistente de MATCH deja disponibles los chats UDP que siguen enlazados. Al volver el servicio se recupera la presencia. Los contactos recibidos en una respuesta HTTP de error se descartan.
+
+Cada contacto ocupa una fila en un único grupo. Un bloqueo prevalece sobre el enlace y el favorito. CONNECTED reúne enlaces directos confirmados, FAVORITES los restantes favoritos, LOBBY los demás contactos y BLOCKED los bloqueados. Solo aparecen grupos con miembros. El primer arranque recupera los seriales guardados antes del anuncio del lobby. Un anuncio completa el apodo y una reconexión conserva el nombre conocido. El filtro y el cursor recorren personas. El contador excluye los rótulos.
+
+Cada título en inglés deja cuatro píxeles hasta una línea continua de un píxel que llega al margen derecho del panel. El siguiente grupo empieza con su título. La solicitud entrante usa el mismo icono en la lista y junto al apodo en la zona de avisos. Al seleccionar a quien llama, Y acepta y N rechaza. EDIT abre el menú inferior. El área bajo el editor queda libre con el menú cerrado.
+
+Un ACK sólo confirma un mensaje que ya salió por UDP hacia el destinatario. Durante DISCNT, el bombeo de eventos del SDK evita reentrar en el cierre. La comprobación de listas tras una escritura incierta compara los 32 seriales con una sola paginación SRAM. El perfil de pruebas incluye capacidad completa, fallos de lectura y escritura, conservación de borradores y recepción durante una caída del lobby.
+
+| Perfil | TAP | Residente desde $5DC0 | BSS | Fin BSS | Libre hasta $FD58 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LAN de prueba | 39.800 B | 36.354 B | 4.388 B | $FCE6 | 114 B |
+| Público | 39.802 B | 36.356 B | 4.388 B | $FCE8 | 112 B |
+| Nombre fijo, servicio y STUN máximos | 39.816 B | 36.370 B | 4.388 B | $FCF6 | 98 B |
+| Nombre del cartucho, servicio y STUN máximos | 39.892 B | 36.446 B | 4.388 B | $FD42 | 22 B |
+
+Los cuatro perfiles pasaron 39 comprobaciones Z80 cada uno. La pila reservada es de 512 B, con 125 B ejercitados por la aplicación y 66 B por el parser MATCH. La pantalla en reposo registró cero escrituras de vídeo. El bloque frío ocupa 3.322 B y hay cero overlays. El perfil más ajustado conserva 22 B entre el BSS y la pila reservada.
+
+En la prueba de 128 contactos, la ordenación en dos pasadas consumió hasta 83.526 ciclos frente a los 166.195 de la primera implementación de los cuatro grupos. La conversión de hora ocupa 81 B de código y conserva la referencia en C para el host. Las pruebas Z80 contrastan la interfaz con el SCREEN$ y verifican los ocho barridos de cada título, la respuesta Y/N, los cuatro temas y el teclado.
+
+El TAP LAN probado tiene SHA256 `9b6f03b275e67eca799b1b3ce03bccb2a07824aaa2787c1c8959843859ab0e6c`. La verificación usa CPU Z80 con red y XFS controlados. La prueba en el cartucho de esta revisión sigue pendiente (**HW PENDING**).

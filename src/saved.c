@@ -20,6 +20,7 @@ static const char *const list_files[] = {"/OUIJAZX.FAV", "/OUIJAZX.FTMP", "/OUIJ
 static const char list_magic[2][4] = {{'O','Z','F','2'}, {'O','Z','B','2'}};
 static const char old_magic[2][4] = {{'O','Z','F','1'}, {'O','Z','B','1'}};
 OUIJA_STATIC_ASSERT(list_fits_scratch, LIST_BYTES <= STORAGE_SCRATCH_BYTES);
+OUIJA_STATIC_ASSERT(compare_fits_scratch, LIST_BYTES + 8u <= STORAGE_SCRATCH_BYTES);
 OUIJA_STATIC_ASSERT(saved_search_slots, SAVED_LIMIT == 32u);
 static uint8_t lists_ready[2];
 static char entry_text[17];
@@ -132,59 +133,10 @@ uint8_t saved_load_all(void)
     return lists_ready[0] && lists_ready[1];
 }
 
-/* The entry of the loaded list holding key, or SAVED_LIMIT. */
-#ifdef OUIJA_HOST
-static uint8_t find(const uint8_t *list, const uint8_t *key) __z88dk_callee
-{
-    uint8_t i;
-    for (i = 0, list += 4; i < SAVED_LIMIT; i++, list += 8) if (!memcmp(list, key, 8)) return i;
-    return SAVED_LIMIT;
-}
-#else
-static uint8_t find(const uint8_t *list, const uint8_t *key) __naked __z88dk_callee
-{
-    (void)list; (void)key;
-    __asm
-        pop bc
-        pop hl
-        pop de
-        push bc
-        inc hl
-        inc hl
-        inc hl
-        inc hl
-        ld c, 0
-    find_slot:
-        push de
-        ld b, 8
-    find_byte:
-        ld a, (de)
-        cp (hl)
-        jr nz, find_miss
-        inc de
-        inc hl
-        djnz find_byte
-        pop de
-        ld l, c
-        ret
-    find_miss:
-        inc hl
-        djnz find_miss
-        pop de
-        inc c
-        ld a, c
-        cp 32
-        jr nz, find_slot
-        ld l, c
-        ret
-    __endasm;
-}
-#endif
-
 static uint8_t list_has(uint8_t l, const char *id) __z88dk_callee
 {
     uint8_t key[8];
-    return lists_ready[l] && serial_pack(id, key) && find(list_load(l), key) < SAVED_LIMIT;
+    return lists_ready[l] && serial_pack(id, key) && memcmp(key, no_serial, 8) && memory_find_key(l, key) < SAVED_LIMIT;
 }
 /* The file first, atomically; SRAM keeps the old list if that fails. RENAME may publish the
    new file although the call reports an error, so the file read back then decides. A file
@@ -192,26 +144,28 @@ static uint8_t list_has(uint8_t l, const char *id) __z88dk_callee
    list read-only until the next load. */
 static uint8_t list_change(uint8_t l, uint8_t at, const uint8_t *key) __z88dk_callee
 {
-    uint8_t *list, old[8], i, result = 0;
+    uint8_t *list, *entry, *old, result;
     if (lists_ready[l] != 1) return lists_ready[l];
     list = list_load(l);
-    memcpy(list + 4 + at * 8u, key, 8);
+    entry = list + 4 + at * 8u;
+    memcpy(entry, key, 8);
     memcpy(list, list_magic[l], 4); list[SUM_AT] = checksum(list, SUM_AT);
     if (spxf_replace_atomic(list_files[l << 1], list_files[(l << 1) + 1], list, LIST_BYTES) != SPXN_OK) {
         if (!read_list(l)) return lists_ready[l] = SAVED_LIST_UNVERIFIED;
-        for (i = 0; i < SAVED_LIMIT; ++i) {
-            memory_read(MEMORY_LISTS, ENTRY_AT(l, i), old, 8);
-            if (i == at) {
-                if (!memcmp(list + 4 + i * 8u, key, 8)) result = 1;
-                else if (memcmp(list + 4 + i * 8u, old, 8)) return lists_ready[l] = SAVED_LIST_UNVERIFIED;
-            } else if (memcmp(list + 4 + i * 8u, old, 8)) return lists_ready[l] = SAVED_LIST_UNVERIFIED;
-        }
+        /* Substitute the old entry so an exact payload comparison catches foreign edits. */
+        old = list + LIST_BYTES;
+        result = !memcmp(entry, key, 8);
+        memory_read(MEMORY_LISTS, ENTRY_AT(l, at), old, 8);
+        if (!result && memcmp(entry, old, 8)) goto unverified;
+        memcpy(entry, old, 8);
+        if (!memory_list_matches(l, list + 4)) goto unverified;
         if (!result) return 0;
-        memory_write(MEMORY_LISTS, LIST_AT(l), list, LIST_BYTES);
-        return 1;
+        memcpy(entry, key, 8);
     }
     memory_write(MEMORY_LISTS, LIST_AT(l), list, LIST_BYTES);
     return 1;
+unverified:
+    return lists_ready[l] = SAVED_LIST_UNVERIFIED;
 }
 uint8_t saved_ready(uint8_t l) __z88dk_fastcall { return l < 2 && lists_ready[l]; }
 const char *saved_entry(uint8_t l, uint8_t index) __z88dk_callee
@@ -230,14 +184,13 @@ uint8_t saved_remove(uint8_t l, uint8_t index) __z88dk_callee
 }
 static uint8_t list_set(uint8_t l, const char *id, uint8_t value) __z88dk_callee
 {
-    uint8_t at, key[8], *list;
+    uint8_t at, key[8];
     if (lists_ready[l] != 1) return lists_ready[l];
     if (!serial_pack(id, key) || !memcmp(key, no_serial, 8)) return 0;
-    list = list_load(l);
-    at = find(list, key);
+    at = memory_find_key(l, key);
     if (at < SAVED_LIMIT) return value ? 1 : list_change(l, at, no_serial);
     if (!value) return 1;
-    at = find(list, no_serial);
+    at = memory_find_key(l, no_serial);
     return at < SAVED_LIMIT ? list_change(l, at, key) : 0;
 }
 uint8_t saved_is_favorite(const char *id) __z88dk_fastcall { return list_has(0, id); }

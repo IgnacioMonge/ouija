@@ -21,7 +21,6 @@
     X(NO_ACK, "No ACK; check before resending") \
     X(LISTS_UNREADABLE, "Saved lists unreadable; retry ONLINE") \
     X(NO_HISTORY, "Cannot open the XFS history") \
-    X(REQUEST_FROM, "Chat request from ") \
     X(REQUEST_EXPIRED, "'s request expired") \
     X(MESSAGE_FROM, "New message from ") \
     X(REQUEST_SENT, "Chat request sent") \
@@ -55,7 +54,7 @@
     X(SOCKET_LOST, "UDP socket lost; use STATUS > ONLINE") \
     X(NO_IDENTITY, "Firmware has no MATCH identity") \
     X(NO_UDP, "Cannot start UDP STUN") \
-    X(ASK, "Accept chat request? Y/N") \
+    X(ASK, "Y/N") \
     X(HISTORY_MISSING, "  History unavailable") \
     X(SAVED_FRIENDS, "  Saved friends") \
     X(SAVED_BLOCKED, "  Saved blocked contacts") \

@@ -50,6 +50,7 @@ int main(void)
     communication_seed(0x12345678);
     size = communication_poll(65530, packet);
     assert(size == COMM_SESSION + 5 && !communication_on_wire());
+    assert(!communication_ack(15, 21)); /* Queued/prepared bytes are not a successful send. */
     assert(!memcmp(packet, "\x78\x56\x34\x12" "HELLO", size));
     /* Preparation advances time even if transport fails or immediately re-enters. */
     assert(!communication_poll(65530, packet));

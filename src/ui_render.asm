@@ -286,6 +286,59 @@ ikkle_packed:
     DEFB 0x75,0x74,0x75,0x71,0x75,0x65,0x76,0x17,0x72,0x22,0x55,0x57,0x55,0x52,0x55,0x77
     DEFB 0x52,0x25,0x57,0x22,0x73,0x47,0x64,0x46,0x42,0x21,0x62,0x26,0x27,0x22,0x00,0x06
 
+; A group heading replaces all seven contact cells, including the 6px font's outer scans.
+PUBLIC _lobby_heading_rule
+_lobby_heading_rule:
+    pop de                      ; return, row/rule width, palette attribute
+    pop bc
+    dec sp
+    pop af
+    push de
+    push af
+    push bc
+    ld a, c
+    call _compute_screen_base
+    ld a, l
+    add a, 24
+    ld l, a
+    ld b, 8
+clr_lobby_scan:
+    push hl
+    ld c, 7
+    xor a
+clr_lobby_byte:
+    ld (hl), a
+    inc hl
+    dec c
+    jr nz, clr_lobby_byte
+    pop hl
+    inc h
+    djnz clr_lobby_scan
+    pop bc
+    ld a, h                     ; scan 8 -> scan 3, rightmost contact cell
+    sub 5
+    ld h, a
+    ld a, l
+    add a, 6
+    ld l, a
+    ld a, 255
+heading_line:
+    ld (hl), a
+    dec l
+    djnz heading_line
+    ld a, c
+    call _compute_attr_base
+    ld a, l
+    add a, 24
+    ld l, a
+    pop af
+    ld b, 7
+heading_attr:
+    ld (hl), a
+    inc l
+    djnz heading_attr
+    ret
+
 ; void ikkle_draw(uint8_t y, uint8_t start_col, const char *str, uint8_t attr)
 ; Stack: [IX+4]=y, [IX+5]=start_col, [IX+6,7]=str, [IX+8]=attr.
 ; Draws Ikkle-4 glyphs at scanlines 2..5 of the chosen 8px text row; y | 0x80 (IKKLE_LOW)

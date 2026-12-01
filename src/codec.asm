@@ -1,7 +1,7 @@
 ; Codec: the serial conversions Contactos and Persistencia call on every lookup, in Z80 for
 ; size. codec.c holds the same contract in C for the host tests. GPL-2.0-only.
 SECTION code_user
-PUBLIC _serial_pack, _serial_text, _hex_value, _valid_serial, _decimal_digits
+PUBLIC _serial_pack, _serial_text, _hex_value, _valid_serial, _decimal_digits, _day_time
 
 ; Fastcall L = byte. This parser accepts either case for a cartridge identity.
 _hex_value:
@@ -159,6 +159,68 @@ text_digit:
     jr   c, text_store
     add  a, 'a' - '9' - 1
 text_store:
+    ld   (de), a
+    inc  de
+    ret
+
+; uint32 seconds, uint16 shift (<21600), uint8 *hms; callee cleans eight bytes.
+; Take seconds>>2 modulo21600, then restore its low two bits after adding the shift.
+; Input shifts through DEBC, remainder HL; no IX/IY, alternate registers or IFF changes.
+_day_time:
+    pop  hl                      ; return
+    pop  bc                      ; seconds low
+    pop  de                      ; seconds high
+    ex   (sp), hl                ; shift into HL, return above hms
+    push hl                      ; save shift until the remainder is ready
+    ld   hl, 0
+    ld   a, 30
+clock_bit:
+    sla  c
+    rl   b
+    rl   e
+    rl   d
+    adc  hl, hl
+    push bc
+    ld   bc, -21600
+    add  hl, bc
+    jr   c, clock_reduced
+    sbc  hl, bc                  ; restore when the subtraction went below zero
+clock_reduced:
+    pop  bc
+    dec  a
+    jr   nz, clock_bit
+    ld   a, d                    ; the original low two seconds bits are now bits31..30
+    rlca
+    rlca
+    and  3
+    pop  bc                      ; shift
+    add  hl, bc
+    ld   bc, -21600
+    add  hl, bc
+    jr   c, clock_shifted
+    sbc  hl, bc
+clock_shifted:
+    pop  bc                      ; return
+    pop  de                      ; hms
+    push bc
+    push af                      ; original seconds modulo4
+    ld   bc, -900
+    call clock_place             ; hours, remainder in quarters
+    ld   bc, -15
+    call clock_place             ; minutes, remainder in quarters
+    pop  af
+    add  hl, hl
+    add  hl, hl
+    or   l
+    ld   (de), a
+    ret
+clock_place:
+    ld   a, -1
+clock_subtract:
+    inc  a
+    add  hl, bc
+    jr   c, clock_subtract
+    sbc  hl, bc
     ld   (de), a
     inc  de
     ret

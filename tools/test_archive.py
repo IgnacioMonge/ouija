@@ -23,6 +23,7 @@ class ArchiveTests(unittest.TestCase):
         (self.root / "src/main.c").write_bytes(b"source")
         (self.root / "tools/test_ui.py").write_bytes(b"test script")
         (self.root / "tools/test_v40.py").write_bytes(b"v40 oracle")
+        (self.root / "tools/test_resident_ops.py").write_bytes(b"cartridge regression cases")
         for name in archive.FILES[:4]:
             (self.build / name).write_bytes(name.encode())
         license_path = self.build / "sdk" / archive.SDK_LICENSE
@@ -38,6 +39,7 @@ class ArchiveTests(unittest.TestCase):
         self.tests = {
             "result": "PASS",
             "v40_test_sha256": archive.sha256(self.root / "tools/test_v40.py"),
+            "ops_test_sha256": archive.sha256(self.root / "tools/test_resident_ops.py"),
             "artifact_sha256": self.report["artifact_sha256"].copy(),
             "source_sha256": self.report["source_sha256"].copy(),
             "test_sha256": archive.sha256(self.root / "tools/test_ui.py"),
@@ -103,11 +105,13 @@ class ArchiveTests(unittest.TestCase):
         path.write_bytes(b"reference")
         for manifest in (self.report, self.tests):
             manifest["source_sha256"]["assets/ui-v40.screen"] = archive.sha256(path)
-        del self.tests["v40_test_sha256"]
-        self.write_manifests()
-        with self.assertRaises(SystemExit):
-            archive.archive("native")
-        self.assert_previous()
+        for key in ("v40_test_sha256", "ops_test_sha256"):
+            digest = self.tests.pop(key)
+            self.write_manifests()
+            with self.subTest(key=key), self.assertRaises(SystemExit):
+                archive.archive("native")
+            self.assert_previous()
+            self.tests[key] = digest
 
     def test_older_manifest_without_script_hash(self):
         del self.tests["test_sha256"]
@@ -116,7 +120,7 @@ class ArchiveTests(unittest.TestCase):
 
     def test_changed_source_config_artifact_or_script_preserves_previous(self):
         for name in ("src/main.c", "build/config/client_config.h", "build/OuijaZX.tap",
-                     "tools/test_ui.py", "tools/test_v40.py", f"build/sdk/{archive.SDK_LICENSE}"):
+                     "tools/test_ui.py", "tools/test_v40.py", "tools/test_resident_ops.py", f"build/sdk/{archive.SDK_LICENSE}"):
             with self.subTest(name=name):
                 path = self.root / name
                 original = path.read_bytes()

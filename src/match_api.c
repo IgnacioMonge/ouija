@@ -606,7 +606,7 @@ static int8_t next_peer(void)
         used = (uint16_t)(p - first);
         memmove(first, p, (uint16_t)(w - p));
         w -= used; end -= used; x.cut = end;
-        if (usable) {
+        if (usable && !x.reply.type) { /* HTTP errors never publish provisional contacts. */
             if (x.reply.count != 255) ++x.reply.count;
             return MATCH_API_PEER;
         }

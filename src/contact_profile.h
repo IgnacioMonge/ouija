@@ -4,6 +4,11 @@
 #include "client_limits.h"
 #define LOBBY_ROWS 12
 #define VIEW_LOBBY 255
+#define LOBBY_GROUPS 4u
+#define LOBBY_CONNECTED MAX_CONTACTS
+#define LOBBY_FAVORITES (MAX_CONTACTS + 1u)
+#define LOBBY_PUBLIC (MAX_CONTACTS + 2u)
+#define LOBBY_BLOCKED (MAX_CONTACTS + 3u)
 
 #define TRUST_NONE 0
 #define TRUST_REQUEST 1

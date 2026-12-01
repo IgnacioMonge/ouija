@@ -54,7 +54,7 @@ int main(void)
     }
     /* Display order: online favourites, other online rows, offline rows; slot order in each. */
     {
-        static const uint8_t order[] = {3, 5, 0, 2, 4, 1, 6};
+        static const uint8_t order[] = {3, 5, 6, 0, 2, 4, 1};
         char id[17];
         unsigned i;
         uint8_t at;
@@ -72,8 +72,42 @@ int main(void)
         assert(contact_next(255) == 3 && contact_next(3) == 5 && contact_next(5) == 6 && contact_next(6) == MAX_CONTACTS);
         assert(contact_prev(255) == 6 && contact_prev(3) == MAX_CONTACTS);
         contacts_toggle_favorites();
-        assert(contacts_state(3, 0, 0) && contact_next(255) == 5 && contact_prev(255) == 6 && contact_prev(6) == 3);
+        assert(contacts_state(3, 0, 0) && contact_next(255) == 5 && contact_prev(255) == 1 && contact_prev(6) == 3);
     }
-    puts("PASS: standalone directory, display order, 64 binary serials, lobby sweep bits, presence, consent and slot ownership");
+    /* Headings are display rows only; links are confirmed, idempotent and clear on loss. */
+    {
+        char id[17]; unsigned i;
+        static const uint8_t visual[] = {LOBBY_CONNECTED, 2, LOBBY_FAVORITES, 0, 3,
+                                        LOBBY_PUBLIC, 1, LOBBY_BLOCKED, 4};
+        contacts_init();
+        for (i = 0; i < 5; ++i) {
+            snprintf(id, sizeof id, "%016x", i + 1);
+            assert(contacts_peer(id, "P", i != 3, &changed) == i);
+        }
+        contacts_favorite(0, 1); contacts_favorite(3, 1); contacts_favorite(4, 1);
+        assert(contacts_set_linked(2, 1) && !contacts_set_linked(2, 1));
+        contacts_block(4, 1);
+        assert(!contacts_set_linked(4, 1) && !contacts_set_linked(3, 1));
+        assert(contact_total() == sizeof visual);
+        for (i = 0; i < sizeof visual; ++i) {
+            assert(contact_at(i) == visual[i]);
+            if (visual[i] < MAX_CONTACTS) assert(contact_rank(visual[i]) == i);
+        }
+        assert(contact_at(sizeof visual) == VIEW_LOBBY);
+        assert(contact_next(255) == 2 && contact_prev(2) == MAX_CONTACTS);
+        assert(contact_next(2) == 0 && contact_prev(0) == 2);
+        assert(contact_next(1) == 4 && contact_next(4) == MAX_CONTACTS);
+        contacts_toggle_favorites();
+        assert(contact_total() == 5 && contact_next(255) == 0 && contact_prev(255) == 4);
+        contacts_toggle_favorites();
+        assert(contacts_state(2, 0, 0));
+        assert(!contacts_set_linked(2, 0) && contact_at(0) == LOBBY_FAVORITES);
+        contacts_state(2, 0, 1); assert(contacts_set_linked(2, 1));
+        contacts_offline(); assert(!contacts_set_linked(2, 0));
+        contacts_state(2, 0, 1); assert(contacts_set_linked(2, 1));
+        contacts_block(2, 1); assert(!contacts_set_linked(2, 0));
+        contacts_forget(2); assert(!contacts_set_linked(2, 1));
+    }
+    puts("PASS: standalone directory, display order, 128 binary serials and nonselectable lobby headings, lobby sweep bits, presence, consent and slot ownership");
     return 0;
 }

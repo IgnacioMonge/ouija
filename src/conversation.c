@@ -25,12 +25,32 @@ typedef struct { uint16_t seq; uint8_t offset, length; } Receiving;
 static Receiving receiving[MAX_CHATS], no_receive;
 
 /* The chat index of a directory slot, MAX_CHATS when it has none. */
+#ifdef OUIJA_HOST
 static uint8_t chat_of(uint8_t slot) __z88dk_fastcall
 {
-    /* memchr is CPIR on the cartridge: every lobby row asks this. */
     const uint8_t *at = memchr(owners, (uint8_t)(slot + 1), MAX_CHATS);
     return at ? (uint8_t)(at - owners) : MAX_CHATS;
 }
+#else
+OUIJA_STATIC_ASSERT(owner_scan_size, MAX_CHATS == 16);
+static uint8_t chat_of(uint8_t slot) __naked __z88dk_fastcall
+{
+    (void)slot;
+    __asm
+        ld a,l
+        inc a                       ; owner 0 finds a free chat
+        ld hl,_owners
+        ld bc,16
+        cpir
+        ld l,16
+        ret nz
+        ld a,15
+        sub c                       ; index from the remaining count
+        ld l,a
+        ret
+    __endasm;
+}
+#endif
 uint8_t conversation_has(uint8_t slot) __z88dk_fastcall { return chat_of(slot) != MAX_CHATS; }
 
 uint8_t conversation_available(uint8_t slot) __z88dk_fastcall
@@ -333,13 +353,17 @@ uint8_t conversation_busy(uint8_t slot) __z88dk_fastcall
     return pending_id && pending_contact == slot;
 }
 
+#ifdef OUIJA_HOST
 uint8_t conversation_edit(uint8_t slot, uint8_t key) __z88dk_callee
 {
-    ConversationState *c = state_at(slot);
+    uint8_t chat = chat_of(slot);
+    ConversationState *c;
     char *text;
-    uint8_t len = c->draft_len, cur = c->cursor;
-    if (!conversation_has(slot)) return 0;
-    text = draft_of(chat_of(slot));
+    uint8_t len, cur;
+    if (slot >= MAX_CONTACTS || chat == MAX_CHATS) return 0;
+    c = conversation_states + chat;
+    len = c->draft_len; cur = c->cursor;
+    text = draft_of(chat);
     if (cur > len) cur = len;
     if (key == 8) {
         if (!cur) return 0;
@@ -360,3 +384,124 @@ uint8_t conversation_edit(uint8_t slot, uint8_t key) __z88dk_callee
     c->cursor = cur;
     return 1;
 }
+#else
+OUIJA_STATIC_ASSERT(editor_layout, sizeof(ConversationState) == 6 && TEXT_MAX == 120 && MAX_CHATS == 16 && MAX_CONTACTS == 128);
+/* Draft editing is on every keystroke. Keep its state in IX and shift the suffix,
+   including its terminator, directly in the current draft. */
+uint8_t conversation_edit(uint8_t slot, uint8_t key) __naked __z88dk_callee
+{
+    (void)slot; (void)key;
+    __asm
+        pop de
+        pop hl                      ; L = slot, H = key
+        push de
+        bit 7,l
+        jp nz,edit_absent
+        push hl
+        call _chat_of
+        pop de                      ; D = key
+        ld a,l
+        cp 16
+        jp nc,edit_absent
+        push ix
+        push hl
+        push de
+        call _draft_of
+        pop de
+        pop bc                      ; C = chat
+        push hl                     ; draft base
+        ld a,d
+        ld b,0
+        ld h,b
+        ld l,c
+        add hl,hl
+        add hl,bc
+        add hl,hl
+        ld de,_conversation_states
+        add hl,de
+        push hl
+        pop ix
+        pop hl
+        ld e,(ix+1)                 ; length
+        ld d,(ix+2)                 ; cursor
+        ld c,a
+        ld a,e
+        cp d
+        jr nc,edit_bounded
+        ld d,e
+    edit_bounded:
+        ld a,c
+        cp 8
+        jr z,edit_left
+        cp 9
+        jr z,edit_right
+        cp 12
+        jr z,edit_delete
+        cp 32
+        jr c,edit_none
+        cp 127
+        jr nc,edit_none
+        ld a,e
+        cp 120
+        jr nc,edit_none
+        push bc                     ; C = printable character
+        ld c,e
+        ld b,0
+        add hl,bc                   ; source ends at NUL
+        sub d
+        inc a
+        ld c,a                      ; length - cursor + 1
+        inc d
+        ld (ix+2),d
+        inc (ix+1)
+        ld d,h
+        ld e,l
+        inc de
+        lddr
+        pop bc
+        ld a,c
+        ld (de),a
+        jr edit_ok
+    edit_delete:
+        ld a,d
+        or a
+        jr z,edit_none
+        dec d
+        ld (ix+2),d
+        dec (ix+1)
+        ld c,d
+        ld b,0
+        add hl,bc                   ; destination is the preceding character
+        ld a,e
+        sub d
+        ld c,a
+        ld d,h
+        ld e,l
+        inc hl
+        ldir
+        jr edit_ok
+    edit_left:
+        ld a,d
+        or a
+        jr z,edit_none
+        dec d
+        jr edit_cursor
+    edit_right:
+        ld a,d
+        cp e
+        jr nc,edit_none
+        inc d
+    edit_cursor:
+        ld (ix+2),d
+    edit_ok:
+        pop ix
+        ld l,1
+        ret
+    edit_none:
+        pop ix
+    edit_absent:
+        ld l,0
+        ret
+    __endasm;
+}
+#endif

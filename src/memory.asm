@@ -3,7 +3,8 @@
 ; inside one stack frame; RESERVEPAGE takes a non-zero owner tag in A. The ROM promises
 ; neither IX (SDCC's frame pointer) nor IY (sdcc_iy), so both are kept. GPL-2.0-only.
 SECTION code_user
-PUBLIC _memory_copy, _memory_reserve, _memory_read, _memory_write
+PUBLIC _memory_copy, _memory_reserve, _memory_read, _memory_write, _memory_find_key
+PUBLIC _memory_list_matches
 EXTERN asm_z80_push_di, asm_z80_pop_ei, asm_dzx0_standard
 defc PAGEIN      = $3FF9
 defc PAGEOUT     = $007C
@@ -27,6 +28,43 @@ source:         defs 2
 reserved:       defs 1
 
 SECTION code_user
+; Scan the 32 packed entries while their page is mapped once. The result can use
+; the reservation scratch because neither operation calls the other.
+_memory_find_key:
+    ld   a, 3
+    ld   (_memory_writes), a
+    ld   a, 32
+    jr   list_result
+_memory_list_matches:
+    ld   a, 4
+    ld   (_memory_writes), a
+    xor  a
+list_result:
+    ld   (reserved), a            ; default for an invalid list or unreserved page
+    pop  bc
+    dec  sp
+    pop  af                       ; list
+    pop  de                       ; key in resident RAM
+    push bc
+    ld   hl, 4
+    or   a
+    jr   z, key_list
+    dec  a
+    ld   hl, 265                  ; second list, after its four-byte magic
+    jr   z, key_list
+    jr   list_return
+key_list:
+    ld   (_memory_offset), hl
+    ld   (_memory_buffer), de
+    ld   hl, 256
+    ld   (_memory_length), hl
+    ld   a, (_memory_pages+2)
+    ld   (_memory_page), a
+    call _memory_copy
+list_return:
+    ld   a, (reserved)
+    ld   l, a
+    ret
 ; void memory_read(uint8_t region, uint16_t offset, void *to, uint16_t length) __z88dk_callee
 ; void memory_write(uint8_t region, uint16_t offset, const void *from, uint16_t length) __z88dk_callee
 ; Stack: return, region (one byte), offset, buffer, length.
@@ -59,7 +97,8 @@ take_arguments:
     ; fall through
 ; void memory_copy(void): memory_length bytes between memory_buffer and the page's
 ; memory_offset: 0 reads, 1 writes, 2 expands the ZX0 data there into memory_buffer (length 1
-; for the bounds check). Nothing for zero bytes or past the page.
+; for the bounds check), 3 finds a key, 4 compares the list payload.
+; Nothing for zero bytes or past the page.
 _memory_copy:
     ld   a, (_memory_page)
     or   a
@@ -96,11 +135,55 @@ direction_set:
     ld   a, (_memory_writes)
     cp   2
     jr   z, expand
+    jr   c, copy_bytes
+    cp   3
+    jr   z, find_key
+    ld   b, 0                     ; 256 payload bytes
+compare_bytes:
+    ld   a, (de)
+    cp   (hl)
+    jr   nz, copied
+    inc  hl
+    inc  de
+    djnz compare_bytes
+    ld   a, 1
+    ld   (reserved), a
+    jr   copied
+copy_bytes:
     ld   bc, (_memory_length)
     ldir
     jr   copied
 expand:
     call asm_dzx0_standard
+    jr   copied
+find_key:
+    ld   c, 0
+key_slot:
+    push de
+    ld   b, 8
+key_byte:
+    ld   a, (de)
+    cp   (hl)
+    jr   nz, key_miss
+    inc  hl
+    inc  de
+    djnz key_byte
+    pop  de
+    ld   a, c
+    ld   (reserved), a
+    jr   copied
+key_miss:
+    ld   a, b                     ; skip the rest of the record, including this byte
+    add  a, l
+    ld   l, a
+    jr   nc, key_next
+    inc  h
+key_next:
+    pop  de
+    inc  c
+    ld   a, c
+    cp   32
+    jr   nz, key_slot
 copied:
     call POPPAGEB
     call PAGEOUT

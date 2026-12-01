@@ -5,7 +5,10 @@ static struct {
     ContactProfile peer;
     char serial[17];
 } contacts[MAX_CONTACTS];
-static uint8_t connected, local_state;
+static uint8_t connected, local_state, lobby_state;
+static unsigned lobby_changes;
+void app_lobby_phase(uint8_t value)
+{ if (lobby_state != value) { lobby_state = value; ++lobby_changes; } }
 static void contacts_local_state(uint8_t state) { local_state = state; }
 uint8_t app_is_ready(void) { return connected; }
 uint8_t trust[MAX_CONTACTS];
@@ -20,7 +23,9 @@ typedef struct { uint8_t bytes[192]; uint16_t size; struct spxudp_endpoint endpo
 static Datagram sent[512], inbound;
 static unsigned sent_count, udp_opens, udp_closes, api_starts, api_closes, frames, sent_frame;
 static unsigned ready_count, received_count, receive_calls, receipt_count, failed_count, times;
-static unsigned notifications, mapped_port = 54321;
+static unsigned notifications, mapped_port = 54321, udp_message_attempts;
+static int api_start_failure, udp_message_failure, api_idle_during_start, udp_bad_poll;
+static unsigned api_start_depth;
 static unsigned receive_resets[MAX_CONTACTS];
 static char notification[64], failed_reason[64], disconnect_reason[64];
 static unsigned time_h, time_m, time_s;
@@ -59,6 +64,7 @@ int16_t spxinfo_string(uint8_t id, char *out, uint8_t cap)
 int16_t spxn_resolve(const char *host, uint8_t *out)
 {
     static const uint8_t time_ip[] = {192, 0, 2, 123}, stun_ip[] = {192, 0, 2, 1};
+    assert(lobby_state == LOBBY_STUN);
     memcpy(out, !strcmp(host, "time.google.com") ? time_ip : stun_ip, 4);
     return 0;
 }
@@ -81,6 +87,9 @@ int16_t spxudp_sendto(struct spxudp_socket *socket, const void *data, uint16_t s
 {
     assert(socket == &udp && socket->open && socket->fd == 3);
     assert(size <= sizeof sent[0].bytes && sent_count < 512);
+    if (size >= HEADER && ((const uint8_t *)data)[3] == 'M') {
+        ++udp_message_attempts; if (udp_message_failure) return -1;
+    }
     /* The controller reads the destination late: every flow here keeps a frame before a new one. */
     assert(!sent_count || frames != sent_frame || same_endpoint(endpoint, &sent[sent_count - 1].endpoint));
     sent_frame = frames;
@@ -92,6 +101,7 @@ int16_t spxudp_sendto(struct spxudp_socket *socket, const void *data, uint16_t s
 int16_t spxudp_poll(struct spxudp_socket *socket)
 {
     assert(socket == &udp && socket->open);
+    if (udp_bad_poll) return SPXN_POLLNVAL;
     return queued ? SPXN_POLLIN : 0;
 }
 int16_t spxudp_recvfrom(struct spxudp_socket *socket, void *data, uint16_t max,
@@ -110,12 +120,16 @@ char *match_api_request_buffer(void)
 }
 int8_t match_api_start(const char *text, const char *identity, uint16_t request)
 {
+    if (!connected && !strstr(text, "\"leave\"")) assert(lobby_state == LOBBY_JOINING);
     assert(text == api_scratch.bytes && api_scratch.before == 0xA5 && api_scratch.after == 0x5A);
     assert(strlen(text) < MATCH_API_REQUEST_BYTES);
     assert(strlen(text) < sizeof api_body && strlen(identity) < sizeof api_instance);
     strcpy(api_body, text); strcpy(api_instance, identity); api_request = request;
     api_result = 0; ++api_starts;
-    return 0;
+    ++api_start_depth; assert(api_start_depth <= 2);
+    if (api_idle_during_start) spxn_send_idle();
+    --api_start_depth;
+    return api_start_failure ? -1 : 0;
 }
 /* The production parser streams lobby rows through MATCH_API_PEER; the fake does too. */
 typedef struct { char device[17], name[24]; } FakePeer;
@@ -139,8 +153,13 @@ const MatchReply *match_api_reply(void) { return &api_answer; }
 void match_api_close(void) { ++api_closes; }
 uint8_t history_init(void) { return 1; }
 void app_disconnect(const char *reason)
-{ strncpy(disconnect_reason, reason ? memory_text(reason) : "", sizeof disconnect_reason - 1); connected = 0; }
-void app_ready(const char *display) { assert(!strcmp(display, expected_name)); connected = 1; ++ready_count; }
+{ strncpy(disconnect_reason, reason ? memory_text(reason) : "", sizeof disconnect_reason - 1); connected = 0; app_lobby_phase(LOBBY_OFFLINE); }
+void app_ready(const char *display)
+{
+    assert(!strcmp(display, expected_name));
+    if (connected && lobby_state == LOBBY_READY) return;
+    connected = 1; ++ready_count; app_lobby_phase(LOBBY_READY);
+}
 uint8_t app_peer(const char *id, const char *display, uint8_t online)
 {
     uint8_t i;
@@ -304,7 +323,9 @@ static void reset(void)
 #endif
     memcpy(peer_session, "\1\2\3\4", COMM_SESSION);
     memset(receive_resets, 0, sizeof receive_resets);
-    connected = local_state = queued = 0;
+    connected = local_state = queued = lobby_state = 0; lobby_changes = 0;
+    api_start_failure = udp_message_failure = api_idle_during_start = udp_bad_poll = 0;
+    api_start_depth = udp_message_attempts = 0;
     sent_count = udp_opens = udp_closes = api_starts = api_closes = answered_starts = 0;
     ready_count = received_count = receive_calls = receipt_count = failed_count = times = 0;
     notifications = 0; notification[0] = 0; mapped_port = 54321;

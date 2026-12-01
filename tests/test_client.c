@@ -64,6 +64,7 @@ void ui_menu_hide(void) { ui_menu_visible = 0; }
 void ui_input_dirty(uint8_t spec) { (void)spec; }
 void ui_chat_mark(uint8_t row, char marker) { (void)row; (void)marker; draws++; }
 void ui_notify(const char *s) { strncpy(last_notice, memory_text(s), sizeof last_notice - 1); draws++; notices++; }
+void ui_request(const char *name) { ui_notify(name); }
 static uint8_t asked;
 void ui_ask(uint8_t on) { asked = on; }
 void frame_wait(void) {}
@@ -200,7 +201,7 @@ static void consent(void) {
     favorite_serial[0] = 0; app_init(); ready();
     assert(contacts_profile(0)->trust == TRUST_ACCEPTED && contacts_profile(1)->trust == TRUST_NONE && view == 0);
     before = notices; app_request(1); app_request(1); /* net calls it once per pairing attempt */
-    assert(contacts_profile(1)->trust == TRUST_REQUEST && notices == before + 2);
+    assert(contacts_profile(1)->trust == TRUST_REQUEST && notices == before + 2 && !strcmp(last_notice, "Bruno_lab"));
     type("hola"); app_key(13);
     app_action(UI_ACTION_BLOCK); assert(!blocks && contacts_profile(0)->id); /* its ACK is still pending */
     app_receipt(0, sent_seq);
@@ -231,7 +232,8 @@ static void consent(void) {
     assert(app_peer(bruno, "Bruno_lab", 1) == 1 && contacts_profile(1)->trust == TRUST_BLOCKED && view == VIEW_LOBBY);
     selected = VIEW_LOBBY; ui_menu_visible = 1; /* an open menu keeps its target: a newcomer waits */
     assert(app_peer("cccccccccccccccc", "Carla", 1) == 2 && selected == VIEW_LOBBY); ui_menu_visible = 0;
-    app_key(10); assert(view == VIEW_LOBBY && selected == 1); /* the favourite comes first */
+    app_key(10); assert(view == VIEW_LOBBY && selected == 0); /* direct link first */
+    seek(1); /* blocking takes precedence over the saved star */
     app_action(UI_ACTION_BLOCK); /* UNBLCK opens nothing; the favourite is accepted again */
     assert(unblocks == 1 && contacts_profile(1)->trust == TRUST_ACCEPTED && view == VIEW_LOBBY && selected == 1);
     /* STATUS owns the connection: DISCNT while online; offline, any state connects with it. */
@@ -267,11 +269,11 @@ static void chat_requests(void) {
     assert(contacts_profile(1)->trust == TRUST_ACCEPTED && view == 1 && selected == 1 && !strcmp(last_notice, "Bruno accepted your request"));
     n = notices; link_up(1); assert(notices == n && view == 1); /* a relink says nothing */
     /* Typing belongs to the open chat, and the cursor returns to it. */
-    app_key(11); assert(selected == 0 && view == 1);
+    app_key(10); assert(selected == 0 && view == 1);
     type("y"); assert(selected == 1 && !strcmp(conversation_draft(1), "y") && !conversation_state(0)->draft_len);
     app_key(12);
     /* Accepted with the cursor elsewhere: the chat waits, and ENTER opens it at once. */
-    app_key(11); app_key(13); app_key(10); link_up(0);
+    seek(0); app_key(13); seek(1); link_up(0);
     assert(contacts_profile(0)->trust == TRUST_ACCEPTED && view == 1 && selected == 1);
     app_key(11); n = net_requests; app_key(13);
     assert(view == 0 && selected == 0 && net_requests == n + 1);
@@ -466,7 +468,7 @@ static void favorites_filter(void) {
     app_key(10); assert(selected == 1 && view == 0);
     before = favorites; app_action(UI_ACTION_FAVORITE);
     assert(favorites == before + 1 && contacts_profile(1)->favorite && contacts_profile(1)->trust == TRUST_ACCEPTED);
-    app_key(10); assert(selected == 0); /* Bruno, now a favourite, moved above Ada */
+    app_key(11); assert(selected == 0); /* Ada's confirmed link leads the favourite */
     app_action(UI_ACTION_FILTER); /* Ada is hidden: her chat closes and the cursor takes the only listed row */
     assert(favorites_only && view == VIEW_LOBBY && selected == 1 && !contact_listed(0) && !contact_listed(2));
     app_key(10); app_key(11); assert(selected == 1);
@@ -659,6 +661,19 @@ int main(void) {
     unsigned i, previous, n, old_sends;
     char text[TEXT_MAX + 2], serial[17];
     app_init(); ready();
+    assert(view_app()->lobby_phase == LOBBY_READY);
+    ui_menu_visible = 1;
+    previous = draws;
+    app_ready("Ignacio");
+    assert(draws == previous && ui_menu_visible);
+    app_lobby_phase(LOBBY_RETRYING);
+    assert(connected && view == 0 && view_app()->lobby_phase == LOBBY_RETRYING);
+    assert(draws == previous + 1 && ui_menu_visible);
+    app_lobby_phase(LOBBY_RETRYING);
+    assert(draws == previous + 1);
+    app_ready("Ignacio");
+    assert(view_app()->lobby_phase == LOBBY_READY && draws == previous + 2 && ui_menu_visible);
+    ui_menu_visible = 0;
     n = conversation_state(0)->history_count;
     history_failure = 1;
     assert(!app_receive(0, 1, "No storage") && conversation_state(0)->history_count == n);
@@ -813,6 +828,16 @@ int main(void) {
     saved_management();
     blocked_chat();
     full_directory(); chats_and_sweep();
+    memset(saved_entries, 0, sizeof saved_entries);
+    strcpy(saved_entries[0][31], ada);
+    strcpy(saved_entries[1][12], ada);
+    strcpy(favorite_serial, ada); strcpy(blocked_serial, ada);
+    app_init(); app_connect();
+    assert(!connected && contacts_count() == 1 && contacts_find(ada) == 0);
+    assert(!contacts_profile(0)->online && contacts_profile(0)->favorite && contacts_profile(0)->trust == TRUST_BLOCKED);
+    assert(app_peer(ada, "Ada_lab", 1) == 0);
+    app_connect();
+    assert(contacts_count() == 1 && !contacts_profile(0)->online && !strcmp(contacts_profile(0)->name, "Ada_lab"));
     lists_fail = history_init_fails = 1;
     assert(!app_prepare_storage() && !strcmp(last_notice, "Saved lists unreadable; retry ONLINE"));
     lists_fail = 0;

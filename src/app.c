@@ -35,6 +35,12 @@ AppView *app_test_session(void) { return &app_facts; }
 
 void app_idle(void) { frame_wait(); ui_tick(); }
 uint8_t app_is_ready(void) { return app_facts.connected; }
+void app_lobby_phase(uint8_t phase) __z88dk_fastcall
+{
+    if (app_facts.lobby_phase == phase) return;
+    app_facts.lobby_phase = phase;
+    ui_render(UI_STATUS);
+}
 /* Lobby news from the network repaints once per frame, however many rows it touched. */
 static uint8_t pending;
 static void later(uint8_t flags) __z88dk_fastcall { pending |= flags; }
@@ -43,6 +49,12 @@ void app_flush(void)
     if (pending) { ui_render(pending); pending = 0; }
 }
 void app_pump(void) { net_poll(); app_tick(); app_flush(); ui_tick(); }
+
+void app_reset_receive(uint8_t slot) __z88dk_fastcall
+{
+    if (contacts_set_linked(slot, 0)) later(UI_LOBBY);
+    conversation_reset_receive(slot);
+}
 
 void conversation_marked(uint8_t slot, uint8_t at, char marker) __z88dk_callee
 {
@@ -62,6 +74,7 @@ void conversation_redraw(uint8_t slot) __z88dk_fastcall
 void app_disconnect(const char *reason) __z88dk_fastcall
 {
     app_facts.connected = 0;
+    app_facts.lobby_phase = LOBBY_OFFLINE;
     ui_menu_hide();
     conversation_disconnect();
     contacts_offline();
@@ -84,7 +97,6 @@ uint8_t conversation_transmit(uint8_t slot, uint16_t id, const char *text) __z88
     return net_send_message(slot, id, text);
 }
 void conversation_cancel(void) { net_cancel_send(); }
-void app_reset_receive(uint8_t slot) __z88dk_fastcall { conversation_reset_receive(slot); }
 void app_receipt(uint8_t slot, uint16_t seq) __z88dk_callee { conversation_receipt(slot, seq); }
 #endif
 void conversation_renew(void) { net_close(); app_disconnect(MSG(RENEW)); }
@@ -105,25 +117,36 @@ void app_init(void)
     contacts_init();
     conversation_init();
     app_facts.connected = 0;
+    app_facts.lobby_phase = LOBBY_OFFLINE;
     app_facts.saved_list = help_page = 0; app_facts.saved_index = VIEW_LOBBY;
     app_facts.open = app_facts.selected = last_unread = prev_view = VIEW_LOBBY;
     app_facts.clock_valid = clock_ticks = app_facts.clock_hour = app_facts.clock_minute = app_facts.clock_second = 0;
     ui_init();
-    (void)history_init();
     ui_render(UI_ALL);
 }
 
 void app_connect(void)
 {
+    uint8_t list, index, prepared;
+    const char *id;
     net_close();
     app_disconnect(0);
     conversation_new_session();
-    if (net_identify() && app_prepare_storage()) net_connect();
+    app_lobby_phase(LOBBY_CHECKING);
+    prepared = net_identify() && app_prepare_storage();
     if (saved_ready(0) && saved_ready(1)) {
         roster_refresh_saved();
+        /* Saved people are visible even before their first lobby announcement. A
+           known nickname survives reconnect. MATCH will replace the serial on discovery. */
+        for (list = 0; list < 2; ++list)
+            for (index = 0; index < SAVED_LIMIT; ++index) {
+                id = saved_entry(list, index);
+                if (id && contacts_find(id) == MAX_CONTACTS) app_peer(id, 0, 0);
+            }
         if (app_facts.open < MAX_CONTACTS && trust_of(app_facts.open) == TRUST_BLOCKED) close_chat();
         settle();
     }
+    if (prepared) net_connect();
 }
 
 uint8_t app_prepare_storage(void)
@@ -140,7 +163,12 @@ uint8_t app_prepare_storage(void)
 void app_ready(const char *name) __z88dk_fastcall
 {
     (void)name;
+    if (app_facts.connected) {
+        app_lobby_phase(LOBBY_READY);
+        return;
+    }
     app_facts.connected = 1;
+    app_facts.lobby_phase = LOBBY_READY;
     ui_menu_hide();
     ui_render(UI_LOBBY | UI_STATUS);
 }
@@ -219,7 +247,7 @@ void app_request(uint8_t slot) __z88dk_fastcall
     if (trust_of(slot) == TRUST_BLOCKED) return;
     contacts_request(slot);
     if (app_facts.open == slot) close_chat();
-    notify_join(MSG(REQUEST_FROM), contacts_profile(slot)->name);
+    ui_request(contacts_profile(slot)->name);
     ui_ask(asking());
     ui_render(UI_LOBBY);
 }
@@ -285,12 +313,13 @@ void app_answer(uint8_t slot, const char *text) __z88dk_callee
 
 void app_linked(uint8_t slot) __z88dk_fastcall
 {
+    if (contacts_set_linked(slot, 1)) later(UI_LOBBY);
     if (!contacts_linked(slot)) return;
     app_answer(slot, MSG(ACCEPTED_YOURS));
     if (app_facts.selected == slot) select_contact(slot);
 }
 
-/* The cursor walks the lobby's display order: online favourites, other online, offline. */
+/* Walk contacts in display order, skipping the visual section headings. */
 /* CS+6/7 (10, 11) move one row; CS+8/5 (9, 8) a page of LOBBY_ROWS, stopping at the ends. */
 static void move_contact(uint8_t key) __z88dk_fastcall
 {

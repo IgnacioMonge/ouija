@@ -323,6 +323,7 @@ static void lobby(void)
     unsigned i, j, n;
     n = lobby_json(json, 47, 5);
     assert(n > 3000 && n > MATCH_API_WINDOW * 7);
+    assert(response(503, json, 64) == 1 && !got && !match_api_reply()->count && match_api_reply()->type == MATCH_REPLY_ERROR);
     for (i = 0; i < 3; ++i) {
         assert(response(200, json, splits[i]) == 1);
         assert(match_api_reply()->type == MATCH_REPLY_PEERS && got == 47 && match_api_reply()->count == 47);
@@ -445,6 +446,8 @@ int main(void)
     assert(match_api_reply()->status == 409 && match_api_reply()->type == MATCH_REPLY_ERROR);
     assert(response(409, "", 1) == 1 && match_api_reply()->status == 409);
     assert(match_api_reply()->type == MATCH_REPLY_ERROR);
+    assert(response(503, "{\"peers\":[{\"device\":\"0123456789abcdef\",\"name\":\"Untrusted\"}]}", 64) == 1);
+    assert(match_api_reply()->type == MATCH_REPLY_ERROR && !got); /* HTTP errors expose no provisional contacts. */
     assert(response(502, "<html>Bad Gateway</html>", 3) == 1 && match_api_reply()->status == 502);
     assert(match_api_reply()->type == MATCH_REPLY_ERROR);
     assert(response(409, "{\"error\":\"12345678901234567890123456789012\"}", 2) == 1);

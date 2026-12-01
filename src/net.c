@@ -106,10 +106,15 @@ static uint8_t stun_fresh;
 #define FAIL_SILENT 3u
 static void fail(uint8_t event) __z88dk_fastcall
 {
+    uint8_t outage;
     stun_fresh = 0; /* a failure may be a new address: ask STUN again */
     if (failures < FAIL_SILENT) ++failures;
+    outage = !app_is_ready() || failures == FAIL_SILENT;
+    if (outage) app_lobby_phase(LOBBY_RETRYING);
     /* A chat request does not outlive the failure, and it is always told. */
-    if ((!notified && failures == FAIL_SILENT) || wanted != NO_PEER) { app_link_event(NO_PEER, event); notified = 1; }
+    if ((!notified && outage) || wanted != NO_PEER) {
+        app_link_event(NO_PEER, event); if (outage) notified = 1;
+    }
     wanted = NO_PEER;
     phase = 0; due = POLL * failures;
 }
@@ -150,7 +155,9 @@ static void leave(void)
 }
 void net_close(void)
 {
-    if (active && udp.open) leave();
+    uint8_t was_active = active;
+    active = 0; /* A stalled LEAVE can yield: its idle callback must not re-enter UDP/close. */
+    if (was_active && udp.open) leave();
     match_api_close(); spxudp_close(&udp);
     active = phase = 0; pair_slot = wanted = NO_PEER;
     net_cancel_send(); memset(links, 0, sizeof links);
@@ -209,11 +216,12 @@ static uint16_t be16(uint16_t at) __z88dk_fastcall
 {
     return ((uint16_t)packet[at] << 8) | packet[at + 1];
 }
+#ifdef OUIJA_HOST
 static uint8_t parse_stun(uint16_t length) __z88dk_fastcall
 {
     uint16_t at = 20, size, type, total;
     uint8_t i;
-    if (length < 20 || packet[0] != 1 || packet[1] != 1 || memcmp(packet + 4, discovery_request.stun + 4, 16)) return 0;
+    if (length < 20 || length >= sizeof packet || packet[0] != 1 || packet[1] != 1 || memcmp(packet + 4, discovery_request.stun + 4, 16)) return 0;
     total = be16(2);
     if ((total & 3) || total != length - 20) return 0;
     while (at + 4 <= length) {
@@ -229,9 +237,144 @@ static uint8_t parse_stun(uint16_t length) __z88dk_fastcall
     }
     return 0;
 }
+#else
+/* UDP gives at most 147 bytes; the cookie is fixed by start_stun. No SDK calls or IX/IY use. */
+OUIJA_STATIC_ASSERT(stun_packet_limit, sizeof packet == 148u);
+static uint8_t parse_stun(uint16_t length) __naked __z88dk_fastcall
+{
+    (void)length;
+__asm
+    ld a,l
+    ld c,a
+    ld a,h
+    ld l,0
+    or a
+    ret nz
+    ld a,c
+    cp 148
+    ret nc
+    sub 20
+    ret c
+    ld c,a
+    and 3
+    ret nz
+    ld a,(_packet)
+    dec a
+    ret nz
+    ld a,(_packet+1)
+    dec a
+    ret nz
+    ld a,(_packet+2)
+    or a
+    ret nz
+    ld a,(_packet+3)
+    cp c
+    ret nz
+    ld hl,_packet+4
+    ld de,_discovery_request+4
+    ld b,16
+.stun_identity
+    ld a,(de)
+    cp (hl)
+    jp nz,stun_invalid
+    inc de
+    inc hl
+    djnz stun_identity
+.stun_attribute
+    ld a,c
+    cp 4
+    jr c,stun_invalid
+    ld b,(hl)
+    inc hl
+    ld a,(hl)
+    xor 0x20
+    or b
+    ld b,a
+    inc hl
+    ld a,(hl)
+    or a
+    jr nz,stun_invalid
+    inc hl
+    ld e,(hl)
+    inc hl
+    ld a,c
+    sub 4
+    ld c,a
+    sub e
+    jr c,stun_invalid
+    ld a,b
+    or a
+    jr nz,stun_skip
+    ld a,e
+    cp 8
+    jr nz,stun_skip
+    ld a,(hl)
+    or a
+    jr nz,stun_skip
+    inc hl
+    ld a,(hl)
+    dec a
+    jr nz,stun_skip_back
+    inc hl
+    ld a,(hl)
+    xor 0x21
+    ld d,a
+    inc hl
+    ld a,(hl)
+    xor 0x12
+    ld e,a
+    inc hl
+    ld (_public_address+4),de
+    push de
+    ld de,_public_address
+    ld a,(hl)
+    xor 0x21
+    ld (de),a
+    inc hl
+    inc de
+    ld a,(hl)
+    xor 0x12
+    ld (de),a
+    inc hl
+    inc de
+    ld a,(hl)
+    xor 0xa4
+    ld (de),a
+    inc hl
+    inc de
+    ld a,(hl)
+    xor 0x42
+    ld (de),a
+    pop hl
+    ld a,h
+    or l
+    jr z,stun_invalid
+    ld l,1
+    ret
+.stun_skip_back
+    dec hl
+.stun_skip
+    ld a,e
+    add a,3
+    and 0xfc
+    ld e,a
+    ld d,0
+    add hl,de
+    ld a,c
+    sub e
+    jr c,stun_invalid
+    ld c,a
+    jr stun_attribute
+.stun_invalid
+    ld l,0
+    ret
+__endasm;
+}
+#endif
 static void start_stun(void)
 {
     uint8_t i; uint32_t value = 0;
+    if (!app_is_ready()) app_lobby_phase(LOBBY_STUN);
     memset(discovery_request.stun, 0, sizeof discovery_request.stun);
     discovery_request.stun[1] = 1; memcpy(discovery_request.stun + 4, "\x21\x12\xa4\x42", 4);
     for (i = 8; i < 20; i++) {
@@ -265,11 +408,17 @@ static int8_t send_request(void)
     *req_w = 0;
     return match_api_start(json, instance, request_id);
 }
+static void request_failed(void)
+{
+    phase = 3; started = ticks;
+    if (!app_is_ready()) app_lobby_phase(LOBBY_RETRYING);
+}
 static void start_request(void)
 {
+    if (!app_is_ready()) app_lobby_phase(LOBBY_JOINING);
     peer_list_begin();
     phase = 2;
-    if (send_request() < 0) { phase = 3; started = ticks; }
+    if (send_request() < 0) request_failed();
 }
 static void issue_request(void)
 {
@@ -325,7 +474,9 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
     phase = 0; due = POLL; ring_slot = NO_PEER;
     /* The UDP link is already up, so any COMPLETE reply ends the pairing alike. A peer that completed
        first and re-registered makes MATCH answer 409 peer_cancelled (work/t24/match-complete.json). */
-    if (action == COMPLETE) { notified = failures = 0; pair_slot = NO_PEER; new_instance(); due = 1; return; }
+    if (action == COMPLETE) {
+        if (reply->type != MATCH_REPLY_ERROR) app_ready(name);
+        notified = failures = 0; pair_slot = NO_PEER; new_instance(); due = 1; return; }
     /* A PAIR settles ENTER's SELECT or, when it names someone else, leaves it standing. */
     if (asked && reply->type != MATCH_REPLY_PAIR) { wanted = NO_PEER; app_link_event(select_slot, NET_EVENT_PEER_UNAVAILABLE); }
     if (reply->type == MATCH_REPLY_ERROR) {
@@ -346,7 +497,7 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
     }
     if (reply->type == MATCH_REPLY_PEERS) {
         notified = failures = 0;
-        if (!app_is_ready()) app_ready(name);
+        app_ready(name);
         app_lobby_complete(); /* the whole lobby arrived: whoever it left out has gone */
         i = communication_slot();
         if (wanted != NO_PEER || (i != NO_PEER && !link_at(i)->stage)) due = 1;
@@ -362,7 +513,8 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
             new_instance(); fail(NET_EVENT_DIRECTORY_FULL); return;
         }
         app_peer_state(slot, state, 1);
-        if (!app_is_ready()) app_ready(name);
+        notified = failures = 0;
+        app_ready(name);
         link = link_take(slot);
         decode_token(reply->u.pair.connection, link->token);
         link->endpoint = reply->u.pair.address;
@@ -376,7 +528,6 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
         if (wanted == slot) wanted = NO_PEER;
         /* A link needs a chat: with all MAX_CHATS taken, MATCH releases the PAIR. */
         if (!app_link_allowed(slot)) { new_instance(); app_link_event(slot, NET_EVENT_CHATS_FULL); return; }
-        notified = failures = 0;
         app_reset_receive(slot);
         link->stage = 1;
         link->seen = ticks; link->sent = ticks - COMM_RETRY;
@@ -501,6 +652,7 @@ char *net_identify(void)
 void net_connect(void)
 {
     uint8_t i;
+    app_lobby_phase(LOBBY_STUN);
     ntp_available = spxn_resolve("time.google.com", ntp.ip4be) == SPXN_OK;
     ntp.port = 123; ntp.local_port = 0; clock_due = 1;
     for (i = 0; i < sizeof clock_cookie; i++) clock_cookie[i] = (uint8_t)random_word();
@@ -579,7 +731,7 @@ void net_poll(void)
             handle_reply(match_api_reply());
             if (ring_slot != i) app_request_gone(i); /* this reply ended that ring */
         }
-        else if (result < 0) { phase = 3; started = ticks; }
+        else if (result < 0) request_failed();
     } else if (phase == 3) {
         if (elapsed(started) < 50) return;
         if (!retry++) start_request();

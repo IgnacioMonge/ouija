@@ -6,6 +6,7 @@
 OUIJA_STATIC_ASSERT(directory_fits_page, MEMORY_DIRECTORY_BYTES <= MEMORY_PAGE_BYTES);
 OUIJA_STATIC_ASSERT(drafts_fit_page, MEMORY_DRAFTS_BYTES <= MEMORY_PAGE_BYTES);
 OUIJA_STATIC_ASSERT(lists_fit_page, MEMORY_LISTS_BYTES <= MEMORY_PAGE_BYTES);
+OUIJA_STATIC_ASSERT(saved_search_layout, MEMORY_LISTS == 2 && SAVED_LIMIT == 32 && SAVED_LIST_BYTES == 261);
 OUIJA_STATIC_ASSERT(catalog_fits_page, MEMORY_CATALOG_BYTES < MEMORY_PAGE_BYTES);
 OUIJA_STATIC_ASSERT(references_small, MESSAGE_COUNT < MESSAGE_REFERENCE_END);
 static char line[MESSAGE_BYTES];
@@ -32,6 +33,20 @@ void memory_read(uint8_t region, uint16_t offset, void *to, uint16_t length)
 void memory_write(uint8_t region, uint16_t offset, const void *from, uint16_t length)
 {
     if (inside(region, offset, length)) memcpy(pages[region] + offset, from, length);
+}
+uint8_t memory_find_key(uint8_t list, const uint8_t *key)
+{
+    uint8_t i;
+    if (list < 2) {
+        const uint8_t *p = pages[MEMORY_LISTS] + list * SAVED_LIST_BYTES + 4;
+        for (i = 0; i < SAVED_LIMIT; ++i, p += 8)
+            if (!memcmp(p, key, 8)) return i;
+    }
+    return SAVED_LIMIT;
+}
+uint8_t memory_list_matches(uint8_t list, const uint8_t *entries)
+{
+    return list < 2 && !memcmp(pages[MEMORY_LISTS] + list * SAVED_LIST_BYTES + 4, entries, SAVED_LIMIT * 8u);
 }
 const char *memory_text(const char *text)
 {

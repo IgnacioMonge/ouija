@@ -60,7 +60,7 @@ void communication_sent(uint8_t slot, uint16_t id) __z88dk_callee
 }
 uint8_t communication_ack(uint8_t slot, uint16_t id) __z88dk_callee
 {
-    if (communication_outgoing == COMM_IDLE || communication_outgoing != slot || outgoing_id != id) return 0;
+    if (!communication_wire || communication_outgoing != slot || outgoing_id != id) return 0;
     communication_cancel();
     return 1;
 }
