@@ -6,4 +6,6 @@
 #define STORAGE_SCRATCH_ROWS 6u
 #define STORAGE_SCRATCH_BYTES (STORAGE_SCRATCH_ROWS * HISTORY_ROW_BYTES)
 uint8_t *storage_scratch(void);
+/* Reserved for the XFS replace verifier while a saved list occupies the first bytes. */
+uint8_t *storage_verify_buffer(void);
 #endif

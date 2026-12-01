@@ -48,6 +48,7 @@ curl --fail --location --output build/downloads/beta-1.4-5217bab9-SPECTRAN.EXT h
 build/venv/bin/python ../SpectraNext/tools/firmware_ref.py build build/downloads/beta-1.4-5217bab9-SPECTRAN.EXT --out build/firmware/1.4-5217bab9
 build/venv/bin/python tools/build_fusex.py --firmware-dir build/firmware/1.4-5217bab9
 build/venv/bin/python tools/test_ui.py
+build/venv/bin/python tools/test_saved_io.py
 ```
 
 La imagen OTA fijada tiene SHA256 `5a8f5f415e7701220adda1213fb9c0d6f3aa78f33e8a31b478ba00f949b7e42e`; el preparador comprueba además los tres hashes de las ROM antes de instalarlas. El parche adicional `fusex-1.10-macos-sdl2-ui.patch` selecciona las funciones de menú y guardado por frontend (`UI_COCOA`), en vez de asumir Cocoa en todo macOS. No altera el cliente.
@@ -92,6 +93,7 @@ El cliente arranca con la pantalla v40 de 256×192 del tema SPCTNX. El logo, los
 & 'C:/Program Files/Python311/python.exe' tools/test_net.py
 & 'C:/Program Files/Python311/python.exe' tools/test_archive.py
 & 'C:/Program Files/Python311/python.exe' tools/test_ui.py
+& 'C:/Program Files/Python311/python.exe' tools/test_saved_io.py
 & 'C:/Program Files/Python311/python.exe' tools/match_live_probe.py --self-test
 git diff --check
 ```

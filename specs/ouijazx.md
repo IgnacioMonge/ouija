@@ -1058,6 +1058,20 @@ USER > BLOCK y UNBLCK dibujan «Saving block list...» antes de entrar en XFS. E
 
 Antes, bloquear cualquier fila cerraba HTTPS y cancelaba la petición MATCH en curso. Ahora se borra el enlace UDP del contacto y se conserva una petición ajena. Una negociación que implica al bloqueado se cancela. La prueba de red cubre un enlace activo, una petición de lobby en vuelo y la llegada posterior de mensajes de enlace y de emparejamiento del contacto bloqueado.
 
-En el TAP LAN, con un contacto de prueba, el aviso completo ya estaba dibujado a la entrada de `spxf_replace_atomic`: 77.327 ciclos Z80 desde la acción BLOCK y 62.493 desde UNBLCK. La medición usa CPU con SRAM simulada y excluye la duración de la escritura en el cartucho. Pasaron 41 comprobaciones Z80, las pruebas host de persistencia y red, la comparación de tres pantallas con el renderer aislado y la demo de 16 contactos.
+En el TAP anterior, con un contacto de prueba, el aviso completo ya estaba dibujado a la entrada de `spxf_replace_atomic`: 77.327 ciclos Z80 desde la acción BLOCK y 62.493 desde UNBLCK. La medición usa CPU con SRAM simulada y excluye la duración de la escritura en el cartucho. Pasaron 41 comprobaciones Z80, las pruebas host de persistencia y red, la comparación de tres pantallas con el renderer aislado y la demo de 16 contactos.
 
-TAP LAN de 39.563 B, SHA256 `81aff79a7bf6e25db1a542c0bd34c433e145b0653da97f3febfbab0fbfb633dc`. Residente de 36.080 B desde $5DC0 y BSS de 4.387 B hasta $FBD3. Quedan 389 B hasta la pila de 512 B en $FD58, con 125 B ejercitados en la aplicación y 66 B en el parser MATCH. Página fría de 3.359 B y cero overlays. Tiempo de guardado y comportamiento en el cartucho físico pendientes (**HW PENDING**).
+La versión anterior (`75d126d`) entregó un TAP LAN de 39.563 B, SHA256 `81aff79a7bf6e25db1a542c0bd34c433e145b0653da97f3febfbab0fbfb633dc`.
+
+El verificador XFS lee ahora los 261 bytes de cada lista desde la posición inicial de OPEN y comprueba la longitud con SEEK_END. Antes, cada verificación buscaba el final, volvía al principio y leía cinco bloques. El cliente sigue escribiendo y confirmando el temporal en el cartucho, verificándolo antes de RENAME y comprobando el destino después. Una lectura parcial continúa desde el último byte recibido. La comprobación de longitud distingue un archivo corto de una lectura interrumpida.
+
+| Medida en el guardado normal | `75d126d` | TAP LAN actual |
+|---|---:|---:|
+| Operaciones XFS por cambio | 25 | 15 |
+| READ / SEEK por cambio | 10 / 4 | 2 / 2 |
+| Ciclos Z80 al bloquear | 91.047 | 80.482 |
+| Ciclos Z80 al desbloquear | 86.478 | 75.913 |
+| Pila ejercitada durante el guardado | 143 B | 79 B |
+
+`tools/test_saved_io.py` ejecuta el código enlazado desde `saved_set_blocked` y cuenta las llamadas en la entrada a la ROM. Los ciclos cubren el cliente y el puente del SDK con XFS simulado. La prueba vacía la copia en SRAM y recarga el archivo después de cada cambio. Recorre también BLOCK y UNBLCK en USER, el desbloqueo en CONFIG y el alta y la baja de favoritos. También ejercita lecturas parciales, discrepancias en el último byte, archivos de longitud distinta, errores de lectura, búsqueda y cierre, y un fallo en el temporal antes del renombrado. Siguen pendientes la duración del guardado y la prueba tras cortar la alimentación en el cartucho físico (**HW PENDING**).
+
+El [TAP LAN](../build/lan/OuijaZX.tap) ocupa 39.571 B, SHA256 `b096887325ea293087f2a335abb0f1bd972a88828158022d7f1e5af29ab3b1b2`. Residente de 36.088 B desde $5DC0, BSS de 4.525 B hasta $FC65 y margen de 243 B hasta la pila reservada de 512 B en $FD58. La ventana compartida creció 138 B para alojar el archivo y su lectura de verificación. Con servicio y host de longitud máxima quedan 151 B de margen al leer el nombre del cartucho y 227 B con nombre fijo de 12 caracteres. La suite de interfaz ejercitó 125 B de pila y el parser MATCH, 66 B. Página fría de 3.359 B y cero overlays.

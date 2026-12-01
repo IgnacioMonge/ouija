@@ -1,0 +1,150 @@
+--- a/driver/spxf_replace.asm
++++ b/driver/spxf_replace.asm
+@@ -40,7 +40,9 @@
+ defc STAGE_VERIFY_TEMP = 7
+ defc STAGE_VERIFY_TARGET = 8
+ defc STAGE_UNSHADOW = 9
+-defc READ_CHUNK = 64
++; OuijaZX: history lends its invalidated window to the saved-list transaction.
++EXTERN _storage_verify_buffer
++defc READ_CHUNK = 261
+ 
+ ; Proof TAP only. Production builds leave this 0 so the helper stays
+ ; inside the atomic CODE/BSS gate.
+@@ -139,9 +141,6 @@
+     ld l,(ix+10)
+     ld h,(ix+11)
+     push hl                     ; ix-5: immutable payload length
+-    ld hl,-READ_CHUNK
+-    add hl,sp
+-    ld sp,hl                    ; ix-5-READ_CHUNK: verification buffer
+ IFDEF SPXF_MOUNT_PROFILE_1_6
+     ld a,(_spxf_mount_profile_ready)
+     or a
+@@ -384,63 +383,45 @@
+     call replace_open_read
+     jp c,replace_verify_open_error
+     ld (ix-1),a
+-    ld bc,2                     ; SEEK_END, signed 32-bit offset zero
+-    call replace_seek_zero
+-    jp c,replace_verify_io
+-    ld hl,(_spxn_regs+3)
+-    ld a,h
+-    or l
+-    jp nz,replace_verify_different
+-    ld hl,(_spxn_regs+5)
+     ld e,(ix-5)
+     ld d,(ix-4)
+-    sbc hl,de                   ; OR above cleared carry
+-    jp nz,replace_verify_different
+-    ld a,d
+-    or e
+-    jp z,replace_verify_equal
+     ld (ix+10),e
+     ld (ix+11),d
+     ld l,(ix-3)
+     ld h,(ix-2)
+     ld (ix+8),l
+     ld (ix+9),h
+-    ld bc,0                     ; SEEK_SET
+-    call replace_seek_zero
+-    jr c,replace_verify_io
++    ; A fresh OPEN starts at zero. Check the length once, after comparing the data.
+ replace_read_loop:
+-    ld c,(ix+10)
+-    ld a,(ix+11)
+-    or a
+-    jr nz,replace_full_chunk
+-    ld a,c
+-    or a
+-    jr z,replace_verify_equal
+-    cp READ_CHUNK
+-    jr c,replace_read_chunk
+-replace_full_chunk:
+-    ld c,READ_CHUNK
++    ld l,(ix+10)
++    ld h,(ix+11)
++    ld a,h
++    or l
++    jr z,replace_verify_length
++    ld bc,READ_CHUNK
++    sbc hl,bc
++    jr nc,replace_read_chunk
++    add hl,bc
++    ld b,h
++    ld c,l
+ replace_read_chunk:
+-    ld b,0
+     ld (_spxn_regs+1),bc
+-    push ix
+-    pop hl
+-    ld de,-5-READ_CHUNK
+-    add hl,de
++    push bc
++    call _storage_verify_buffer
+     ld (_spxn_regs+3),hl
++    ex (sp),hl                  ; buffer below requested count
+     push hl
+-    push bc
+     ld a,(ix-1)
+     ld (_spxn_regs),a
+     ld hl,ROM_READ
+     call _spxn_rom_hlcall
+     pop de                      ; requested
+     pop bc                      ; buffer
+-    jr c,replace_verify_io
++    jr c,replace_read_error
+     ld hl,(_spxn_regs+1)
+     ld a,h
+     or l
+-    jr z,replace_verify_count
++    jr z,replace_verify_length
+     ex de,hl
+     sbc hl,de
+     jr c,replace_verify_count
+@@ -451,17 +432,44 @@
+     ld (ix+11),h
+     ld l,(ix+8)
+     ld h,(ix+9)
++    dec de                      ; E counts the first 1..256 bytes, D the groups
++    inc e
++    inc d
+ replace_compare_byte:
+     ld a,(bc)
+     cp (hl)
+     jr nz,replace_verify_different
+     inc bc
+     inc hl
+-    dec e                       ; 1..READ_CHUNK bytes
++    dec e
++    jr nz,replace_compare_byte
++    dec d
+     jr nz,replace_compare_byte
+     ld (ix+8),l
+     ld (ix+9),h
+     jr replace_read_loop
++
++replace_read_error:
++    cp $21                      ; early EOF: distinguish length mismatch from a stalled read
++    jr nz,replace_verify_io
++    call _spxn_rom_error_clear
++replace_verify_length:
++    ld bc,2                     ; SEEK_END, signed 32-bit offset zero
++    call replace_seek_zero
++    jr c,replace_verify_io
++    ld hl,(_spxn_regs+3)
++    ld a,h
++    or l
++    jr nz,replace_verify_different
++    ld hl,(_spxn_regs+5)
++    ld e,(ix-5)
++    ld d,(ix-4)
++    sbc hl,de
++    jr nz,replace_verify_different
++    ld a,(ix+10)
++    or (ix+11)                  ; stalled/early EOF despite a full-length file
++    jr nz,replace_verify_count
++    jr replace_verify_equal
+ 
+ replace_verify_io:
+     ld a,(_spxn_rom_last_error)

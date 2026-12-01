@@ -4,3 +4,4 @@ build/lan/OuijaZX.tap binary
 work/external-audits/c6bf225/originales/A1.txt -text whitespace=cr-at-eol
 # En un parche unificado, una línea de contexto vacía lleva un espacio.
 work/external-audits/c6bf225/ensayo-s1-s2.patch whitespace=-blank-at-eol
+tools/spectranext-save.patch whitespace=-blank-at-eol

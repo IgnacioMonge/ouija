@@ -37,7 +37,8 @@ Cambios relevantes de OuijaZX. El proyecto todavía no tiene una versión public
 
 ### Changed
 
-- El pintado de filas del lobby y los bucles de la fuente de 64 columnas liberan 404 B de residente. El perfil LAN deja 505 B antes de la pila y el de configuración máxima con nombre del cartucho, 413 B. En el Z80, un glifo normal cuesta 41 ciclos más y un espacio, 106.
+- El guardado de bloqueos y favoritos pasa de 25 a 15 operaciones XFS en el caso normal. Se comprueba la lista completa tanto en el temporal como en el destino y se conserva el formato de los archivos del cartucho.
+- El pintado de filas del lobby y los bucles de la fuente de 64 columnas liberan 404 B de residente. En el Z80, un glifo normal cuesta 41 ciclos más y un espacio, 106.
 - El directorio agrupa hasta 128 contactos en dos pasadas y reutiliza el orden durante la navegación. La conversión del reloj ocupa 125 B menos de código. La validación Z80 del TAP cubre también los separadores, solicitudes, edición de borrador, lectura de listas y respuestas STUN.
 - La migración de las listas antiguas reutiliza su propio búfer. La cabecera de estado, el reloj y las conversiones de números comparten rutinas para que la integración conserve la pila de 512 B. Los builds con nombre fijo omiten la consulta de nombre al firmware. El desplazamiento del chat y del lobby comparte el cálculo de las direcciones de atributos.
 

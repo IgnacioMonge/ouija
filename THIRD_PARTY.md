@@ -48,6 +48,8 @@ Autoridad externa `C:/dev/SpectraNext`, revisión `7b5440e0a7e3b79a823c659c86620
 
 El build extrae los archivos del commit y ejecuta el objetivo `library` del SDK en un directorio temporal. z88dk enlaza las operaciones usadas desde `spectranext.lib` con ABI `sdcc_iy`, incluidos el puente ROM, resolución/TLS, envío por tramos, UDP, identidad y XFS. `build.json` registra los hashes de la extracción, de la biblioteca y de las cabeceras.
 
+OuijaZX aplica `tools/spectranext-save.patch` a esa copia de `driver/spxf_replace.asm`. El verificador usa la ventana de historial que el cliente cede durante el guardado. El parche conserva la licencia MIT del SDK y su SHA256 figura en `build.json`.
+
 `src/match_api.c` implementa el framing HTTP/JSON acotado sobre esos drivers; `src/net.c` utiliza la API pública ya existente, sin copiar el controlador MATCH ni crear otro servicio. El socket UDP propio conserva las conversaciones durante el reanuncio. `src/history.c` usa XFS temporal para evitar reservar 16KB de historial en el Spectrum; favoritos usan el reemplazo atómico del SDK. Slot0 debe corresponder a XFS local. No se atribuyen autenticación de identidad, cifrado P2P ni RAM física al servicio o a esa selección de slot.
 
 Copyright (c) 2026 M. Ignacio Monge García. El commit fijado declara licencia MIT para el código original del SDK. El conjunto `build/native` conserva el texto de esa revisión en `SpectraNext-LICENSE.txt`.

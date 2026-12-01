@@ -28,6 +28,7 @@ SDK_HEADERS = (
     "spxf.h",
 )
 SDK_LICENSE = "SpectraNext-LICENSE.txt"
+SDK_XFS_PATCH = ROOT / "tools/spectranext-save.patch"
 Z80_FLAGS = (
     "+zx",
     "-vn",
@@ -73,6 +74,8 @@ def stage_sdk(sdk, build):
         root = Path(directory)
         with tarfile.open(fileobj=io.BytesIO(archive)) as source:
             source.extractall(root, filter="data")
+        subprocess.run(["git", "apply", "--directory=" + root.relative_to(ROOT).as_posix(),
+                        str(SDK_XFS_PATCH)], cwd=ROOT, check=True)
         driver = root / "driver"
         # code_driver precedes code_compiler in the ZX CRT, leaving MATCH above contended RAM.
         cflags = " ".join((*Z80_FLAGS, "--codeseg=code_driver", "-I."))
@@ -135,6 +138,7 @@ def main():
         f'{name_flag}#define OUIJA_NAME "{args.name}"\n#define OUIJA_SERVICE "{args.service}"\n'
         f'#define OUIJA_STUN_HOST "{args.stun}"\n#define OUIJA_STUN_PORT {args.stun_port}\n'
         f'#define OUIJA_UTC_OFFSET {args.utc_offset}\n', encoding="ascii")
+    patch_digest = sha256(SDK_XFS_PATCH)
     sdk_archive_sha256 = stage_sdk(sdk, build)
     command = [compiler, *Z80_FLAGS, "-startup=31", "-zorg=24000",
                "-pragma-define:CLIB_MALLOC_HEAP_SIZE=0",
@@ -149,8 +153,10 @@ def main():
     prepare_v40(ROOT / "assets/ui-v40.screen", build)
     sources = [*sorted((ROOT / "src").glob("*")), ROOT / "assets/font64.bin",
                ROOT / "assets/ui-v40.screen", ROOT / "tools/v40_assets.py", ROOT / "tools/cold.py",
-               Path(__file__).resolve()]
+               SDK_XFS_PATCH, Path(__file__).resolve()]
     source_hashes = {p.relative_to(ROOT).as_posix(): sha256(p) for p in sources}
+    if source_hashes[SDK_XFS_PATCH.relative_to(ROOT).as_posix()] != patch_digest:
+        raise SystemExit("SDK patch changed during compilation; rebuild the final tree")
     result = subprocess.run(command, cwd=build, capture_output=True, text=True)
     log = result.stdout + result.stderr
     (build / "build.log").write_text(log, encoding="utf-8")

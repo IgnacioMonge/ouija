@@ -18,7 +18,11 @@ static uint8_t active, handle, expect_older;
 OUIJA_STATIC_ASSERT(record_is_64, HISTORY_ROW_BYTES == 64u);
 static uint16_t allocated, next, base;
 static uint8_t loaded; /* base + loaded <= allocated <= HISTORY_KEYS */
-static char window[WINDOW * HISTORY_ROW_BYTES];
+/* The XFS verifier reads into the second half while the first holds the candidate file.
+   History and saves run synchronously. storage_scratch() invalidates the cached rows. */
+static char window[2u * SAVED_LIST_BYTES];
+OUIJA_STATIC_ASSERT(history_window_fits, STORAGE_SCRATCH_BYTES <= sizeof window);
+OUIJA_STATIC_ASSERT(xfs_verify_chunk, SAVED_LIST_BYTES == 261u);
 
 #ifdef OUIJA_HOST
 void history_close(void)
@@ -74,6 +78,11 @@ uint8_t *storage_scratch(void)
 {
     loaded = 0;
     return (uint8_t *)window;
+}
+
+uint8_t *storage_verify_buffer(void)
+{
+    return (uint8_t *)window + SAVED_LIST_BYTES;
 }
 
 const char *history_read(uint16_t key) SPXN_FASTCALL
