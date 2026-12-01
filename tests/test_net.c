@@ -57,6 +57,51 @@ static void invalid_message_bytes(void)
     net_close();
 }
 
+static void rebuilt_retry(void)
+{
+    unsigned request, i, old;
+    char body[384], identity[65];
+    uint16_t id;
+    uint8_t state = 1;
+    for (request = ADVERTISE; request <= COMPLETE; ++request) {
+        reset(); answer_stun();
+        app_peer(id_a, "Ada", 1); app_peer(id_b, "Bruno", 1);
+        if (request == SELECT) {
+            memset(&api_answer, 0, sizeof api_answer);
+            api_answer.type = MATCH_REPLY_PEERS; api_answer.status = 200; answer_api();
+            assert(net_request(0)); next_api();
+        } else if (request == COMPLETE) {
+            pair_answer(id_a, uuid_a, &peer_a);
+            wire(&peer_a, token_a, 'H', 0, &state, 1); next_api();
+        }
+        assert(action == request && phase == 2);
+        strcpy(body, api_body); strcpy(identity, api_instance); id = api_request;
+        links[1].stage = 2; links[1].seen = links[1].sent = ticks;
+        links[1].endpoint = peer_b; memcpy(links[1].token, token_b, 16);
+        assert(set_presence(2));
+        wire(&peer_b, token_b, 'M', 1, "while HTTP is partial", 21);
+        assert(received_count == 1 && receive_slot == 1 && count_type('A') == 1);
+        api_result = -1; net_poll(); old = api_starts;
+        assert(phase == 3 && set_presence(1));
+        for (i = 0; i < 50; ++i) net_poll();
+        assert(phase == 2 && api_starts == old + 1 && api_request == id);
+        assert(!strcmp(api_body, body) && !strcmp(api_instance, identity));
+        assert(!udp_closes && links[1].stage == 2 && peer_local_state() == 1);
+        net_close();
+    }
+    /* Largest fixed fields; guards around MATCH scratch catch a missing NUL byte. */
+    reset(); answer_stun();
+    memset(public_address.ip4be, 255, sizeof public_address.ip4be); public_address.port = 65535;
+    strcpy(name, "123456789012"); strcpy(pair_id, uuid_a);
+    app_peer(id_a, "Ada", 1); select_slot = 0;
+    for (action = ADVERTISE; action <= COMPLETE; ++action) {
+        assert(send_request() == 0);
+        assert(strlen(api_body) < 159u + sizeof(OUIJA_SERVICE));
+        assert(strstr(api_body, "255.255.255.255") && strstr(api_body, "65535"));
+    }
+    net_close();
+}
+
 static void expiry_during_http(void)
 {
     unsigned backoff, i;
@@ -804,6 +849,7 @@ int main(void)
     assert(notifications == 1);
     net_close();
     invalid_message_bytes();
+    rebuilt_retry();
     expiry_during_http();
     saved_lists_gate_network();
     sixteen_peers();
@@ -822,9 +868,9 @@ int main(void)
     memset(public_address.ip4be, 255, sizeof public_address.ip4be);
     public_address.port = 65535;
     strcpy(pair_id, uuid_b);
-    action = COMPLETE; build_request();
-    assert(strlen(discovery_request.json) + 1 == sizeof discovery_request.json);
-    assert(strstr(discovery_request.json, "\"255.255.255.255\",\"port\":65535}}"));
+    action = COMPLETE; assert(send_request() == 0);
+    assert(strlen(api_body) + 1 == 159u + sizeof(OUIJA_SERVICE));
+    assert(strstr(api_body, "\"255.255.255.255\",\"port\":65535}}"));
     puts("MATCH/STUN/UDP network boundary PASS");
     return 0;
 }

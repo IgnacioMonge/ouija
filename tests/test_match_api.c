@@ -9,7 +9,10 @@
 
 static char incoming[8192], sent[4096];
 static unsigned offset, length, fragment, closes, connects, sent_used;
+static unsigned poll_calls, recv_calls, send_calls;
 static int fail_send, fail_connect, bad_poll, hangup;
+static int after_read_poll = -1;
+static unsigned fail_recv, zero_recv;
 
 int16_t spxtls_connect(const char *host)
 {
@@ -20,6 +23,7 @@ int16_t spxtls_connect(const char *host)
 int16_t spxn_send_all(const void *data, uint16_t n, uint16_t budget)
 {
     assert(budget == 50 && n + sent_used < sizeof sent);
+    ++send_calls;
     memcpy(sent + sent_used, data, n);
     sent_used += n;
     sent[sent_used] = 0;
@@ -27,12 +31,18 @@ int16_t spxn_send_all(const void *data, uint16_t n, uint16_t budget)
 }
 int16_t spxn_poll(void)
 {
+    ++poll_calls;
     if (bad_poll) return SPXN_POLLNVAL;
+    if (after_read_poll >= 0 && recv_calls) return (int16_t)after_read_poll;
     return (offset < length ? SPXN_POLLIN : 0) | (hangup ? SPXN_POLLHUP : 0);
 }
 int16_t spxn_recv(void *data, uint16_t maximum)
 {
     unsigned n = length - offset;
+    ++recv_calls;
+    assert(maximum == 64);
+    if (recv_calls == fail_recv) return -1;
+    if (recv_calls == zero_recv) return 0;
     if (n > fragment) n = fragment;
     if (n > maximum) n = maximum;
     memcpy(data, incoming + offset, n);
@@ -45,6 +55,8 @@ static void reset(void)
 {
     match_api_close();
     offset = length = sent_used = closes = connects = 0;
+    poll_calls = recv_calls = send_calls = fail_recv = zero_recv = 0;
+    after_read_poll = -1;
     fail_send = fail_connect = bad_poll = 0;
     fragment = 17;
     hangup = 1;
@@ -73,6 +85,75 @@ static void invalid(const char *json)
 {
     assert(response(200, json, 1) == -1);
     assert(match_api_reply()->type == MATCH_REPLY_ERROR && !match_api_reply()->count);
+}
+
+static void bounded_reads(void)
+{
+    unsigned mode, i;
+    /* A large valid body remains pending after at most two reads of <=64 bytes. */
+    for (mode = 1; mode <= 64; mode *= 2) {
+        reset(); hangup = 0; fragment = mode;
+        length = (unsigned)sprintf(incoming, "HTTP/1.1 200 OK\r\nContent-Length: 256\r\n\r\n{}");
+        memset(incoming + length, ' ', 254); length += 254;
+        assert(match_api_poll() == 0 && recv_calls == 2 && offset == 2 * mode && poll_calls == 2);
+        assert(run() == 1);
+    }
+    for (mode = 0; mode < 4; ++mode) {
+        reset(); hangup = 0; fragment = 1;
+        strcpy(incoming, "HTTP/1.1"); length = 8;
+        if (mode == 0) after_read_poll = 0;
+        if (mode == 1) after_read_poll = SPXN_POLLHUP;
+        if (mode == 2) after_read_poll = SPXN_POLLNVAL;
+        if (mode == 3) fail_recv = 2;
+        assert(match_api_poll() == (mode ? -1 : 0));
+        assert(recv_calls == (mode == 3 ? 2u : 1u) && poll_calls == 2);
+    }
+    reset(); hangup = 0; zero_recv = 1;
+    strcpy(incoming, "HTTP/1.1"); length = 8;
+    assert(match_api_poll() == 0 && recv_calls == 1 && poll_calls == 1);
+
+    /* A completed response leaves late bytes queued until the next request reconnects. */
+    reset(); hangup = 0; fragment = 64;
+    length = (unsigned)sprintf(incoming, "HTTP/1.1 204 OK\r\n\r\n");
+    assert(match_api_poll() == 1 && recv_calls == 1 && poll_calls == 1 && !closes);
+    incoming[length++] = 'x';
+    assert(match_api_poll() == 1 && recv_calls == 1 && poll_calls == 1);
+    assert(match_api_start("{}", "next", 43) == 0);
+    assert(closes == 1 && connects == 2 && poll_calls == 2 && recv_calls == 1);
+
+    /* The second poll may complete an unframed body by HUP. */
+    reset(); hangup = 0; fragment = 64;
+    length = (unsigned)sprintf(incoming, "HTTP/1.1 200 OK\r\n\r\n{}");
+    after_read_poll = SPXN_POLLHUP;
+    assert(match_api_poll() == 1 && recv_calls == 1 && poll_calls == 2 && closes == 1);
+
+    /* One idle tick per call, even when the previous call made two reads. */
+    reset(); hangup = 0; fragment = 1;
+    strcpy(incoming, "HT"); length = 2;
+    assert(match_api_poll() == 0 && recv_calls == 2);
+    for (i = 0; i < 1500; ++i) assert(match_api_poll() == 0);
+    assert(match_api_poll() == -1 && recv_calls == 2);
+}
+
+static void request_scratch(void)
+{
+    char expected[MATCH_API_REQUEST_BYTES], identity[65], *scratch;
+    reset();
+    scratch = match_api_request_buffer();
+    memset(expected, 'x', sizeof expected - 1); expected[sizeof expected - 1] = 0;
+    strcpy(scratch, expected);
+    memset(identity, 'a', 64); identity[64] = 0;
+    sent_used = send_calls = 0;
+    assert(match_api_start(scratch, identity, 65535) == 0 && send_calls == 1);
+    assert(strstr(sent, "Content-Length: 191\r\n\r\n"));
+    assert(!strcmp(strstr(sent, "\r\n\r\n") + 4, expected));
+    assert(response(200, "{\"peers\":[{\"device\":\"0123456789abcdef\",\"name\":\"Ada\"}]}", 64) == 1);
+    assert(!strcmp(match_api_reply()->u.peers[0].name, "Ada"));
+    /* Beginning another request explicitly ends the borrowed-view lifetime. */
+    strcpy(match_api_request_buffer(), "{}");
+    sent_used = send_calls = 0;
+    assert(match_api_start(match_api_request_buffer(), "safe", 1) == 0 && send_calls == 1);
+    assert(!strcmp(strstr(sent, "\r\n\r\n") + 4, "{}"));
 }
 
 static void compact_peers(void)
@@ -236,6 +317,8 @@ int main(void)
         "\"initiator\":\"0123456789abcdef\",\"peer\":{\"device\":\"fedcba9876543210\","
         "\"name\":\"Ada\\u0020Lab\",\"address\":{\"ip\":\"192.0.2.42\",\"port\":65535}}}";
     codec_tests();
+    bounded_reads();
+    request_scratch();
     compact_peers();
     for (i = 1; i <= 64; ++i) {
         assert(response(200, pair, i) == 1);

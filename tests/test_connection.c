@@ -40,6 +40,7 @@ static uint16_t receive_seq, receipt_seq;
 static char received_text[128], api_body[384], api_instance[65];
 static int8_t api_result;
 static MatchReply api_answer;
+static char api_scratch[MATCH_API_REQUEST_BYTES];
 
 static const char id_a[] = "1111111111111111", id_b[] = "2222222222222222";
 static const char uuid_a[] = "01234567-89ab-cdef-0123-456789abcdef";
@@ -120,6 +121,7 @@ int16_t spxudp_recvfrom(struct spxudp_socket *socket, void *data, uint16_t max,
 }
 
 /* Mock MATCH API */
+char *match_api_request_buffer(void) { return api_scratch; }
 int8_t match_api_start(const char *text, const char *identity, uint16_t request)
 {
     (void)request;

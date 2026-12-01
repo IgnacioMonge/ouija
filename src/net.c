@@ -35,12 +35,9 @@ static struct spxudp_socket udp;
 static struct spxudp_endpoint stun, public_address, source, ntp;
 static uint8_t packet[148];
 OUIJA_STATIC_ASSERT(packet_fits_saved_list, sizeof(packet) >= SAVED_LIST_BYTES);
-/* STUN retries finish before MATCH starts; HTTP retries retain the original JSON.
-   COMPLETE needs 159 bytes for its fixed fields, plus the service and its NUL. */
-static union {
-    uint8_t stun[20];
-    char json[159u + sizeof(OUIJA_SERVICE)];
-} discovery_request;
+/* Retry JSON is rebuilt in MATCH's scratch; freeze the only field the UI can change. */
+static struct { uint8_t stun[20], state; } discovery_request;
+OUIJA_STATIC_ASSERT(request_fits_scratch, 159u + sizeof(OUIJA_SERVICE) <= MATCH_API_REQUEST_BYTES);
 static char serial[17], name[13], instance[33], pair_id[sizeof(((MatchReply *)0)->u.pair.connection)];
 static uint32_t random_state;
 static uint16_t ticks, request_id, due, started;
@@ -195,21 +192,23 @@ static void start_stun(void)
 }
 static char *req_w;
 static void add(const char *text) __z88dk_fastcall { while (*text) *req_w++ = *text++; }
-static void build_request(void)
+static int8_t send_request(void)
 {
     uint8_t i;
-    req_w = discovery_request.json;
+    char *json = match_api_request_buffer();
+    req_w = json;
     add("{\"service\":\"" OUIJA_SERVICE "\",\"device\":\"");
     add(serial); add("\"");
     if (action == SELECT) { add(",\"connect_to\":\""); add(peer_serial(select_slot)); add("\""); }
     else if (action == COMPLETE) { add(",\"connection\":\""); add(pair_id); add("\",\"connected\":true"); }
     else {
-        add(",\"name\":\"0|"); req_w[-2] += peer_local_state();
+        add(",\"name\":\"0|"); req_w[-2] += discovery_request.state;
         add(name); add("\",\"transport\":\"udp\"");
     }
     add(",\"address\":{\"ip\":\"");
     for (i = 0; i < 4; i++) { req_w = decimal_digits(req_w, public_address.ip4be[i]); *req_w++ = i == 3 ? '"' : '.'; }
     add(",\"port\":"); req_w = decimal_digits(req_w, public_address.port); add("}}"); *req_w = 0;
+    return match_api_start(json, instance, request_id);
 }
 static void issue_request(void)
 {
@@ -217,9 +216,9 @@ static void issue_request(void)
         random_state ^= ((uint32_t)public_address.port << 16) | ticks;
         new_instance();
     }
-    ++request_id; build_request(); retry = 0;
+    ++request_id; discovery_request.state = peer_local_state(); retry = 0;
     phase = 2;
-    if (match_api_start(discovery_request.json, instance, request_id) < 0) { phase = 3; started = ticks; }
+    if (send_request() < 0) { phase = 3; started = ticks; }
 }
 static void peer_name(const char *advertised, const char **out, uint8_t *state) __z88dk_callee
 {
@@ -478,7 +477,7 @@ void net_poll(void)
     } else if (phase == 3) {
         if (elapsed(started) < 50) return;
         if (!retry++) {
-            if (match_api_start(discovery_request.json, instance, request_id) == 0) phase = 2;
+            if (send_request() == 0) phase = 2;
             else started = ticks;
         } else {
             /* The new instance releases a ringing PAIR too: its row stops asking, as in net_close. */

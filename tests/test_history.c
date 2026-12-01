@@ -8,6 +8,7 @@
 static unsigned char file[32768];
 static unsigned position, length, reads, writes, seeks, opens, closes;
 static unsigned limit = 512, calls_left; /* XFS transfers up to 32767 B per call */
+static unsigned read_fail_at;
 static int detect = 1, selected, is_open, bad_open, bad_seek, wrong_position;
 static int bad_read, bad_write, zero_io, excess_io, count_down;
 
@@ -63,7 +64,7 @@ int16_t spxf_read(uint8_t fd, void *data, uint16_t n)
 {
     assert(fd == 7 && is_open && n && n <= 6 * 64); /* one read fills the 6-row window */
     ++reads;
-    if (bad_read) return -1;
+    if (bad_read || (read_fail_at && reads == read_fail_at)) return -1;
     if (zero_io) return 0;
     if (excess_io) return (int16_t)(n + 1);
     if (n > limit) n = (uint16_t)limit;
@@ -71,6 +72,12 @@ int16_t spxf_read(uint8_t fd, void *data, uint16_t n)
     memcpy(data, file + position, n);
     position += n;
     return (int16_t)n;
+}
+
+static const char *read_older(uint16_t key)
+{
+    history_expect_older();
+    return history_read(key);
 }
 
 int main(void)
@@ -133,6 +140,42 @@ int main(void)
     for (i = 32; i < 38; ++i) assert(history_read(i));
     assert(seeks == 2 && reads == 2);
     assert(history_write(33, "page edit") && !strcmp(history_read(33), "page edit"));
+    /* A write invalidates the window: the very first older step prefetches predecessors. */
+    assert(history_write(33, "page edit"));
+    reads = seeks = 0;
+    assert(read_older(59) && reads == 1 && seeks == 1);
+    for (i = 58; i >= 54; --i) assert(read_older((uint16_t)i));
+    assert(reads == 1 && seeks == 1);
+    for (i = 53; i >= 48; --i) assert(read_older((uint16_t)i));
+    assert(reads == 2 && seeks == 2);
+    /* Descending intent does not leak from hits into the next forward page/contact. */
+    assert(history_write(33, "page edit"));
+    assert(read_older(127) && read_older(126));
+    reads = seeks = 0;
+    for (i = 48; i < 60; ++i) assert(history_read((uint16_t)i));
+    assert(reads == 2 && seeks == 1);
+    /* The backward refill never reaches into the preceding contact's ring. */
+    assert(history_write(33, "page edit"));
+    reads = seeks = 0;
+    assert(!strcmp(read_older(32), "boundary two"));
+    for (i = 63; i >= 58; --i) assert(read_older((uint16_t)i));
+    assert(reads == 2 && seeks == 2);
+    assert(history_write(33, "page edit"));
+    reads = seeks = 0;
+    for (i = 260; i >= 250; --i) {
+        const char *line = read_older((uint16_t)i);
+        assert(line);
+        if (i == 256) assert(!strcmp(line, "high boundary"));
+        if (i == 255) assert(!strcmp(line, "low boundary"));
+    }
+    assert(reads == 2 && seeks == 2);
+    assert(!strcmp(read_older(511), "final slot"));
+    assert(!strcmp(read_older(0), "first slot"));
+    /* An invalid read consumes the hint too, leaving ascending pages unchanged. */
+    assert(!read_older(512));
+    reads = seeks = 0;
+    for (i = 48; i < 60; ++i) assert(history_read((uint16_t)i));
+    assert(reads == 2 && seeks == 1);
     /* Nothing follows the last row: the next read seeks, whichever it is. */
     assert(history_read(511)); old = seeks;
     assert(!strcmp(history_read(0), "first slot") && seeks == old + 1);
@@ -176,6 +219,18 @@ int main(void)
     zero_io = 0; excess_io = 1;
     assert(!history_read(0) && !history_write(0, "oversized count"));
     excess_io = 0;
+    /* Partial backward refills complete all six rows; an I/O failure leaves no cache hit. */
+    limit = 3;
+    reads = seeks = 0;
+    assert(read_older(59));
+    assert(reads == 128 && seeks == 1);
+    assert(read_older(58) && reads == 128 && seeks == 1);
+    read_fail_at = reads + 2;
+    assert(!read_older(47));
+    read_fail_at = 0; limit = 512;
+    reads = seeks = 0;
+    for (i = 48; i < 60; ++i) assert(history_read((uint16_t)i));
+    assert(reads == 2 && seeks == 1);
     memset(file + 100 * 64, 'a', 64);
     assert(!history_read(100));
     file[100 * 64 + 10] = 1;

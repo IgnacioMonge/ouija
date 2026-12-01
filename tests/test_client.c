@@ -41,6 +41,7 @@ static char last_notice[64];
 static const char ada[] = "aaaaaaaaaaaaaaaa", bruno[] = "bbbbbbbbbbbbbbbb";
 uint8_t saved_load_all(char *scratch) __z88dk_fastcall { assert(scratch); return !lists_fail; }
 uint8_t history_init(void) { memset(history_rows, 0, sizeof history_rows); return !history_init_fails; }
+void history_expect_older(void) {}
 const char *history_read(uint16_t key) { return key < MAX_CONTACTS * HISTORY_ROWS ? history_rows[key] : 0; }
 uint8_t history_write(uint16_t key, const char *text) {
     if (++history_writes == history_fail_at) return 0;

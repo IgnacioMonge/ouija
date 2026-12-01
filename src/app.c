@@ -296,6 +296,7 @@ static void scroll_chat(uint8_t down) __z88dk_fastcall
 {
     const ConversationState *chat;
     if (app_facts.open >= MAX_CONTACTS || !conversation_scroll(app_facts.open, down)) return;
+    if (!down) history_expect_older();
     ui_chat_scroll(!down);
     chat = conversation_state(app_facts.open);
     if (!chat->scroll) {

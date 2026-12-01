@@ -6,6 +6,7 @@
 #include "spxudp.h"
 
 #define MATCH_API_BODY_MAX 1536u
+#define MATCH_API_REQUEST_BYTES 192u /* Includes NUL; service may contain 32 characters. */
 #define MATCH_API_PEERS_MAX 16u
 #define MATCH_REPLY_PEERS 1u
 #define MATCH_REPLY_PAIR 2u
@@ -34,8 +35,12 @@ typedef struct {
    TLS/connect/send block as specified by the SDK. Caller owns retry/backoff.
    start: 0 sent, -1 failed. poll: 0 busy, 1 reply ready, -1 failed.
    A complete HTTP error is ready with type ERROR and its original status.
-   Peer strings borrow the response body until the next start, including after close. */
+   Peer strings survive close and borrow the body until the next request is prepared or started. */
 int8_t match_api_start(const char *json, const char *instance, uint16_t request);
+/* Begin preparing the next request: invalidates borrowed reply strings. The returned
+   scratch holds MATCH_API_REQUEST_BYTES bytes and survives only until start sends it.
+   Rebuild it before every start, including retries; receiving overwrites this storage. */
+char *match_api_request_buffer(void);
 int8_t match_api_poll(void);
 const MatchReply *match_api_reply(void);
 void match_api_close(void);

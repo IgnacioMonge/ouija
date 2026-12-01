@@ -54,6 +54,17 @@ def measure():
         m.memory[TABLE["_g_ps64_y"]] = 20
         call(m, "_print_str64_char", ord("X"))
         sample(f"glyph_col_{col}", call, "_print_str64_char", ord("W"))
+
+    for label in ("blink_quiet", "blink_unread_request"):
+        if label == "blink_unread_request":
+            receive(m, 1, 1, "Unread")
+            call(m, "_app_request", 2)
+        # Finish the notice and time the actual phase change with twelve visible rows.
+        for _ in range(250):
+            call(m, "_ui_tick")
+        while m.memory[TABLE["_blink_ticks"]] != 24:
+            call(m, "_ui_tick")
+        sample(label, call, "_ui_tick")
     return results
 
 

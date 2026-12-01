@@ -723,6 +723,17 @@ def history_wrap_test():
     assert bytes(machine.memory[0x2002:0x2004]) == b"##", "invalid row reached seek"
     assert bytes(machine.memory[local("_allocated"):local("_allocated") + 2]) == b"\0\0"
 
+    # Drive real scroll keys through the app and XFS window starting with a cold cache.
+    call(machine, "_app_init"); ready(machine); peer(machine, 0, "Ada", favorite=1); call(machine, "_app_key", 13)
+    machine.memory[chat_at(0, 124)] = 32  # full ring of rows 0..31
+    machine.set_memory_block(local("_allocated"), (32).to_bytes(2, "little"))
+    start(0)
+    for step in range(1, 13):
+        call(machine, "_app_key", 128)
+        assert machine.memory[chat_at(0, 126)] == step
+        assert machine.memory[0x2000] == (step + 5) // 6, ("backward XFS refills", step)
+        assert int.from_bytes(machine.memory[0x2002:0x2004], "little") == (14 if step <= 6 else 8) * 64
+
 
 def match_api_test():
     """The parser as linked: SDCC's code, recursion and stack, over a stubbed driver."""
@@ -776,19 +787,21 @@ def match_api_test():
         assert (machine.ix, machine.iy) == (0x1234, 0x5678), name
         return machine.l
 
-    def poll_reply():
+    def poll_reply(timings=None):
         for _ in range(100):
             result = run("_match_api_poll")
+            if timings is not None:
+                timings.append(5_000_000 - machine.ticks_to_stop)
             if result:
                 run("_match_api_reply")
                 return result, machine.hl
         raise AssertionError("no reply")
 
-    def http(body, status=b"200 OK"):
+    def http(body, status=b"200 OK", timings=None):
         run("_match_api_close")
         wire["data"], wire["at"] = b"HTTP/1.1 %s\r\nContent-Length: %d\r\n\r\n%s" % (status, len(body), body), 0
         assert run("_match_api_start", struct.pack("<HHH", 0x2000, 0x2003, 42)) == 0
-        return poll_reply()
+        return poll_reply(timings)
 
     machine.set_memory_block(0xFD58, b"\xA5" * 512)
     connection = b"12345678-abcd-4567-8910-123456789abc"
@@ -800,7 +813,10 @@ def match_api_test():
     assert text(reply + 68) == b"fedcba9876543210" and text(reply + 85) == b"0|Ada_lab" and text(reply + 4) == connection
     assert list(machine.memory[reply + 41:reply + 45]) == [192, 0, 2, 42] and word(reply + 45) == 65535
     rows = b",".join(b'{"device":"%016x","name":"User_%d"}' % (i + 10, i) for i in range(17))
-    result, reply = http(b'{"peers":[%s]}' % rows)
+    timings = []
+    result, reply = http(b'{"peers":[%s]}' % rows, timings=timings)
+    wire_bytes = len(wire["data"])
+    assert len(timings) == (wire_bytes + 127) // 128, ("ready MATCH stream", wire_bytes, timings)
     assert result == 1 and machine.memory[reply + 2] == 1 and machine.memory[reply + 3] == 16
     for i in range(16):
         assert text(word(reply + 4 + 4 * i)) == b"%016x" % (i + 10) and text(word(reply + 6 + 4 * i)) == b"User_%d" % i
@@ -841,7 +857,8 @@ def match_api_test():
     touched = [i for i, byte in enumerate(machine.memory[0xFD58:0xFF58]) if byte != 0xA5]
     stack = 512 - min(touched)
     assert stack < 256, ("parser stack", stack)
-    return stack
+    return stack, {"wire_bytes": wire_bytes, "pumps": len(timings),
+                   "first_poll_t_states": timings[0], "peak_poll_t_states": max(timings)}
 
 
 def codec_test():
@@ -964,7 +981,7 @@ def main():
     assert TABLE["_rom_frames"] == 0x5C78, "udp_send must read FRAMES"
     boot(); scroll_test(); lobby_scroll_test(); draft_cursor_test(); long_draft_test(); draft_wrap_cursor_test(); history_wrap_test(); codec_test(); renamed_history_test(); menu_pixels_test()
     roster_counts = full_roster_test()
-    parser_stack = match_api_test()
+    parser_stack, match_timing = match_api_test()
     checks = check_v40()
     machine = stubbed_client()
     machine.set_memory_block(0xFD58, b"\xA5" * 512)
@@ -989,10 +1006,15 @@ def main():
         if maximum is not None: assert len(writes) <= maximum, (label, len(writes), maximum)
         write_counts[label] = len(writes)
 
+    reference = stubbed_client()
+
     def same_as_redraw(label):
+        # Keep the live client's caches across checks, as in a real session.
+        reference.set_memory_block(0, bytes(machine.memory))
+        reference.history_rows = machine.history_rows
+        call(reference, "_ui_render", 16)
         screen = bytes(machine.memory[0x4000:0x5B00])
-        call(machine, "_ui_render", 16)
-        diff = [hex(0x4000 + i) for i, value in enumerate(machine.memory[0x4000:0x5B00]) if value != screen[i]]
+        diff = [hex(0x4000 + i) for i, value in enumerate(reference.memory[0x4000:0x5B00]) if value != screen[i]]
         assert not diff, (label, "differs from a full redraw", diff[:8])
 
     def tick(n):
@@ -1206,7 +1228,9 @@ def main():
     machine.set_memory_block(0x2000, b"Simulated failure\0"); call(machine, "_app_send_failed", 0x2000)
     assert history(machine, 0)[-1] == b"! csf1568" and cstring(contact(machine, 0, 19, 121)) == b"csf1568"
     tick(250)
+    machine.set_breakpoint(TABLE["_draw_row"])  # quiet blink phases must skip all roster rows
     measured("idle", lambda: [(call(machine, "_app_tick"), call(machine, "_ui_tick")) for _ in range(300)], set(), 0)
+    machine.clear_breakpoint(TABLE["_draw_row"])
     measured("unchanged all regions", lambda: call(machine, "_ui_render", 15), set(), 0)
     snapshot(machine, "ui-shared-final")
     checks += ["120-character draft preserved through viewport scrolling, errors and editing; letters/digits remain text",
@@ -1294,6 +1318,7 @@ def main():
     result = {"result": "PASS", "checks": checks, "themes": 4,
               "abi": "SP/IX/IY/IFF preserved on direct app/UI calls; scroll checked with IFF 0/1",
               "stack_exercised_bytes": stack, "match_api_stack_bytes": parser_stack,
+              "match_ready_stream": match_timing,
               "video_idle_write_count": write_counts["idle"], "vram_write_counts": write_counts,
               "artifact_sha256": report["artifact_sha256"], "source_sha256": report["source_sha256"],
               "test_sha256": sha256(Path(__file__)),

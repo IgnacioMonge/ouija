@@ -29,6 +29,7 @@ static char received_text[121], api_body[384], api_instance[65];
 static uint16_t api_request;
 static int8_t api_result;
 static MatchReply api_answer;
+static struct { uint8_t before; char bytes[MATCH_API_REQUEST_BYTES]; uint8_t after; } api_scratch;
 static struct spxudp_endpoint peer_a = {{203, 0, 113, 10}, 31000, 0};
 static struct spxudp_endpoint peer_b = {{203, 0, 113, 11}, 31001, 0};
 static const char id_a[] = "1111111111111111", id_b[] = "2222222222222222";
@@ -101,14 +102,27 @@ int16_t spxudp_recvfrom(struct spxudp_socket *socket, void *data, uint16_t max,
     queued = 0;
     return (int16_t)inbound.size;
 }
+char *match_api_request_buffer(void)
+{
+    api_scratch.before = 0xA5; api_scratch.after = 0x5A;
+    return api_scratch.bytes;
+}
 int8_t match_api_start(const char *text, const char *identity, uint16_t request)
 {
+    assert(text == api_scratch.bytes && api_scratch.before == 0xA5 && api_scratch.after == 0x5A);
+    assert(strlen(text) < MATCH_API_REQUEST_BYTES);
     assert(strlen(text) < sizeof api_body && strlen(identity) < sizeof api_instance);
     strcpy(api_body, text); strcpy(api_instance, identity); api_request = request;
     api_result = 0; ++api_starts;
     return 0;
 }
-int8_t match_api_poll(void) { int8_t result = api_result; api_result = 0; return result; }
+int8_t match_api_poll(void)
+{
+    int8_t result = api_result;
+    memset(api_scratch.bytes, '#', sizeof api_scratch.bytes); /* A partial response replaces request scratch. */
+    api_result = 0;
+    return result;
+}
 const MatchReply *match_api_reply(void) { return &api_answer; }
 void match_api_close(void) { ++api_closes; }
 uint8_t history_init(void) { return 1; }

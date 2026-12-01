@@ -711,7 +711,12 @@ void ui_tick(void)
     taboption_tick();
     if (++blink_ticks == 25) {
         blink_ticks = 0; blink_on ^= 1;
-        for (i = 0; i < LOBBY_ROWS; ++i) draw_row(i, lobby_cache[i].slot);
+        for (i = 0; i < LOBBY_ROWS; ++i) {
+            uint8_t slot = lobby_cache[i].slot;
+            if (slot >= MAX_CONTACTS) break;
+            if (view_peer(slot)->trust == TRUST_REQUEST || view_chat(slot)->unread)
+                draw_row(i, slot);
+        }
     }
     if (!notif_timeout) return;
     if (notif_slide_pos < notif_slide_len) {

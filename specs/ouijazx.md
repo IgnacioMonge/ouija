@@ -894,3 +894,47 @@ Las 13 muestras del benchmark produjeron los mismos 6.912 bytes de pantalla y el
 Los cuatro builds cargan en `$5DC0` y usan cero overlays. El cliente público gana velocidad a cambio de 983 B de residente y 1 B de BSS frente a T-54. El parser MATCH ejercitó 93 B de pila. Pasaron 38 comprobaciones Z80 por perfil del cliente, las pruebas del modelo en host y la inspección de los objetos SDCC. El renderer aislado coincidió con el cliente en tres SCREEN$ completos. La demo arrancó desde el TAP, respondió al teclado y dibujó los glifos correctos en 6.144 casos de columna, fila, carácter y estado de interrupción.
 
 `build/native/build.json` y `ui-tests.json` vinculan fuentes, configuración, mapa, CODE y TAP públicos. SHA256 del TAP público `7009f5f111a8c9d5488927635989c6b9d4159f170bc196288c836d408afbf047`, del TAP LAN `bdfbccbec9abcd3582e7003bcd23cf114a6f3371a6ad6cfd46d49e2bce5d7103` y del TAP de la demo `4366cc00604911da9c7a4925599fa9bb8635fa31b623a14d84513df70f9472bd`. Cartucho físico pendiente (**HW PENDING**).
+
+## 28. Memoria MATCH, historial XFS y parpadeo (T-56)
+
+El usuario autorizó aplicar las cuatro mejoras el 2026-12-01. La referencia es el cliente público T-55 de `b04e183`. Se conservan el lobby y la presencia con un chat activo, los 16 contactos y el formato XFS de 32 registros de 64 B por contacto.
+
+### Cambios y medidas
+
+| Operación en el cliente público | T-55 | T-56 |
+|---|---:|---:|
+| Recibir una respuesta MATCH de 840 B disponibles, incluidos 40 B de HTTP | 14 turnos | 7 turnos |
+| Primera llamada a `match_api_poll` en esa respuesta | 31.770 ciclos | 34.521 ciclos |
+| Llamada más larga, con análisis JSON | 424.033 ciclos | 426.784 ciclos |
+| Retroceder doce filas consecutivas con caché fría | 12 `seek` y 12 lecturas | 2 `seek` y 2 lecturas |
+| Fase de parpadeo con doce contactos visibles, todos leídos y sin solicitudes | 65.989 ciclos | 7.893 ciclos |
+| Misma fase con una solicitud y otro contacto con mensaje sin leer | 71.124 ciclos | 20.375 ciclos |
+
+- **Preparación de MATCH.** Los últimos 192 B del búfer HTTP alojan el JSON de salida. La red guarda el estado de presencia de la petición y reconstruye su cuerpo en cada intento. ADVERTISE, SELECT y COMPLETE conservan los mismos bytes, instancia e identificador al reintentar, incluso con UDP activo. La petición cabe en un único envío TLS con el servicio de 32 caracteres. En un enlace de control con solo este cambio, la BSS pública baja 149 B, el residente crece 8 B y el margen gana 141 B.
+- **Recepción de MATCH.** Un turno lee hasta dos bloques de 64 B y cada lectura requiere su propio `POLLIN`. Tras la primera lectura se comprueban el progreso, el error y el fin del mensaje. El tiempo de espera cuenta una vez por turno. Con datos ya disponibles se reducen las esperas entre turnos. El análisis JSON final todavía excede un frame de CPU.
+- **Historial XFS.** Al retroceder, la siguiente lectura puede traer hasta cinco registros anteriores de ese contacto. La indicación se consume también en un acierto o un error. La ventana sigue ocupando 384 B. Abrir una página de doce filas consecutivas con caché fría sigue costando un `seek` y dos lecturas completas. Las pruebas cubren lecturas cortas, errores y los límites 0, 255/256 y 511/512.
+- **Parpadeo del lobby.** Cada 25 ticks, el cliente consulta los contactos visibles y redibuja las filas con una solicitud o mensajes sin leer. Leer, aceptar, rechazar o cambiar el filtro actualiza la pantalla de inmediato. Se conserva la fase de parpadeo en los cuatro temas.
+
+### Memoria y pruebas
+
+| Build | TAP | Residente | BSS / final | Margen hasta `$FD58` | Pila ejercitada / reservada |
+|---|---:|---:|---|---:|---:|
+| Cliente público | 33.175 B | 33.095 B | 7.314 B / `$FB99` | 447 B | 168 / 512 B |
+| Cliente LAN local | 33.173 B | 33.093 B | 7.314 B / `$FB97` | 449 B | 168 / 512 B |
+| Nombre de 12, servicio de 32 y host STUN de 63 caracteres | 33.277 B | 33.197 B | 7.314 B / `$FBFF` | 345 B | 168 / 512 B |
+| Demo de 16 contactos | 19.589 B | 19.509 B | 3.990 B / `$B98B` | 17.357 B | 160 / 512 B |
+
+Con los cuatro cambios, la BSS pública baja 148 B y el residente crece 119 B. Quedan 29 B más antes de la pila que en T-55. Los cuatro binarios cargan en `$5DC0`, con cima de pila en `$FF58` y cero overlays. La BSS ya incluye los búferes estáticos de red. El parser MATCH ejercitó 93 B de pila en los tres perfiles del cliente.
+
+Los tres perfiles pasaron 38 comprobaciones en CPU Z80. Las pruebas host cubren la red, los reintentos, el modelo y XFS. Se comprobaron los objetos SDCC de las capas y el ABI. El renderer aislado coincidió con el cliente en tres pantallas completas. Una secuencia de 1.800 acciones con semilla `5601` produjo, paso a paso, los mismos 6.912 bytes de pantalla en T-55 y T-56. Incluía teclado, temas, filtro, mensajes y presencia. La comprobación de redibujado completo usa una copia de la RAM para mantener vivas las cachés del cliente durante toda la secuencia de pruebas. Las 15 muestras de `tools/bench_render.py` también coincidieron en pantalla y en lecturas lógicas de historial. La demo arrancó desde su TAP y respondió al teclado.
+
+Los manifiestos de los tres clientes vinculan 44 archivos de código, herramientas y recursos, 17 archivos del SDK preparado, la configuración, el mapa y los binarios. Se comprobaron la paridad de cada bloque TAP, la dirección de carga y la igualdad del CODE cargable con el probado.
+
+| Artefacto | SHA256 del TAP |
+|---|---|
+| Público `build/native/OuijaZX.tap` | `43ec8af2991e6a756d061d0072cd38f193de3607655b53822966e806bf19b7e4` |
+| LAN `build/t56/lan/OuijaZX.tap`, servicio `ouijazx.dev`, STUN `192.168.0.211:3478` | `8a63b3aef7625b42cc156cb2f308383adb61245c749cad5c599c77436b40312e` |
+| Configuración máxima `build/t56/max/OuijaZX.tap` | `eca4a8c515cb2fead68fcaf5b96af276d886626fac79c8f20c9b59baf4e2bc9a` |
+| Demo `build/contacts-demo/Contactos16.tap` | `918a42eec18da770e644b649d87a84e2e7cfad84ede9923c78c591a6965b1a1b` |
+
+El TAP personalizado `build/OuijaZX.tap` conserva su bloque `OuijaCold` y su SHA256 `86d650c17ea1c80a0390df6f0881c14bf74ca509f6dda7efc8746ec4857f185d`. Los ciclos se midieron en CPU Z80 con red y XFS simulados. La latencia física de teclado, red y almacenamiento, y el uso de pila con la ROM del cartucho, siguen pendientes (**HW PENDING**).

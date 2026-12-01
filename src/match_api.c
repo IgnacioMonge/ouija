@@ -556,7 +556,6 @@ static uint8_t drain_rx(void)
         else bad();
     }
     if (left) x.idle = 0;
-    else if (++x.idle > 1500u) bad();
     for (q = rx; left; ) {
         if (state == ST_RAW) {
             uint8_t step = left;
@@ -578,7 +577,11 @@ int8_t match_api_poll(void)
     uint8_t flags;
 
     if (state < ST_STATUS) return (int8_t)(state + state - 1);
+    ++x.idle;
     flags = drain_rx();
+    /* Progress resets idle; each call re-polls and reuses the same 64-byte frame. */
+    if (!x.idle && !x.failed && state != ST_DONE) flags |= drain_rx();
+    if (x.idle > 1500u) bad();
     if (state == ST_DONE) {
         if (!x.reply.type) parse();
         if (!x.failed) {
@@ -599,6 +602,11 @@ static void put(const char *s) SPXN_FASTCALL
 static void put_decimal(uint16_t v) SPXN_FASTCALL
 {
     w = decimal_digits(w, v);
+}
+
+char *match_api_request_buffer(void)
+{
+    return body + sizeof body - MATCH_API_REQUEST_BYTES;
 }
 
 int8_t match_api_start(const char *json, const char *instance, uint16_t request)

@@ -5,7 +5,7 @@
 #include "spxf.h"
 #include <string.h>
 
-static uint8_t active, handle;
+static uint8_t active, handle, expect_older;
 /* T-27: next is the record at the file position, NO_ROW when unknown. Each XFS call
    costs far more than its 64 bytes, and a chat page reads consecutive rows.
    T-36: one read fills up to WINDOW rows from base, so a page of 12 costs a seek and two
@@ -25,6 +25,7 @@ void history_close(void)
     if (active) (void)spxf_close(handle);
     active = 0;
     allocated = 0;
+    expect_older = 0;
 }
 #endif
 
@@ -61,25 +62,31 @@ uint8_t history_init(void)
     handle = (uint8_t)fd;
     active = 1;
     allocated = next = 0;
-    loaded = 0;
+    loaded = expect_older = 0;
     return 1;
 }
+
+void history_expect_older(void) { expect_older = 1; }
 
 const char *history_read(uint16_t key) SPXN_FASTCALL
 {
     uint16_t left, at;
-    uint8_t i, rows;
+    uint8_t i, rows, older = expect_older;
     int16_t n;
     char *row;
+    expect_older = 0;
     if (!active || key > LAST_KEY) return 0;
     if (key >= allocated) return "";
     at = key - base; /* unsigned subtraction is past the window when key < base */
     if (at >= loaded) {
+        /* An entering older row needs predecessors, bounded by its contact's ring. */
+        at = older ? key & (HISTORY_ROWS - 1u) : 0;
+        if (at >= WINDOW) at = WINDOW - 1u;
         /* Consecutive rows continue from the last read without a seek. */
-        if (key != next && !seek_row(key)) return 0;
-        rows = (uint16_t)(allocated - key) < WINDOW ? (uint8_t)(allocated - key) : WINDOW;
-        loaded = at = 0;
-        base = key;
+        if (key - at != next && !seek_row(key - at)) return 0;
+        base = key - at;
+        rows = (uint16_t)(allocated - base) < WINDOW ? (uint8_t)(allocated - base) : WINDOW;
+        loaded = 0;
         for (row = window, left = (uint16_t)rows << 6; left; row += n, left -= (uint16_t)n) {
             n = spxf_read(handle, row, left);
             if ((uint16_t)(n - 1) >= left) { /* none, an error or more than asked */
@@ -90,7 +97,7 @@ const char *history_read(uint16_t key) SPXN_FASTCALL
         loaded = rows;
         /* 512 after row 511 matches no key. SDCC 4.5 once kept only the low byte of key + 1:
            tools/test_ui.py checks the sum on the Z80. */
-        next = key + rows;
+        next = base + rows;
     }
     row = window + ((uint16_t)at << 6);
     for (i = 0; i < HISTORY_ROW_BYTES; ++i) {

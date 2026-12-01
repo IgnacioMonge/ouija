@@ -82,6 +82,7 @@ const char *history_read(uint16_t key) __z88dk_fastcall
 }
 uint8_t saved_load_all(char *scratch) __z88dk_fastcall { (void)scratch; return 1; }
 uint8_t history_init(void) { return 1; }
+void history_expect_older(void) {}
 /* Received rows are acknowledged; their text is the read-only sample above. */
 uint8_t history_write(uint16_t key, const char *text) __z88dk_callee
 { (void)key; (void)text; return 1; }
