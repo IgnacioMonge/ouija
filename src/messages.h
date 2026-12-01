@@ -65,7 +65,9 @@
     X(SAVED_KEYS_BLOCKED, "  CS+6/7: select  ENTER: unblock") \
     X(SAVED_TAB_BLOCKED, "  TAB: blocked contacts") \
     X(SAVED_TAB_FRIENDS, "  TAB: friends") \
-    X(SAVED_BREAK, "  BREAK: return to chat")
+    X(SAVED_BREAK, "  BREAK: return to chat") \
+    X(BOOT_NO_CART, "No Spectranext. Press ENTER to retry") \
+    X(BOOT_NO_SRAM, "No free SRAM. Press ENTER to retry")
 
 #define MESSAGE_ID(name, text) MESSAGE_##name,
 enum { OUIJA_MESSAGES(MESSAGE_ID) MESSAGE_COUNT };

@@ -7,7 +7,7 @@
 /* Reserves one SRAM page per region; 0 when the cartridge has none left. */
 uint8_t memory_init(void);
 /* At start, with the cartridge present and before anything draws: reserve the pages and copy
-   the cold block from MEMORY_COLD_LOAD. 0 leaves the catalogue empty. */
+   the cold block from MEMORY_COLD_LOAD. On 0 retain that block for a later retry; no UI yet. */
 uint8_t memory_boot(void);
 /* A MSG() reference's text, borrowed until the next call; any other pointer comes back as is. */
 const char *memory_text(const char *text) __z88dk_fastcall;

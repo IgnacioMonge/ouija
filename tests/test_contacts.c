@@ -46,6 +46,10 @@ int main(void)
         assert(contacts_peer("00000000000000a0", "P", 1, &changed) == 0 && !changed);
         assert(!contacts_missed(0) && contacts_missed(0) && contacts_missed(1));
         assert(contacts_peer(peer_serial(5), "P", 1, &changed) == 5);
+        peer_list_begin(); /* The first response stopped after slot 5. The retry lists only slot 6. */
+        assert(contacts_peer(peer_serial(6), "P", 1, &changed) == 6);
+        assert(contacts_missed(5) && !contacts_missed(6));
+        assert(contacts_peer(peer_serial(5), "P", 1, &changed) == 5);
         contacts_forget(5); assert(contacts_missed(5));                      /* forgetting clears */
     }
     /* Display order: online favourites, other online rows, offline rows; slot order in each. */

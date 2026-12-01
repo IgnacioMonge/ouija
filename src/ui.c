@@ -224,24 +224,30 @@ void ui_ask(uint8_t on) __z88dk_fastcall
 
 void spectrum_render_menu(void)
 {
-    uint8_t attr;
-    if (!ui_menu_visible) {
-        memset((void *)0x5AE0, palette->ink[0], 32);
+    uint8_t attrs[32], i, edge;
+    uint8_t first = ui_menu_focus * 5;
+    uint8_t normal = palette->chat_bar;
+    uint8_t *rail = (uint8_t *)0x5AE0;
+
+    /* Hide before restoring the labels. Reveal only the completed rail. */
+    if (!ui_menu_visible) memset(rail, palette->ink[0], 32);
+    view_menu(ui_menu_visible && current_theme == 1 ? attrs : 0);
+    for (i = 0; i < 30; ++i) {
+        edge = ui_menu_visible && (uint8_t)(i - first) < 5 ? 255 : 0;
+        ((uint8_t *)0x50E1)[i] = edge;
+        ((uint8_t *)0x57E1)[i] = edge;
     }
-    /* Scanlines 0 and 7 of the rail: the focused, inverted tab keeps them in the rail colour. */
-    memset((void *)0x50E1, 0, 30); memset((void *)0x57E1, 0, 30);
-    if (ui_menu_visible) {
-        memset((uint8_t *)0x50E1 + ui_menu_focus * 5, 255, 5);
-        memset((uint8_t *)0x57E1 + ui_menu_focus * 5, 255, 5);
+    if (!ui_menu_visible) return;
+    if (current_theme == 1) {
+        /* The reference has STATUS selected. Remove its focus in RAM. */
+        if (first) memset(attrs + 1, normal, 5);
+    } else {
+        attrs[0] = attrs[31] = palette->ink[5];
+        memset(attrs + 1, normal, 30);
     }
-    view_menu(ui_menu_visible && current_theme == 1);
-    v40_menu_root(ui_menu_focus);
-    if (ui_menu_visible && current_theme != 1) {
-        attr = palette->chat_bar;
-        *(uint8_t *)0x5AE0 = *(uint8_t *)0x5AFF = palette->ink[5];
-        memset((void *)0x5AE1, attr, 30);
-        memset((void *)(0x5AE1u + ui_menu_focus * 5), inverse_attr(attr), 5);
-    }
+    memset(attrs + 1 + first, inverse_attr(normal), 5);
+    v40_menu_action();
+    memcpy(rail, attrs, 32);
 }
 
 /* taboption_key numbers options in tab order: STATUS 1..3, USER 4..8, THEME 9..12, then the
@@ -740,6 +746,12 @@ void ui_chat_scroll(uint8_t older) __z88dk_fastcall
 {
     uint8_t row = scroll_main_zone(older ? 0 : 1);
     draw_chat(row, row + 1); chat_arrows(); draw_context();
+}
+
+void ui_boot_error(const char *reason) __z88dk_fastcall
+{
+    memset((void *)0x5000, 0, 2048); /* clear errors without overwriting the cold block */
+    ikkle_draw(22, 0, reason, 71);
 }
 
 void ui_init(void)

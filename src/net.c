@@ -66,7 +66,7 @@ static char serial[17], name[13], instance[33], pair_id[sizeof(((MatchReply *)0)
 static uint32_t random_state;
 static uint16_t ticks, request_id, due, started;
 static uint8_t active, phase, action, retry, stun_attempts, pair_slot = NO_PEER;
-static uint8_t wanted; /* ENTER asked for a link: its SELECT has not been answered yet */
+static uint8_t wanted = NO_PEER; /* ENTER asked for a link: its SELECT has not been answered yet */
 static uint8_t select_slot = NO_PEER, notified, failures, ring_slot = NO_PEER;
 static uint8_t ring;
 static uint8_t clock_cookie[8];
@@ -155,7 +155,7 @@ void net_close(void)
 {
     if (active && udp.open) leave();
     match_api_close(); spxudp_close(&udp);
-    active = phase = 0; pair_slot = NO_PEER;
+    active = phase = 0; pair_slot = wanted = NO_PEER;
     net_cancel_send(); memset(links, 0, sizeof links);
     app_request_gone(ring_slot); ring_slot = NO_PEER; /* no session, no PAIR ringing */
 }
@@ -267,6 +267,12 @@ static void build_leave(void)
     req_w = discovery_request.json;
     add("{\"service\":\"" OUIJA_SERVICE "\",\"device\":\""); add(serial); add("\",\"leave\":true}"); *req_w = 0;
 }
+static void start_request(void)
+{
+    peer_list_begin();
+    phase = 2;
+    if (match_api_start(discovery_request.json, instance, request_id) < 0) { phase = 3; started = ticks; }
+}
 static void issue_request(void)
 {
     if (!request_id || (request_id >= 65000 && action == ADVERTISE)) {
@@ -274,8 +280,7 @@ static void issue_request(void)
         new_instance();
     }
     ++request_id; build_request(); retry = 0;
-    phase = 2;
-    if (match_api_start(discovery_request.json, instance, request_id) < 0) { phase = 3; started = ticks; }
+    start_request();
 }
 static void peer_name(const char *advertised, const char **out, uint8_t *state) __z88dk_callee
 {
@@ -440,7 +445,8 @@ static void udp_poll(void)
 uint8_t net_hold(uint8_t slot) __z88dk_fastcall
 {
     if (link_at(slot)->stage) return NET_LINKED;
-    return slot == wanted || slot == select_slot || slot == pair_slot || slot == ring_slot ? NET_HELD : 0;
+    return slot == wanted || slot == pair_slot || slot == ring_slot ||
+           (phase && action == SELECT && slot == select_slot) ? NET_HELD : 0;
 }
 uint8_t net_request(uint8_t slot) __z88dk_fastcall
 {
@@ -479,11 +485,14 @@ char *net_identify(void)
     for (i = 0; i < 16; i++) serial[i] = hex_digits[hex_value(info[i])];
     serial[16] = 0;
     strcpy(name, OUIJA_NAME);
+#ifndef OUIJA_FIXED_NAME
+    /* A build with a fixed name can omit the firmware lookup and its normalization code. */
     if (!name[0]) {
         if (spxinfo_string(SPXINFO_STRING_MATCH_NAME, info, 65) != SPXN_OK) strcpy(info, serial);
         for (i = 0; i < 12 && info[i]; i++) name[i] = (info[i] >= 32 && info[i] <= 126 && info[i] != '"' && info[i] != '\\') ? info[i] : '_';
         name[i] = 0;
     }
+#endif
 #ifndef OUIJA_HOST
     frame_seed = rom_frames16;
 #endif
@@ -575,10 +584,8 @@ void net_poll(void)
         else if (result < 0) { phase = 3; started = ticks; }
     } else if (phase == 3) {
         if (elapsed(started) < 50) return;
-        if (!retry++) {
-            if (match_api_start(discovery_request.json, instance, request_id) == 0) phase = 2;
-            else started = ticks;
-        } else {
+        if (!retry++) start_request();
+        else {
             /* The new instance releases a ringing PAIR too: its row stops asking, as in net_close. */
             pair_slot = NO_PEER; new_instance();
             app_request_gone(ring_slot); ring_slot = NO_PEER;

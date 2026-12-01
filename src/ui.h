@@ -30,6 +30,8 @@ uint8_t ui_chat_room(uint8_t rows) __z88dk_fastcall;
 void ui_chat_row(uint8_t index, const char *line) __z88dk_callee;
 void ui_chat_scroll(uint8_t older) __z88dk_fastcall;
 void ui_init(void);
+/* Resident startup message: no SRAM, and preserves the cold loader block for ENTER retry. */
+void ui_boot_error(const char *reason) __z88dk_fastcall;
 void ui_key(uint8_t key) __z88dk_fastcall;
 /* Menu keys: UI_MENU_NONE when closed, UI_MENU_CONSUMED, or the UI_ACTION_* chosen. */
 uint8_t ui_menu_key(uint8_t key) __z88dk_fastcall;

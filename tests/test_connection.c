@@ -185,6 +185,7 @@ void app_reset_receive(uint8_t slot) { assert(slot < MAX_CONTACTS); }
 void app_request(uint8_t slot) { (void)slot; assert(0); }
 void app_request_gone(uint8_t slot) { (void)slot; }
 void app_lobby_complete(void) {}
+void peer_list_begin(void) {}
 uint8_t app_link_allowed(uint8_t slot) { return slot < MAX_CONTACTS; }
 void app_linked(uint8_t slot) { assert(slot < MAX_CONTACTS); ++linked; }
 void app_answer(uint8_t slot, const char *text) { (void)slot; (void)text; }

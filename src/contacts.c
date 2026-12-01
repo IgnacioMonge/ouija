@@ -79,10 +79,15 @@ uint8_t contacts_count(void) { return known_count; }
 
 void contacts_local_state(uint8_t state) __z88dk_fastcall { local_state = state; }
 
+void peer_list_begin(void)
+{
+    memset(seen, 0, sizeof seen);
+}
+
 void contacts_init(void)
 {
     memset(facts, 0, sizeof facts);
-    memset(seen, 0, sizeof seen);
+    peer_list_begin();
     shown_slot = MAX_CONTACTS; ++names;
     local_state = favorites_only = known_count = order_clean = 0;
 }

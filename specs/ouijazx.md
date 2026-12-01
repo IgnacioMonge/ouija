@@ -1,6 +1,6 @@
 # OuijaZX: dossier de producto
 
-La capacidad vigente del cliente y la navegación de contactos están en [§14, lista de 16 contactos](#14-lista-de-16-contactos-t-42).
+El comportamiento del lobby en el TAP de integración está en [§28](#28-lobby-del-tap-de-integración-y-menú-inferior). La capacidad anterior de la rama principal se documentó en §14.
 
 Decisión T-17 del usuario (2026-11-06): «El MOCKUP 1 es EXACTAMENTE lo que estaba buscando. Qué crack. Ponte con todo: 1, 2 y 3 (rendimiento)». Se integra en `codex/ui-editor` el layout **Mockup 1 (Shatranj Split-View Coherente)**, el editor de línea con cursor de SpecTalkZX y atajos directos, las tres optimizaciones de rendimiento (asignación XFS secuencial bajo demanda, envío HTTP coalescido y parser `memcpy` en bloque, y actualización in-place de marcadores ACK/fallo sin releer las16filas de XFS) y los ajustes de la revisión en FuseX (`taboption` de4grupos `CHAT / ESTAD / RED / TEMA` sin texto informativo en fila2, cabeceras de fila3 y paginación de fila20 en `ikkle-4`, y divisor vertical equidistante en `x=76`, `y=26..165` sin tocar las líneas horizontales). Los intentos previos rechazados de T-15/T-16 permanecen archivados en `build/gui-rejected-T15-T16-20261106-130025`. Host y30checks CPU PASS en cartucho y laboratorio (pila ejercitada150/512B) y maqueta PASS (pila121/512B). FuseX no se ha abierto ni automatizado por el agente. HW PENDING.
 
@@ -894,3 +894,41 @@ Las 13 muestras del benchmark produjeron los mismos 6.912 bytes de pantalla y el
 Los cuatro builds cargan en `$5DC0` y usan cero overlays. El cliente público gana velocidad a cambio de 983 B de residente y 1 B de BSS frente a T-54. El parser MATCH ejercitó 93 B de pila. Pasaron 38 comprobaciones Z80 por perfil del cliente, las pruebas del modelo en host y la inspección de los objetos SDCC. El renderer aislado coincidió con el cliente en tres SCREEN$ completos. La demo arrancó desde el TAP, respondió al teclado y dibujó los glifos correctos en 6.144 casos de columna, fila, carácter y estado de interrupción.
 
 `build/native/build.json` y `ui-tests.json` vinculan fuentes, configuración, mapa, CODE y TAP públicos. SHA256 del TAP público `7009f5f111a8c9d5488927635989c6b9d4159f170bc196288c836d408afbf047`, del TAP LAN `bdfbccbec9abcd3582e7003bcd23cf114a6f3371a6ad6cfd46d49e2bce5d7103` y del TAP de la demo `4366cc00604911da9c7a4925599fa9bb8635fa31b623a14d84513df70f9472bd`. Cartucho físico pendiente (**HW PENDING**).
+
+
+## 28. Lobby del TAP de integración y menú inferior
+
+El TAP de desarrollo que se probó el 2026-11-30 usa el servicio `ouijazx.dev`. Estas reglas describen ese cliente. En la revisión `b04e183` de `main` el directorio tenía 16 plazas.
+
+| Acción | Qué ve la persona que lo usa |
+|---|---|
+| Entrar | Al arrancar, el cliente intenta conectar. Cuando MATCH confirma la entrada, los clientes del mismo servicio pueden descubrirse. Desde STATUS se puede desconectar o volver a entrar. |
+| Recorrer el lobby | Se muestran hasta 12 filas de un directorio de 128 contactos. Primero aparecen los favoritos conectados, luego los demás conectados y al final los desconectados que se conservan. Mover el cursor mantiene la conversación y su borrador. |
+| Pedir conversación | ENTER sobre un desconocido envía una solicitud. El destinatario selecciona su fila y pulsa Y para aceptar, N para rechazar o BREAK para dejar la solicitud pendiente. Un favorito o un contacto ya aceptado puede volver a abrirse con ENTER. El bloqueo prevalece sobre el favorito. |
+| Conversar | Los mensajes y sus acuses viajan entre los dos dispositivos por UDP. El cliente admite 16 chats abiertos. Tras el emparejamiento vuelve a anunciarse y conserva los enlaces activos. Mientras hay una solicitud entrante pendiente, MATCH puede aplazar el refresco del directorio. |
+| Salir | Si un contacto desaparece de la siguiente lista completa, el cliente conserva un enlace activo. Mantiene como desconectados los favoritos, bloqueados y contactos con un chat o una solicitud pendiente. Retira los demás. |
+
+La prueba de conexión pendiente requiere dos clientes en el mismo servicio. Ambos deben verse antes de pedir chat. Después se comprueban la salida y la reentrada. La entrega de un mensaje con acuse en ambos sentidos se valida por separado.
+
+Al mover el foco de USER a THEME, el TAP `86d650c1` escribía brevemente el atributo de selección en STATUS. El cliente corregido prepara los colores de la barra en RAM y escribe directamente el estado final de los bordes. La animación de cuatro fases dentro de cada pestaña se conserva.
+
+La prueba Z80 recorre los seis grupos en ambos sentidos y en los cuatro temas. Vigila cada escritura durante los 48 movimientos. En el TAP anterior detecta el falso foco en STATUS. El TAP corregido pasa la prueba y reproduce los 444 estados de la barra muestreados durante apertura, cierre, rodillo, cambio de foco y reposo. El renderer aislado coincide con el cliente en tres pantallas completas.
+
+El TAP LAN mide 39.686 B (SHA256 `2c51e07f4953f52db94d4af62c7b7667c4a46451ea146c5b4a8f855ab4ff2d2c`). El residente ocupa 36.277 B y el BSS 4.476 B hasta `$FCF1`. Quedan 103 B hasta el suelo de la pila en `$FD58`. La secuencia de menú ejercitó 99 de los 512 B reservados. La página de datos del cartucho contiene 3.285 B. Overlays: 0. El manifiesto `build/build.json` vincula fuentes, SDK, CODE, mapa y TAP. La suite general se detiene en el arranque sin cartucho al intentar usar la página SRAM 0, tanto con el TAP original como con el corregido. Verificación visual en FuseX y en cartucho pendiente (**HW PENDING**).
+
+### 28.1 Correcciones de la auditoría y reducción de código
+
+USER > BLOCK corta el enlace y cierra la vista. Un chat existente conserva su plaza, historial, borrador y cursor. Mientras el contacto está bloqueado, el cliente descarta solicitudes y mensajes. Desbloquear desde USER o CONFIG mantiene el chat cerrado hasta que se vuelva a abrir. USER > CLOSE libera la plaza.
+
+Si falta el cartucho o no se pueden reservar las cuatro páginas de SRAM, el cliente muestra el motivo antes de inicializar el lobby. ENTER reintenta. En una reserva parcial conserva tanto las páginas ya obtenidas como los datos cargados desde el TAP. Las pruebas Z80 recorren el arranque normal, la ausencia de cartucho y la recuperación con cero, una, dos o tres páginas disponibles.
+
+MATCH libera el contacto de una solicitud rechazada al terminar SELECT. Al empezar cada petición y cada reintento reinicia las marcas de presencia. Así, una lista interrumpida no mantiene conectado a un contacto ausente de la siguiente lista completa.
+
+| Rutina medida en el Z80 | Antes | Después | Otra medida |
+|---|---:|---:|---|
+| Migrar favoritos y bloqueados antiguos en su propio búfer | 239 B | 161 B | Pila ejercitada de 101 a 20 B. Las 256 combinaciones de plazas ocupadas dieron el mismo resultado. |
+| Desplazar bitmap y atributos de chat y lobby | 266 B | 243 B | 2.288 ciclos menos por desplazamiento de una fila, en ambos sentidos y paneles. |
+
+El TAP LAN mide 39.741 B, SHA256 `2f72608226076bddf3d3af3a47a90bab85441da3a9abbf97f8033180479a4ab0`. Residente de 36.258 B, BSS de 4.475 B hasta `$FCDD` y 123 B libres antes del suelo de pila en `$FD58`. El build anterior dejaba 103 B. Los avisos de arranque llevan la página de datos de 3.285 a 3.359 B. Reserva de pila de 512 B, 171 B ejercitados por la aplicación y 66 B por el parser MATCH. Cero overlays. El perfil con nombre de 12 caracteres, servicio de 32 y host STUN de 63 deja 65 B antes de la pila.
+
+Pasaron la suite de cliente y red en host, las 38 comprobaciones del cliente Z80, tres comparaciones de SCREEN$ completos con el renderer aislado y la demo de 16 contactos con teclado y cuatro paletas. `build/build.json` y `build/ui-tests.json` identifican las fuentes, configuración y binarios comprobados. Falta la prueba con dos clientes reales y cartucho físico (**HW PENDING**).

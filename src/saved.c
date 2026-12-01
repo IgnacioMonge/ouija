@@ -43,18 +43,19 @@ static uint8_t checksum(const uint8_t *data, uint16_t size) __z88dk_callee
 /* OZF1/OZB1 in place: each serial, upper or lower case, packed in its slot. */
 static uint8_t migrate(uint8_t *list) __z88dk_fastcall
 {
-    uint8_t packed[OLD_LIMIT * 8], i, k;
-    char *entry, text[17];
+    uint8_t i, k, *out = list + 4;
+    char *entry = (char *)out;
     if (checksum(list, OLD_BYTES - 1) != list[OLD_BYTES - 1]) return 0;
-    memset(packed, 0, sizeof packed);
-    for (i = 0, entry = (char *)list + 4; i < OLD_LIMIT; ++i, entry += 17) {
+    /* Each 8-byte destination is at or behind its 17-byte source. */
+    for (i = 0; i < OLD_LIMIT; ++i, entry += 17, out += 8) {
         if (entry[16]) return 0;
-        if (!entry[0]) continue;
-        for (k = 0; k < 17; ++k) text[k] = entry[k] >= 'A' && entry[k] <= 'F' ? entry[k] + 32 : entry[k];
-        if (!serial_pack(text, packed + i * 8)) return 0;
+        if (entry[0]) {
+            for (k = 0; k < 16; ++k)
+                if (entry[k] >= 'A' && entry[k] <= 'F') entry[k] += 32;
+            if (!serial_pack(entry, out)) return 0;
+        } else memset(out, 0, 8);
     }
-    memset(list + 4, 0, LIST_BYTES - 4);
-    memcpy(list + 4, packed, sizeof packed);
+    memset(out, 0, LIST_BYTES - 4u - OLD_LIMIT * 8u);
     return 1;
 }
 

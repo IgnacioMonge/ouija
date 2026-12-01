@@ -15,46 +15,12 @@ _ui_reset_cache:
     ld (cache_row_y), a
     ret
 
-PUBLIC _v40_palettes, _v40_menu_root, _v40_clock_char
+PUBLIC _v40_palettes, _v40_menu_action, _v40_clock_char
 EXTERN asm_dzx0_standard
 ; The empty reference frame is cold data in cartridge SRAM: view_frame expands it.
 
-; Restore the six exact root labels and highlight one 40px slot by attributes.
-; view_menu has drawn the labels, and the reference rail, from the cold page.
-_v40_menu_root:
-    push hl
-    ld a,(_ui_menu_visible)
-    or a
-    jr nz,v40_menu_visible
-    pop hl
-    ret
-v40_menu_visible:
-    ld a,(_current_theme)
-    dec a
-    jr z,v40_menu_reference_attrs
-    pop hl                  ; alternate palettes paint their own rail and focus
-    jr v40_menu_action
-v40_menu_reference_attrs:
-    pop hl
-    ld a,l
-    or a
-    jr z,v40_menu_action
-    add a,a
-    add a,a
-    add a,l
-    add a,0xe1
-    ld e,a
-    ld d,0x5a
-    ld hl,0x5ae1
-    ld b,5
-v40_menu_focus:
-    ld (hl),0x69
-    ld a,0x4d
-    ld (de),a
-    inc hl
-    inc de
-    djnz v40_menu_focus
-v40_menu_action:
+; Restore the selected action after a full rail redraw.
+_v40_menu_action:
     call taboption_focus_info
     ld a,c
     or a
@@ -478,38 +444,21 @@ smz_row_loop:
     ld a, l
     or 1
     ld l, a
-    ld b, 8
+    ld a, 8
 smz_scanline_loop:
-    push bc
     push hl
     push de
-    ld bc, 21
-    ; Fixed panel width: LDI avoids the repeat dispatch for every copied cell.
     REPT 21
     ldi
     ENDR
     pop de
     pop hl
-    pop bc
     inc d
     inc h
-    djnz smz_scanline_loop
-    ld a, h                 ; H = $48/$50/$58 past the third's 8 scanlines
-    rrca
-    rrca
-    rrca
-    and 3
-    add a, 0x57             ; attribute row $58 + third; L keeps row & 7 and cell 1
-    ld h, a
-    ld a, d
-    rrca
-    rrca
-    rrca
-    and 3
-    add a, 0x57
-    ld d, a
-    ld c, 21                ; B = 0 after DJNZ
-    ldir
+    dec a
+    jr nz, smz_scanline_loop
+    ld bc, 21
+    call scroll_attributes
     pop af
     pop bc
     inc a                   ; next destination: up
@@ -573,38 +522,21 @@ slp_row_loop:
     ld a, l
     or 24
     ld l, a
-    ld b, 8
+    ld a, 8
 slp_scanline_loop:
-    push bc
     push hl
     push de
-    ld bc, 7
     REPT 7
     ldi
     ENDR
     pop de
     pop hl
-    pop bc
     inc d
     inc h
-    djnz slp_scanline_loop
-    ; After scanline 7, the high byte identifies the matching attribute third.
-    ld a, h
-    rrca
-    rrca
-    rrca
-    and 3
-    add a, 0x57
-    ld h, a
-    ld a, d
-    rrca
-    rrca
-    rrca
-    and 3
-    add a, 0x57
-    ld d, a
-    ld c, 7                 ; B = 0 after DJNZ
-    ldir
+    dec a
+    jr nz, slp_scanline_loop
+    ld bc, 7
+    call scroll_attributes
     pop af
     pop bc
     inc a
@@ -615,6 +547,24 @@ slp_next:
     djnz slp_row_loop
     ret
 
+
+; After the eighth scanline H/D are $48, $50 or $58. Map to attribute pages $58..$5A.
+; HL = source, DE = destination, BC = panel width in cells.
+scroll_attributes:
+    ld a, h
+    rrca
+    rrca
+    rrca
+    add a, 0x4F
+    ld h, a
+    ld a, d
+    rrca
+    rrca
+    rrca
+    add a, 0x4F
+    ld d, a
+    ldir
+    ret
 
 ; NetChessZX 66150ddd taboption.asm + timer_roll.asm, GPL-2.0-only.
 ; Original descriptor, callback dispatch, focus and four-phase Ikkle rolling.

@@ -61,6 +61,9 @@ take_arguments:
 ; memory_offset: 0 reads, 1 writes, 2 expands the ZX0 data there into memory_buffer (length 1
 ; for the bounds check). Nothing for zero bytes or past the page.
 _memory_copy:
+    ld   a, (_memory_page)
+    or   a
+    ret  z                       ; never map an unreserved region, especially page 0
     ld   bc, (_memory_length)
     ld   a, b
     or   c

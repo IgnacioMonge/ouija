@@ -14,7 +14,7 @@ void scroll_lobby_pixels(uint8_t up) __z88dk_fastcall;
 typedef struct { uint8_t ink[8], chat_bar, contacts_bar, selection; } Palette;
 extern const Palette v40_palettes[];
 void v40_clock_char(uint8_t c) __z88dk_fastcall;
-void v40_menu_root(uint8_t focus) __z88dk_fastcall;
+void v40_menu_action(void);
 void ikkle_draw(uint8_t y, uint8_t x, const char *s, uint8_t attr);
 #define IKKLE_LOW 0x80 /* ikkle_draw y flag: glyphs one scanline lower (3..6) */
 void ui_reset_cache(void);
