@@ -691,6 +691,19 @@ static void put_decimal(uint16_t v) SPXN_FASTCALL
     w = decimal_digits(w, v);
 }
 
+/* start() writes the header from the start of body before it moves the JSON down from the
+   request buffer: the longest header (64-character instance, five-digit request, four-digit
+   length) must end before that buffer begins. Named arrays: SDCC emits a literal again when
+   sizeof names it. */
+static const char header_host[] = "POST /match HTTP/1.1\r\nHost: ",
+    header_instance[] = "\r\nContent-Type: application/json\r\nConnection: keep-alive\r\nX-Match-Instance: ",
+    header_request[] = "\r\nX-Match-Request: ", header_length[] = "\r\nContent-Length: ", header_end[] = "\r\n\r\n";
+OUIJA_STATIC_ASSERT(header_before_request,
+                    sizeof header_host + sizeof host + sizeof header_instance + sizeof header_request +
+                    sizeof header_length + sizeof header_end - 6u + 64u + 5u + 4u <=
+                    sizeof body - MATCH_API_REQUEST_BYTES);
+OUIJA_STATIC_ASSERT(length_digits, MATCH_API_BODY_MAX <= 9999u);
+
 char *match_api_request_buffer(void)
 {
     return body + sizeof body - MATCH_API_REQUEST_BYTES;
@@ -714,15 +727,15 @@ int8_t match_api_start(const char *json, const char *instance, uint16_t request)
     }
     if (!i) goto failed;
     w = body;
-    put("POST /match HTTP/1.1\r\nHost: ");
+    put(header_host);
     put(host);
-    put("\r\nContent-Type: application/json\r\nConnection: keep-alive\r\nX-Match-Instance: ");
+    put(header_instance);
     put(instance);
-    put("\r\nX-Match-Request: ");
+    put(header_request);
     put_decimal(request);
-    put("\r\nContent-Length: ");
+    put(header_length);
     put_decimal(n);
-    put("\r\n\r\n");
+    put(header_end);
     if (!stream) {
         if (spxtls_connect(host) < 0) goto failed;
         stream = 1;
