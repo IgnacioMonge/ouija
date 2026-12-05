@@ -6,6 +6,8 @@ Cambios relevantes de OuijaZX. El proyecto todavía no tiene una versión public
 
 ### Added
 
+- Mockup interactivo `CONFIG` sin red en `specs/mockups/config-demo.c`, `tools/build_config_demo.py` y `tools/test_config_demo.py` (`ConfigMockup.tap`: 27.402 B, residente 27.322 B, BSS 8.536 B, margen 4.998 B): pestaña `SETTINGS` con `TIMEZONE`, `THEME`, `STARTUP` y `FILTER` en cian, `SAVE` condicional en verde al haber cambios, instrucciones en fuente Ikkle-4 sincronizadas con la barra de estado y ciclo `TAB` por `FRIENDS` y `BLOCKED` (`HW PENDING`).
+
 - BREAK (Caps Shift+Espacio) devuelve el foco del editor al directorio. ENTER recupera la conversación seleccionada con su historial, posición de lectura, borrador y cursor. Las páginas SRAM disponibles aceleran el cambio entre los 16 chats abiertos. Con las cuatro páginas obligatorias, el cliente recupera las filas desde XFS.
 
 - Al conectar, OUI-JA! muestra su nombre, copyright y el progreso real de la entrada al lobby. El pie del chat indica la acción disponible y da prioridad a las solicitudes, los errores y los avisos.
@@ -41,6 +43,8 @@ Cambios relevantes de OuijaZX. El proyecto todavía no tiene una versión public
 - `tools/build_fusex.py` compila FuseX `1.10.0-fusex-0.8` con los parches de `tools/fusex/` en macOS (SDL2, Command Line Tools) o Windows (MSYS2 UCRT64), bajo `build/fusex/1.10.0-fusex-0.8-sni/`. El DNS offload registra el nombre en la caché SNI, como ya hacían las respuestas DNS por UDP; sin ello, el HTTPS a MATCH falla en el emulador con el mismo TAP del cartucho. Instala la parte Z80 del firmware `1.4-5217bab9` (flash, controlador y ROMFS) con comprobación de hashes; `--firmware-dir` admite un desempaquetado local sin modificar SpectraNext y `--roms-only` no recompila. En macOS genera una app firmada localmente, con menús SDL2 y perfil separado; reutiliza el preparador canónico de SpectraNext para cargar el TAP existente por XFS. Documentadas las dependencias y pruebas CPU en Python 3.11; no abre ventanas ni sustituye el FuseX instalado.
 
 ### Changed
+
+- `src/ui.c` (`spectrum_render_menu`) cambia a tinta blanca sobre azul (`0x4F`/`0x0F`) la pestaña seleccionada del menú inferior en `SPCTNX`/`COMNDR` y elimina el relleno de bordes en las líneas 0 y 7, reduciendo el residente en 30 B (40.215 B TAP LAN, 36.140 B residente, 168 B de margen hasta pila; `HW PENDING`). Se actualizan `tools/test_v40.py`, `tools/test_ui.py` y `build/lan/OuijaZX.tap`.
 
 - El [§32 del dossier](specs/ouijazx.md#32-capas-actuales-del-cliente) describe las siete capas actuales del cliente: ficheros, estado, ubicación en RAM y SRAM, fronteras, búferes compartidos y guardias. §19 y §23 quedan como historia de T-47 y T-51.
 - La compilación falla si `src/memory_map.h` o `src/memory.h` cambian un valor que `src/memory.asm` repite a mano: ventana, tamaño y propietario de página, número de regiones SRAM, claves y filas del historial y modos de copia. El binario no cambia.

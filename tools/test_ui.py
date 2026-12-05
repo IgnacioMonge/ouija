@@ -1376,7 +1376,7 @@ def menu_pixels_test():
     key(machine, "6")
     expect_ikkle(machine, "DISCNT", 4, 23, scan=2)
     key(machine, "8")
-    assert bytes(machine.memory[0x5AE6:0x5AEB]) == bytes([0x4D]) * 5, (
+    assert bytes(machine.memory[0x5AE6:0x5AEB]) == bytes([0x4F]) * 5, (
         "USER is not highlighted"
     )
     call(machine, "_app_key", 13)

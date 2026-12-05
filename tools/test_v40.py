@@ -18,10 +18,9 @@ def pixels(screen):
 
 
 def open_menu_pixels(reference):
-    """The integration keeps the top and bottom of the selected STATUS tab in the rail colour."""
+    """The selected STATUS tab uses white ink on blue paper (0x4F) instead of cyan (0x4D)."""
     screen = bytearray(reference)
-    for offset in (0x10E1, 0x17E1):  # row 23, scans 0 and 7, cells 1..5
-        screen[offset:offset + 5] = bytes([255]) * 5
+    screen[6144 + 23 * 32 + 1 : 6144 + 23 * 32 + 6] = bytes([0x4F]) * 5
     return pixels(screen)[184 * 256:]
 
 
