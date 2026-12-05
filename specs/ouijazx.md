@@ -602,6 +602,8 @@ El parser ejercitó 69 B de pila. Los manifiestos de compilación vinculan las f
 
 ## 19. Capas del cliente del cartucho T-47
 
+Esta sección describe las capas de T-47. El mapa vigente está en [§32](#32-capas-actuales-del-cliente).
+
 La aplicación coordina seis capas mediante llamadas directas. Cada capa mantiene el estado que necesita para tomar sus decisiones. El bucle de `main.c` sigue atendiendo la red, la aplicación, la pantalla y el teclado en cada frame, también cuando el usuario tiene abierta una conversación.
 
 | Capa | Responsabilidad y contrato | Implementación |
@@ -746,7 +748,7 @@ La auditoría del 2026-11-29 (`main` `614faf3`) encontró que la separación por
 **Contratos que antes eran implícitos.**
 - `src/history_row.h` define los marcadores de fila (`>`, `i`, `?`, `+`, `!`, `o`), la columna del texto, el ancho de la primera fila y la etiqueta propia. Conversaciones y UX dejan de usar literales (M1).
 - La clave de historial `slot * HISTORY_ROWS + fila` y el anillo solo se calculan en Conversaciones; UX pide filas por índice visible. `history.c` deriva `LAST_KEY` de `HISTORY_KEYS` con aserción estática (M3).
-- El bloqueo tiene un único propietario en RAM, Contactos; Persistencia solo lo guarda (M4).
+- El bloqueo tiene un único propietario en RAM, Contactos; Persistencia solo lo guarda (M4). Actualización (§24 y [§32](#32-capas-actuales-del-cliente)): desde T-52 la lista guardada es el registro del bloqueo y Contactos refleja las filas listadas.
 - **Decisión M2.** El ajuste a 40 columnas (`CHAT_WIDTH`) sigue en Conversaciones y fija el formato de las filas guardadas. Se acepta por memoria Z80: separar la presentación del almacenamiento exigiría reajustar cada fila al dibujarla. Cambiar el ancho del chat obliga a migrar o descartar el historial de sesión.
 - **Reentrada (M5).** El renderer ya no llama a ninguna función fuera de UX. `taboption_key` pinta la primera fase del rodillo y `taboption_tick`, llamado por `ui_tick` una vez por frame desde `app_pump`, avanza las demás. Una tecla termina primero el rodillo en curso. Si un suceso de red oculta el menú, el rodillo se detiene. `ui_yield`, `_frame_wait` y `_ui_yield` desaparecen del renderer, y el renderer aislado se enlaza sin `frame.asm`.
 - `conversation_room(count)` solo se llama justo después de que `conversation_visible(slot)` sea cierto; está anotado en `conversation_ports.h` (B5). El mapeo de códigos de menú a `UI_ACTION_*` tiene aserciones estáticas (B3). `app_menu_*` son `static` y las pruebas usan `app_action()` (B1). `self_name` y `contacts_name` se retiran (B2).
@@ -1111,3 +1113,39 @@ XFS guarda el historial de la sesión. Sobre las cuatro páginas SRAM obligatori
 El [TAP LAN verificado](../build/lan/OuijaZX.tap) ocupa 40.245 B, con SHA256 `2954a0892d7cbdf175ebf62339d01843379c8474f77ab47aa108ad4ebf02dd44`. Usa el nombre del cartucho, el servicio `ouijazx.dev`, STUN en `192.168.0.211:3478` y UTC+1. El residente ocupa 36.170 B desde $5DC0. La BSS ocupa 4.548 B y termina en $FCCE, a 138 B del suelo de pila. Con los nombres de servicio y servidor de longitud máxima quedan 46 B. Pila reservada de 512 B, con 126 B ejercitados por la aplicación, 66 B por MATCH y 79 B por el guardado. Página fría de 3.951 B. Cero overlays.
 
 Pasaron 46 comprobaciones del cliente Z80. La prueba de alternancia comparó los píxeles y los atributos de dos conversaciones con borradores distintos, cursores interiores e historial desplazado mientras llegaba un mensaje en segundo plano. La prueba de paginación restauró filas de los 16 chats sin llamadas XFS en caliente y comprobó el acceso con solo cuatro y cinco páginas totales. El movimiento de cursor al final de un borrador de 120 caracteres consumió 11.706 ciclos, dentro del límite de 15.000. También pasaron las pruebas host, el guardado con el puente XFS, las tres comparaciones de pantalla completa y la verificación de los seis bloques del TAP archivado. **HW PENDING**.
+
+## 32. Capas actuales del cliente
+
+Este es el mapa vigente del cliente del cartucho, comprobado el 2026-12-05 contra las fuentes de `main` `23a1bdd`. Sustituye a las tablas de §19 y §23 como referencia. Las medidas proceden del TAP LAN de §31.6 (SHA256 `2954a089…`), que la recompilación de `23a1bdd` reproduce byte a byte.
+
+`main.c` arranca el cliente y en cada frame llama a `frame_wait`, `app_pump` y la lectura del teclado. La composición coordina siete capas mediante llamadas directas. Cada capa solo incluye las cabeceras que `tools/test_layers.py` le permite.
+
+| Capa | Ficheros | Estado propio | Ubicación | Frontera |
+|---|---|---|---|---|
+| Composición | `main.c`, `app.c`, `app_ports.c`, `link_notices.c`, `resident_ports.asm` | `app_facts`: conexión, cursor, chat abierto, listas guardadas, reloj, fase del lobby y foco del directorio | BSS | `app.h`, `view.h`, `roster_prefs.h`; alias `defc` sin coste en `resident_ports.asm` |
+| Conexión y descubrimiento | `net.c`, `match_api.c` | Identidad, socket UDP, enlaces, sesión MATCH, `packet` de 148 B y búfer HTTP | El código de MATCH enlaza desde `$8000`; la red y el SDK, en RAM contenida | `net.h`, `match_api.h`, `session_events.h`, `link_events.h`, `peer_directory.h` |
+| Comunicación entre pares | `communication.c` | Envío pendiente, sesión del emisor y último mensaje aceptado por contacto | BSS | `communication.h` |
+| Contactos y presencia | `contacts.c` | Presencia, consentimiento, favorito, bloqueo reflejado y orden de 128 filas | BSS; serial y nombre, 21 B por fila, en la región SRAM 0 | `contacts.h`, `contact_profile.h`, `peer_directory.h` |
+| Conversaciones | `conversation.c` | 16 chats de 6 B (no leídos, borrador, cursor, historial y desplazamiento), recepciones parciales y fila temporal | BSS; borradores de 121 B en la región SRAM 1 | `conversation.h`, `conversation_ports.h`, `conversation_state.h`, `history_row.h` |
+| Persistencia | `saved.c`, `history.c` | Listas de favoritos y bloqueos; historial de sesión de 64 filas de 64 B por chat | Listas en la región SRAM 2 y en XFS. Historial en XFS, con copia opcional en las regiones 4 a 19 y ventana de 522 B en BSS | `saved.h`, `history.h`, `storage_read.h`, `storage_scratch.h` |
+| Memoria | `memory.c`, `memory.asm`, `memory_map.h` | Página de cada región y línea temporal de avisos | Ventana Page B en `$2000`; página fría en la región 3 | `memory.h` |
+| UX | `ui.c`, `ui_render.asm` | Teclado, menú inferior, avisos y cachés de pantalla | Residente y BSS | `ui.h`; `ui_internal.h` solo entre sus dos ficheros; lee `view.h` |
+
+`codec.c`, `codec.asm` y `frame.asm` no guardan estado. Convierten seriales, números y la hora, y esperan el frame.
+
+**Memoria del cartucho.** Memoria es la única capa que pagina. Al arrancar reserva cuatro páginas de 4 KiB: directorio (0), borradores (1), listas (2) y página fría (3). La página fría contiene el catálogo de avisos, el marco v40, los planos de atributos de los cuatro temas y la tira del menú. El cargador la deja en `$4000` y `memory_boot` la copia antes del primer dibujo. Cada chat puede reservar después una página opcional para su historial. Las demás capas copian sus registros con `memory_read`, `memory_write` y `memory_history`.
+
+**Ubicación.** El residente ocupa 36.170 B desde `$5DC0`. La BSS, con los búferes de red, termina en `$FCCE`. Quedan 138 B hasta el suelo de pila en `$FD58`, bajo una pila de 512 B con cima en `$FF58`. La página fría ocupa 3.951 B y no hay overlays. `tools/build.py` falla si el código de MATCH baja de `$8000` o si la BSS invade la pila.
+
+**Contextos de ejecución.** El cliente usa la IM1 de la ROM y no instala interrupciones propias. `main` las desactiva al arrancar y `frame_wait` las habilita solo para esperar el frame. Durante un envío TCP bloqueante, el SDK llama a `spxn_send_idle`. Esa llamada espera un frame, avanza la interfaz y atiende UDP sin volver a entrar en MATCH.
+
+**Búferes compartidos.** Algunos búferes se prestan entre fases:
+
+- Las listas toman prestada la ventana del historial para leer y verificar su archivo. El historial la vuelve a cargar en la lectura siguiente.
+- `net_identify` usa `packet` antes de abrir el socket.
+- MATCH prepara su petición en los últimos 192 B del búfer HTTP.
+- `memory_text` presta una línea hasta la siguiente llamada, y `ui_notify` la copia.
+
+**Bloqueo.** La lista guardada registra el bloqueo de cualquier serial, también de quien no está en el directorio. Conexión la consulta antes de asignar ranura a un `PAIR`. Contactos refleja el bloqueo de las filas listadas. Las escrituras pasan por `roster_save_block`, `roster_remove_saved` y `roster_restore_slot`, en `app_ports.c`. Primero se guarda el archivo y después se actualiza Contactos.
+
+**Guardias.** `tools/test_layers.py` comprueba las inclusiones permitidas y que cada función tenga una sola cabecera. También exige que solo Memoria pagine y que ninguna unidad defina datos globales, salvo `app_facts` para su alias `view_facts`. Revisa además los `EXTERN` de `ui_render.asm` y el ABI de los alias de `resident_ports.asm`. Las aserciones estáticas de `ui.c` fijan los valores que copia `ui_render.asm`, y las de `memory.c`, los que copia `memory.asm`.

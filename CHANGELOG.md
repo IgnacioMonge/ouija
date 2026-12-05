@@ -41,6 +41,7 @@ Cambios relevantes de OuijaZX. El proyecto todavía no tiene una versión public
 
 ### Changed
 
+- El [§32 del dossier](specs/ouijazx.md#32-capas-actuales-del-cliente) describe las siete capas actuales del cliente: ficheros, estado, ubicación en RAM y SRAM, fronteras, búferes compartidos y guardias. §19 y §23 quedan como historia de T-47 y T-51.
 - La compilación falla si `src/memory_map.h` o `src/memory.h` cambian un valor que `src/memory.asm` repite a mano: ventana, tamaño y propietario de página, número de regiones SRAM, claves y filas del historial y modos de copia. El binario no cambia.
 
 - Los favoritos llevan una estrella y los mensajes sin leer un sobre de contorno. Los iconos ocupan hasta 5 × 5 píxeles, dejan tres columnas libres antes del nombre y conservan el fondo al parpadear. La presencia se distingue por la forma en los cuatro temas.
