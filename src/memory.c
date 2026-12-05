@@ -10,6 +10,10 @@ OUIJA_STATIC_ASSERT(saved_search_layout, MEMORY_LISTS == 2 && SAVED_LIMIT == 32 
 OUIJA_STATIC_ASSERT(catalog_fits_page, MEMORY_CATALOG_BYTES < MEMORY_PAGE_BYTES);
 OUIJA_STATIC_ASSERT(references_small, MESSAGE_COUNT < MESSAGE_REFERENCE_END);
 OUIJA_STATIC_ASSERT(history_page_layout, HISTORY_ROWS == 64 && HISTORY_ROWS * HISTORY_ROW_BYTES == MEMORY_PAGE_BYTES);
+/* memory.asm repeats these values by hand: change both together. */
+OUIJA_STATIC_ASSERT(memory_asm_mirror, MEMORY_WINDOW == 0x2000u && MEMORY_PAGE_BYTES == 4096u && MEMORY_OWNER == 0x4Fu &&
+                    MEMORY_TOTAL_REGIONS == 20 && MEMORY_HISTORY == 4 && HISTORY_KEYS == 1024 && HISTORY_ROW_BYTES == 64u &&
+                    MEMORY_HISTORY_WRITE == 1 && MEMORY_HISTORY_INVALIDATE == 2 && MEMORY_HISTORY_RESET == 3);
 static char line[MESSAGE_BYTES];
 
 #ifdef OUIJA_HOST

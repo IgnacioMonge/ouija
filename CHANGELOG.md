@@ -41,6 +41,8 @@ Cambios relevantes de OuijaZX. El proyecto todavía no tiene una versión public
 
 ### Changed
 
+- La compilación falla si `src/memory_map.h` o `src/memory.h` cambian un valor que `src/memory.asm` repite a mano: ventana, tamaño y propietario de página, número de regiones SRAM, claves y filas del historial y modos de copia. El binario no cambia.
+
 - Los favoritos llevan una estrella y los mensajes sin leer un sobre de contorno. Los iconos ocupan hasta 5 × 5 píxeles, dejan tres columnas libres antes del nombre y conservan el fondo al parpadear. La presencia se distingue por la forma en los cuatro temas.
 
 - El guardado de bloqueos y favoritos pasa de 25 a 15 operaciones XFS en el caso normal. Se comprueba la lista completa tanto en el temporal como en el destino y se conserva el formato de los archivos del cartucho.
