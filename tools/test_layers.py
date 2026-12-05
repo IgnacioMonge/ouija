@@ -43,7 +43,7 @@ MODULES = {
     "net.c": {"peer_directory.h", "client_limits.h", "net.h", "frame.h", "session_events.h",
               "link_events.h", "communication.h", "match_api.h", "codec.h"},
     "match_api.c": {"match_api.h", "codec.h"},
-    "history.c": {"history.h", "storage_scratch.h"},
+    "history.c": {"history.h", "storage_scratch.h", "memory.h"},
     "saved.c": {"saved.h", "codec.h", "memory.h", "storage_scratch.h"},
     "codec.c": {"codec.h"},
     "link_notices.c": {"link_events.h", "session_events.h", "messages.h"},

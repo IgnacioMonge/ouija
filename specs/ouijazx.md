@@ -1064,7 +1064,7 @@ La versión anterior (`75d126d`) entregó un TAP LAN de 39.563 B, SHA256 `81aff7
 
 El verificador XFS lee ahora los 261 bytes de cada lista desde la posición inicial de OPEN y comprueba la longitud con SEEK_END. Antes, cada verificación buscaba el final, volvía al principio y leía cinco bloques. El cliente sigue escribiendo y confirmando el temporal en el cartucho, verificándolo antes de RENAME y comprobando el destino después. Una lectura parcial continúa desde el último byte recibido. La comprobación de longitud distingue un archivo corto de una lectura interrumpida.
 
-| Medida en el guardado normal | `75d126d` | TAP LAN actual |
+| Medida en el guardado normal | `75d126d` | `4cb5ec0` |
 |---|---:|---:|
 | Operaciones XFS por cambio | 25 | 15 |
 | READ / SEEK por cambio | 10 / 4 | 2 / 2 |
@@ -1074,4 +1074,40 @@ El verificador XFS lee ahora los 261 bytes de cada lista desde la posición inic
 
 `tools/test_saved_io.py` ejecuta el código enlazado desde `saved_set_blocked` y cuenta las llamadas en la entrada a la ROM. Los ciclos cubren el cliente y el puente del SDK con XFS simulado. La prueba vacía la copia en SRAM y recarga el archivo después de cada cambio. Recorre también BLOCK y UNBLCK en USER, el desbloqueo en CONFIG y el alta y la baja de favoritos. También ejercita lecturas parciales, discrepancias en el último byte, archivos de longitud distinta, errores de lectura, búsqueda y cierre, y un fallo en el temporal antes del renombrado. Siguen pendientes la duración del guardado y la prueba tras cortar la alimentación en el cartucho físico (**HW PENDING**).
 
-El [TAP LAN](../build/lan/OuijaZX.tap) ocupa 39.571 B, SHA256 `b096887325ea293087f2a335abb0f1bd972a88828158022d7f1e5af29ab3b1b2`. Residente de 36.088 B desde $5DC0, BSS de 4.525 B hasta $FC65 y margen de 243 B hasta la pila reservada de 512 B en $FD58. La ventana compartida creció 138 B para alojar el archivo y su lectura de verificación. Con servicio y host de longitud máxima quedan 151 B de margen al leer el nombre del cartucho y 227 B con nombre fijo de 12 caracteres. La suite de interfaz ejercitó 125 B de pila y el parser MATCH, 66 B. Página fría de 3.359 B y cero overlays.
+El TAP LAN de `4cb5ec0` ocupa 39.571 B, SHA256 `b096887325ea293087f2a335abb0f1bd972a88828158022d7f1e5af29ab3b1b2`. Residente de 36.088 B desde $5DC0, BSS de 4.525 B hasta $FC65 y margen de 243 B hasta la pila reservada de 512 B en $FD58. La ventana compartida creció 138 B para alojar el archivo y su lectura de verificación. Con servicio y host de longitud máxima quedan 151 B de margen al leer el nombre del cartucho y 227 B con nombre fijo de 12 caracteres. La suite de interfaz ejercitó 125 B de pila y el parser MATCH, 66 B. Página fría de 3.359 B y cero overlays.
+
+### 31.4 Contacto del menú y teclas de confirmación
+
+Si MATCH retira del lobby al contacto de un menú abierto, el cursor pasa a la siguiente fila disponible. Confirmar FAVORITO, BLOCK, FORGET o CLOSE en ese menú cancela la acción y muestra «Contact left. Action cancelled». Abrir de nuevo el menú permite actuar sobre el contacto que indica el cursor.
+
+La regresión de `tools/test_saved_io.py` prepara BLOCK sobre Alba, retira a Alba y deja el cursor sobre Berta, que ya estaba bloqueada. ENTER genera cero operaciones XFS y el bloqueo de Berta sobrevive a una recarga desde el archivo. Si quien sale es Carla, ENTER bloquea a Alba y se conservan ambos bloqueos. En el TAP anterior, ENTER desbloqueaba a Berta y grababa el cambio.
+
+Las teclas físicas Y y N que responden a una solicitud y ESPACIO al confirmar en el menú quedan consumidas hasta que se suelta cada una. La regresión de `tools/test_ui.py` mantiene cada tecla durante la transición al editor y cambia CAPS SHIFT y SYMBOL SHIFT. Comprueba el borrador, una segunda solicitud contestada con N mientras Y sigue pulsada y la repetición normal tras soltar y volver a pulsar. En el TAP anterior las tres teclas escribían en el borrador.
+
+El TAP LAN de esta revisión usa el nombre del cartucho, el servicio `ouijazx.dev`, STUN en `192.168.0.211:3478` y UTC+1. Ocupa 39.715 B, SHA256 `94de5952badfc6b2f90b0f0e8c7e4bab12bb2d03d74169782f2a757b157f084c`. El residente ocupa 36.195 B desde $5DC0 y la BSS, 4.528 B hasta $FCD3. Quedan 133 B hasta el suelo de pila en $FD58. De los 512 B reservados se ejercitaron 125 B en app/UI, 66 B en el parser MATCH y 79 B durante el guardado. La página fría ocupa 3.396 B y hay cero overlays.
+
+Pasaron las 42 comprobaciones Z80 de interfaz, las pruebas host del cliente, la persistencia con XFS simulado y la comparación de tres pantallas completas con el renderer aislado. Se verificaron los seis bloques del TAP archivado, el CODE enlazado y la página fría. Los manifiestos locales `build/lan/build.json` y `build/lan/ui-tests.json` identifican la configuración, las fuentes y los artefactos probados. **HW PENDING**.
+
+### 31.5 Bienvenida, iconos y avisos
+
+El panel libre del chat presenta OUI-JA!, «Spectranext Messenger» y «(C) 2026 M. Ignacio Monge Garcia» al comenzar la conexión. Sigue la disposición de SpecTalkZX. El paso 1/3 ya es visible cuando se llama al cartucho para leer la identidad. El paso 2/3 abarca la obtención de la dirección pública con STUN y el 3/3 el alta en MATCH. Un reintento tiene su propio rótulo. Al confirmarse el alta se retira la bienvenida. Una recuperación de MATCH con un chat abierto conserva su historial y borrador.
+
+El pie del chat alinea a la derecha la ayuda correspondiente a la conexión, el lobby vacío, la selección o el editor. Los avisos temporales ocupan la barra desde la izquierda. Una solicitud seleccionada mantiene la interrogación y Y/N hasta que se responde o expira. Al terminar el aviso vuelve la ayuda que corresponde al estado actual. La barra inferior del menú y las flechas de historial conservan sus posiciones.
+
+Cada icono del directorio ocupa hasta cinco píxeles de ancho y deja libres las tres columnas anteriores al nombre. El favorito se reconoce por una estrella. El mensaje sin leer alterna entre la figura de presencia y un sobre de contorno, con el mismo papel que el nombre durante ambas fases. El aspa de bloqueo conserva prioridad y la interrogación de solicitud se repite en el pie. En SPCTNX, con Ada ausente y favorita, la estrella ocupa 7 píxeles de tinta y el sobre 11. Se verificaron ambas fases y ambas posiciones del cursor en el binario.
+
+El [TAP LAN](../build/lan/OuijaZX.tap) ocupa 40.211 B. SHA256 `f8835724ae6e186da09997b09e030857bcf48f55b08b24209e74001faee43ecb`. Perfil de nombre del cartucho, servicio `ouijazx.dev`, STUN `192.168.0.211:3478` y UTC+1. El residente ocupa 36.173 B desde $5DC0 y la BSS, incluidos los búferes de red, 4.529 B hasta $FCBE. Quedan 154 B antes del suelo de pila en $FD58. La compilación con servicio de 32 caracteres y host de 63 deja 62 B. Pila reservada de 512 B, con 127 B ejercitados por la aplicación, 66 B por el parser MATCH y 79 B por el guardado. La página fría ocupa 3.914 B y hay cero overlays.
+
+Pasaron 44 comprobaciones Z80 de interfaz en el cliente, con cero escrituras de vídeo en reposo. El renderer aislado coincide con tres pantallas completas. Los manifiestos locales `build/lan/build.json` y `build/lan/ui-tests.json` vinculan fuentes, configuración, mapa, CODE y TAP con las pruebas. Se verificaron los seis bloques del TAP archivado y sus dos cargas binarias. La revisión conserva las regresiones de §31.4. **HW PENDING**.
+
+### 31.6 Foco y restauración de conversaciones
+
+BREAK (Caps Shift+Espacio) sale del editor y deja el chat a la vista. En el directorio desaparece el cursor de escritura. Caps Shift+6/7 recorre los contactos y ENTER abre la fila señalada. ENTER sobre el mismo chat recupera el editor con su borrador intacto. Los menús, CONFIG y las solicitudes Y/N conservan sus propios controles.
+
+Cada uno de los 16 chats abiertos conserva por separado hasta 64 filas de historial, su posición de lectura y un borrador de hasta 120 caracteres con su cursor. Al volver al chat se reconstruyen las dos líneas del editor y el panel de mensajes. Si llegan mensajes en segundo plano, la lectura permanece anclada mientras la fila siga en el historial circular. El directorio, la presencia, el reloj y los avisos siguen mostrando los datos actuales.
+
+XFS guarda el historial de la sesión. Sobre las cuatro páginas SRAM obligatorias, el cliente reserva bajo demanda hasta una página opcional de 4 KiB por chat. Las 64 filas de 64 B caben en esa página. Una escritura actualiza la copia SRAM después de confirmar el último byte en XFS. Si falla, la fila se vuelve a consultar en XFS. Cuando se agotan las páginas opcionales, los demás chats utilizan la ventana de seis filas del Spectrum.
+
+El [TAP LAN verificado](../build/lan/OuijaZX.tap) ocupa 40.245 B, con SHA256 `2954a0892d7cbdf175ebf62339d01843379c8474f77ab47aa108ad4ebf02dd44`. Usa el nombre del cartucho, el servicio `ouijazx.dev`, STUN en `192.168.0.211:3478` y UTC+1. El residente ocupa 36.170 B desde $5DC0. La BSS ocupa 4.548 B y termina en $FCCE, a 138 B del suelo de pila. Con los nombres de servicio y servidor de longitud máxima quedan 46 B. Pila reservada de 512 B, con 126 B ejercitados por la aplicación, 66 B por MATCH y 79 B por el guardado. Página fría de 3.951 B. Cero overlays.
+
+Pasaron 46 comprobaciones del cliente Z80. La prueba de alternancia comparó los píxeles y los atributos de dos conversaciones con borradores distintos, cursores interiores e historial desplazado mientras llegaba un mensaje en segundo plano. La prueba de paginación restauró filas de los 16 chats sin llamadas XFS en caliente y comprobó el acceso con solo cuatro y cinco páginas totales. El movimiento de cursor al final de un borrador de 120 caracteres consumió 11.706 ciclos, dentro del límite de 15.000. También pasaron las pruebas host, el guardado con el puente XFS, las tres comparaciones de pantalla completa y la verificación de los seis bloques del TAP archivado. **HW PENDING**.

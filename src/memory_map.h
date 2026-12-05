@@ -37,4 +37,7 @@
 #define MEMORY_MENU_BYTES 152u
 #define MEMORY_COLD_LOAD 0x4000u
 #define MEMORY_REGIONS 4
+/* Optional history mirrors never take pages needed by the four mandatory regions. */
+#define MEMORY_HISTORY MEMORY_REGIONS
+#define MEMORY_TOTAL_REGIONS (MEMORY_REGIONS + MAX_CHATS)
 #endif

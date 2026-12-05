@@ -9,22 +9,25 @@ OUIJA_STATIC_ASSERT(lists_fit_page, MEMORY_LISTS_BYTES <= MEMORY_PAGE_BYTES);
 OUIJA_STATIC_ASSERT(saved_search_layout, MEMORY_LISTS == 2 && SAVED_LIMIT == 32 && SAVED_LIST_BYTES == 261);
 OUIJA_STATIC_ASSERT(catalog_fits_page, MEMORY_CATALOG_BYTES < MEMORY_PAGE_BYTES);
 OUIJA_STATIC_ASSERT(references_small, MESSAGE_COUNT < MESSAGE_REFERENCE_END);
+OUIJA_STATIC_ASSERT(history_page_layout, HISTORY_ROWS == 64 && HISTORY_ROWS * HISTORY_ROW_BYTES == MEMORY_PAGE_BYTES);
 static char line[MESSAGE_BYTES];
 
 #ifdef OUIJA_HOST
+static uint8_t history_full;
 /* Host tests hold each region to its own size, so a stray record fails there. The cold page
    holds the catalogue from the start, as memory_boot leaves it on the cartridge. */
 static const uint16_t region_bytes[MEMORY_REGIONS] = {MEMORY_DIRECTORY_BYTES, MEMORY_DRAFTS_BYTES, MEMORY_LISTS_BYTES,
                                                       MEMORY_CATALOG_BYTES};
-static uint8_t pages[MEMORY_REGIONS][MEMORY_PAGE_BYTES];
+static uint8_t pages[MEMORY_TOTAL_REGIONS][MEMORY_PAGE_BYTES];
+static uint8_t history_pages[MAX_CHATS];
 #define MESSAGE_TEXT(name, text) text,
 static const char *const catalog[] = {OUIJA_MESSAGES(MESSAGE_TEXT)};
 uint8_t memory_init(void) { return 1; }
 uint8_t memory_boot(void) { return 1; }
 static uint8_t inside(uint8_t region, uint16_t offset, uint16_t length)
 {
-    return region < MEMORY_REGIONS && length && offset < region_bytes[region] &&
-           length <= region_bytes[region] - offset;
+    uint16_t bytes = region < MEMORY_REGIONS ? region_bytes[region] : MEMORY_PAGE_BYTES;
+    return region < MEMORY_TOTAL_REGIONS && length && offset < bytes && length <= bytes - offset;
 }
 void memory_read(uint8_t region, uint16_t offset, void *to, uint16_t length)
 {
@@ -57,11 +60,31 @@ const char *memory_text(const char *text)
     return line;
 }
 void memory_unpack(uint16_t offset, void *target) { (void)offset; (void)target; }
+static uint8_t history_page(uint8_t region, uint8_t mode)
+{
+    uint8_t *page = history_pages + region - MEMORY_HISTORY;
+    if (!*page && mode == MEMORY_HISTORY_WRITE) {
+        *page = 1;
+        memset(pages[region], 1, MEMORY_PAGE_BYTES);
+    } else if (*page && mode == MEMORY_HISTORY_RESET) memset(pages[region], 1, MEMORY_PAGE_BYTES);
+    return *page;
+}
+uint8_t memory_history(uint16_t key, void *record, uint8_t mode)
+{
+    uint8_t region = MEMORY_HISTORY + (uint8_t)(key >> 6), invalid = 1;
+    uint16_t offset = (key & (HISTORY_ROWS - 1u)) << 6;
+    if (key >= HISTORY_KEYS || !history_page(region, mode)) return 0;
+    if (mode == MEMORY_HISTORY_RESET) { history_full = 0; return 1; }
+    if (mode == MEMORY_HISTORY_READ) memory_read(region, offset, record, HISTORY_ROW_BYTES);
+    else memory_write(region, offset, mode == MEMORY_HISTORY_WRITE ? record : &invalid,
+                      mode == MEMORY_HISTORY_WRITE ? HISTORY_ROW_BYTES : 1);
+    return 1;
+}
 #else
 /* memory.asm: memory_read and memory_write take their arguments into these and fall into
    memory_copy: one DI window, PAGEIN, PUSHPAGEB page, LDIR (or ZX0 when memory_writes is 2),
    POPPAGEB, PAGEOUT. It copies nothing for zero bytes or for a copy that would run past the page. */
-extern uint8_t memory_page, memory_writes, memory_pages[MEMORY_REGIONS];
+extern uint8_t memory_page, memory_writes, memory_pages[MEMORY_TOTAL_REGIONS];
 extern uint16_t memory_offset, memory_length;
 extern void *memory_buffer;
 void memory_copy(void);

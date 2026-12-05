@@ -2,6 +2,7 @@
 #include "history.h"
 #include "spxf.h"
 #include "storage_scratch.h"
+#include "memory.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -17,6 +18,33 @@ static unsigned limit = 512, calls_left; /* XFS transfers up to 32767 B per call
 static unsigned read_fail_at;
 static int detect = 1, selected, is_open, bad_open, bad_seek, wrong_position;
 static int bad_read, bad_write, zero_io, excess_io, count_down;
+static unsigned char mirror[MAX_CHATS][MEMORY_PAGE_BYTES], mirrored[MAX_CHATS];
+static unsigned optional_pages, reservations, full;
+
+/* Script the optional SRAM boundary; zero optional pages exercises the original XFS path. */
+uint8_t memory_history(uint16_t key, void *record, uint8_t mode)
+{
+    unsigned chat = key / HISTORY_ROWS, offset = (key % HISTORY_ROWS) * HISTORY_ROW_BYTES;
+    assert(key < HISTORY_KEYS);
+    if (mode == MEMORY_HISTORY_RESET) {
+        memset(mirror[chat], 1, MEMORY_PAGE_BYTES);
+        full = 0;
+        return mirrored[chat];
+    }
+    if (!mirrored[chat] && mode == MEMORY_HISTORY_WRITE && !full) {
+        ++reservations;
+        if (optional_pages) {
+            --optional_pages;
+            mirrored[chat] = 1;
+            memset(mirror[chat], 1, MEMORY_PAGE_BYTES);
+        } else full = 1;
+    }
+    if (!mirrored[chat]) return 0;
+    if (mode == MEMORY_HISTORY_READ) memcpy(record, mirror[chat] + offset, HISTORY_ROW_BYTES);
+    else if (mode == MEMORY_HISTORY_WRITE) memcpy(mirror[chat] + offset, record, HISTORY_ROW_BYTES);
+    else mirror[chat][offset] = 1;
+    return 1;
+}
 
 int16_t spxn_detect(void) { return (int16_t)detect; }
 int16_t spxf_select_slot(uint8_t slot)
@@ -263,6 +291,68 @@ int main(void)
         assert(!strcmp(borrowed, "borrowed")); /* valid until the next history_read */
     }
     assert(!strcmp(history_read(5), "borrowed") && !*history_read(4));
+    history_close();
+    /* A/B restoration, all sixteen keys, background delivery markers and recycled rings. */
+    memset(mirrored, 0, sizeof mirrored); full = 0; optional_pages = MAX_CHATS;
+    limit = 512;
+    assert(history_init());
+    for (i = 0; i < MAX_CHATS; ++i)
+        assert(history_write((uint16_t)(i * HISTORY_ROWS), "? background"));
+    reads = seeks = 0;
+    memset(storage_scratch(), 0xff, STORAGE_SCRATCH_BYTES);
+    for (i = MAX_CHATS; i--;) assert(!strcmp(history_read((uint16_t)(i * HISTORY_ROWS)), "? background"));
+    assert(!reads && !seeks);
+    assert(history_write(HISTORY_ROWS, "+ background ACK"));
+    assert(history_write(0, "! background failed"));
+    memset(storage_scratch(), 0xff, STORAGE_SCRATCH_BYTES);
+    reads = seeks = 0;
+    assert(!strcmp(history_read(HISTORY_ROWS), "+ background ACK"));
+    assert(!strcmp(history_read(0), "! background failed"));
+    assert(!reads && !seeks);
+    limit = 3;
+    assert(history_write(2 * HISTORY_ROWS + 1, "short transfers stay coherent"));
+    reads = seeks = 0;
+    assert(!strcmp(history_read(2 * HISTORY_ROWS + 1), "short transfers stay coherent"));
+    assert(!reads && !seeks);
+    limit = 512;
+    /* A recycled chat starts at row zero; the replacement never resurrects its old text. */
+    assert(history_write(HISTORY_ROWS, "> replacement peer"));
+    assert(!strcmp(history_read(HISTORY_ROWS), "> replacement peer"));
+    memset(text, 'z', 63); text[63] = 0;
+    assert(history_write(HISTORY_ROWS + 63, text));
+    assert(!strcmp(history_read(HISTORY_ROWS + 63), text));
+    assert(!history_write(HISTORY_ROWS + 63, "unsafe\nrow"));
+    assert(!strcmp(history_read(HISTORY_ROWS + 63), text));
+    /* Invalidate before mutation: failed transfer and failed commit cannot hit old SRAM. */
+    limit = 4; count_down = 1; calls_left = 2;
+    assert(!history_write(HISTORY_ROWS, "interrupted replacement"));
+    assert(!history_read(HISTORY_ROWS));
+    calls_left = 16;
+    assert(!history_write(HISTORY_ROWS, "commit interrupted"));
+    assert(!history_read(HISTORY_ROWS));
+    count_down = 0; limit = 512;
+    assert(history_write(HISTORY_ROWS, "coherent again"));
+    assert(!strcmp(history_read(HISTORY_ROWS), "coherent again"));
+    /* Reconnect keeps both session file and pages; a fresh truncated session drops mirrors. */
+    old = opens;
+    assert(history_init() && opens == old);
+    assert(!strcmp(history_read(HISTORY_ROWS), "coherent again"));
+    history_close();
+    assert(history_init());
+    assert(history_write(HISTORY_ROWS + 1, "new session"));
+    assert(!strcmp(history_read(HISTORY_ROWS), ""));
+    assert(!strcmp(history_read(HISTORY_ROWS + 1), "new session"));
+    history_close();
+    /* Four required pages plus just one optional: the remaining chats use XFS. */
+    memset(mirrored, 0, sizeof mirrored); full = 0; optional_pages = 1; reservations = 0;
+    assert(history_init());
+    assert(history_write(0, "cached") && history_write(HISTORY_ROWS, "fallback"));
+    assert(history_write(2 * HISTORY_ROWS, "second fallback") && reservations == 2);
+    reads = seeks = 0;
+    assert(!strcmp(history_read(0), "cached") && !reads && !seeks);
+    assert(!strcmp(history_read(HISTORY_ROWS), "fallback") && reads == 1);
+    assert(!strcmp(history_read(2 * HISTORY_ROWS), "second fallback") && reads == 2);
+    assert(!strcmp(history_read(0), "cached") && reads == 2 && reservations == 2);
     history_close();
     puts("History cartridge VFS PASS");
     return 0;

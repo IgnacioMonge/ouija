@@ -32,6 +32,61 @@ _v40_menu_action:
     ld h,4                  ; final phase restores the action on a full redraw
     jp _netchesszx_asm_menu_roll
 
+; Eight clock/status half-cells. Only changed bytes draw; every byte advances the column.
+PUBLIC _v40_header_text
+_v40_header_text:
+    pop af
+    pop hl                      ; text
+    pop de                      ; cache
+    push af
+    ld b, 8
+vht_next:
+    ld a, (de)
+    cp (hl)
+    jr z, vht_same
+    ld a, (hl)
+    ld (de), a
+    push bc
+    push de
+    push hl
+    ld l, a
+    call _v40_clock_char
+    pop hl
+    pop de
+    pop bc
+vht_same:
+    inc hl
+    inc de
+    ld a, (_g_ps64_col)
+    inc a
+    ld (_g_ps64_col), a
+    djnz vht_next
+    ret
+
+PUBLIC _v40_editor_char
+; Cache bit 7 marks the insertion point. Invert just three glyph pixels on six scans.
+_v40_editor_char:
+    bit 7,l
+    jp z,_print_str64_char
+    res 7,l
+    call _print_str64_char
+    call p64_get_scr_base
+    call dbc_add_col
+    ld c,0xE0
+    bit 0,b
+    jr z,editor_cursor
+    ld c,0x0E
+editor_cursor:
+    inc h
+    ld b,6
+editor_cursor_scan:
+    ld a,(hl)
+    xor c
+    ld (hl),a
+    inc h
+    djnz editor_cursor_scan
+    ret
+
 ; Clock/status use the same BOWL glyph, one scanline higher than body text.
 ; Move only this half-cell so an adjacent character can be updated independently.
 _v40_clock_char:
@@ -285,6 +340,35 @@ ikkle_packed:
     DEFB 0x57,0x55,0x22,0x22,0x22,0x26,0x56,0x55,0x44,0x46,0x57,0x75,0x65,0x55,0x75,0x57
     DEFB 0x75,0x74,0x75,0x71,0x75,0x65,0x76,0x17,0x72,0x22,0x55,0x57,0x55,0x52,0x55,0x77
     DEFB 0x52,0x25,0x57,0x22,0x73,0x47,0x64,0x46,0x42,0x21,0x62,0x26,0x27,0x22,0x00,0x06
+
+; Centre the seven-character count: row 18, scans 2..5, cells 25..29, two pixels right.
+; The fifth cell starts empty; the shift carries only the fourth cell's low two pixels.
+PUBLIC _lobby_count_shift
+_lobby_count_shift:
+    ld hl, 0x5259
+    ld b, 4
+lcs_scan:
+    push hl
+    inc l
+    inc l
+    inc l
+    inc l
+    ld (hl), 0
+    pop hl
+    ld c, 2
+lcs_bit:
+    push hl
+    srl (hl)
+    REPT 4
+    inc l
+    rr (hl)
+    ENDR
+    pop hl
+    dec c
+    jr nz, lcs_bit
+    inc h
+    djnz lcs_scan
+    ret
 
 ; A group heading replaces all seven contact cells, including the 6px font's outer scans.
 PUBLIC _lobby_heading_rule
@@ -1138,14 +1222,54 @@ ui_menu_toggles:
 
 ; SpecTalkZX e569156: original raw keyboard map and debounced/repeating input.
 PUBLIC _in_inkey, asm_in_inkey
+PUBLIC _ui_consume_confirmation
 ; =============================================================================
 ; COMPACT KEYBOARD READER (replaces z88dk in_inkey)
 ; No rowtable (bit-scan instead), no CAPS+SYM table section,
 ; no ghost-key detection (unnecessary for single-user IRC client).
 ; Returns: HL = ASCII code (0 if no key), D = physical key index (255 if released).
 ; =============================================================================
+; Only these three printable keys confirm actions. Other keys in either row stay usable.
+_ui_consume_confirmation:
+    ld a,l
+    or 32
+    ld hl,consumed_row_df
+    cp 'y'
+    jr nz,ik_confirm_last_row
+    set 4,(hl)             ; Y
+    ret
+ik_confirm_last_row:
+    inc hl                 ; row $7F
+    cp 'n'
+    jr nz,ik_confirm_space
+    set 3,(hl)             ; N
+    ret
+ik_confirm_space:
+    set 0,(hl)             ; SPACE
+    ret
+
+; A = row selector, HL = consumed switches on that row. Release each independently.
+ik_read_confirm_row:
+    in a,(0xFE)
+    ld d,a
+    cpl
+    and (hl)
+    ld (hl),a
+    or d                   ; present held confirmations to the decoder as released
+    ret
+
 _in_inkey:
 asm_in_inkey:
+    ; Sample both confirmation rows even when another key wins the priority scan.
+    ld hl,consumed_row_df
+    ld a,0xDF
+    call ik_read_confirm_row
+    ld e,a
+    inc hl
+    ld a,0x7F
+    call ik_read_confirm_row
+    ld l,a
+    ld h,e
     ld bc, 0xFEFE          ; B = row $FE, C = port $FE
     ld de, 0               ; E = table offset accumulator, D = 0 for table add
 
@@ -1161,7 +1285,12 @@ ik_row_loop:
     ld a, e
     add a, 5
     ld e, a                ; E += 5 (next row base)
+    ld a,b
+    cp 0xDF
+    ld a,h
+    jr z,ik_main_row
     in a,(c)
+ik_main_row:
     or 0xE0                ; mask bits 5-7
     inc a
     jr nz, ik_found
@@ -1170,7 +1299,7 @@ ik_row_loop:
 
     ; --- Row 7: SYM SHIFT row (port $7FFE, B=$7F after loop) ---
     ld e, 35               ; row 7 base after rows 1-6
-    in a,(c)
+    ld a,l
     or 0xE2                ; mask SS (bit1) + bits 5-7
     inc a
     jr nz, ik_found
@@ -1495,3 +1624,5 @@ _last_k: defs 1
 _repeat_timer: defs 1
 _debounce_zero: defs 1
 _shortcut_k: defs 1       ; physical key whose modifier mapped a shortcut; 0 = none
+consumed_row_df: defs 1
+consumed_row_7f: defs 1

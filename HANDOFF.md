@@ -1,6 +1,6 @@
 # Continuación de OuijaZX
 
-El [TAP LAN de main](build/lan/OuijaZX.tap) está listo para el cartucho. En el TNFS de `192.168.0.211`, `%load "DEV.zx"` y `%load "ACABADO.zx"` cargan el mismo binario. BLOCK y UNBLCK guardan la lista en 15 operaciones XFS frente a las 25 anteriores. La duración en el cartucho físico sigue pendiente. [Pruebas y medidas](specs/ouijazx.md#313-bloqueo-y-desbloqueo-en-el-cartucho).
+El [TAP LAN de main](build/lan/OuijaZX.tap) permite salir del editor con BREAK, seleccionar un contacto y recuperar su chat con ENTER. El historial aprovecha las páginas libres del cartucho. [Controles y verificación](specs/ouijazx.md#316-foco-y-restauración-de-conversaciones). La bienvenida presenta la conexión al lobby en el panel de chat. El pie muestra la acción disponible y los favoritos llevan una estrella. El sobre de mensajes sin leer conserva el fondo de la fila. Incluye las correcciones de USER y de teclado de §31.4. La última comprobación de `DEV.zx` y `ACABADO.zx` en TNFS corresponde al TAP de 39.571 B. Prueba física de la nueva compilación pendiente. [Pruebas y medidas](specs/ouijazx.md#315-bienvenida-iconos-y-avisos).
 
 La integración de `c6bf225` introdujo el directorio por grupos sobre `a98e5f2`. Configuración, comportamiento y límites medidos en [§31 del dossier](specs/ouijazx.md#31-conexión-mensajería-y-directorio-de-contactos).
 

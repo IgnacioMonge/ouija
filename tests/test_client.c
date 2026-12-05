@@ -36,6 +36,7 @@ static int lists_fail, history_init_fails;
 static unsigned history_writes, history_fail_at;
 static char history_rows[MAX_CONTACTS * HISTORY_ROWS][64];
 static unsigned clock_updates, notices, net_requests, rejects;
+static uint8_t render_flags;
 static uint8_t request_slot, reject_slot;
 static int request_failure;
 static char last_notice[64];
@@ -50,15 +51,21 @@ uint8_t history_write(uint16_t key, const char *text) {
     strncpy(history_rows[key], text, 63); history_rows[key][63] = 0; return 1;
 }
 void ui_init(void) {}
-void ui_render(uint8_t flags) { if (flags & UI_CHAT) chat_renders++; if (flags & UI_STATUS) clock_updates++; draws++; }
+void ui_render(uint8_t flags) { render_flags = flags; if (flags & UI_CHAT) chat_renders++; if (flags & UI_STATUS) clock_updates++; draws++; }
 uint8_t ui_chat_room(uint8_t rows) { assert(rows && rows <= 6); draws++; return CHAT_ROWS - rows; }
 void ui_chat_row(uint8_t index, const char *line) __z88dk_callee { assert(index < CHAT_ROWS && line && *line); }
 void ui_chat_scroll(uint8_t older) { (void)older; chat_scrolls++; draws++; }
 void ui_tick(void) {}
 void ui_key(uint8_t key) { (void)key; }
-uint8_t ui_menu_key(uint8_t key) { (void)key; return 0; }
-void ui_menu_toggle(uint8_t flags) { (void)flags; }
+void ui_consume_confirmation(uint8_t key) { (void)key; }
 static uint8_t ui_menu_visible;
+uint8_t ui_menu_key(uint8_t key) {
+    if (ui_menu_visible && (key == 3 || key == 27)) {
+        ui_menu_visible = 0; return UI_MENU_CONSUMED;
+    }
+    return 0;
+}
+void ui_menu_toggle(uint8_t flags) { (void)flags; }
 uint8_t ui_menu_shown(void) { return ui_menu_visible; }
 void ui_menu_hide(void) { ui_menu_visible = 0; }
 void ui_input_dirty(uint8_t spec) { (void)spec; }
@@ -662,6 +669,83 @@ static void chats_and_sweep(void)
     assert(app_peer(id[MET], "Again", 1) == 1); /* a dropped row frees its slot */
 }
 
+static void explicit_roster_focus(void)
+{
+    ConversationState kept;
+    unsigned i, old_sends, old_requests, old_chat_renders;
+    favorite_serial[0] = blocked_serial[0] = 0;
+    memset(saved_entries, 0, sizeof saved_entries);
+    app_init(); ready();
+    for (i = 1; i <= CHAT_ROWS + 3; ++i) assert(app_receive(0, i, "kept history"));
+    app_key(128); app_key(128);
+    type("draft"); app_key(8);
+    kept = *conversation_state(0);
+    old_sends = sends; old_requests = net_requests; old_chat_renders = chat_renders;
+    ui_menu_visible = 1; app_key(3);
+    assert(!ui_menu_visible && !view_app()->roster_focus); /* the menu consumes BREAK first */
+    app_key(3);
+    assert(view_app()->roster_focus && selected == 0 && view == 0);
+    assert((render_flags & (UI_INPUT | UI_STATUS | UI_LOBBY)) == (UI_INPUT | UI_STATUS | UI_LOBBY));
+    assert(chat_renders == old_chat_renders);
+    type("ignored"); app_key(12);
+    assert(!strcmp(conversation_draft(0), "draft") && !memcmp(&kept, conversation_state(0), sizeof kept));
+    app_key(9); assert(selected == 1 && view == 0); /* same-row RIGHT pages instead of editing */
+    app_key(8); assert(selected == 0 && view_app()->roster_focus);
+    app_key(13); /* restoring the editor never submits its old draft or requests a link */
+    assert(!view_app()->roster_focus && sends == old_sends && net_requests == old_requests);
+    assert(!memcmp(&kept, conversation_state(0), sizeof kept));
+    app_key(27); assert(view_app()->roster_focus);
+    app_action(UI_ACTION_CONFIG); assert(saved_list);
+    app_key(3); assert(!saved_list && view_app()->roster_focus && view == 0);
+    type("ignored"); assert(!strcmp(conversation_draft(0), "draft"));
+    app_key(13); assert(!view_app()->roster_focus && sends == old_sends);
+    app_key(10); type("x"); /* ordinary cursor browsing keeps its legacy editor shortcut */
+    assert(selected == 0 && !strcmp(conversation_draft(0), "drafxt"));
+    app_key(12); assert(!strcmp(conversation_draft(0), "draft"));
+
+    open_chat(1); type("other draft");
+    seek(0); app_key(13); /* prev_view is Bruno */
+    app_key(3); old_requests = net_requests;
+    app_reset_receive(0); app_linked(0); /* a late link must keep explicit focus and old position */
+    assert(view_app()->roster_focus && view == 0 && selected == 0);
+    assert(conversation_state(0)->cursor == kept.cursor && conversation_state(0)->scroll == kept.scroll);
+    app_key(13); assert(!view_app()->roster_focus && net_requests == old_requests && sends == old_sends);
+    app_key(6); assert(view == 1 && !view_app()->roster_focus); /* same-chat link kept prev_view */
+    app_key(3); app_key(6); assert(view == 0 && !view_app()->roster_focus);
+    app_key(3); app_key(10); assert(selected == 1);
+    app_reset_receive(1); app_linked(1);
+    assert(view == 0 && selected == 1 && view_app()->roster_focus); /* unsolicited link cannot open Bruno */
+    app_key(13); assert(view == 1 && !view_app()->roster_focus && sends == old_sends);
+
+    app_key(3); app_request(0); seek(0); assert(asked);
+    app_key(3); /* a selected request keeps BREAK precedence over the editor focus */
+    assert(view_app()->roster_focus && view == 1 && selected == 1 && !asked);
+    seek(0); old_requests = net_requests; app_key('y');
+    assert(view == 0 && !view_app()->roster_focus && !asked && net_requests == old_requests + 1);
+    assert(!strcmp(conversation_draft(0), "draft"));
+    open_chat(1);
+
+    app_key(3); app_disconnect(0); app_ready("Ignacio");
+    assert(view_app()->roster_focus && view == 1 && !contacts_profile(1)->online);
+    old_requests = net_requests;
+    app_key(13); /* an offline retained chat still restores the editor without sending */
+    assert(!view_app()->roster_focus && net_requests == old_requests && sends == old_sends);
+    app_key(13); assert(sends == old_sends && !strcmp(conversation_draft(1), "other draft"));
+    app_key(3); app_action(UI_ACTION_CLOSE);
+    assert(view == VIEW_LOBBY && !view_app()->roster_focus && !conversation_has(1));
+    app_action(UI_ACTION_FORGET);
+    assert(app_peer(bruno, "Reused", 1) == 1 && !conversation_state(1)->draft_len && !view_app()->roster_focus);
+    app_init(); assert(!view_app()->roster_focus);
+    ready(); app_key(3); seek(1); app_key(13);
+    assert(view == 0 && view_app()->roster_focus);
+    type("ignored while waiting");
+    link_up(1);
+    assert(view == 1 && !view_app()->roster_focus && !*conversation_draft(0));
+    app_init(); ready(); app_key(3); seek(1); app_key(13);
+    seek(0); seek(1); link_up(1);
+    assert(view == 0 && view_app()->roster_focus);
+}
+
 int main(void) {
     unsigned i, previous, n, old_sends;
     char text[TEXT_MAX + 2], serial[17];
@@ -833,6 +917,7 @@ int main(void) {
     saved_management();
     blocked_chat();
     full_directory(); chats_and_sweep();
+    explicit_roster_focus();
     memset(saved_entries, 0, sizeof saved_entries);
     strcpy(saved_entries[0][31], ada);
     strcpy(saved_entries[1][12], ada);

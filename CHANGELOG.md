@@ -6,6 +6,10 @@ Cambios relevantes de OuijaZX. El proyecto todavía no tiene una versión public
 
 ### Added
 
+- BREAK (Caps Shift+Espacio) devuelve el foco del editor al directorio. ENTER recupera la conversación seleccionada con su historial, posición de lectura, borrador y cursor. Las páginas SRAM disponibles aceleran el cambio entre los 16 chats abiertos. Con las cuatro páginas obligatorias, el cliente recupera las filas desde XFS.
+
+- Al conectar, OUI-JA! muestra su nombre, copyright y el progreso real de la entrada al lobby. El pie del chat indica la acción disponible y da prioridad a las solicitudes, los errores y los avisos.
+
 - Se conserva el [registro de la auditoría de c6bf225](work/external-audits/c6bf225/registro.md), con el original y el parche del ensayo de tamaño. El contacto LAN de prueba también está disponible con el nombre local `tools/devpeer_paced.py`.
 - El directorio del cliente de integración admite 128 contactos y 16 chats abiertos. MATCH entrega la lista en streaming. USER > CLOSE libera un chat y conserva el contacto.
 - Presencia rápida (T-53). DISCNT avisa a cada enlace con un datagrama `Q` (dos veces) y manda `{"leave":true}` a MATCH, que lo quita al instante; quien recibe `Q` ve al contacto desconectado en el acto. Cada respuesta completa del lobby barre el directorio: quien falta desaparece salvo que lo retenga un enlace, una solicitud, un chat, un favorito o un bloqueo, que quedan como desconectados. El lobby se pide cada segundo (antes 2 s) y un enlace mudo cae a los 15 s (antes 30). Los clientes anteriores ignoran `Q`. HW PENDING.
@@ -36,6 +40,8 @@ Cambios relevantes de OuijaZX. El proyecto todavía no tiene una versión public
 - `tools/build_fusex.py` compila FuseX `1.10.0-fusex-0.8` con los parches de `tools/fusex/` en macOS (SDL2, Command Line Tools) o Windows (MSYS2 UCRT64), bajo `build/fusex/1.10.0-fusex-0.8-sni/`. El DNS offload registra el nombre en la caché SNI, como ya hacían las respuestas DNS por UDP; sin ello, el HTTPS a MATCH falla en el emulador con el mismo TAP del cartucho. Instala la parte Z80 del firmware `1.4-5217bab9` (flash, controlador y ROMFS) con comprobación de hashes; `--firmware-dir` admite un desempaquetado local sin modificar SpectraNext y `--roms-only` no recompila. En macOS genera una app firmada localmente, con menús SDL2 y perfil separado; reutiliza el preparador canónico de SpectraNext para cargar el TAP existente por XFS. Documentadas las dependencias y pruebas CPU en Python 3.11; no abre ventanas ni sustituye el FuseX instalado.
 
 ### Changed
+
+- Los favoritos llevan una estrella y los mensajes sin leer un sobre de contorno. Los iconos ocupan hasta 5 × 5 píxeles, dejan tres columnas libres antes del nombre y conservan el fondo al parpadear. La presencia se distingue por la forma en los cuatro temas.
 
 - El guardado de bloqueos y favoritos pasa de 25 a 15 operaciones XFS en el caso normal. Se comprueba la lista completa tanto en el temporal como en el destino y se conserva el formato de los archivos del cartucho.
 - El pintado de filas del lobby y los bucles de la fuente de 64 columnas liberan 404 B de residente. En el Z80, un glifo normal cuesta 41 ciclos más y un espacio, 106.
@@ -82,8 +88,10 @@ Cambios relevantes de OuijaZX. El proyecto todavía no tiene una versión public
 
 ### Fixed
 
+- Si el contacto seleccionado desaparece del lobby con el menú abierto, confirmar una acción de USER sobre ese contacto la cancela y avisa. Los bloqueos, favoritos y chats de la fila que toma el cursor quedan protegidos.
+- Mantener Y o N al responder a una solicitud, o ESPACIO al confirmar en el menú, deja el borrador intacto. Tras soltar la tecla, se puede escribir y usar la repetición normal.
 - USER > BLOCK y UNBLCK muestran el guardado antes de escribir en XFS y confirman el resultado en pantalla. CONFIG también avisa al desbloquear. Bloquear un contacto conserva la conexión HTTPS del lobby y las peticiones de otros contactos cuando el bloqueado no tiene un emparejamiento pendiente.
-- El [TAP LAN de main](build/lan/OuijaZX.tap) se puede descargar desde el repositorio. En el TNFS de prueba del cartucho, tanto el arranque con `DEV.zx` como `ACABADO.zx` cargan esa compilación con los separadores de contactos y el parche S1/O1 + S2.
+- El [TAP LAN de main](build/lan/OuijaZX.tap) incluye los separadores de contactos y el parche S1/O1 + S2. Los cargadores `DEV.zx` y `ACABADO.zx` se verificaron con la compilación anterior del TNFS de prueba.
 - El cliente ignora los acuses anteriores a un envío efectivo y las filas recibidas en respuestas HTTP de error. Si UDP falla mientras MATCH espera para enviar, el cliente cierra la sesión una vez y muestra OFFLINE. Desde STATUS > ONLINE se puede volver a conectar. La salida normal conserva el aviso a los pares y a MATCH.
 - Un aviso que llega mientras se muestra Y/N puede avanzar y caducar sin reescribir la pantalla. Al expirar se libera su indicador de solicitud. La copia de las teclas termina en el primer NUL o al alcanzar el ancho del pie.
 - Buscar un favorito o bloqueo conserva la caché del historial. El serial de dieciséis ceros ya no coincide con las plazas vacías.
@@ -100,7 +108,6 @@ Cambios relevantes de OuijaZX. El proyecto todavía no tiene una versión public
 - El icono de un favorito con mensajes sin leer parpadea también en SPCTNX y COMNDR. El cursor del editor permanece visible al atravesar un espacio justo después del último carácter de la primera línea.
 - En Windows, la comprobación de capas reconoce los punteros auxiliares y el arranque que genera MinGW. Sigue detectando las dependencias sin declarar y los datos globales de la aplicación.
 - Un contacto bloqueado que intentaba emparejarse ocupaba una ranura del lobby, aparecía en línea y, con las 16 ranuras llenas, mostraba «No room for another chat» (regresión de T-51). Ahora se descarta por su serial antes de asignarle ranura. `tools/test_layers.py` funciona en macOS (prefijo `_` de Mach-O), borra sus temporales y, con `--cartridge`, revisa también los objetos SDCC del cartucho. La demo de 16 contactos arranca en 1,4 s (2,1 s en T-51). Margen hasta la pila 833 B. **HW PENDING**.
-- En Terminal y Alto se distinguen disponible, ausente, ocupado y desconectado por el relleno del icono. El círculo identifica contactos normales y el cuadrado identifica favoritos, también al seleccionar la fila o recibir un mensaje sin leer.
 - TERMNL, COMNDR y ALTOX conservan la silueta del logo v40, las esquinas y la continuidad de los marcos, cabeceras y barras. El texto, la selección y el menú EDIT usan la paleta activa al cambiar de tema.
 - ENTER sostenido ya no puede ejecutar una opción y enviar el borrador al volver al chat. EDIT, TAB, BREAK y LIVE tampoco se repiten; letras, borrado y movimiento conservan la repetición. Soltar Shift antes de la tecla base de un atajo ya no introduce caracteres involuntarios.
 - Los cambios de conexión cierran el menú para impedir que una etiqueta STATUS obsoleta ejecute la acción contraria.

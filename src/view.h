@@ -12,6 +12,7 @@ typedef struct {
     uint8_t connected, selected, open, saved_list, saved_index;
     uint8_t clock_valid, clock_hour, clock_minute, clock_second;
     uint8_t lobby_phase;
+    uint8_t roster_focus; /* Nonzero while choosing a row or waiting for the selected chat request. */
 } AppView;
 
 const AppView *view_app(void);

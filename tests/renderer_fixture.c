@@ -2,6 +2,7 @@
 #include "view.h"
 #include "ui.h"
 #include "ui_internal.h"
+#include "messages.h"
 
 static const ContactProfile profiles[] = {
     {1, "ALICE", 1, 0, 0, TRUST_ACCEPTED}, {2, "BOB", 1, 1, 1, TRUST_NONE},
@@ -29,7 +30,14 @@ const ConversationState *view_chat(uint8_t slot) __z88dk_fastcall
 { return fixture_populated && !slot ? &chat : &empty_chat; }
 const char *view_draft(uint8_t slot) __z88dk_fastcall { return fixture_populated && !slot ? "DRAFT" : ""; }
 uint8_t view_count(void) { return fixture_populated ? 5 : 0; }
-const char *view_text(const char *text) __z88dk_fastcall { return text; }
+const char *view_text(const char *text) __z88dk_fastcall
+{
+#define FIXTURE_TEXT(name, value) value,
+    static const char *const catalog[] = { OUIJA_MESSAGES(FIXTURE_TEXT) };
+#undef FIXTURE_TEXT
+    uintptr_t ref = (uintptr_t)text;
+    return ref && ref <= MESSAGE_COUNT ? catalog[ref - 1] : text;
+}
 uint8_t view_next(uint8_t slot) __z88dk_fastcall
 {
     if (!fixture_populated) return MAX_CONTACTS;

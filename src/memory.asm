@@ -4,7 +4,7 @@
 ; neither IX (SDCC's frame pointer) nor IY (sdcc_iy), so both are kept. GPL-2.0-only.
 SECTION code_user
 PUBLIC _memory_copy, _memory_reserve, _memory_read, _memory_write, _memory_find_key
-PUBLIC _memory_list_matches
+PUBLIC _memory_list_matches, _memory_history
 EXTERN asm_z80_push_di, asm_z80_pop_ei, asm_dzx0_standard
 defc PAGEIN      = $3FF9
 defc PAGEOUT     = $007C
@@ -17,7 +17,7 @@ defc OWNER       = $4F            ; MEMORY_OWNER
 
 SECTION bss_user
 PUBLIC _memory_page, _memory_writes, _memory_offset, _memory_buffer, _memory_length, _memory_pages
-defc REGIONS = 4                  ; MEMORY_REGIONS
+defc REGIONS = 20                 ; MEMORY_TOTAL_REGIONS: four required, sixteen optional
 _memory_pages:  defs REGIONS     ; the page each region holds, 0 before memory_init
 _memory_page:   defs 1
 _memory_writes: defs 1
@@ -26,8 +26,86 @@ _memory_buffer: defs 2
 _memory_length: defs 2
 source:         defs 2
 reserved:       defs 1
+history_full:   defs 1
 
 SECTION code_user
+; uint8_t memory_history(uint16_t key, void *row, uint8_t mode) __z88dk_callee
+; Only WRITE (1) may reserve an optional page. A failed reservation is remembered.
+; Modes 2/3 become copy-gate modes 6/7: one invalid marker / all 64 invalid markers.
+_memory_history:
+    pop  bc
+    pop  hl                       ; key
+    pop  de                       ; row in resident RAM
+    dec  sp
+    pop  af                       ; mode
+    push bc
+    ld   c, a
+    ld   (_memory_buffer), de
+    ld   a, h
+    cp   4                        ; HISTORY_KEYS = 1024
+    jr   nc, history_absent
+    ld   b, 6
+history_offset:
+    add  hl, hl                   ; key * 64: high nibble = chat, low 12 bits = row offset
+    djnz history_offset
+    ld   a, h
+    ld   e, a
+    and  15
+    ld   h, a
+    ld   (_memory_offset), hl
+    ld   a, e
+    xor  h
+    rrca
+    rrca
+    rrca
+    rrca
+    ld   e, a
+    ld   d, 0
+    ld   hl, _memory_pages + 4
+    add  hl, de
+    ld   de, 64
+    ld   (_memory_length), de
+    ld   a, (hl)
+    or   a
+    jr   nz, history_existing
+    ld   a, c
+    dec  a
+    jr   nz, history_absent
+    ld   a, (history_full)
+    or   a
+    jr   nz, history_absent
+    push hl
+    call _memory_reserve
+    pop  hl
+    ld   c, 1                     ; only WRITE reaches reservation
+    ld   (hl), a
+    or   a
+    jr   z, history_exhausted
+    ld   (_memory_page), a
+    ld   a, 7                     ; new pages have unknown contents
+    ld   (_memory_writes), a
+    call _memory_copy             ; leaves row pointer and offset intact
+    ld   c, 1
+    jr   history_mode
+history_existing:
+    ld   (_memory_page), a
+history_mode:
+    ld   a, c
+    cp   2
+    jr   c, history_transfer
+    xor  4
+history_transfer:
+    ld   (_memory_writes), a
+    call _memory_copy
+    ld   l, 1
+    ret
+history_exhausted:
+    inc  a                        ; reserve returned zero
+    ld   (history_full), a
+history_absent:
+    ld   l, 0
+    ret
+
 ; Scan the 32 packed entries while their page is mapped once. The result can use
 ; the reservation scratch because neither operation calls the other.
 _memory_find_key:
@@ -97,7 +175,8 @@ take_arguments:
     ; fall through
 ; void memory_copy(void): memory_length bytes between memory_buffer and the page's
 ; memory_offset: 0 reads, 1 writes, 2 expands the ZX0 data there into memory_buffer (length 1
-; for the bounds check), 3 finds a key, 4 compares the list payload.
+; for the bounds check), 3 finds a key, 4 compares the list payload,
+; 6 invalidates one history row, 7 invalidates every row in its page.
 ; Nothing for zero bytes or past the page.
 _memory_copy:
     ld   a, (_memory_page)
@@ -133,6 +212,8 @@ direction_set:
     ld   hl, (source)
     ld   de, (_memory_buffer)
     ld   a, (_memory_writes)
+    cp   6
+    jr   nc, history_marks
     cp   2
     jr   z, expand
     jr   c, copy_bytes
@@ -152,6 +233,22 @@ compare_bytes:
 copy_bytes:
     ld   bc, (_memory_length)
     ldir
+    jr   copied
+history_marks:
+    jr   nz, clear_history
+    ld   (hl), 1
+    jr   copied
+clear_history:
+    ; Only byte zero is consulted before a cache hit; the remaining bytes may stay unknown.
+    xor  a
+    ld   (history_full), a        ; a reset session may try one reservation again
+    ld   hl, WINDOW
+    ld   de, 64
+    ld   b, 64
+clear_history_row:
+    ld   (hl), 1
+    add  hl, de
+    djnz clear_history_row
     jr   copied
 expand:
     call asm_dzx0_standard

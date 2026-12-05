@@ -45,16 +45,39 @@ def design_with_subtitle(reference, font):
 
 
 def mono_marker(favourite, state):
-    """Six-pixel silhouette filled solid, lower half, with a slit, or outline only."""
-    silhouette = (63,) * 6 if favourite else (12, 30, 63, 63, 30, 12)
-    padded = (0, *silhouette, 0)
-    glyph = bytearray(8)
-    for y, row in enumerate(silhouette):
-        inside = row & (row << 1) & (row >> 1) & padded[y] & padded[y + 2]
-        if state == 3 or (state == 1 and y < 3) or (state == 2 and y == 3):
-            row &= ~inside
-        glyph[y + 1] = row << 1
-    return bytes(glyph)
+    """Light presence marks or a sparkle with progressively fewer inner rays."""
+    shapes = (
+        ((112, 136, 136, 136, 112), (48, 64, 128, 64, 48),
+         (0, 0, 112, 0, 0), (0, 112, 80, 112, 0)),
+        ((32, 32, 216, 32, 32), (32, 0, 216, 32, 32),
+         (32, 0, 216, 0, 32), (32, 0, 136, 0, 32)),
+    )
+    return bytes((0, *shapes[bool(favourite)][state], 0, 0))
+
+
+REQUEST_MARKER = bytes((0, 112, 8, 48, 0, 32, 0, 0))
+BLOCKED_MARKER = bytes((0, 136, 80, 32, 80, 136, 0, 0))
+UNREAD_MARKER = bytes((0, 112, 168, 136, 112, 0, 0, 0))
+
+
+def check_marker_geometry():
+    """Small badges remain distinct without colour, including the answer prompt."""
+    presence = [mono_marker(favourite, state) for favourite in (0, 1) for state in range(4)]
+    markers = [*presence, REQUEST_MARKER, BLOCKED_MARKER, UNREAD_MARKER]
+    assert len(set(markers)) == len(markers), "ambiguous mono marker"
+    for glyph in markers:
+        points = [(x, y) for y, row in enumerate(glyph) for x in range(8) if row & (128 >> x)]
+        width = max(x for x, y in points) - min(x for x, y in points) + 1
+        height = max(y for x, y in points) - min(y for x, y in points) + 1
+        assert 3 <= width <= 5 and 1 <= height <= 5, (width, height, glyph)
+        assert max(x for x, y in points) <= 4, ("name gutter", glyph)
+        assert 3 <= len(points) <= 12, ("ink coverage", len(points), glyph)
+        assert glyph[0] == glyph[6] == glyph[7] == 0, ("cell breathing room", glyph)
+    for glyph in presence[4:]:
+        assert sum(row.bit_count() for row in glyph) <= 8, ("sparse favourite", glyph)
+        assert glyph[1] & 32 and glyph[3] & 136 == 136 and glyph[5] & 32, ("sparkle identity", glyph)
+    assert sum(row.bit_count() for row in UNREAD_MARKER) <= 11
+    assert UNREAD_MARKER[2] & 32 and not UNREAD_MARKER[3] & 112, "fold and empty envelope body"
 
 
 def row_slot(machine, row):
@@ -105,13 +128,12 @@ def expected_lobby(machine, canvas):
             f = facts(machine, slot); level = f >> 5 & 3
             state = (f >> 2 & 3) if f & 2 else 3
             ink = (12, 14, 10, 15)[state]
-            glyph = (0, 0, 120, 120, 120, 120, 0, 0) if f & 16 else (0, 56, 68, 68, 68, 56, 0, 0)
+            glyph = mono_marker(f & 16, state)
             unread = bool(contact(machine, slot, 18)[0])
-            if level == 3: glyph, ink = (0, 68, 40, 16, 40, 68, 0, 0), 15
-            if blink and level == 1: glyph = (0, 56, 40, 24, 16, 0, 16, 0)
+            if level == 3: glyph, ink = BLOCKED_MARKER, 15
+            if blink and level == 1: glyph = REQUEST_MARKER
             elif blink and unread:
-                glyph = (0, 0, 120, 120, 120, 120, 0, 0)
-                if f & 16: ink, paper = paper, ink
+                if level != 3: glyph = UNREAD_MARKER
             for dy, bits in enumerate(glyph):
                 for dx in range(8): result[(row * 8 + dy) * 256 + 192 + dx] = ink if bits & (128 >> dx) else paper
     # The counter keeps the original band, with only names counted as visible rows.
@@ -151,13 +173,14 @@ def check_palette(reference, screen, theme, machine, top):
             level = trust(machine, slot)
             glyph = mono_marker(favourite, state if online else 3)
             if blink and level == 1:
-                glyph = bytes((0, 56, 40, 24, 16, 0, 16, 0))
+                glyph = REQUEST_MARKER
             elif level == 3:
-                glyph = bytes((0, 68, 40, 16, 40, 68, 0, 0))
+                glyph = BLOCKED_MARKER
+            elif blink and unread:
+                glyph = UNREAD_MARKER
             normal, inverse = (0x04, 0x20) if theme == 2 else (0x38, 0x07)
-            reversed_cell = (slot == selected) ^ bool(blink and unread and level != 1)
             attr = screen[6144 + row * 32 + 24]
-            assert attr == (inverse if reversed_cell else normal), (theme, slot, attr)
+            assert attr == (inverse if slot == selected else normal), (theme, slot, attr)
             for dy, bits in enumerate(glyph):
                 bitmap[screen_address(192, row * 8 + dy) - 0x4000] = bits
     assert screen[:6144] == bitmap, ("theme bitmap", theme)
@@ -262,12 +285,13 @@ def check_mono_presence():
     peer(m, 0, "Normal")
     peer(m, 1, "Favourite", favorite=1)
 
-    def check_icon(slot, state, attr):
+    def check_icon(slot, state, attr, unread=False):
         # The favourite leads while online (T-53): find the row that shows this slot.
         row = 5 + [row_slot(m, i) for i in range(12)].index(slot)
         glyph = bytes(m.memory[screen_address(192, row * 8 + y)] for y in range(8))
-        assert glyph == mono_marker(slot == 1, state), (theme, slot, state, glyph)
+        assert glyph == (UNREAD_MARKER if unread else mono_marker(slot == 1, state)), (theme, slot, state, glyph)
         assert m.memory[0x5800 + row * 32 + 24] == attr, (theme, slot, state, attr)
+        assert m.memory[0x5800 + row * 32 + 24] & 56 == m.memory[0x5800 + row * 32 + 25] & 56, ("marker/name paper", theme, slot, unread)
 
     for theme, normal, inverse in ((2, 0x04, 0x20), (4, 0x38, 0x07)):
         call(m, "_ui_key", ord(str(theme)))
@@ -297,22 +321,20 @@ def check_mono_presence():
             blinking = bool(m.memory[TABLE["_blink_on"]])
             selected = m.memory[TABLE["_selected"]]
             for slot in (0, 1):
-                check_icon(slot, 1, inverse if (slot == selected) ^ blinking else normal)
+                check_icon(slot, 1, inverse if slot == selected else normal, blinking)
             for _ in range(25):
                 call(m, "_ui_tick")
 
 
 def check_colour_unread():
-    """Colour favourites blink visibly while their resting badge retains presence."""
-    from test_ui import TABLE, call, key, peer, peer_state, ready, receive, screen_address, stubbed_client
+    """Unread shape blinks while selected and unselected rows retain their paper."""
+    from test_ui import TABLE, call, key, peer, peer_state, ready, receive, screen_address, snapshot, stubbed_client
 
     m = stubbed_client()
     call(m, "_app_init"); ready(m)
-    peer(m, 0, "Normal"); peer(m, 1, "Favourite", favorite=1)
+    peer(m, 0, "Felissa"); peer(m, 1, "Ada", favorite=1)
     for slot in range(2):
         receive(m, slot, 1, "Hi!")
-    ring = bytes((0, 56, 68, 68, 68, 56, 0, 0))
-    square = bytes((0, 0, 120, 120, 120, 120, 0, 0))
     for theme, resting, selected_attrs in (
         (1, (0x44, 0x46, 0x42, 0x47), (0x4C, 0x4E, 0x4A, 0x4F)),
         (3, (0x0C, 0x0E, 0x0A, 0x0F), (0x2C, 0x2E, 0x2A, 0x2F)),
@@ -331,13 +353,15 @@ def check_colour_unread():
                     for slot in range(2):
                         row = 5 + shown.index(slot)
                         glyph = bytes(m.memory[screen_address(192, row * 8 + y)] for y in range(8))
-                        assert glyph == (square if slot == 1 or blinking else ring), (theme, selected, state, blinking, slot)
+                        assert glyph == (UNREAD_MARKER if blinking else mono_marker(slot == 1, state)), (theme, selected, state, blinking, slot)
                         attr = (selected_attrs if slot == cursor else resting)[state]
-                        if slot == 1 and blinking:
-                            attr = (attr & 64) | ((attr & 7) << 3) | ((attr >> 3) & 7)
-                        assert m.memory[0x5800 + row * 32 + 24] == attr, (theme, selected, state, blinking, slot, attr)
+                        actual_attr = m.memory[0x5800 + row * 32 + 24]
+                        assert actual_attr == attr, (theme, selected, state, blinking, slot, attr)
+                        assert actual_attr & 56 == m.memory[0x5800 + row * 32 + 25] & 56, ("marker/name paper", theme, slot, blinking)
                     screen = bytes(m.memory[0x4000:0x5B00])
                     phases.append(screen)
+                    if theme == 1 and state == 1:
+                        snapshot(m, f"ui-ada-{'selected' if cursor == 1 else 'unselected'}-{'unread' if blinking else 'resting'}")
                     call(m, "_ui_render", 16)
                     assert bytes(m.memory[0x4000:0x5B00]) == screen, "unread redraw"
                     for _ in range(25):
@@ -392,6 +416,7 @@ def check_v40():
         stubbed_client,
     )
 
+    check_marker_geometry()
     reference = ROOT / "assets/ui-v40.screen"
     assert sha256(reference) == REFERENCE_SHA256, (
         "the approved mockup must stay immutable"
@@ -401,13 +426,6 @@ def check_v40():
     design = design_with_subtitle(reference.read_bytes(), m.memory[at : at + 128])
     expected = design.copy()
     expected[184 * 256 :] = bytes(8 * 256)  # The bottom row is revealed by EDIT.
-    # Ada is an unread favourite: its yellow square cell reverses during the on phase. The rows
-    # move below from the design, so it reverses there too.
-    for y in range(48, 56):
-        for x in range(192, 200):
-            at = y * 256 + x
-            assert expected[at] in (0, 14)
-            design[at] = expected[at] = 14 if expected[at] == 0 else 0
     call(m, "_app_init")
     ready(m)
     for slot, (name, presence, favourite) in enumerate(
@@ -520,8 +538,8 @@ def check_v40():
     assert pixels(bytes(m.memory[0x4000:0x5B00])) == actual, (
         "v40 redraw differs from live updates"
     )
-    # Check all pixels in the resting phase too: Ada's square stops reversing and Iris
-    # regains the green presence ring. Everything outside those two cells must stay put.
+    # Check all pixels in the resting phase too: Ada regains the sparkle and Iris
+    # regains the green presence badge. Everything outside those two cells must stay put.
     blink_phase(0)
     resting = expected_lobby(m, expected)
     assert pixels(bytes(m.memory[0x4000:0x5B00])) == resting, "v40 resting pixels differ"
@@ -597,8 +615,9 @@ def check_v40():
         "IS ANYONE THERE? matches the approved Ikkle4 caption and remains legible in all four themes",
         "all 49,152 pixels in each alternate palette match v40 geometry with the menu hidden, open or rolled",
         "sixteen contacts accessible; roster arrows, selection, drafts, filtering and removal match the visible window",
+        "all themes: sparse marks distinguish presence, favourite, unread, request and block; three blank columns separate marks from names",
         "Terminal and Alto: normal and favourite icons distinguish all four states with either selection polarity",
-        "Spectranext and Commander: unread favourites blink in all four states with either selection polarity",
+        "Spectranext and Commander: unread favourites blink in all four states while marker paper always matches the name's paper",
         "icon draw and erase preserve the rest of SCREEN$ and the callee ABI in all 768 cells",
     ]
 

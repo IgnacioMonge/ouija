@@ -28,7 +28,8 @@ CHAT_ROWS = 12
 LIST = 4 + 32 * 8 + 1  # SAVED_LIST_BYTES: magic, 32 binary serials, XOR
 UNREAD, DRAFT_LEN, CURSOR, COUNT, HEAD, SCROLL = range(6)  # ConversationState fields
 for _offset, _field in enumerate(("connected", "selected", "view", "saved_list", "saved_index",
-                                  "clock_valid", "clock_hour", "clock_minute", "clock_second")):
+                                  "clock_valid", "clock_hour", "clock_minute", "clock_second",
+                                  "lobby_phase", "roster_focus")):
     TABLE["_" + _field] = TABLE["_app_facts"] + _offset
 
 
@@ -304,6 +305,25 @@ def key(machine, value, *, frame="_taboption_tick"):
             return
         call(machine, frame)
     raise AssertionError("taboption roll did not finish within eight frames")
+
+
+def physical(machine, *pressed):
+    """One keyboard scan and its app dispatch, using active-low ULA rows."""
+
+    def port_value(port):
+        value = 255
+        if port & 255 == 254:
+            for row, bit in pressed:
+                if not (port >> 8) & (1 << row):
+                    value &= ~(1 << bit)
+        return value
+
+    machine.set_input_callback(port_value)
+    call(machine, "_read_key")
+    value = machine.l
+    if value:
+        key(machine, value)
+    return value
 
 
 def rows(machine, first, last):
@@ -605,19 +625,6 @@ def navigation_saved_test():
         m.set_memory_block(TABLE["_net_send_message"], b"\x21\x02\x21\x34\xC1" + b"\x33" * 5 + b"\xC5\x2E\x01\xC9")
         return m
 
-    def physical(m, *pressed):
-        def port_value(port):
-            value = 255
-            if port & 255 == 254:
-                for row, bit in pressed:
-                    if not (port >> 8) & (1 << row): value &= ~(1 << bit)
-            return value
-        m.set_input_callback(port_value)
-        call(m, "_read_key")
-        value = m.l
-        if value: key(m, value)
-        return value
-
     m = setup(); menu_open(m, 2); key(m, "6")
     for _ in range(30): physical(m, (6, 0))
     assert not m.memory[0x2102] and cstring(contact(m, 0, 19, 121)) == b"draft", "held menu Enter sent a draft"
@@ -731,6 +738,75 @@ def navigation_saved_test():
             "CONFIG manages all saved entries offline with full live slots, atomic rollback and background unread"]
 
 
+def confirmation_key_test():
+    """A held printable confirmation belongs only to the context it confirmed."""
+    for action, base, char in (
+        ("accept", (5, 4), b"y"),
+        ("reject", (7, 3), b"n"),
+        ("menu", (7, 0), b" "),
+    ):
+        m = stubbed_client()
+        call(m, "_app_init")
+        ready(m)
+        peer(m, 0, "Ada", favorite=int(action != "accept"))
+        before = b""
+        if action == "accept":
+            call(m, "_app_request", 0)
+            assert trust(m, 0) == 1 and m.memory[TABLE["_view"]] == 255
+        else:
+            key(m, 13)
+            for c in "draft":
+                key(m, c)
+            before = b"draft"
+            if action == "reject":
+                peer(m, 1, "Bob")
+                call(m, "_app_request", 1)
+                key(m, 10)
+                assert trust(m, 1) == 1 and m.memory[TABLE["_selected"]] == 1
+            else:
+                menu_open(m, 1)
+                key(m, 13)
+                assert facts(m, 0) & 16
+        assert physical(m, base) == char[0], action
+        if action == "accept":
+            assert trust(m, 0) == 2 and m.memory[TABLE["_view"]] == 0, (
+                "Y did not accept/open chat"
+            )
+            # A second request can arrive before Y is released. N must work independently.
+            peer(m, 1, "Bob")
+            call(m, "_app_request", 1)
+            key(m, 10)
+            assert physical(m, base, (7, 3)) == ord("n") and trust(m, 1) == 0
+        elif action == "reject":
+            assert trust(m, 1) == 0 and m.memory[TABLE["_view"]] == 0, (
+                "N did not reject/retain chat"
+            )
+        else:
+            assert not m.memory[TABLE["_ui_menu_visible"]] and not facts(m, 0) & 16, (
+                "SPACE did not apply menu action"
+            )
+        for modifiers in ((), ((0, 0),), ((7, 1),), ((0, 0), (7, 1)), ()):
+            for _ in range(40):
+                physical(m, base, *modifiers)
+            assert cstring(contact(m, 0, 19, 121)) == before, (
+                action,
+                "held confirmation entered draft",
+                modifiers,
+            )
+        physical(m)
+        assert physical(m, base) == char[0], (action, "repress stayed suppressed")
+        assert cstring(contact(m, 0, 19, 121)) == before + char
+        for _ in range(30):
+            physical(m, base)
+        draft = cstring(contact(m, 0, 19, 121))
+        assert draft.startswith(before + char * 2) and not draft[len(before) :].strip(
+            char
+        ), (action, draft)
+    return [
+        "physical Y/N/SPACE confirms once without leaking into drafts through hold/modifier changes; released keys type and repeat normally"
+    ]
+
+
 def lobby_rows(machine):
     """Independent display contract: four nonempty groups, names only in the cursor walk."""
     groups = [[] for _ in range(4)]
@@ -760,7 +836,9 @@ def full_roster_test():
     for slot in range(CONTACTS):
         writes.clear()
         peer(machine, slot, f"Peer_{slot:02d}")
-        assert set(writes) <= allowed, ("roster arrival outside panel", slot, set(writes) - allowed)
+        # The first contact replaces the empty-lobby hint; later arrivals only change the roster.
+        changed = allowed | cells(18, 18, 1, 20) if slot == 0 else allowed
+        assert set(writes) <= changed, ("roster arrival outside panel", slot, set(writes) - changed)
         counts[f"roster arrival {slot + 1}"] = len(writes)
     assert bytes(machine.memory[TABLE["_count_cache"]:TABLE["_count_cache"] + 8]) == b"(11/%d)" % CONTACTS
     assert machine.memory[TABLE["_lobby_arrows"]] == 2 and machine.memory[TABLE["_lobby_top"]] == 0
@@ -805,7 +883,11 @@ def full_roster_test():
     # The last chat, held by the highest slot, owns the last history keys.
     for slot in range(CHATS - 1):
         call(machine, "_app_link_allowed", slot); assert machine.hl & 255 == 1
-    for seq in range(1, ROWS + 1): receive(machine, CONTACTS - 1, seq, f"High row {seq}")
+    receive(machine, CONTACTS - 1, 1, "High row 1")
+    assert set(writes) <= cells(18, 18, 1, 20), "background message wrote outside the notice"
+    assert cstring(bytes(machine.memory[TABLE["_notif_buf"]:TABLE["_notif_buf"] + 37])) == b"New message from Peer_127"
+    writes.clear()
+    for seq in range(2, ROWS + 1): receive(machine, CONTACTS - 1, seq, f"High row {seq}")
     assert chat_index(machine, CONTACTS - 1) == CHATS - 1
     assert sorted(machine.history_rows) == list(range((CHATS - 1) * ROWS, CHATS * ROWS))
     assert history(machine, CONTACTS - 1)[-1] == b"> High row %d" % ROWS
@@ -836,6 +918,83 @@ def draft_cursor_test():
     expect(9, "ab", 1, (0x41, 0xC2, 0x20, 0x20))
     expect("x", "axb", 2, (0x41, 0x58, 0xC2, 0x20))
     expect(9, "axb", 3, (0x41, 0x58, 0x42, 0xA0))
+
+
+def chat_focus_restore_test():
+    """Physical BREAK/ENTER alternates retained chats, their viewports and insertion carets."""
+    m = stubbed_client()
+    call(m, "_app_init"); ready(m)
+    peer(m, 0, "Ada", favorite=1); peer(m, 1, "Bob", favorite=1)
+    key(m, 13); link(m, 0)
+    panel_addresses = sorted(cells(5, 16, 1, 22))
+    editor_addresses = sorted(cells(20, 21, 1, 31))
+    cache = TABLE["_input_cache"]
+
+    def screen(addresses):
+        return bytes(m.memory[a] for a in addresses)
+
+    def press(expected, *keys):
+        for _ in range(9): physical(m)
+        assert physical(m, *keys) == expected, ("physical focus key", expected, keys)
+        for _ in range(9): physical(m)
+
+    def state(slot):
+        return (cstring(contact(m, slot, 19, 121)), m.memory[chat_at(m, slot, CURSOR)],
+                m.memory[chat_at(m, slot, SCROLL)])
+
+    def point_at(slot):
+        if m.memory[TABLE["_selected"]] != slot:
+            key(m, 10 if slot else 11)
+        assert m.memory[TABLE["_selected"]] == slot
+
+    def leave(slot):
+        panel, editor, before = screen(panel_addresses), screen(editor_addresses), state(slot)
+        press(3, (0, 0), (7, 0))  # Caps Shift + Space, the actual Spectrum BREAK.
+        assert m.memory[TABLE["_roster_focus"]] and m.memory[TABLE["_view"]] == slot
+        assert screen(panel_addresses) == panel and state(slot) == before
+        assert screen(editor_addresses) != editor, "BREAK did not remove the insertion caret"
+        assert all(value < 128 for value in m.memory[cache:cache + 118]), "roster still has an input caret"
+        hidden = screen(editor_addresses)
+        for value in ("x", " ", 12): key(m, value)
+        assert state(slot) == before and screen(editor_addresses) == hidden, "roster edited the retained draft"
+        return panel, editor, before
+
+    for seq in range(1, 25): receive(m, 0, seq, f"Ada row {seq:02d}")
+    for _ in range(4): key(m, 128)
+    for char in "0123456789" * 12: key(m, char)
+    for _ in range(10): key(m, 8)
+    ada_panel, ada_editor, ada_state = leave(0)
+    assert ada_state[1:] == (110, 4)
+    # ENTER on the same row restores the editor, without dispatching its existing draft.
+    m.set_memory_block(0x2102, bytes(2))
+    m.set_memory_block(TABLE["_net_send_message"], b"\x21\x02\x21\x34\xC1" + b"\x33" * 5 + b"\xC5\x2E\x01\xC9")
+    m.set_memory_block(TABLE["_net_request"], b"\x21\x03\x21\x34\x2E\x01\xC9")
+    press(13, (6, 0))
+    assert not m.memory[TABLE["_roster_focus"]] and bytes(m.memory[0x2102:0x2104]) == bytes(2)
+    assert screen(panel_addresses) == ada_panel and screen(editor_addresses) == ada_editor and state(0) == ada_state
+    leave(0); point_at(1); press(13, (6, 0)); link(m, 1)
+    assert m.memory[TABLE["_view"]] == 1 and not m.memory[TABLE["_roster_focus"]]
+    for seq in range(1, 19): receive(m, 1, seq, f"Bob row {seq:02d}")
+    for _ in range(2): key(m, 128)
+    bob_draft = "bob draft " + "abcdefghij" * 9
+    for char in bob_draft: key(m, char)
+    for _ in range(len(bob_draft) - 51): key(m, 8)
+    bob_panel, bob_editor, bob_state = screen(panel_addresses), screen(editor_addresses), state(1)
+    assert bob_state[1:] == (51, 2)
+    requests = m.memory[0x2103]
+    # A background append advances Ada's anchor but cannot change Bob's visible pane.
+    receive(m, 0, 25, "Ada arrives while Bob is open")
+    assert screen(panel_addresses) == bob_panel and screen(editor_addresses) == bob_editor and state(1) == bob_state
+    assert m.memory[chat_at(m, 0, UNREAD)] == 1 and state(0)[2] == ada_state[2] + 1
+    leave(1); point_at(0); press(13, (6, 0))
+    assert m.memory[TABLE["_view"]] == 0 and not m.memory[TABLE["_roster_focus"]]
+    assert screen(panel_addresses) == ada_panel, "background receive moved the anchored chat pixels"
+    assert screen(editor_addresses) == ada_editor and state(0)[:2] == ada_state[:2], "Ada editor/cursor changed after Bob"
+    leave(0); point_at(1); press(13, (6, 0))
+    assert m.memory[TABLE["_view"]] == 1 and not m.memory[TABLE["_roster_focus"]]
+    assert screen(panel_addresses) == bob_panel and screen(editor_addresses) == bob_editor and state(1) == bob_state
+    assert not m.memory[0x2102] and m.memory[0x2103] == (requests + 2) & 255, "restoring focus sent a draft or requested the same chat"
+    return ["physical BREAK/ENTER alternates two chats with exact pane/editor pixels, per-chat drafts/cursors and anchored history across background receive"]
 
 
 def long_draft_test():
@@ -898,6 +1057,7 @@ def history_wrap_test():
         return int(re.search(rf"^{name}\s*=\s*\$([0-9A-Fa-f]+)\s*;\s*addr,\s*\w+,\s*,\s*history_c,", text, re.M)[1], 16)
 
     machine = z80.Z80Machine()
+    machine.next_page = cart_sram.LAST_PAGE + 1
     load_client(machine)
     machine.set_breakpoint(0x1003)
     # spxf_read callee (fd, buffer, size): count at $2000, return the requested size.
@@ -949,7 +1109,9 @@ def history_wrap_test():
     assert bytes(machine.memory[local("_allocated"):local("_allocated") + 2]) == b"\0\0"
 
     # Drive real scroll keys through the app and XFS window starting with a cold cache.
-    call(machine, "_app_init"); ready(machine); peer(machine, 0, "Ada", favorite=1); call(machine, "_app_key", 13)
+    call(machine, "_app_init"); ready(machine); peer(machine, 0, "Ada", favorite=1)
+    machine.next_page = cart_sram.LAST_PAGE + 1  # Exercise XFS prefetch; SRAM mirrors have their own integration check.
+    call(machine, "_app_key", 13)
     machine.memory[chat_at(machine, 0, COUNT)] = ROWS  # full ring
     machine.set_memory_block(local("_allocated"), ROWS.to_bytes(2, "little"))
     start(0)
@@ -1241,11 +1403,65 @@ def menu_pixels_test():
     assert not any(rail()), "BREAK must conceal the whole row"
 
 
+def connection_card_test():
+    m = stubbed_client()
+    call(m, "_app_init")
+    expect_ikkle(m, "OFFLINE. STATUS > ONLINE RETRIES".rjust(36), 3, 18)
+    # The first frame must already be readable when the cartridge identity call begins.
+    def identify():
+        expect_pixels(m, text_reference("OUI-JA!", 16, 56))
+        expect_pixels(m, text_reference("1/3  CHECKING IDENTITY AND LISTS", 20, 96))
+        m.hl = 0x2400
+    m.sdk_stubs = {TABLE["_net_identify"]: (identify, 2)}
+    m.set_breakpoint(TABLE["_net_identify"])
+    call(m, "_app_connect")
+    phases = ("1/3  CHECKING IDENTITY AND LISTS", "2/3  FINDING PUBLIC ADDRESS",
+              "3/3  JOINING THE LOBBY", "RETRYING LOBBY CONNECTION")
+    for phase, text in enumerate(phases, 1):
+        if phase != 1:
+            call(m, "_app_lobby_phase", phase)
+        expect_pixels(m, text_reference("OUI-JA!", 16, 56))
+        expect_pixels(m, text_reference("SPECTRANEXT MESSENGER", 20, 64))
+        expect_pixels(m, text_reference("(C) 2026 M. IGNACIO MONGE GARCIA", 20, 72))
+        expect_pixels(m, text_reference(text.ljust(32), 20, 96))
+        expect_ikkle(m, "CONNECTING. EDIT OPENS MENU".rjust(36), 3, 18)
+        if phase == 3:
+            snapshot(m, "ui-lobby-joining")
+    m.set_memory_block(0x2400, b"No MATCH reply; retrying" + bytes(1))
+    call(m, "_app_disconnect", 0x2400)
+    for _ in range(8):
+        call(m, "_ui_tick")
+    expect_ikkle(m, "NO MATCH REPLY; RETRYING", 3, 18)
+    call(m, "_app_connect")
+    ready(m)
+    for _ in range(250):
+        call(m, "_ui_tick")
+    expect_ikkle(m, "LOBBY READY. EDIT OPENS MENU".rjust(36), 3, 18)
+    call(m, "_app_lobby_phase", 4)  # MATCH can drop after accepting an empty lobby.
+    expect_ikkle(m, "CONNECTING. EDIT OPENS MENU".rjust(36), 3, 18)
+    ready(m)
+    expect_ikkle(m, "LOBBY READY. EDIT OPENS MENU".rjust(36), 3, 18)
+    for row in (7, 8, 9, 12):
+        expect_pixels(m, text_reference(" " * 34, 20, row * 8))
+    peer(m, 0, "Ada", favorite=1)
+    expect_ikkle(m, "CS+6/7 SELECT. EDIT OPENS MENU".rjust(36), 3, 18)
+    key(m, 13)
+    for char in "private draft":
+        key(m, char)
+    expect_ikkle(m, "ENTER SENDS. BREAK CONTACTS".rjust(36), 3, 18)
+    panel = rows(m, 5, 16)
+    draft = rows(m, 20, 21)
+    reads = m.history_reads
+    call(m, "_app_lobby_phase", 4)
+    assert rows(m, 5, 16) == panel and rows(m, 20, 21) == draft and m.history_reads == reads
+    return ["connection card follows checking/STUN/MATCH/retry, clears on ready, preserves live chat; footer follows context and errors"]
+
+
 def request_notice_test():
     """The request glyph owns a separate footer cell, with alias or Y/N and no legend."""
     m = stubbed_client(); call(m, "_app_init"); ready(m)
     peer(m, 0, "Alice", favorite=1); peer(m, 1, "Bob")
-    question = bytes((0, 56, 40, 24, 16, 0, 16, 0))
+    from test_v40 import REQUEST_MARKER as question
     def glyph(): return bytes(m.memory[screen_address(8, 144 + y)] for y in range(8))
     def ticks(n):
         for _ in range(n): call(m, "_ui_tick")
@@ -1279,7 +1495,8 @@ def request_notice_test():
     key(m, 11); call(m, "_app_request", 1); ticks(8)
     assert glyph() == question
     ticks(250)
-    assert glyph() == bytes(8), "unselected request glyph did not expire"
+    assert not any(bits & 0xF0 for bits in glyph()), "unselected request glyph did not expire"
+    expect_ikkle(m, "CS+6/7 SELECT. EDIT OPENS MENU".rjust(36), 3, 18)
     same_redraw()
     call(m, "_ui_request", 0x2200); ticks(8)
     # The same alias used as an ordinary notice must release the icon cell too.
@@ -1310,7 +1527,7 @@ def request_notice_cache_test():
 
     m.mark_addrs(0x4000, 0x1B00, m.WRITE_MARK)
     m.set_write_callback(record)
-    question = bytes((0, 56, 40, 24, 16, 0, 16, 0))
+    from test_v40 import REQUEST_MARKER as question
 
     def glyph():
         return bytes(m.memory[screen_address(8, 144 + y)] for y in range(8))
@@ -1362,7 +1579,8 @@ def request_notice_cache_test():
         assert m.memory[TABLE["_ask_on"]] == 0, (
             "expired unselected request flag survived"
         )
-        assert glyph() == bytes(8)
+        assert not any(bits & 0xF0 for bits in glyph())
+        expect_ikkle(m, "LOBBY READY. EDIT OPENS MENU".rjust(36), 3, 18)
         redraw()
     return [
         "request cache: zero ULA writes for Y/N slides/expiry, cleared request state, shared icon cell and full redraw in four themes"
@@ -1371,6 +1589,7 @@ def request_notice_cache_test():
 
 def request_notice_length_test():
     m = stubbed_client()
+    m.memory[TABLE["_ask_on"]] = 1  # Compose the selected request, which reserves two half-cells.
     for text in (b"", b"Y", b"Y/N", b"YES/NO", b"X" * 40):
         m.set_memory_block(0x2200, text + b"\0" + b"POISON" * 7)
         m.set_memory_block(TABLE["_chat_text"], b"!" * 42)
@@ -1396,6 +1615,7 @@ def request_notice_length_test():
 def main():
     from test_v40 import check_v40, pixels
     from test_resident_ops import check_resident_ops
+    from test_chat_pages import mirrors, exhausted
 
     report = json.loads((BUILD / "build.json").read_text())
     check_resident_ops(stubbed_client(), TABLE, call)
@@ -1425,7 +1645,9 @@ def main():
     boot(); scroll_test(); lobby_scroll_test(); draft_cursor_test(); long_draft_test(); draft_wrap_cursor_test(); history_wrap_test(); codec_test(); renamed_history_test(); menu_focus_test(); menu_pixels_test()
     roster_counts = full_roster_test()
     parser_stack, match_timing = match_api_test()
-    checks = check_v40() + request_notice_test() + request_notice_cache_test() + request_notice_length_test()
+    checks = connection_card_test() + chat_focus_restore_test() + check_v40() + request_notice_test() + request_notice_cache_test() + request_notice_length_test()
+    mirrors(); exhausted(0); exhausted(1)
+    checks += ["16 independent SRAM chat mirrors preserve XFS writes, delivery/recycle and reconnect; exhausted four/five-page cartridges retain XFS fallback without repeated allocations"]
     machine = stubbed_client()
     machine.set_memory_block(0xFD58, b"\xA5" * 512)
     free = TABLE["__BSS_END_tail"]
@@ -1483,7 +1705,7 @@ def main():
 
     machine.mark_addrs(0x4000, 0x1B00, machine.WRITE_MARK); machine.set_write_callback(record_write)
     call(machine, "_app_init")
-    checks += keyboard_tests(machine) + navigation_saved_test()
+    checks += keyboard_tests(machine) + navigation_saved_test() + confirmation_key_test()
     measured("no contacts", lambda: [key(machine, k) for k in (10, 11, 13)], set(), 0)
     ready(machine); peer(machine, 0, "Ada_lab", favorite=1); peer(machine, 1, "Ben_lab", state=1)
     assert machine.memory[TABLE["_view"]] == 255 and machine.memory[TABLE["_selected"]] == 0
@@ -1533,7 +1755,10 @@ def main():
     assert not contact(machine, 0, 17)[0]
     measured("state", lambda: call(machine, "_app_menu_state_away"), top)
     call(machine, "_app_menu_state_busy"); call(machine, "_app_menu_state_online")
-    measured("bounds and break", lambda: [key(machine, k) for k in (11, 8, 9, 3, 27)], set(), 0)
+    measured("editor bounds", lambda: [key(machine, k) for k in (11, 8, 9)], set(), 0)
+    measured("break contacts", lambda: key(machine, 3), editor | notice)
+    measured("break already focused", lambda: key(machine, 27), set(), 0)
+    measured("restore editor", lambda: key(machine, 13), editor | notice)
     measured("type", lambda: key(machine, "H"), cells(20, 20, 2, 3), 40)
     measured("delete", lambda: key(machine, 12), cells(20, 20, 2, 3), 40)
     for char in "Hda": key(machine, char)
@@ -1541,9 +1766,11 @@ def main():
     for char in "i A": key(machine, char)
     key(machine, 9); key(machine, 9)
     assert cstring(contact(machine, 0, 19, 121)) == b"Hi Ada"
-    measured("point at peer", lambda: key(machine, 10), lobby)
+    measured("point at peer", lambda: key(machine, 10), lobby | notice)
+    expect_ikkle(machine, "CS+6/7 SELECT. EDIT OPENS MENU".rjust(36), 3, 18)
     assert machine.memory[TABLE["_view"]] == 0 and machine.memory[TABLE["_selected"]] == 1
-    measured("request", lambda: key(machine, 13), set(), 0)
+    measured("request", lambda: key(machine, 13), notice)
+    assert cstring(bytes(machine.memory[TABLE["_notif_buf"]:TABLE["_notif_buf"] + 37])) == b"Chat request sent"
     assert machine.memory[TABLE["_view"]] == 0 and not history(machine, 1)
     link(machine, 1)
     assert machine.memory[TABLE["_view"]] == 1 and trust(machine, 1) == 2
@@ -1798,6 +2025,7 @@ def main():
               "test_sha256": sha256(Path(__file__)),
               "v40_test_sha256": sha256(ROOT / "tools/test_v40.py"),
               "ops_test_sha256": sha256(ROOT / "tools/test_resident_ops.py"),
+              "chat_pages_test_sha256": sha256(ROOT / "tools/test_chat_pages.py"),
               "coverage": "real linked app/UI/CRT; XFS intercepted; network/frame_wait stubbed only in emulator RAM",
               "hardware": "PENDING", "fusex": "NOT RUN; desktop and interactive tests owned by user"}
     (BUILD / "ui-tests.json").write_text(json.dumps(result, indent=2) + "\n")

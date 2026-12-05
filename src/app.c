@@ -19,7 +19,9 @@
 /* Only this module writes the facts. No header declares app_facts: readers get the const
    alias view_facts (resident_ports.asm) on the cartridge and view_app() on the host. */
 AppView app_facts;
+enum { FOCUS_EDITOR, FOCUS_CONTACTS, FOCUS_AWAITING_CHAT };
 static uint8_t last_unread, prev_view;
+static uint8_t menu_contact_lost;
 static uint8_t clock_ticks, help_page;
 #define blocks_unsaved MSG(BLOCKS_UNSAVED)
 #define blocked_notice MSG(BLOCKED)
@@ -35,11 +37,17 @@ AppView *app_test_session(void) { return &app_facts; }
 
 void app_idle(void) { frame_wait(); ui_tick(); }
 uint8_t app_is_ready(void) { return app_facts.connected; }
+/* The connection card occupies the empty chat panel until MATCH accepts the session. */
+static void render_connection(uint8_t flags) __z88dk_fastcall
+{
+    if (app_facts.open == VIEW_LOBBY && !app_facts.saved_list) flags |= UI_CHAT;
+    ui_render(flags | UI_STATUS);
+}
 void app_lobby_phase(uint8_t phase) __z88dk_fastcall
 {
     if (app_facts.lobby_phase == phase) return;
     app_facts.lobby_phase = phase;
-    ui_render(UI_STATUS);
+    render_connection(0);
 }
 /* Lobby news from the network repaints once per frame, however many rows it touched. */
 static uint8_t pending;
@@ -73,13 +81,14 @@ void conversation_redraw(uint8_t slot) __z88dk_fastcall
 
 void app_disconnect(const char *reason) __z88dk_fastcall
 {
+    if (app_facts.roster_focus == FOCUS_AWAITING_CHAT) app_facts.roster_focus = FOCUS_CONTACTS;
     app_facts.connected = 0;
     app_facts.lobby_phase = LOBBY_OFFLINE;
     ui_menu_hide();
     conversation_disconnect();
     contacts_offline();
     if (reason) ui_notify(reason);
-    ui_render(UI_LOBBY | UI_STATUS);
+    render_connection(UI_LOBBY);
 }
 
 uint8_t conversation_visible(uint8_t slot) __z88dk_fastcall
@@ -118,7 +127,7 @@ void app_init(void)
     conversation_init();
     app_facts.connected = 0;
     app_facts.lobby_phase = LOBBY_OFFLINE;
-    app_facts.saved_list = help_page = 0; app_facts.saved_index = VIEW_LOBBY;
+    app_facts.saved_list = app_facts.roster_focus = help_page = 0; app_facts.saved_index = VIEW_LOBBY;
     app_facts.open = app_facts.selected = last_unread = prev_view = VIEW_LOBBY;
     app_facts.clock_valid = clock_ticks = app_facts.clock_hour = app_facts.clock_minute = app_facts.clock_second = 0;
     ui_init();
@@ -170,7 +179,7 @@ void app_ready(const char *name) __z88dk_fastcall
     app_facts.connected = 1;
     app_facts.lobby_phase = LOBBY_READY;
     ui_menu_hide();
-    ui_render(UI_LOBBY | UI_STATUS);
+    render_connection(UI_LOBBY);
 }
 
 uint8_t app_peer(const char *serial, const char *name, uint8_t online) __z88dk_callee
@@ -231,6 +240,7 @@ static void mark_read(uint8_t slot) __z88dk_fastcall
 static void close_chat(void)
 {
     app_facts.open = VIEW_LOBBY;
+    app_facts.roster_focus = 0;
     ui_render(UI_STATUS | UI_CHAT | UI_INPUT);
 }
 
@@ -278,6 +288,8 @@ void app_time(uint8_t hour, uint8_t minute, uint8_t second) __z88dk_callee
 /* The cursor only points; a requester's row asks on the notice line. */
 static void point(uint8_t slot, uint8_t redraw) __z88dk_callee
 {
+    if (app_facts.roster_focus == FOCUS_AWAITING_CHAT && app_facts.selected != slot)
+        app_facts.roster_focus = FOCUS_CONTACTS;
     app_facts.selected = slot;
     ui_render(redraw);
     ui_ask(asking());
@@ -286,8 +298,9 @@ static void point(uint8_t slot, uint8_t redraw) __z88dk_callee
 static void select_contact(uint8_t slot) __z88dk_fastcall
 {
     const ConversationState *c = conversation_state(slot);
-    prev_view = app_facts.open;
+    if (app_facts.open != slot) prev_view = app_facts.open;
     app_facts.open = app_facts.selected = slot;
+    app_facts.roster_focus = 0;
     if (!c->scroll) mark_read(slot);
     else if (last_unread == slot && !c->unread) last_unread = VIEW_LOBBY;
     ui_render(UI_LOBBY | UI_STATUS | UI_CHAT | UI_INPUT); ui_ask(0);
@@ -303,11 +316,17 @@ static void activate(uint8_t slot) __z88dk_fastcall
     /* A chat is taken when its link comes up; a request needs one free now. */
     else if (t != TRUST_REQUEST && !conversation_available(slot)) ui_notify(chats_full);
     else if (t == TRUST_ACCEPTED) { (void)conversation_open(slot); select_contact(slot); net_request(slot); }
-    else if (t == TRUST_NONE) ui_notify(MSG_IF(net_request(slot), REQUEST_SENT, REQUEST_NOT_SENT));
+    else if (t == TRUST_NONE) {
+        uint8_t requested = net_request(slot);
+        if (requested && app_facts.roster_focus) app_facts.roster_focus = FOCUS_AWAITING_CHAT;
+        ui_notify(MSG_IF(requested, REQUEST_SENT, REQUEST_NOT_SENT));
+    }
 }
 
 void app_answer(uint8_t slot, const char *text) __z88dk_callee
 {
+    if (app_facts.roster_focus == FOCUS_AWAITING_CHAT && app_facts.selected == slot)
+        app_facts.roster_focus = FOCUS_CONTACTS;
     notify_join(contacts_profile(slot)->name, text);
 }
 
@@ -315,8 +334,8 @@ void app_linked(uint8_t slot) __z88dk_fastcall
 {
     if (contacts_set_linked(slot, 1)) later(UI_LOBBY);
     if (!contacts_linked(slot)) return;
+    if (app_facts.roster_focus != FOCUS_CONTACTS && app_facts.selected == slot && app_facts.open != slot) select_contact(slot);
     app_answer(slot, MSG(ACCEPTED_YOURS));
-    if (app_facts.selected == slot) select_contact(slot);
 }
 
 /* Walk contacts in display order, skipping the visual section headings. */
@@ -341,6 +360,7 @@ static void settle(void)
     if (app_facts.open < MAX_CONTACTS && !contact_listed(app_facts.open)) close_chat();
     i = app_facts.selected;
     if (i >= MAX_CONTACTS || !contact_listed(i)) {
+        menu_contact_lost = 1; /* MATCH may reuse the departed slot before ENTER. */
         i = app_facts.open;
         if (i >= MAX_CONTACTS) i = contact_next(255);
         if (i >= MAX_CONTACTS) i = VIEW_LOBBY;
@@ -450,16 +470,18 @@ void app_key(uint8_t key) __z88dk_fastcall
     if (asking()) { /* only Y, N and BREAK answer the selected contact's request */
         /* Y also asks for the link: if the PAIR went before the next reply, our SELECT takes over. */
         if ((key | 32) == 'y') {
+            ui_consume_confirmation(key);
             if (!conversation_open(app_facts.selected)) { ui_notify(chats_full); return; }
             if (app_facts.saved_list) saved_close();
             contacts_answer(app_facts.selected, 1); select_contact(app_facts.selected); net_request(app_facts.selected); ui_notify(MSG(ACCEPTED));
         }
         else if ((key | 32) == 'n') {
+            ui_consume_confirmation(key);
             contacts_answer(app_facts.selected, 0);
             net_reject(app_facts.selected);
             ui_ask(0); ui_notify(MSG(REJECTED));
             ui_render(UI_LOBBY);
-        } else if (key == 3) point(app_facts.open, UI_LOBBY);
+        } else if (key == 3 || key == 27) point(app_facts.open, UI_LOBBY);
         return;
     }
     if (app_facts.saved_list) {
@@ -468,21 +490,38 @@ void app_key(uint8_t key) __z88dk_fastcall
     }
     {
         uint8_t action;
-        if (key == 7) ui_menu_toggle(menu_toggle_flags());
+        if (key == 7) {
+            menu_contact_lost = 0;
+            ui_menu_toggle(menu_toggle_flags());
+        }
         action = ui_menu_key(key);
         if (action) {
-            app_action(action);
+            if (menu_contact_lost && action >= UI_ACTION_FAVORITE && action <= UI_ACTION_CLOSE)
+                ui_notify_now(MSG(MENU_CONTACT_GONE));
+            else app_action(action);
             return;
         }
     }
+    if (key == 3 || key == 27) {
+        if (app_facts.open < MAX_CONTACTS && app_facts.roster_focus != FOCUS_CONTACTS) {
+            app_facts.roster_focus = FOCUS_CONTACTS;
+            ui_render(UI_LOBBY | UI_STATUS | UI_INPUT);
+        }
+        return;
+    }
     if (key == 11 || key == 10) { move_contact(key); return; }
     /* Left/right page the list while the cursor is off the open chat; on it they edit the draft. */
-    if ((key == 8 || key == 9) && app_facts.selected != app_facts.open) { move_contact(key); return; }
+    if ((key == 8 || key == 9) && (app_facts.roster_focus || app_facts.selected != app_facts.open)) { move_contact(key); return; }
     if (key == 6) { fast_reply(); return; }
     if (key == 128 || key == 131) { scroll_chat(0); return; }
     if (key == 129 || key == 132) { scroll_chat(1); return; }
     if (key == 130 || key == 133) { app_menu_open(); return; }
-    if (key == 13 && app_facts.selected != app_facts.open) { activate(app_facts.selected); return; }
+    if (key == 13 && (app_facts.roster_focus || app_facts.selected != app_facts.open)) {
+        if (app_facts.selected == app_facts.open) select_contact(app_facts.open);
+        else activate(app_facts.selected);
+        return;
+    }
+    if (app_facts.roster_focus) return;
     if (app_facts.open >= MAX_CONTACTS) return;
     if (app_facts.selected != app_facts.open) point(app_facts.open, UI_LOBBY); /* typing goes to the open chat: so does the cursor */
     p = contacts_profile(app_facts.open);

@@ -118,7 +118,7 @@ class CartridgeFiles:
                     self.pos += m.bc
 
 
-def menu_changes():
+def saved_client():
     m = ui.stubbed_client()
     code = (ui.BUILD / "OuijaZX_CODE.bin").read_bytes()
     for symbol, size in (
@@ -133,6 +133,11 @@ def menu_changes():
     ui.call(m, "_app_init")
     ui.call(m, "_saved_load_all")
     ui.ready(m)
+    return m, fs
+
+
+def menu_changes():
+    m, fs = saved_client()
     ui.peer(m, 0, "Alba")
     for blocked in (True, False, True):
         fs.calls.clear()
@@ -155,6 +160,74 @@ def menu_changes():
             len(fs.calls) == 15
             and bool(any(fs.files["/OUIJAZX.FAV"][4:-1])) == favorite
         )
+
+
+def lobby_menu_departure():
+    """A completed background lobby must never retarget a prepared persistent edit."""
+    for selected_leaves in (False, True):
+        m, fs = saved_client()
+        ui.peer(m, 0, "Alba")
+        ui.peer(m, 1, "Berta")
+        ui.key(m, 10)
+        ui.menu_choose(
+            m, 1, 1
+        )  # Berta is persistently blocked before opening Alba's menu.
+        assert ui.trust(m, 1) == 3
+        if not selected_leaves:
+            ui.peer(m, 2, "Carla")
+        for _ in range(3):
+            if m.memory[ui.TABLE["_selected"]] == 0:
+                break
+            ui.key(m, 11)
+        assert m.memory[ui.TABLE["_selected"]] == 0 and ui.trust(m, 0) == 0
+        ui.call(m, "_app_lobby_complete")  # Finish the initial reply.
+        before = fs.files[TARGET]
+        ui.menu_open(m, 1)
+        ui.key(m, 13)
+        ui.key(m, "6")  # USER > BLOCK prepared for Alba, without executing it.
+        labels = ui.TABLE["_ui_menu_labels"]
+        assert bytes(m.memory[labels + 36 : labels + 42]) == b"BLOCK "
+
+        # Feed the next completed reply through the linked application's lobby entrypoints.
+        # No keys move the cursor or refresh the prepared action while MATCH changes its rows.
+        ui.peer(m, 1, "Berta")
+        if not selected_leaves:
+            ui.peer(m, 0, "Alba")
+        ui.call(m, "_app_lobby_complete")
+        ui.call(m, "_app_flush")
+        ui.settle_lobby(m)
+        selected = m.memory[ui.TABLE["_selected"]]
+        assert selected == (1 if selected_leaves else 0), ("lobby fallback", selected)
+        assert not ui.facts(m, 0 if selected_leaves else 2) & 1
+        if not selected_leaves:
+            assert m.memory[ui.TABLE["_ui_menu_visible"]], (
+                "unrelated departure lost Alba's menu"
+            )
+        fs.calls.clear()
+        ui.key(m, 13)
+        after = fs.files[TARGET]
+        live_blocked = ui.trust(m, 1) == 3
+        calls = list(fs.calls)
+        ui.sram_write(m, ui.LISTS, 0, bytes(ui.LIST * 2))
+        ui.call(m, "_saved_load_all")
+        assert m.l == 1
+        m.set_memory_block(0x2400, b"000000000000000b\0")
+        ui.call(m, "_saved_is_blocked", 0x2400)
+        assert live_blocked and m.l == 1, "Berta's block must survive a reload"
+        if selected_leaves:
+            assert after == before and not calls, ("departed target touched XFS", calls)
+            assert not m.memory[ui.TABLE["_ui_menu_visible"]]
+            notice = ui.TABLE["_notif_buf"]
+            assert ui.cstring(bytes(m.memory[notice:notice + 37])) == b"Contact left. Action cancelled"
+        else:
+            m.set_memory_block(0x2400, b"000000000000000a\0")
+            ui.call(m, "_saved_is_blocked", 0x2400)
+            assert m.l == 1 and ui.trust(m, 0) == 3, (
+                "Alba's existing menu lost its target"
+            )
+    print(
+        "PASS: lobby departure never transfers BLOCK; unrelated departure preserves its target and reload"
+    )
 
 
 def main():
@@ -266,6 +339,7 @@ def main():
         and fs.files[TEMP] == b"changed"
     )
     menu_changes()
+    lobby_menu_departure()
     print(
         "PASS: USER/CONFIG edits, persisted reload, short reads, length/byte mismatches and I/O failures"
     )

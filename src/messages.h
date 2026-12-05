@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #define MESSAGE_BYTES 37u   /* the 36-column notice and its NUL */
+/* Idle hints end at the right edge of the 36-column notification strip. */
 #define OUIJA_MESSAGES(X) \
     X(BLOCKS_UNSAVED, "Blocks not saved") \
     X(SAVING_BLOCKS, "Saving block list...") \
@@ -67,7 +68,23 @@
     X(SAVED_TAB_FRIENDS, "  TAB: friends") \
     X(SAVED_BREAK, "  BREAK: return to chat") \
     X(BOOT_NO_CART, "No Spectranext. Press ENTER to retry") \
-    X(BOOT_NO_SRAM, "No free SRAM. Press ENTER to retry")
+    X(BOOT_NO_SRAM, "No free SRAM. Press ENTER to retry") \
+    X(MENU_CONTACT_GONE, "Contact left. Action cancelled") \
+    X(WELCOME_TITLE, "o OUI-JA!") \
+    X(WELCOME_PRODUCT, "    Spectranext Messenger") \
+    X(WELCOME_COPYRIGHT, "    (C) 2026 M. Ignacio Monge Garcia") \
+    X(WELCOME_CHECK, "    1/3  Checking identity and lists") \
+    X(WELCOME_ADDRESS, "    2/3  Finding public address") \
+    X(WELCOME_JOIN, "    3/3  Joining the lobby") \
+    X(WELCOME_RETRY, "    Retrying lobby connection") \
+    X(IDLE_OFFLINE, "    Offline. STATUS > ONLINE retries") \
+    X(IDLE_WAIT, "         Connecting. EDIT opens menu") \
+    X(IDLE_EMPTY, "        Lobby ready. EDIT opens menu") \
+    X(IDLE_LOBBY, "      CS+6/7 select. EDIT opens menu") \
+    X(IDLE_CHAT, "         ENTER sends. BREAK contacts") \
+    X(IDLE_SELECT, "     CS+6/7 select. ENTER opens chat") \
+    X(HEADER_PRESENCE, "  ONLINE    AWAY    BUSY OFFLINE") \
+    X(HEADER_PROGRESS, "CHECKINGADDRESS JOINING RETRYING")
 
 #define MESSAGE_ID(name, text) MESSAGE_##name,
 enum { OUIJA_MESSAGES(MESSAGE_ID) MESSAGE_COUNT };

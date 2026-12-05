@@ -20,6 +20,8 @@ enum {
 #define UI_CURSOR 64 /* only the lobby cursor moved: its old and new rows */
 
 uint8_t read_key(void);
+/* Y, N or SPACE confirmed an action. Mask that switch until physical release. */
+void ui_consume_confirmation(uint8_t key) __z88dk_fastcall;
 uint8_t key_down(void); /* non-zero while the last key read is still held */
 /* UI reads view.h; no network or model mutation in render functions. */
 void ui_render(uint8_t flags) __z88dk_fastcall;
