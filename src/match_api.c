@@ -480,7 +480,7 @@ static void line_done(void)
                 x.reply.type = MATCH_REPLY_EMPTY;
                 x.framing = ST_DONE;
             }
-            /* Raw until close: num starts at 65536, so the run never ends by count. */
+            /* Raw until close: num wraps every 65536 bytes and drain_rx ignores its zero. */
             if (x.framing) {
                 state = x.framing;
             } else {
@@ -648,7 +648,7 @@ static uint8_t drain_rx(void)
             memcpy(w, q, step);
             scan(w, step);
             w += step; q += step; x.rx_left -= step;
-            if (!(num -= step)) state = x.framing + 1;
+            if (!(num -= step) && x.framing) state = x.framing + 1;
         } else {
             feed((uint8_t)*q++);
             --x.rx_left;

@@ -13,4 +13,15 @@ uint8_t saved_is_blocked(const char *serial) __z88dk_fastcall;
 uint8_t saved_set_favorite(const char *serial, uint8_t on) __z88dk_callee;
 uint8_t saved_set_blocked(const char *serial, uint8_t on) __z88dk_callee;
 uint8_t saved_remove(uint8_t list, uint8_t index) __z88dk_callee;
+typedef struct {
+    uint8_t sound_mask;
+    int8_t utc_hours;
+    uint8_t theme;
+    uint8_t startup;
+    uint8_t filter;
+} SavedConfig;
+
+const SavedConfig *saved_config(void);
+uint8_t saved_load_config(void);
+uint8_t saved_save_config(const SavedConfig *cfg) __z88dk_fastcall;
 #endif

@@ -9,14 +9,16 @@
 
 #include "history.h"
 #include "memory.h"
+#include "net.h"
+#include "sound.h"
 
 void view_frame(void) { memory_unpack(MEMORY_FRAME_AT, (void *)0x4000); }
 void view_menu(uint8_t *attrs) __z88dk_fastcall
 {
     uint8_t row;
     for (row = 0; row < 4; ++row)
-        memory_read(MEMORY_COLD, MEMORY_MENU_AT + row * 30u, (void *)(uintptr_t)(0x52E1u + ((uint16_t)row << 8)), 30);
-    if (attrs) memory_read(MEMORY_COLD, MEMORY_MENU_AT + 120u, attrs, 32);
+        memory_read(MEMORY_ASSETS, MEMORY_MENU_AT + row * 30u, (void *)(uintptr_t)(0x52E1u + ((uint16_t)row << 8)), 30);
+    if (attrs) memory_read(MEMORY_ASSETS, MEMORY_MENU_AT + 120u, attrs, 32);
 }
 void view_theme(uint8_t theme) __z88dk_fastcall
 {
@@ -45,6 +47,9 @@ const ConversationState *view_chat(uint8_t slot) __z88dk_fastcall { return conve
 const char *view_history(uint8_t slot, uint8_t row) __z88dk_callee { return conversation_line(slot, row); }
 uint8_t view_saved_ready(uint8_t list) __z88dk_fastcall { return saved_ready(list); }
 const char *view_saved_entry(uint8_t list, uint8_t index) __z88dk_callee { return saved_entry(list, index); }
+uint8_t view_sound_mask(void) { return sound_mask(); }
+const char *view_service(void) { return net_service(); }
+const char *view_name(void) { return net_name(); }
 const char *conversation_history_read(uint16_t key) __z88dk_fastcall { return history_read(key); }
 uint8_t conversation_history_write(uint16_t key, const char *text) __z88dk_callee { return history_write(key, text); }
 #endif

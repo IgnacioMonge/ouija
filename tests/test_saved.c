@@ -144,6 +144,36 @@ int main(void)
         assert(!saved_load_all());
         favorite_open = 0;
     }
+    /* /OUIJAZX.CFG: ENOENT defaults, OZC2 atomic save/load, OZC1 legacy migration, invalid bounds & errors. */
+    cfg_open = slot_failure = atomic_failure = read_fault = close_failure = 0;
+    cfg_size = 8; read_fragment = 8; open_errno = ROM_ERR_ENOENT; trailing_file = 0;
+    assert(saved_load_config() && saved_config()->sound_mask == 0x1F && saved_config()->theme == 1 &&
+           saved_config()->startup == 0 && saved_config()->filter == 0);
+    open_errno = ROM_ERR_EIO; assert(!saved_load_config() && saved_config()->sound_mask == 0x1F);
+    open_errno = ROM_ERR_ENOENT;
+    {
+        SavedConfig want = {0x0D, -5, 3, 2, 1}, bad_cfg = {0x01, 1, 1, 0, 0};
+        assert(saved_save_config(&want));
+        assert(!memcmp(saved_cfg, "OZC2", 4));
+        assert(saved_config()->sound_mask == 0x0D && saved_config()->utc_hours == -5 &&
+               saved_config()->theme == 3 && saved_config()->startup == 2 && saved_config()->filter == 1);
+        read_fragment = 3;
+        assert(saved_load_config() && saved_config()->utc_hours == -5 && saved_config()->theme == 3 &&
+               saved_config()->startup == 2 && saved_config()->filter == 1);
+        saved_cfg[5] = (uint8_t)15; checksum(saved_cfg, 8);
+        assert(!saved_load_config() && saved_config()->utc_hours == -5);
+        saved_cfg[5] = (uint8_t)-5; saved_cfg[6] = 0x20; checksum(saved_cfg, 8);
+        assert(!saved_load_config() && saved_config()->theme == 3);
+        memcpy(saved_cfg, "OZC1", 4); saved_cfg[4] = 0x15; saved_cfg[5] = saved_cfg[6] = 0; checksum(saved_cfg, 8);
+        assert(saved_load_config() && saved_config()->sound_mask == 0x15 && saved_config()->theme == 1 &&
+               saved_config()->startup == 0 && saved_config()->filter == 0);
+        assert(saved_save_config(&want));
+        saved_cfg[7] ^= 1; assert(!saved_load_config() && saved_config()->sound_mask == 0x0D);
+        saved_cfg[7] ^= 1; trailing_file = saved_cfg; assert(!saved_load_config() && saved_config()->sound_mask == 0x0D);
+        trailing_file = 0; read_fragment = 8; atomic_failure = 1;
+        assert(!saved_save_config(&bad_cfg) && saved_config()->sound_mask == 0x0D && saved_config()->theme == 3);
+        atomic_failure = 0;
+    }
     puts("saved headless: preferences, 32-entry capacity, short reads, invalid files, first-format migration and atomic rollback, read-back after RENAME and unverified lists PASS");
     return 0;
 }

@@ -58,6 +58,12 @@ def prepare(reference: Path, build: Path):
         pos = 6144 + 32 * row + start
         frame[pos : pos + stop - start] = bytes([attr]) * (stop - start)
 
+    # Left-align CONTACTS to match the 5 px inner margin of the CHAT title (H1).
+    for scan in range(1, 7):
+        pos = offset(3, scan, 24)
+        bits = int.from_bytes(frame[pos : pos + 7], "big")
+        frame[pos : pos + 7] = ((bits << 11) & ((1 << 56) - 1)).to_bytes(7, "big")
+
     # Keep the original border cells, logo, CONTACTS title, input prompt and menu.
     blank(1, 27, 31, 0x47)
     blank(2, 27, 31, 0x47)

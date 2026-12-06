@@ -111,8 +111,8 @@ def main():
         slots = roster[top:top + 12]
         for row in range(12):
             slot = slots[row] if row < len(slots) else 255
-            if 128 <= slot < 132:
-                label = ("CONNECTED", "FAVORITES", "LOBBY", "BLOCKED")[slot - 128]
+            if 128 <= slot < 133:
+                label = ("CONNECTED", "FAVORITES", "LOBBY", "BLOCKED", "REQUESTS")[slot - 128]
                 expected = [[0] * 56 for _ in range(8)]
                 for n, char in enumerate(label):
                     at = table["ikkle_packed"] + (ord(char) - 32) * 2

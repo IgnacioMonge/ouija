@@ -10,7 +10,7 @@ extern char ui_menu_labels[];
 extern char chat_cache[CHAT_ROWS][CHAT_WIDTH + 3];
 void print_str64_char(uint8_t c) __z88dk_fastcall;
 void scroll_lobby_pixels(uint8_t up) __z88dk_fastcall;
-void lobby_heading_rule(uint8_t row, uint8_t cells, uint8_t attr) __z88dk_callee;
+void lobby_heading_rule(uint8_t row, uint8_t halves, uint8_t attr) __z88dk_callee;
 void lobby_count_shift(void);
 /* Layout of each palette record emitted by v40_assets.py. */
 typedef struct { uint8_t ink[8], chat_bar, contacts_bar, selection; } Palette;
@@ -19,9 +19,9 @@ void v40_editor_char(uint8_t ch) __z88dk_fastcall;
 void v40_clock_char(uint8_t c) __z88dk_fastcall;
 void v40_header_text(const char *text, char *cache) __z88dk_callee;
 void v40_menu_action(void);
-void ikkle_draw(uint8_t y, uint8_t x, const char *s, uint8_t attr);
-#define IKKLE_LOW 0x80 /* ikkle_draw y flag: glyphs one scanline lower (3..6) */
+void ikkle_draw(uint8_t y, uint8_t x, const char *s, uint8_t attr) __z88dk_callee;
 void ui_reset_cache(void);
+void ui_draw_panel(void);
 /* Chat panel and cache one row up (new row at the bottom), or down when older is set;
    returns the entering chat row. */
 uint8_t scroll_main_zone(uint8_t rows) __z88dk_fastcall; /* rows up; 0: one down */

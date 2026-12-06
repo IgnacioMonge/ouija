@@ -108,6 +108,44 @@ int main(void)
         contacts_block(2, 1); assert(!contacts_set_linked(2, 0));
         contacts_forget(2); assert(!contacts_set_linked(2, 1));
     }
-    puts("PASS: standalone directory, display order, 128 binary serials and nonselectable lobby headings, lobby sweep bits, presence, consent and slot ownership");
+    /* Pending requests lead under REQUESTS in slot order, whatever else the row is; FAVS keeps
+       them, and an ended request returns the row to its group. */
+    {
+        char id[17]; unsigned i;
+        static const uint8_t asking[] = {LOBBY_REQUESTS, 1, 2, 3, LOBBY_FAVORITES, 0,
+                                         LOBBY_PUBLIC, 5, LOBBY_BLOCKED, 4};
+        static const uint8_t favs[] = {LOBBY_REQUESTS, 1, 2, 3, LOBBY_FAVORITES, 0};
+        static const uint8_t after[] = {LOBBY_CONNECTED, 2, LOBBY_FAVORITES, 0, 3,
+                                        LOBBY_PUBLIC, 1, LOBBY_BLOCKED, 4, 5};
+        contacts_init();
+        for (i = 0; i < 6; ++i) {
+            snprintf(id, sizeof id, "%016x", i + 1);
+            assert(contacts_peer(id, "P", i != 3, &changed) == i);
+        }
+        contacts_favorite(0, 1); contacts_favorite(3, 1);
+        assert(contacts_set_linked(2, 1));
+        contacts_block(4, 1);
+        contacts_request(1); contacts_request(2); contacts_request(3); /* plain, linked, offline favourite */
+        assert(contact_total() == sizeof asking);
+        for (i = 0; i < sizeof asking; ++i) {
+            assert(contact_at(i) == asking[i]);
+            if (asking[i] < MAX_CONTACTS) assert(contact_rank(asking[i]) == i);
+        }
+        assert(contact_next(255) == 1 && contact_prev(1) == MAX_CONTACTS && contact_next(3) == 0 && contact_prev(0) == 3);
+        contacts_toggle_favorites();
+        assert(contact_total() == sizeof favs && contact_listed(1) && contact_listed(2) && !contact_listed(5));
+        for (i = 0; i < sizeof favs; ++i) assert(contact_at(i) == favs[i]);
+        contacts_answer(1, 0); assert(!contact_listed(1) && contact_at(1) == 2);
+        assert(contacts_expire(2) && !contact_listed(2) && contact_at(1) == 3);
+        contacts_answer(3, 1); assert(contact_at(0) == LOBBY_FAVORITES && contact_total() == 3);
+        contacts_toggle_favorites();
+        contacts_request(5); assert(contact_at(0) == LOBBY_REQUESTS && contact_at(1) == 5);
+        contacts_block(5, 1); /* blocked wins: the row leaves REQUESTS */
+        assert(contact_total() == sizeof after);
+        for (i = 0; i < sizeof after; ++i) assert(contact_at(i) == after[i]);
+        contacts_request(1); assert(contact_at(1) == 1);
+        contacts_forget(1); assert(contact_at(0) == LOBBY_CONNECTED && contact_rank(1) == 255);
+    }
+    puts("PASS: standalone directory, display order, 128 binary serials and nonselectable lobby headings, requests first, lobby sweep bits, presence, consent and slot ownership");
     return 0;
 }

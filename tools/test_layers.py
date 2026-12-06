@@ -36,6 +36,7 @@ SYSTEM = {"string.h", "stddef.h", "stdint.h", "intrinsic.h", "arch/zx.h"}
 # Persistencia (history, saved), Memoria (memory), UX (ui). app*, link_notices and main compose them.
 MODULES = {
     "ui.c": {"ui.h", "ui_internal.h", "view.h", "messages.h"},
+    "ui_panels.c": {"ui_internal.h", "view.h", "messages.h"},
     "contacts.c": {"contacts.h", "peer_directory.h", "codec.h", "memory.h"},
     "conversation.c": {"conversation.h", "conversation_ports.h", "history_row.h", "memory.h"},
     "memory.c": {"memory.h"},
@@ -44,17 +45,20 @@ MODULES = {
               "link_events.h", "communication.h", "match_api.h", "codec.h"},
     "match_api.c": {"match_api.h", "codec.h"},
     "history.c": {"history.h", "storage_scratch.h", "memory.h"},
-    "saved.c": {"saved.h", "codec.h", "memory.h", "storage_scratch.h"},
+    "saved.c": {"saved_internal.h", "codec.h", "memory.h"},
+    "saved_io.c": {"saved_internal.h", "codec.h", "memory.h", "storage_scratch.h"},
     "codec.c": {"codec.h"},
+    "sound.c": {"sound.h"},
     "link_notices.c": {"link_events.h", "session_events.h", "messages.h"},
     "main.c": {"ui.h", "app.h", "frame.h", "net.h", "memory.h"},
     "app.c": {"app.h", "view.h", "frame.h", "net.h", "ui.h", "history.h", "contacts.h", "conversation.h",
               "conversation_ports.h", "roster_prefs.h", "saved.h", "session_events.h", "link_events.h",
-              "memory.h", "messages.h"},
+              "memory.h", "messages.h", "sound.h"},
     "app_ports.c": {"contacts.h", "conversation.h", "peer_directory.h", "roster_prefs.h", "saved.h",
-                    "view.h", "conversation_ports.h", "history.h", "memory.h"},
+                    "view.h", "conversation_ports.h", "history.h", "memory.h", "net.h", "sound.h"},
 }
-SDK_USERS = {"net.c", "match_api.c", "history.c", "saved.c"}
+SDK_USERS = {"net.c", "match_api.c", "history.c", "saved_io.c"}
+OVERLAY_UNITS = {"match_api.c", "saved_io.c", "ui_panels.c"}
 HEADERS = {
     "abi.h": set(),
     "client_limits.h": {"abi.h"},
@@ -75,6 +79,7 @@ HEADERS = {
     "storage_read.h": {"client_limits.h"},
     "history.h": {"storage_read.h"},
     "saved.h": {"storage_read.h"},
+    "saved_internal.h": {"saved.h"},
     "roster_prefs.h": {"abi.h"},
     "view.h": {"contact_profile.h", "conversation_state.h", "history_row.h"},
     "ui.h": {"abi.h"},
@@ -83,12 +88,14 @@ HEADERS = {
     "memory_map.h": {"client_limits.h", "messages.h"},
     "messages.h": set(),
     "memory.h": {"memory_map.h"},
+    "sound.h": {"abi.h"},
     "storage_scratch.h": {"client_limits.h"},
 }
 # Memoria pages; nothing else may. Its C half reaches its ASM half through these, undeclared.
 MEMORY_UNITS = {"memory.c", "memory.asm", "memory_map.h"}
 MEMORY_ASM = {"memory_page", "memory_writes", "memory_offset", "memory_buffer", "memory_length", "memory_copy", "memory_reserve",
-              "memory_pages"}
+              "memory_pages", "overlay_current"}
+SOUND_ASM = {"sound_beep"}
 PAGING = re.compile(r"\b(PAGEIN|PAGEOUT|SETPAGE[AB]|PUSHPAGE[AB]|POPPAGE[AB]|RESERVEPAGE|FREEPAGE)\b|"
                     r"(\$|0x)(3FF9|007C|3E33|3E36|3E8[1-9A]|3E9F|3EA2)\b|\b_?memory_(pages?|writes|offset|buffer|length|copy|reserve)\b",
                     re.IGNORECASE)
@@ -225,10 +232,10 @@ def compile_units(require_sdk, work):
         if unit in SDK_USERS and not have_sdk:
             skipped.append(unit)
             continue
-        if unit == "ui.c":  # gcc cannot read its Z80 blocks; the cartridge pass checks them
+        if unit in ("ui.c", "ui_panels.c"):  # gcc cannot read Z80 blocks; the cartridge pass checks them
             text = re.sub(r"__asm\b.*?__endasm\s*;", "", source.read_text(encoding="utf-8"), flags=re.DOTALL)
             text = text.replace("__naked", "")
-            source = work / "ui.c"
+            source = work / unit
             source.write_text(text, encoding="utf-8")
         obj = work / (unit + ".o")
         flags = [compiler, "-std=c99", "-c", "-DOUIJA_HOST", "-DSPXN_HOST", "-I" + str(SRC),
@@ -335,6 +342,8 @@ def check_symbols(decls, objects, cartridge=False):
             allowed |= {n for n in undefined if n.startswith("spx")}
         if unit == "memory.c":
             allowed |= MEMORY_ASM
+        if unit == "sound.c":
+            allowed |= SOUND_ASM
         for name in sorted(undefined - allowed - LIBC):
             if cartridge and (Z80_RUNTIME.match(name) or z80_libc(name)):
                 continue
@@ -400,6 +409,26 @@ def check_resident_ports(decls):
     return errors
 
 
+def check_overlays(objects):
+    """Overlays run in one shared RAM slot and may never call each other."""
+    errors = []
+    defined_by = {
+        name: unit
+        for unit in OVERLAY_UNITS
+        if unit in objects
+        for name, is_data in objects[unit][0].items()
+        if not is_data
+    }
+    for unit in sorted(OVERLAY_UNITS):
+        if unit not in objects:
+            continue
+        for name in sorted(objects[unit][1]):
+            owner = defined_by.get(name)
+            if owner and owner != unit:
+                errors.append(f"{unit} calls {owner}'s {name}; overlays may not nest")
+    return errors
+
+
 def check_layers(require_sdk=False, cartridge=False):
     """cartridge=True also compiles every unit with SDCC: the cartridge-only branches
     (#ifndef OUIJA_HOST) and ui.c's inline ASM are invisible to the host pass."""
@@ -408,9 +437,10 @@ def check_layers(require_sdk=False, cartridge=False):
         work = Path(tmp)
         objects, skipped = compile_units(require_sdk, work)
         errors = (check_includes() + check_headers(decls) + check_symbols(decls, objects)
-                  + check_renderer() + check_resident_ports(decls) + check_paging())
+                  + check_overlays(objects) + check_renderer() + check_resident_ports(decls) + check_paging())
         if cartridge:
-            errors += check_symbols(decls, compile_cartridge(work), cartridge=True)
+            cart_objects = compile_cartridge(work)
+            errors += check_symbols(decls, cart_objects, cartridge=True) + check_overlays(cart_objects)
     if errors:
         raise AssertionError("layer isolation broken:\n  " + "\n  ".join(errors))
     note = f" (symbols not checked for {', '.join(skipped)}: run tools/build.py)" if skipped else ""

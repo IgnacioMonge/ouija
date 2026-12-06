@@ -86,16 +86,16 @@ def client(extra):
     machine = UnknownSram()
     ui.load_client(machine)
     machine.set_breakpoint(0x1003)
-    machine.set_memory_block(ui.cold.COLD_LOAD, ui.COLD)
-    machine.next_page = cart_sram.LAST_PAGE - (4 + extra) + 1
+    machine.next_page = cart_sram.LAST_PAGE - (8 + extra) + 1
+    ui.stage_client(machine)  # the loader's four pages; memory_boot reserves only the other four
     ui.call(machine, "_memory_boot", iff=1)
-    assert machine.l == 1 and len(machine.sram) == machine.reservations == 4
+    assert machine.l == 1 and len(machine.sram) == machine.reservations == 8
     # Detection alone is stubbed. History, Memoria and all spxf functions stay linked.
     machine.set_memory_block(ui.TABLE["_spxn_detect"], bytes.fromhex("210100c9"))
     files = HistoryFiles(machine)
     ui.call(machine, "_history_init", iff=1)
     assert machine.l == 1 and files.calls == ["SLOT", "OPEN"]
-    mandatory = tuple(ui.region(machine, i) for i in range(4))
+    mandatory = tuple(ui.region(machine, i) for i in range(8))
     return machine, files, mandatory
 
 
@@ -122,7 +122,7 @@ def discard_window(machine):
 
 
 def intact(machine, mandatory):
-    assert tuple(ui.region(machine, i) for i in range(4)) == mandatory
+    assert tuple(ui.region(machine, i) for i in range(8)) == mandatory
     assert not machine.paged_in and machine.page_b is None and not machine.page_stack
 
 
@@ -131,7 +131,7 @@ def mirrors():
     machine.set_memory_block(BUFFER, b"KEEP")
     for key, mode in ((64, 0), (64, 2), (64, 3), (1024, 1), (65535, 1)):
         ui.call(machine, "_memory_history", iff=1, stack_args=struct.pack("<HHB", key, BUFFER, mode))
-        assert machine.l == 0 and machine.reservations == 4
+        assert machine.l == 0 and machine.reservations == 8
         assert bytes(machine.memory[BUFFER:BUFFER + 4]) == b"KEEP"
     expected = {}
     for chat in range(16):
@@ -139,13 +139,13 @@ def mirrors():
             key = chat * 64 + row
             expected[key] = f"> chat {chat:02d} row {row:02d}"
             put(machine, key, expected[key])
-    assert len(machine.sram) == machine.reservations == 20
-    optional = bytes(machine.memory[ui.TABLE["_memory_pages"] + 4:ui.TABLE["_memory_pages"] + 20])
+    assert len(machine.sram) == machine.reservations == 24
+    optional = bytes(machine.memory[ui.TABLE["_memory_pages"] + 8:ui.TABLE["_memory_pages"] + 24])
     assert len(set(optional)) == 16 and all(optional)
-    required = bytes(machine.memory[ui.TABLE["_memory_pages"]:ui.TABLE["_memory_pages"] + 4])
+    required = bytes(machine.memory[ui.TABLE["_memory_pages"]:ui.TABLE["_memory_pages"] + 8])
     assert set(optional).isdisjoint(required)
     ui.call(machine, "_memory_init", iff=1)
-    assert machine.l == 1 and machine.reservations == 20
+    assert machine.l == 1 and machine.reservations == 24
     discard_window(machine)
     files.calls.clear()
     for key in reversed(expected):
@@ -208,7 +208,7 @@ def exhausted(extra):
     for chat in range(3):
         put(machine, chat * 64, f"> chat {chat}")
     attempts = machine.reservations
-    assert len(machine.sram) == 4 + extra and attempts == 5 + extra
+    assert len(machine.sram) == 8 + extra and attempts == 9 + extra
     discard_window(machine)
     files.calls.clear()
     assert get(machine, 0) == "> chat 0"
@@ -220,7 +220,7 @@ def exhausted(extra):
     put(machine, 129, "> still writable")
     assert get(machine, 129) == "> still writable" and machine.reservations == attempts
     intact(machine, mandatory)
-    print(f"PASS: {4 + extra} SRAM pages total, XFS fallback and no repeated failed reservations")
+    print(f"PASS: {8 + extra} SRAM pages total, XFS fallback and no repeated failed reservations")
 
 
 def main():

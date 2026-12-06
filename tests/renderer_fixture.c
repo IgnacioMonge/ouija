@@ -64,6 +64,9 @@ const char *view_saved_name(const char *serial) __z88dk_fastcall { (void)serial;
 const char *view_saved_entry(uint8_t list, uint8_t index) __z88dk_callee
 { (void)list; (void)index; return 0; }
 uint8_t view_saved_ready(uint8_t list) __z88dk_fastcall { (void)list; return 1; }
+uint8_t view_sound_mask(void) { return 0x1F; }
+const char *view_service(void) { return "ouijazx.dev"; }
+const char *view_name(void) { return "Fixture"; }
 
 /* Existing menu ABI emits intents; this fixture records them without application code.
    A label roll advances one phase per frame, so the fixture supplies the frames. */

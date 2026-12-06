@@ -14,15 +14,16 @@
 #include "link_events.h"
 #include "memory.h"
 #include "messages.h"
+#include "sound.h"
 #include <string.h>
 
 /* Only this module writes the facts. No header declares app_facts: readers get the const
    alias view_facts (resident_ports.asm) on the cartridge and view_app() on the host. */
 AppView app_facts;
 enum { FOCUS_EDITOR, FOCUS_CONTACTS, FOCUS_AWAITING_CHAT };
-static uint8_t last_unread, prev_view;
-static uint8_t menu_contact_lost;
-static uint8_t clock_ticks, help_page;
+static uint8_t last_unread, prev_view, lobby_synced, boot_connect;
+static uint8_t menu_contact_lost, confirm_disconnect;
+static uint8_t clock_ticks;
 #define blocks_unsaved MSG(BLOCKS_UNSAVED)
 #define blocked_notice MSG(BLOCKED)
 #define chats_full MSG(CHATS_FULL)
@@ -66,7 +67,7 @@ void app_reset_receive(uint8_t slot) __z88dk_fastcall
 
 void conversation_marked(uint8_t slot, uint8_t at, char marker) __z88dk_callee
 {
-    if (app_facts.open == slot) ui_chat_mark(at, marker);
+    if (!app_facts.saved_list && app_facts.open == slot) ui_chat_mark(at, marker);
 }
 
 void conversation_input(uint8_t slot) __z88dk_fastcall
@@ -76,19 +77,23 @@ void conversation_input(uint8_t slot) __z88dk_fastcall
 
 void conversation_redraw(uint8_t slot) __z88dk_fastcall
 {
-    if (app_facts.open == slot) ui_render(UI_CHAT);
+    if (!app_facts.saved_list && app_facts.open == slot) ui_render(UI_CHAT);
 }
 
 void app_disconnect(const char *reason) __z88dk_fastcall
 {
+    uint8_t was_connected = app_facts.connected;
+    confirm_disconnect = 0;
     if (app_facts.roster_focus == FOCUS_AWAITING_CHAT) app_facts.roster_focus = FOCUS_CONTACTS;
     app_facts.connected = 0;
     app_facts.lobby_phase = LOBBY_OFFLINE;
+    lobby_synced = 0;
     ui_menu_hide();
     conversation_disconnect();
     contacts_offline();
     if (reason) ui_notify(reason);
     render_connection(UI_LOBBY);
+    if (was_connected) sound_play(SOUND_DISCONNECT);
 }
 
 uint8_t conversation_visible(uint8_t slot) __z88dk_fastcall
@@ -117,18 +122,28 @@ void conversation_notice(uint8_t notice) __z88dk_fastcall
     ui_notify(text[notice]);
 }
 uint8_t app_receive(uint8_t slot, uint16_t seq, const char *text) __z88dk_callee
-{ return app_facts.connected && trust_of(slot) != TRUST_BLOCKED ? conversation_receive(slot, seq, text) : 0; }
+{
+    uint8_t ok = app_facts.connected && trust_of(slot) != TRUST_BLOCKED ? conversation_receive(slot, seq, text) : 0;
+    if (ok) sound_play(SOUND_MESSAGE);
+    return ok;
+}
 void app_send_failed(const char *reason) __z88dk_fastcall
 { conversation_failed(); if (reason) ui_notify(reason); }
 
-void app_init(void)
+static void reset_session(void)
 {
     contacts_init();
     conversation_init();
-    app_facts.connected = 0;
+    app_facts.connected = lobby_synced = 0;
     app_facts.lobby_phase = LOBBY_OFFLINE;
-    app_facts.saved_list = app_facts.roster_focus = help_page = 0; app_facts.saved_index = VIEW_LOBBY;
-    app_facts.open = app_facts.selected = last_unread = prev_view = VIEW_LOBBY;
+    app_facts.saved_list = app_facts.roster_focus = confirm_disconnect = 0;
+    app_facts.saved_index = app_facts.open = app_facts.selected = last_unread = prev_view = VIEW_LOBBY;
+}
+
+void app_init(void)
+{
+    boot_connect = 1;
+    reset_session();
     app_facts.clock_valid = clock_ticks = app_facts.clock_hour = app_facts.clock_minute = app_facts.clock_second = 0;
     ui_init();
     ui_render(UI_ALL);
@@ -136,7 +151,7 @@ void app_init(void)
 
 void app_connect(void)
 {
-    uint8_t list, index, prepared;
+    uint8_t list, index, prepared, offline_boot = 0;
     const char *id;
     net_close();
     app_disconnect(0);
@@ -155,7 +170,16 @@ void app_connect(void)
         if (app_facts.open < MAX_CONTACTS && trust_of(app_facts.open) == TRUST_BLOCKED) close_chat();
         settle();
     }
-    if (prepared) net_connect();
+    if (boot_connect) {
+        boot_connect = 0;
+        if (prepared) {
+            uint8_t st = saved_config()->startup;
+            if (st == 3u) offline_boot = 1;
+            else contacts_local_state(st);
+        }
+    }
+    if (offline_boot) app_lobby_phase(LOBBY_OFFLINE);
+    else if (prepared) net_connect();
 }
 
 uint8_t app_prepare_storage(void)
@@ -163,6 +187,15 @@ uint8_t app_prepare_storage(void)
     /* Boot has already reserved the four SRAM pages, which persist across connections. */
     if (!saved_load_all()) {
         app_disconnect(MSG(LISTS_UNREADABLE)); return 0;
+    }
+    if (saved_load_config()) {
+        const SavedConfig *cfg = saved_config();
+        sound_set_mask(cfg->sound_mask);
+        net_set_utc_hours(cfg->utc_hours);
+        if (boot_connect) {
+            ui_key((uint8_t)('0' + cfg->theme));
+            if (contacts_filtered() != cfg->filter) contacts_toggle_favorites();
+        }
     }
     if (!history_init()) { app_disconnect(MSG(NO_HISTORY)); return 0; }
     return 1;
@@ -180,13 +213,18 @@ void app_ready(const char *name) __z88dk_fastcall
     app_facts.lobby_phase = LOBBY_READY;
     ui_menu_hide();
     render_connection(UI_LOBBY);
+    sound_play(SOUND_CONNECT);
 }
 
 uint8_t app_peer(const char *serial, const char *name, uint8_t online) __z88dk_callee
 {
+    uint8_t prev = contacts_find(serial);
+    uint8_t was_online = prev < MAX_CONTACTS && contacts_profile(prev)->online;
     uint8_t changed, slot = contacts_peer(serial, name, online, &changed);
     if (slot == MAX_CONTACTS || !changed) return slot;
     if (changed == CONTACT_ADDED) roster_restore_slot(slot);
+    if (lobby_synced && online && !was_online && contacts_profile(slot)->favorite && trust_of(slot) != TRUST_BLOCKED)
+        sound_play(SOUND_FAVORITE);
     /* The cursor waits on the first contact; an open menu keeps its target. */
     if (changed == CONTACT_ADDED && app_facts.selected >= MAX_CONTACTS && !ui_menu_shown() && contact_listed(slot)) app_facts.selected = slot;
     later(UI_LOBBY | UI_STATUS |
@@ -196,9 +234,16 @@ uint8_t app_peer(const char *serial, const char *name, uint8_t online) __z88dk_c
 
 void app_peer_state(uint8_t slot, uint8_t state, uint8_t online) __z88dk_callee
 {
+    const ContactProfile *c;
+    uint8_t came_online;
     if (slot >= MAX_CONTACTS || !contacts_profile(slot)->id || state > 2 || online > 1) return;
+    c = contacts_profile(slot);
+    came_online = lobby_synced && online && !c->online && c->favorite && c->trust != TRUST_BLOCKED;
     if (!online) app_reset_receive(slot);
-    if (contacts_state(slot, state, online)) later(UI_LOBBY | UI_STATUS);
+    if (contacts_state(slot, state, online)) {
+        if (came_online) sound_play(SOUND_FAVORITE);
+        later(UI_LOBBY | UI_STATUS);
+    }
 }
 
 uint8_t app_link_allowed(uint8_t slot) __z88dk_fastcall { return trust_of(slot) != TRUST_BLOCKED && conversation_open(slot); }
@@ -209,6 +254,7 @@ void app_lobby_complete(void)
 {
     uint8_t i, hold, gone = 0;
     const ContactProfile *c;
+    lobby_synced = 1;
     for (i = contacts_next_missed(0); i < MAX_CONTACTS; i = contacts_next_missed(i + 1)) {
         /* Only a row the reply left out reads its profile. */
         c = contacts_profile(i);
@@ -244,30 +290,46 @@ static void close_chat(void)
     ui_render(UI_STATUS | UI_CHAT | UI_INPUT);
 }
 
-static void notify_join(const char *a, const char *b) __z88dk_callee
+static void notify_join_as(const char *a, const char *b, uint8_t req) __z88dk_callee
 {
     char buf[40];   /* either part may be a catalogue reference; each is copied before the next */
     strcpy(buf, memory_text(a));
     strcpy(buf + strlen(buf), memory_text(b));
-    ui_notify(buf);
+    if (req) ui_request(buf);
+    else ui_notify(buf);
 }
+
+static void notify_join(const char *a, const char *b) __z88dk_callee { notify_join_as(a, b, 0); }
 
 void app_request(uint8_t slot) __z88dk_fastcall
 {
+    uint8_t was_req;
     if (trust_of(slot) == TRUST_BLOCKED) return;
+    was_req = contacts_asking(slot);
     contacts_request(slot);
-    if (app_facts.open == slot) close_chat();
-    ui_request(contacts_profile(slot)->name);
-    ui_ask(asking());
+    if (!confirm_disconnect) {
+        notify_join_as(contacts_profile(slot)->name, " wants to chat", 1);
+        if (!ui_menu_shown()) ui_ask(asking());
+    }
     ui_render(UI_LOBBY);
+    if (!was_req) sound_play(SOUND_REQUEST);
+}
+
+/* Under FAVS a non-favourite is listed only while it asks: when that ends, its row leaves. */
+static void relist(uint8_t slot) __z88dk_fastcall
+{
+    if (contact_listed(slot)) ui_render(UI_LOBBY);
+    else settle();
 }
 
 void app_request_gone(uint8_t slot) __z88dk_fastcall
 {
     if (!contacts_expire(slot)) return;
-    app_answer(slot, MSG(REQUEST_EXPIRED));
-    ui_ask(asking());
-    ui_render(UI_LOBBY);
+    if (!confirm_disconnect) {
+        app_answer(slot, MSG(REQUEST_EXPIRED));
+        if (!ui_menu_shown()) ui_ask(asking());
+    }
+    relist(slot);
 }
 
 void conversation_arrived(uint8_t slot) __z88dk_fastcall
@@ -334,7 +396,8 @@ void app_linked(uint8_t slot) __z88dk_fastcall
 {
     if (contacts_set_linked(slot, 1)) later(UI_LOBBY);
     if (!contacts_linked(slot)) return;
-    if (app_facts.roster_focus != FOCUS_CONTACTS && app_facts.selected == slot && app_facts.open != slot) select_contact(slot);
+    if (!app_facts.saved_list && app_facts.roster_focus != FOCUS_CONTACTS &&
+        app_facts.selected == slot && app_facts.open != slot) select_contact(slot);
     app_answer(slot, MSG(ACCEPTED_YOURS));
 }
 
@@ -403,8 +466,70 @@ static void saved_first(void)
     app_facts.saved_index = VIEW_LOBBY;
 }
 
+static void cfg_apply_tz(int8_t from_tz, int8_t to_tz) __z88dk_callee
+{
+    net_set_utc_hours(to_tz);
+    if (app_facts.clock_valid && from_tz != to_tz) {
+        int16_t h = (int16_t)app_facts.clock_hour + (int16_t)to_tz - (int16_t)from_tz;
+        while (h < 0) h += 24;
+        while (h >= 24) h -= 24;
+        app_facts.clock_hour = (uint8_t)h;
+    }
+}
+
+static void cfg_apply_filter(uint8_t target) __z88dk_fastcall
+{
+    if (contacts_filtered() != target) {
+        contacts_toggle_favorites();
+        settle();
+    }
+}
+
+static void cfg_sync_dirty(void)
+{
+    const SavedConfig *saved = saved_config();
+    app_facts.cfg_dirty =
+        sound_mask() != saved->sound_mask ||
+        app_facts.cfg_tz != saved->utc_hours ||
+        app_facts.cfg_theme != saved->theme ||
+        app_facts.cfg_startup != saved->startup ||
+        app_facts.cfg_filter != saved->filter;
+}
+
+static void cfg_revert(void)
+{
+    const SavedConfig *cfg = saved_config();
+    cfg_apply_tz(app_facts.cfg_tz, cfg->utc_hours);
+    sound_set_mask(cfg->sound_mask);
+    ui_key((uint8_t)('0' + cfg->theme));
+    cfg_apply_filter(cfg->filter);
+    app_facts.cfg_tz = cfg->utc_hours;
+    app_facts.cfg_theme = cfg->theme;
+    app_facts.cfg_startup = cfg->startup;
+    app_facts.cfg_filter = cfg->filter;
+    app_facts.cfg_dirty = 0;
+}
+
+static void cfg_save(void)
+{
+    SavedConfig next;
+    next.sound_mask = sound_mask();
+    next.utc_hours = app_facts.cfg_tz;
+    next.theme = app_facts.cfg_theme;
+    next.startup = app_facts.cfg_startup;
+    next.filter = app_facts.cfg_filter;
+    ui_notify_now(MSG(SAVING_SETTINGS));
+    if (saved_save_config(&next)) {
+        app_facts.cfg_dirty = 0;
+        if (app_facts.saved_list == PANEL_SETTINGS && app_facts.saved_index > 3) app_facts.saved_index = 3;
+        else if (app_facts.saved_list == PANEL_SOUNDS && app_facts.saved_index > 4) app_facts.saved_index = 4;
+        ui_notify_now(MSG(SETTINGS_SAVED));
+    } else ui_notify_now(MSG(SETTINGS_UNSAVED));
+}
+
 static void saved_close(void)
 {
+    if (app_facts.cfg_dirty) cfg_revert();
     app_facts.saved_list = 0;
     if (app_facts.open < MAX_CONTACTS && !conversation_state(app_facts.open)->scroll) mark_read(app_facts.open);
     ui_render(UI_CHAT | UI_INPUT | UI_STATUS | UI_LOBBY);
@@ -412,10 +537,65 @@ static void saved_close(void)
 
 static void saved_key(uint8_t key) __z88dk_fastcall
 {
+    static const uint8_t cfg_tabs[4] = {PANEL_SETTINGS, PANEL_SOUNDS, PANEL_FRIENDS, PANEL_BLOCKED};
     uint8_t i;
     if (key == 3 || key == 27) { saved_close(); return; }
+    if (app_facts.saved_list == PANEL_HELP || app_facts.saved_list == PANEL_ABOUT) {
+        if (key == 6 || key == 8 || key == 9) {
+            app_facts.saved_list = (PANEL_HELP + PANEL_ABOUT) - app_facts.saved_list;
+            ui_render(UI_CHAT | UI_STATUS);
+        }
+        return;
+    }
     if (key == 6 || key == 8 || key == 9) {
-        app_facts.saved_list = 3 - app_facts.saved_list; saved_first();
+        for (i = 0; i < 4 && cfg_tabs[i] != app_facts.saved_list; ++i) {}
+        app_facts.saved_list = cfg_tabs[(i + (key == 8 ? 3u : 1u)) & 3u];
+        if (app_facts.saved_list >= PANEL_SETTINGS) app_facts.saved_index = 0;
+        else saved_first();
+    } else if (app_facts.saved_list == PANEL_SETTINGS) {
+        uint8_t limit = app_facts.cfg_dirty ? 4u : 3u;
+        if (key == 10 && app_facts.saved_index < limit) ++app_facts.saved_index;
+        else if (key == 11 && app_facts.saved_index) --app_facts.saved_index;
+        else if (key == 13) {
+            if (app_facts.saved_index == 0) {
+                int8_t prev_tz = app_facts.cfg_tz;
+                app_facts.cfg_tz = prev_tz >= 14 ? -12 : prev_tz + 1;
+                cfg_apply_tz(prev_tz, app_facts.cfg_tz);
+            } else if (app_facts.saved_index == 1) {
+                app_facts.cfg_theme = (app_facts.cfg_theme & 3u) + 1u;
+                ui_key((uint8_t)('0' + app_facts.cfg_theme));
+            } else if (app_facts.saved_index == 2) {
+                app_facts.cfg_startup = (app_facts.cfg_startup + 1u) & 3u;
+            } else if (app_facts.saved_index == 3) {
+                app_facts.cfg_filter ^= 1u;
+                cfg_apply_filter(app_facts.cfg_filter);
+            } else {
+                cfg_save();
+                ui_render(UI_CHAT | UI_STATUS | UI_LOBBY);
+                return;
+            }
+            cfg_sync_dirty();
+        } else return;
+    } else if (app_facts.saved_list == PANEL_SOUNDS) {
+        uint8_t limit = app_facts.cfg_dirty ? 5u : 4u;
+        if (key == 10 && app_facts.saved_index < limit) ++app_facts.saved_index;
+        else if (key == 11 && app_facts.saved_index) --app_facts.saved_index;
+        else if (key == 13) {
+            if (app_facts.saved_index < 5u) {
+                static const uint8_t preview[5] = {
+                    SOUND_CONNECT, SOUND_CONNECT, SOUND_REQUEST, SOUND_FAVORITE, SOUND_MESSAGE
+                };
+                uint8_t bit = (uint8_t)(1u << app_facts.saved_index);
+                uint8_t next = sound_mask() ^ bit;
+                sound_set_mask(next);
+                if ((next & bit) && (next & SOUND_BIT_MASTER)) sound_play(preview[app_facts.saved_index]);
+                cfg_sync_dirty();
+            } else {
+                cfg_save();
+                ui_render(UI_CHAT | UI_STATUS | UI_LOBBY);
+                return;
+            }
+        } else return;
     } else if (key == 10 || key == 11) {
         i = app_facts.saved_index;
         if (i >= SAVED_LIMIT) return;
@@ -462,27 +642,49 @@ void app_action(uint8_t action) __z88dk_fastcall
     if (action && action <= UI_ACTION_ABOUT) menu_actions[action - 1]();
 }
 
+static void disconnect_answer(uint8_t key) __z88dk_fastcall
+{
+    if ((key | 32) == 'y') {
+        uint8_t was_connected = app_facts.connected;
+        ui_consume_confirmation(key);
+        net_close();
+        reset_session();
+        ui_menu_hide(); ui_ask(0); ui_notify(MSG(SESSION_CLOSED));
+        ui_render(UI_LOBBY | UI_STATUS | UI_CHAT | UI_INPUT);
+        if (was_connected) sound_play(SOUND_DISCONNECT);
+    } else if ((key | 32) == 'n' || key == 3 || key == 27) {
+        ui_consume_confirmation(key);
+        confirm_disconnect = 0;
+        ui_notify(MSG(DISCONNECT_CANCELLED));
+    }
+}
+
 void app_key(uint8_t key) __z88dk_fastcall
 {
     const ContactProfile *p;
     const ConversationState *c;
     uint8_t cur, old;
-    if (asking()) { /* only Y, N and BREAK answer the selected contact's request */
+    if (confirm_disconnect) { disconnect_answer(key); return; }
+    if (asking() && !ui_menu_shown() && !app_facts.saved_list) {
         /* Y also asks for the link: if the PAIR went before the next reply, our SELECT takes over. */
         if ((key | 32) == 'y') {
             ui_consume_confirmation(key);
             if (!conversation_open(app_facts.selected)) { ui_notify(chats_full); return; }
-            if (app_facts.saved_list) saved_close();
             contacts_answer(app_facts.selected, 1); select_contact(app_facts.selected); net_request(app_facts.selected); ui_notify(MSG(ACCEPTED));
+            return;
         }
-        else if ((key | 32) == 'n') {
+        if ((key | 32) == 'n') {
             ui_consume_confirmation(key);
             contacts_answer(app_facts.selected, 0);
             net_reject(app_facts.selected);
             ui_ask(0); ui_notify(MSG(REJECTED));
-            ui_render(UI_LOBBY);
-        } else if (key == 3 || key == 27) point(app_facts.open, UI_LOBBY);
-        return;
+            relist(app_facts.selected);
+            return;
+        }
+        if (key == 3 || key == 27) {
+            point(app_facts.open, UI_LOBBY);
+            return;
+        }
     }
     if (app_facts.saved_list) {
         if (key != 7) { saved_key(key); return; }
@@ -626,7 +828,12 @@ static void set_local_state(uint8_t state) __z88dk_fastcall
 /* ONLINE | DISCNT: DISCNT only when already connected and online. */
 static void app_menu_state_online(void)
 {
-    if (app_facts.connected && !contacts_local()) { net_close(); app_disconnect(MSG(SESSION_CLOSED)); return; }
+    if (app_facts.connected && !contacts_local()) {
+        confirm_disconnect = 1;
+        ui_ask(0);
+        ui_notify_now(MSG(CONFIRM_DISCONNECT));
+        return;
+    }
     set_local_state(0);
 }
 static void app_menu_state_away(void) { set_local_state(1); }
@@ -649,19 +856,24 @@ static void app_menu_filter(void)
     ui_notify(MSG_IF(contacts_filtered(), FAVOURITES_ONLY, ALL_CONTACTS));
     settle();
 }
-static void app_menu_config(void)
+static void open_panel(uint8_t mode) __z88dk_fastcall
 {
-    app_facts.saved_list = 1; saved_first();
+    app_facts.saved_list = mode;
+    if (mode <= PANEL_BLOCKED) saved_first();
+    else if (mode == PANEL_SETTINGS) {
+        const SavedConfig *cfg = saved_config();
+        app_facts.cfg_tz = cfg->utc_hours;
+        app_facts.cfg_theme = cfg->theme;
+        app_facts.cfg_startup = cfg->startup;
+        app_facts.cfg_filter = cfg->filter;
+        app_facts.cfg_dirty = 0;
+        app_facts.saved_index = 0;
+    }
     ui_render(UI_CHAT | UI_INPUT | UI_STATUS);
 }
-static void app_menu_about(void) { ui_notify(MSG(ABOUT)); }
-static void app_menu_help(void)
-{
-    if (!help_page) ui_notify(MSG(HELP_1));
-    else if (help_page == 1) ui_notify(MSG(HELP_2));
-    else ui_notify(MSG(HELP_3));
-    if (++help_page == 3) help_page = 0;
-}
+static void app_menu_config(void) { open_panel(PANEL_SETTINGS); }
+static void app_menu_about(void) { open_panel(PANEL_ABOUT); }
+static void app_menu_help(void) { open_panel(PANEL_HELP); }
 
 void app_tick(void)
 {

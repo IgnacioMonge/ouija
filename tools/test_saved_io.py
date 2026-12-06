@@ -104,7 +104,7 @@ class CartridgeFiles:
                 self.pos = len(data) if m.bc == 2 else 0
                 m.de, m.hl = divmod(self.pos, 65536)
             elif op == "WRITE":
-                assert self.path in (TEMP, "/OUIJAZX.FTMP") and self.pos == len(data)
+                assert self.path in (TEMP, "/OUIJAZX.FTMP", "/OUIJAZX.CTMP") and self.pos == len(data)
                 self.files[self.path] += bytes(m.memory[m.hl : m.hl + m.bc])
                 self.pos += m.bc
             elif op == "READ":
@@ -122,9 +122,11 @@ def saved_client():
     m = ui.stubbed_client()
     code = (ui.BUILD / "OuijaZX_CODE.bin").read_bytes()
     for symbol, size in (
-        ("_saved_set_blocked", 7),
-        ("_saved_set_favorite", 7),
-        ("_saved_load_all", 3),
+        ("_saved_set_blocked", 8),
+        ("_saved_set_favorite", 8),
+        ("_saved_load_all", 8),
+        ("_saved_load_config", 8),
+        ("_saved_save_config", 8),
     ):
         addr = ui.TABLE[symbol]
         start = addr - ui.TABLE["__crt_org_code"]
@@ -146,7 +148,7 @@ def menu_changes():
         assert bool(any(fs.files[TARGET][4:-1])) == blocked
 
     ui.menu_choose(m, 3, 0)
-    ui.key(m, 9)  # CONFIG, blocked list
+    ui.key(m, 8)  # CONFIG opens SETTINGS; left goes to BLOCKED list
     fs.calls.clear()
     ui.key(m, 13)
     assert (
@@ -230,6 +232,62 @@ def lobby_menu_departure():
     )
 
 
+def config_persistence():
+    """Verify OVL_SAVED /OUIJAZX.CFG ENOENT default, OZC2 atomic save/load, OZC1 fallback and zero-XFS toggles."""
+    m = ui.z80.Z80Machine()
+    ui.load_client(m)
+    m.set_breakpoint(0x1003)
+    ui.stage_client(m)
+    ui.call(m, "_memory_boot")
+    fs = CartridgeFiles(m)
+    ui.call(m, "_saved_load_config")
+    assert m.l == 1
+    ui.call(m, "_saved_config")
+    assert bytes(m.memory[m.hl:m.hl + 5]) == b"\x1f\x01\x01\x00\x00"
+
+    m.set_memory_block(0x2400, struct.pack("<BbBBB", 0x0D, -4, 3, 2, 1))
+    ui.call(m, "_saved_save_config", 0x2400)
+    assert m.l == 1 and fs.committed == {"/OUIJAZX.CFG"} and fs.path is None
+    raw = fs.files["/OUIJAZX.CFG"]
+    assert len(raw) == 8 and raw[:4] == b"OZC2" and raw[4] == 0x0D and raw[5] == 0xFC and raw[6] == (2 | (2 << 2) | 16)
+    fs.files["/OUIJAZX.CFG"] = raw[:-1] + bytes((raw[-1] ^ 1,))
+    ui.call(m, "_saved_load_config")
+    assert m.l == 0
+    ui.call(m, "_saved_config")
+    assert bytes(m.memory[m.hl:m.hl + 5]) == struct.pack("<BbBBB", 0x0D, -4, 3, 2, 1)
+
+    # Legacy OZC1 still loads cleanly while restoring defaults for the new SETTINGS fields.
+    ozc1 = bytearray(b"OZC1\x15\x00\x00\x00")
+    x = 0
+    for b in ozc1[:7]:
+        x ^= b
+    ozc1[7] = x
+    fs.files["/OUIJAZX.CFG"] = bytes(ozc1)
+    ui.call(m, "_saved_load_config")
+    assert m.l == 1
+    ui.call(m, "_saved_config")
+    assert bytes(m.memory[m.hl:m.hl + 5]) == b"\x15\x01\x01\x00\x00"
+
+    fs.files["/OUIJAZX.CFG"] = raw
+    ui.call(m, "_saved_load_config")
+    assert m.l == 1
+
+    # Zero XFS calls on toggles in SETTINGS/SOUNDS until explicit SAVE.
+    m, fs = saved_client()
+    ui.menu_choose(m, 3, 0)
+    ui.key(m, 6)  # SETTINGS -> SOUNDS
+    fs.calls.clear(); fs.committed.clear()
+    ui.key(m, 10)
+    ui.key(m, 13)  # toggle CONNECT/DISCNT off
+    assert not fs.calls and not fs.committed, "sound toggle must not write XFS before SAVE"
+    for _ in range(4):
+        ui.key(m, 10)  # move to SAVE row (index 5)
+    ui.key(m, 13)  # commit via SAVE
+    assert fs.committed == {"/OUIJAZX.CFG"} and fs.files["/OUIJAZX.CFG"][:5] == b"OZC2\x1d"
+    ui.call(m, "_saved_config")
+    assert m.memory[m.hl] == 0x1D
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -239,9 +297,17 @@ def main():
     if args.baseline:
         ui.BUILD = args.baseline
         ui.TABLE.update(symbols(ui.BUILD / "OuijaZX.map"))
+    if (ui.BUILD / "ovl_saved.map").is_file():
+        ui.TABLE["_spxf_replace_atomic"] = symbols(ui.BUILD / "ovl_saved.map")[
+            "_spxf_replace_atomic"
+        ]
     m = ui.z80.Z80Machine()
     ui.load_client(m)
     m.set_breakpoint(0x1003)
+    if not args.baseline:
+        ui.stage_client(m)
+    else:
+        m.set_memory_block(ui.cold.COLD_LOAD, ui.COLD)
     ui.call(m, "_memory_boot")
     fs = CartridgeFiles(m)
     ui.call(m, "_saved_load_all")
@@ -339,6 +405,7 @@ def main():
         and fs.files[TEMP] == b"changed"
     )
     menu_changes()
+    config_persistence()
     lobby_menu_departure()
     print(
         "PASS: USER/CONFIG edits, persisted reload, short reads, length/byte mismatches and I/O failures"

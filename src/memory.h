@@ -11,7 +11,7 @@ uint8_t memory_init(void);
 uint8_t memory_boot(void);
 /* A MSG() reference's text, borrowed until the next call; any other pointer comes back as is. */
 const char *memory_text(const char *text) __z88dk_fastcall;
-/* ZX0 data at offset in the cold page, expanded to target (outside $2000-$2FFF). */
+/* ZX0 data at offset in the assets page, expanded to target (outside $2000-$2FFF). */
 void memory_unpack(uint16_t offset, void *target) __z88dk_callee;
 /* A copy outside its region, or of no bytes, does nothing. */
 void memory_read(uint8_t region, uint16_t offset, void *to, uint16_t length) __z88dk_callee;

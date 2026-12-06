@@ -7,6 +7,12 @@
 #define OUIJA_MESSAGES_H
 #include <stdint.h>
 
+#define OUIJA_VERSION "1.0-dev"
+#define OUIJA_URL "github.com (pending)"
+#define ARR_UP "\x80"
+#define ARR_DN "\x81"
+#define ARR_LT "\x82"
+#define ARR_RT "\x83"
 #define MESSAGE_BYTES 37u   /* the 36-column notice and its NUL */
 /* Idle hints end at the right edge of the 36-column notification strip. */
 #define OUIJA_MESSAGES(X) \
@@ -32,18 +38,25 @@
     X(LIST_UNVERIFIED, "List unverified. Reconnect to edit") \
     X(FRIEND_REMOVED, "Friend removed") \
     X(UNBLOCKED, "Contact unblocked") \
-    X(ACCEPTED, "Accepted") \
+    X(ACCEPTED, "Chat request accepted") \
     X(REJECTED, "Request rejected") \
     X(OFFLINE_DRAFT, "Contact offline; draft kept") \
     X(ACK_FIRST, "Wait for the ACK first") \
     X(SESSION_CLOSED, "Session closed") \
+    X(CONFIRM_DISCONNECT, "Disconnect from lobby? Y/N") \
+    X(DISCONNECT_CANCELLED, "Disconnect cancelled") \
     X(FAVOURITES_UNSAVED, "Favourites not saved") \
     X(FAVOURITES_ONLY, "Favourites only") \
     X(ALL_CONTACTS, "All contacts") \
-    X(ABOUT, "OUI-JA!  M. Ignacio Monge  GPL-2.0") \
-    X(HELP_1, "HELP 1/3: EDIT menu; ENTER chat/send") \
-    X(HELP_2, "HELP 2/3: CS+6/7 peers; CS+5/8 edit") \
-    X(HELP_3, "HELP 3/3: CS+3/4 scroll; SS+E live") \
+    X(ABOUT_APP, "  App Messenger for Spectranext") \
+    X(ABOUT_LICENSE, "  License: GPL-2.0-only") \
+    X(ABOUT_URL, "  GitHub: " OUIJA_URL) \
+    X(HELP_1, "  EDIT         Open or close menu") \
+    X(HELP_2, "  CS+6 / CS+7  Select peer") \
+    X(HELP_3, "  ENTER        Open chat or send") \
+    X(HELP_4, "  BREAK        Return to contacts") \
+    X(HELP_5, "  CS+5 / CS+8  Cursor    CS+0 Del") \
+    X(HELP_6, "  CS+3 / CS+4  Scroll   SS+E Live") \
     X(MATCH_DOWN, "MATCH unavailable; retrying") \
     X(MATCH_SELF, "MATCH returned this device") \
     X(LIST_FULL, "Contact list full") \
@@ -56,21 +69,30 @@
     X(SOCKET_LOST, "UDP socket lost; use STATUS > ONLINE") \
     X(NO_IDENTITY, "Firmware has no MATCH identity") \
     X(NO_UDP, "Cannot start UDP STUN") \
-    X(ASK, "Y/N") \
+    X(ASK, "Accept chat request? Y/N") \
     X(HISTORY_MISSING, "  History unavailable") \
     X(SAVED_FRIENDS, "  Saved friends") \
     X(SAVED_BLOCKED, "  Saved blocked contacts") \
     X(SAVED_EMPTY, "  No saved entries") \
     X(SAVED_UNAVAILABLE, "  List unavailable; reconnect") \
-    X(SAVED_KEYS_FRIENDS, "  CS+6/7: select  ENTER: remove") \
-    X(SAVED_KEYS_BLOCKED, "  CS+6/7: select  ENTER: unblock") \
-    X(SAVED_TAB_BLOCKED, "  TAB: blocked contacts") \
-    X(SAVED_TAB_FRIENDS, "  TAB: friends") \
-    X(SAVED_BREAK, "  BREAK: return to chat") \
+    X(SAVED_KEYS_FRIENDS, ARR_UP ARR_DN " SELECT   ENTER REMOVE") \
+    X(SAVED_KEYS_BLOCKED, ARR_UP ARR_DN " SELECT   ENTER UNBLOCK") \
+    X(SAVED_TAB_BLOCKED, ARR_LT " SOUNDS   " ARR_RT " BLOCKED  BREAK: CHAT") \
+    X(SAVED_TAB_FRIENDS, ARR_LT " FRIENDS  " ARR_RT " SETTINGS BREAK: CHAT") \
+    X(SETTINGS_KEYS, ARR_UP ARR_DN " SELECT   ENTER CHANGE") \
+    X(SETTINGS_TAB, ARR_LT " BLOCKED  " ARR_RT " SOUNDS   BREAK: CHAT") \
+    X(SOUNDS_KEYS, ARR_UP ARR_DN " SELECT   ENTER TOGGLE") \
+    X(SOUNDS_TAB, ARR_LT " SETTINGS " ARR_RT " FRIENDS  BREAK: CHAT") \
+    X(SAVING_SETTINGS, "Saving settings...") \
+    X(UNSAVED_SETTINGS, "      Unsaved changes. SAVE or BREAK") \
+    X(SETTINGS_SAVED, "Settings saved") \
+    X(SETTINGS_UNSAVED, "Settings not saved") \
+    X(PANEL_TAB_ABOUT, ARR_LT ARR_RT " ABOUT   BREAK: RETURN TO CHAT") \
+    X(PANEL_TAB_HELP, ARR_LT ARR_RT " HELP    BREAK: RETURN TO CHAT") \
     X(BOOT_NO_CART, "No Spectranext. Press ENTER to retry") \
     X(BOOT_NO_SRAM, "No free SRAM. Press ENTER to retry") \
     X(MENU_CONTACT_GONE, "Contact left. Action cancelled") \
-    X(WELCOME_TITLE, "o OUI-JA!") \
+    X(WELCOME_TITLE, "o OUI-JA! v" OUIJA_VERSION) \
     X(WELCOME_PRODUCT, "    Spectranext Messenger") \
     X(WELCOME_COPYRIGHT, "    (C) 2026 M. Ignacio Monge Garcia") \
     X(WELCOME_CHECK, "    1/3  Checking identity and lists") \
@@ -80,9 +102,9 @@
     X(IDLE_OFFLINE, "    Offline. STATUS > ONLINE retries") \
     X(IDLE_WAIT, "         Connecting. EDIT opens menu") \
     X(IDLE_EMPTY, "        Lobby ready. EDIT opens menu") \
-    X(IDLE_LOBBY, "      CS+6/7 select. EDIT opens menu") \
+    X(IDLE_LOBBY, "          " ARR_UP ARR_DN " select. EDIT opens menu") \
     X(IDLE_CHAT, "         ENTER sends. BREAK contacts") \
-    X(IDLE_SELECT, "     CS+6/7 select. ENTER opens chat") \
+    X(IDLE_SELECT, "         " ARR_UP ARR_DN " select. ENTER opens chat") \
     X(HEADER_PRESENCE, "  ONLINE    AWAY    BUSY OFFLINE") \
     X(HEADER_PROGRESS, "CHECKINGADDRESS JOINING RETRYING")
 

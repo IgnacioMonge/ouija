@@ -20,6 +20,9 @@ void net_block(uint8_t slot) __z88dk_fastcall;
 uint8_t net_hold(uint8_t slot) __z88dk_fastcall;
 /* Schedule presence for the next polls. The caller commits the accepted state. */
 uint8_t net_set_state(uint8_t state) __z88dk_fastcall;
+void net_set_utc_hours(int8_t hours) __z88dk_fastcall;
+const char *net_service(void);
+const char *net_name(void);
 /* Detect the cartridge and identify the session. The caller may borrow its
    packet scratch until net_connect starts DNS and UDP. NULL means detection failed. */
 /* 1 when the Spectranext cartridge answers. */

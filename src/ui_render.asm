@@ -7,7 +7,6 @@ PUBLIC _ui_reset_cache
 PUBLIC _scroll_main_zone, _scroll_lobby_pixels, _chat_cache
 
 EXTERN _g_ps64_y, _g_ps64_col, _g_ps64_attr, _current_theme
-EXTERN ___sdcc_enter_ix
 defc CHAT_CACHE_ROWS = 12     ; client_limits.h CHAT_ROWS
 defc CHAT_CACHE_WIDTH = 43    ; client_limits.h CHAT_WIDTH + 3: marker, text and its kind
 _ui_reset_cache:
@@ -340,6 +339,7 @@ ikkle_packed:
     DEFB 0x57,0x55,0x22,0x22,0x22,0x26,0x56,0x55,0x44,0x46,0x57,0x75,0x65,0x55,0x75,0x57
     DEFB 0x75,0x74,0x75,0x71,0x75,0x65,0x76,0x17,0x72,0x22,0x55,0x57,0x55,0x52,0x55,0x77
     DEFB 0x52,0x25,0x57,0x22,0x73,0x47,0x64,0x46,0x42,0x21,0x62,0x26,0x27,0x22,0x00,0x06
+    DEFB 0x02,0x70,0x07,0x20,0x17,0x10,0x47,0x40 ; 0x80..0x83: up, down, left, right triangles
 
 ; Centre the seven-character count: row 18, scans 2..5, cells 25..29, two pixels right.
 ; The fifth cell starts empty; the shift carries only the fourth cell's low two pixels.
@@ -371,6 +371,7 @@ lcs_bit:
     ret
 
 ; A group heading replaces all seven contact cells, including the 6px font's outer scans.
+; The rule width counts 4 px halves from the right: an odd count adds a right-half byte.
 PUBLIC _lobby_heading_rule
 _lobby_heading_rule:
     pop de                      ; return, row/rule width, palette attribute
@@ -405,11 +406,15 @@ clr_lobby_byte:
     ld a, l
     add a, 6
     ld l, a
+    srl b                       ; B = whole cells, carry = half cell
     ld a, 255
 heading_line:
     ld (hl), a
-    dec l
+    dec l                       ; DEC, LD and DJNZ keep the carry
     djnz heading_line
+    jr nc, heading_whole
+    ld (hl), 15
+heading_whole:
     ld a, c
     call _compute_attr_base
     ld a, l
@@ -423,31 +428,28 @@ heading_attr:
     djnz heading_attr
     ret
 
-; void ikkle_draw(uint8_t y, uint8_t start_col, const char *str, uint8_t attr)
-; Stack: [IX+4]=y, [IX+5]=start_col, [IX+6,7]=str, [IX+8]=attr.
-; Draws Ikkle-4 glyphs at scanlines 2..5 of the chosen 8px text row; y | 0x80 (IKKLE_LOW)
-; draws them at 3..6.
+; void ikkle_draw(uint8_t y, uint8_t start_col, const char *str, uint8_t attr) __z88dk_callee
+; Stack: [SP+2]=y, [SP+3]=start_col, [SP+4,5]=str, [SP+6]=attr.
+; Draws Ikkle-4 glyphs at scanlines 2..5 of the chosen 8px text row.
 _ikkle_draw:
-    call ___sdcc_enter_ix
-
-    ; T-36: the row's scanline and attribute bases once, not per character.
-    ld a, (ix+4)
-    call _compute_screen_base   ; ignores bit 7
+    pop hl                      ; return address
+    pop bc                      ; C = y, B = start_col
+    pop de                      ; DE = str
+    dec sp
+    pop af                      ; A = attr
+    push hl                     ; restore return address
+    ld (ikkle_color), a
+    ld a, c
+    call _compute_screen_base   ; preserves BC, DE
     inc h
     inc h                       ; scanline 2
-    bit 7, (ix+4)
-    jr z, id_scan2
-    inc h                       ; IKKLE_LOW: scanline 3
-id_scan2:
     ld (ikkle_screen), hl
-    ld a, (ix+4)
-    and 0x1F                    ; drop IKKLE_LOW
-    call _compute_attr_base
+    ld a, c
+    push de
+    call _compute_attr_base     ; preserves BC
     ld (ikkle_attr), hl
-
-    ld l, (ix+6)
-    ld h, (ix+7)                ; HL = str
-    ld c, (ix+5)                ; C = current 64-col column
+    pop hl                      ; HL = str
+    ld c, b                     ; C = current 64-col column
 
 id_char_loop:
     ld a, c
@@ -467,13 +469,19 @@ id_char_loop:
     ld a, (hl)
     cp 32
     jr c, id_set_attr_space
-    cp 128
+    cp 132
     jr nc, id_set_attr_space
+    cp 128
+    jr nc, id_arrow
     cp 96
     jr c, id_no_fold
     sub 32                      ; lowercase -> uppercase
 id_no_fold:
     sub 32
+    jr id_glyph
+id_arrow:
+    sub 64
+id_glyph:
     add a, a
     ld e, a
     ld d, 0
@@ -496,16 +504,15 @@ id_set_attr_drawn:
     ld a, b
     add a, l
     ld l, a
-    ld a, (ix+8)
+    ld a, (ikkle_color)
     ld (hl), a
 
     pop hl
     inc hl
     inc c
-    jp id_char_loop
+    jr id_char_loop
 
 id_done:
-    pop ix
     ret
 
 ; Draw one packed Ikkle-4 glyph.
@@ -556,68 +563,22 @@ ib_odd_pair:
 ; L > 0 scrolls up by L display rows; L = 0 scrolls down by one.
 ; The matching row cache moves too. Return the first newly exposed row.
 _scroll_main_zone:
-    ld c, l                 ; source = destination + L
-    ld a, CHAT_CACHE_ROWS
-    sub l
-    ld b, a                 ; 12 - L rows move
-    ld a, l
-    or a
-    ld a, 5
-    jr nz, smz_row_loop
-    ld bc, ((CHAT_CACHE_ROWS - 1) << 8) | 255           ; 11 rows; source = destination - 1
-    ld a, 5 + CHAT_CACHE_ROWS - 1
-smz_row_loop:
-    push bc
-    push af                 ; A = destination row
-    call _compute_screen_base
-    ld a, l
-    or 1
-    ld e, a
-    ld d, h
-    pop af
-    push af
-    add a, c
-    call _compute_screen_base
-    ld a, l
-    or 1
-    ld l, a
-    ld a, 8
-smz_scanline_loop:
-    push hl
-    push de
-    REPT 21
-    ldi
-    ENDR
-    pop de
-    pop hl
-    inc d
-    inc h
-    dec a
-    jr nz, smz_scanline_loop
-    ld bc, 21
-    call scroll_attributes
-    pop af
-    pop bc
-    inc a                   ; next destination: up
-    bit 7, c
-    jr z, smz_next
-    sub 2                   ; down
-smz_next:
-    djnz smz_row_loop
-    sub 5                   ; A = the first entering chat row: 12 - L up, 0 down
+    ld de, (1 << 8) | 21        ; D = col 1, E = width 21
+    call scroll_panel
+    sub 5                       ; A = the first entering chat row: 12 - L up, 0 down
     jr z, smz_cache_down
-    ld b, c                 ; C = L: the cache keeps rows L..11
+    ld b, c                     ; C = L: the cache keeps rows L..11
     ld hl, _chat_cache
     ld de, CHAT_CACHE_WIDTH
 smz_cache_skip:
     add hl, de
     djnz smz_cache_skip
-    ex de, hl               ; DE = first row kept
+    ex de, hl                   ; DE = first row kept
     ld hl, _chat_cache + CHAT_CACHE_ROWS * CHAT_CACHE_WIDTH
     or a
     sbc hl, de
     ld b, h
-    ld c, l                 ; BC = (12 - L) rows
+    ld c, l                     ; BC = (12 - L) rows
     ex de, hl
     ld de, _chat_cache
     ldir
@@ -639,49 +600,65 @@ smz_cache_down:
 _scroll_lobby_pixels:
     ld a, l
     or a
-    ld bc, ((CHAT_CACHE_ROWS - 1) << 8) | 1
+    jr z, slp_down
+    ld l, 1
+slp_down:
+    ld de, (24 << 8) | 7        ; D = col 24, E = width 7
+scroll_panel:
+    ld c, l                     ; source = destination + L
+    ld a, CHAT_CACHE_ROWS
+    sub l
+    ld b, a                     ; 12 - L rows move
+    ld a, l
+    or a
     ld a, 5
-    jr nz, slp_row_loop
-    ld c, 255
+    jr nz, sp_row_loop
+    ld bc, ((CHAT_CACHE_ROWS - 1) << 8) | 255           ; 11 rows; source = destination - 1
     ld a, 5 + CHAT_CACHE_ROWS - 1
-slp_row_loop:
-    push bc
-    push af
+sp_row_loop:
+    push bc                     ; row_count, row_delta
+    push de                     ; col, width
+    push af                     ; dest_row
     call _compute_screen_base
     ld a, l
-    or 24
-    ld e, a
-    ld d, h
+    or d
+    ld l, a
     pop af
-    push af
+    push hl                     ; dest ptr
+    push af                     ; dest_row
     add a, c
     call _compute_screen_base
     ld a, l
-    or 24
-    ld l, a
-    ld a, 8
-slp_scanline_loop:
+    or d
+    ld l, a                     ; HL = src ptr
+    ld c, e                     ; C = width
+    pop af                      ; dest_row
+    pop de                      ; DE = dest ptr
+    push af                     ; dest_row
+    ld b, 8
+sp_scanline_loop:
+    push bc
     push hl
     push de
-    REPT 7
-    ldi
-    ENDR
+    ld b, 0
+    ldir
     pop de
     pop hl
+    pop bc
     inc d
     inc h
-    dec a
-    jr nz, slp_scanline_loop
-    ld bc, 7
+    djnz sp_scanline_loop
+    ld b, 0
     call scroll_attributes
     pop af
+    pop de
     pop bc
-    inc a
+    inc a                       ; next destination: up
     bit 7, c
-    jr z, slp_next
-    sub 2
-slp_next:
-    djnz slp_row_loop
+    jr z, sp_next
+    sub 2                       ; down
+sp_next:
+    djnz sp_row_loop
     ret
 
 
@@ -713,7 +690,7 @@ PUBLIC _ui_menu_toggle
 EXTERN _spectrum_render_menu, _ui_menu_labels
 DEFC TABOPTION_WIDTH = 6
 DEFC taboption_cache = timer_roll_buffer + 5
-DEFC timer_roll_strip = taboption_cache + TABOPTION_WIDTH
+DEFC timer_roll_strip = taboption_cache
 DEFC timer_roll_font = ikkle_packed
 DEFC NETCHESSZX_MENU_FILE_TEXT_COL = 0
 _taboption_init:
@@ -737,25 +714,19 @@ _spectrum_gui_hide_menu:
     jp _spectrum_render_menu
 
 _netchesszx_asm_menu_roll:
-    push ix
     ld a,h
-    or 0x20
     ld (timer_roll_buffer),a
     push hl
     ld a,(taboption_item_addr)
     call taboption_label_ptr
-    ld de,taboption_cache
-    ld bc,TABOPTION_WIDTH
-    ldir
-    pop bc
-    ld a,c
+    ex (sp),hl
+    ld a,l
     call taboption_label_ptr
     push hl
     ld a,(taboption_focus_addr)
     call taboption_find_tab
     pop hl
-    ld ix,timer_roll_buffer
-    ld de,taboption_cache
+    pop de
     ld a,0x52              ; menu row 23, scanline 2
     jp tr_start
 
@@ -1065,25 +1036,10 @@ tr_start:
     ld (timer_roll_buffer+4),a
 tr_compare:
     ld a,(de)
-    bit 5,(ix+0)
-    jr nz,tr_changed
-    cp (hl)
-    jr z,tr_unchanged
-tr_changed:
     ex af,af'
     push bc
     push de
     push hl
-    ld a,(ix+0)
-    or 0x80
-    ld (ix+0),a
-    and 7
-    jr z,tr_skip
-    cp 4
-    jr nz,tr_keep_old
-    ld a,(hl)
-    ld (de),a
-tr_keep_old:
     ld a,c
     srl a
     ld l,a
@@ -1095,7 +1051,8 @@ tr_keep_old:
     xor 0xf0                 ; glyph mask for an aligned half-cell
     ld (timer_roll_buffer+2),a
     ld de,timer_roll_strip
-    bit 6,(ix+0)
+    ld a,(timer_roll_buffer)
+    bit 6,a
     jr nz,tr_pack_reverse
     ex af,af'
     call tr_pack_glyph
@@ -1112,9 +1069,10 @@ tr_pack_reverse:
     ex af,af'
     call tr_pack_glyph
 tr_packed:
-    ld a,(ix+0)
+    ld a,(timer_roll_buffer)
+    ld c,a
     and 7
-    bit 6,(ix+0)
+    bit 6,c
     jr z,tr_paint_phase
     cpl
     add a,5
@@ -1123,17 +1081,10 @@ tr_paint_phase:
     pop hl
     pop de
     pop bc
-    jr tr_unchanged
-tr_skip:
-    pop hl
-    pop de
-    pop bc
-tr_unchanged:
     inc hl
     inc de
     inc c
     djnz tr_compare
-    pop ix
     ret
 
 ; A=q (1..4). Source is strip+q; mask at +2, dest at +3. Each row rotates one pixel
@@ -1607,6 +1558,7 @@ cache_atr_base: defs 2
 cache_row_y: defs 1
 ikkle_screen: defs 2         ; _ikkle_draw: scanline base of its row
 ikkle_attr: defs 2           ; _ikkle_draw: attribute base of its row
+ikkle_color: defs 1
 
 PUBLIC _ui_menu_visible, _ui_menu_focus, _ui_menu_item
 taboption_visible_addr:
@@ -1617,7 +1569,7 @@ taboption_item_addr:
 _ui_menu_item: defs 1
 taboption_roll: defs 2       ; L target item, H phase and direction; H = 0 when idle
 taboption_roll_move: defs 1  ; a horizontal move waiting for its roll: 1 left, 2 right
-timer_roll_buffer: defs 5 + TABOPTION_WIDTH + 8 ; header, label cache, two packed glyphs
+timer_roll_buffer: defs 5 + 8 ; header, two packed glyphs
 _chat_cache: defs CHAT_CACHE_ROWS * CHAT_CACHE_WIDTH ; ui.c chat rows as drawn
 
 _last_k: defs 1

@@ -312,6 +312,7 @@ void conversation_tick(void)
     }
 }
 
+#ifdef OUIJA_HOST
 void conversation_clear(uint8_t slot) __z88dk_fastcall
 {
     ConversationState *c = state_at(slot);
@@ -319,6 +320,7 @@ void conversation_clear(uint8_t slot) __z88dk_fastcall
     c->history_count = c->history_head = 0;
     conversation_reset_receive(slot);
 }
+#endif
 
 void conversation_read(uint8_t slot) __z88dk_fastcall
 {

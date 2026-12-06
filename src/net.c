@@ -69,6 +69,7 @@ static uint8_t select_slot = NO_PEER, notified, failures, ring_slot = NO_PEER;
 static uint8_t ring;
 static uint8_t clock_cookie[8];
 static uint8_t ntp_available;
+static int8_t utc_hours = (int8_t)(OUIJA_UTC_OFFSET / 60);
 static uint16_t clock_due;
 
 static uint16_t elapsed(uint16_t then) __z88dk_fastcall { return (uint16_t)(ticks - then); }
@@ -481,6 +482,20 @@ static void lobby_row(const MatchReply *reply) __z88dk_fastcall
     slot = app_peer(reply->device, display, 1);
     if (slot < MAX_CONTACTS) app_peer_state(slot, state, 1);
 }
+static uint8_t from_source(const struct spxudp_endpoint *ep) __z88dk_fastcall
+{
+    return same_endpoint(&source, ep);
+}
+static void mark_ready(void)
+{
+    notified = failures = 0;
+    app_ready(name);
+}
+static void drop_pair_fail(uint8_t event) __z88dk_fastcall
+{
+    new_instance();
+    fail(event);
+}
 static void handle_reply(const MatchReply *reply) __z88dk_fastcall
 {
     uint8_t i, slot, state, held = ring_slot, asked = action == SELECT && wanted == select_slot;
@@ -510,13 +525,12 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
         fail(NET_EVENT_MATCH_RETRY); return;
     }
     if (reply->type == MATCH_REPLY_PEERS) {
-        notified = failures = 0;
-        app_ready(name);
+        mark_ready();
         app_lobby_complete(); /* the whole lobby arrived: whoever it left out has gone */
         i = communication_slot();
         if (wanted != NO_PEER || (i != NO_PEER && !link_at(i)->stage)) due = 1;
     } else if (reply->type == MATCH_REPLY_PAIR) {
-        if (!strcmp(reply->device, serial)) { new_instance(); fail(NET_EVENT_SELF_PAIR); return; }
+        if (!strcmp(reply->device, serial)) { drop_pair_fail(NET_EVENT_SELF_PAIR); return; }
         /* An uncompleted PAIR stays at MATCH (others then get 409 peer_busy) and returns on
            every advertise until this client re-registers; a new instance releases it. */
         /* A blocked device is dropped before it can take a slot, show online or move the cursor. */
@@ -524,11 +538,10 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
         peer_name(reply->name, &display, &state);
         slot = app_peer(reply->device, display, 1);
         if (slot == MAX_CONTACTS) {
-            new_instance(); fail(NET_EVENT_DIRECTORY_FULL); return;
+            drop_pair_fail(NET_EVENT_DIRECTORY_FULL); return;
         }
         app_peer_state(slot, state, 1);
-        notified = failures = 0;
-        app_ready(name);
+        mark_ready();
         link = link_take(slot);
         decode_token(reply->u.pair.connection, link->token);
         link->endpoint = reply->u.pair.address;
@@ -559,25 +572,29 @@ static void udp_poll(void)
     if (!(flags & SPXN_POLLIN)) return;
     size = spxudp_recvfrom(&udp, packet, sizeof packet - 1, &source);
     if (size < 0) return;
-    if (ntp_available && same_endpoint(&source, &ntp)) {
-        uint8_t hms[3];
+    if (ntp_available && from_source(&ntp)) {
+        uint32_t seconds;
         /* Server replies only: no leap warning, NTP version 3 or 4, stratum 1..15. */
         if (size < 48 || (packet[0] != 0x1c && packet[0] != 0x24) || (uint8_t)(packet[1] - 1) > 14 ||
             memcmp(packet + 24, clock_cookie, sizeof clock_cookie)) return;
         /* Unix seconds: from 2036 (NTP era 1) the subtraction wraps as the real count does.
-           The offset in minutes becomes quarters of a second within a day, never negative. */
-        day_time((((uint32_t)be16(40) << 16) | be16(42)) - 2208988800UL,
-                 (uint16_t)((OUIJA_UTC_OFFSET * 15L % 21600 + 21600) % 21600), hms);
-        app_time(hms[0], hms[1], hms[2]);
+           The offset in hours becomes quarters of 4 s within a day, never negative. */
+        seconds = (((uint32_t)be16(40) << 16) | be16(42)) - 2208988800UL;
+        {
+            int16_t q = (int16_t)utc_hours * 900;
+            if (q < 0) q += 21600;
+            day_time(seconds, (uint16_t)q, packet);
+        }
+        app_time(packet[0], packet[1], packet[2]);
         return;
     }
-    if (same_endpoint(&source, &stun)) {
+    if (from_source(&stun)) {
         if (phase == 1 && parse_stun(size)) { stun_fresh = 1; stun_at = ticks; issue_request(); }
         return;
     }
     if (size < HEADER || memcmp(packet, "OZ1", 3)) return;
     for (link = links, i = LINKS; i; --i, ++link)
-        if (link->stage && same_endpoint(&source, &link->endpoint) && !memcmp(packet + 4, link->token, 16)) break;
+        if (link->stage && from_source(&link->endpoint) && !memcmp(packet + 4, link->token, 16)) break;
     if (!i) return;
     i = link->owner - 1;
     type = packet[3]; id = packet[20] | ((uint16_t)packet[21] << 8);
@@ -637,6 +654,13 @@ void spxn_send_idle(void)
     /* Never re-enters MATCH (phase is 2/3 here). UDP may store, render or close the
        stream; a closed stream fails the stalled send with SPXN_EBADSTATE. */
     if (active && udp.open) udp_poll();
+}
+void net_set_utc_hours(int8_t hours) __z88dk_fastcall { if (hours >= -12 && hours <= 14) utc_hours = hours; }
+const char *net_service(void) { return OUIJA_SERVICE; }
+const char *net_name(void)
+{
+    if (name[0]) return name;
+    return OUIJA_NAME[0] ? OUIJA_NAME : "-";
 }
 uint8_t net_cartridge(void) { return spxn_detect() == 1; }
 
@@ -722,10 +746,10 @@ void net_poll(void)
     i = communication_slot();
     if (i != NO_PEER && link_at(i)->stage == 2) {
         id = communication_id();
-        size = communication_poll(ticks, packet + HEADER);
-        if (size == COMM_NEED_NONCE) {
-            communication_seed(connection_nonce(i));
+        for (;;) {
             size = communication_poll(ticks, packet + HEADER);
+            if (size != COMM_NEED_NONCE) break;
+            communication_seed(connection_nonce(i));
         }
         if (size && connection_send_peer(i, 'M', id, size)) communication_sent(i, id);
     }

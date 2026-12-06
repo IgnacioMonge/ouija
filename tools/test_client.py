@@ -15,7 +15,7 @@ if not compiler:
     raise SystemExit("gcc is required for the host client check")
 flags = [compiler, "-std=c99", "-Wall", "-Wextra", "-Werror", "-DOUIJA_HOST", "-Isrc"]
 for name, sources in (
-    ("client", ["src/app.c", "src/app_ports.c", "src/contacts.c", "src/conversation.c", "src/codec.c", "src/memory.c"]),
+    ("client", ["src/app.c", "src/app_ports.c", "src/contacts.c", "src/conversation.c", "src/codec.c", "src/memory.c", "src/sound.c"]),
     ("contacts", ["src/contacts.c", "src/codec.c", "src/memory.c"]),
     ("conversation", ["src/conversation.c", "src/memory.c"]),
     ("communication", ["src/communication.c"]),

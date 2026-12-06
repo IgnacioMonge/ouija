@@ -4,8 +4,8 @@
 ; neither IX (SDCC's frame pointer) nor IY (sdcc_iy), so both are kept. GPL-2.0-only.
 SECTION code_user
 PUBLIC _memory_copy, _memory_reserve, _memory_read, _memory_write, _memory_find_key
-PUBLIC _memory_list_matches, _memory_history
-EXTERN asm_z80_push_di, asm_z80_pop_ei, asm_dzx0_standard
+PUBLIC _memory_list_matches, _memory_history, _memory_stage, _overlay_enter
+EXTERN asm_z80_push_di, asm_z80_pop_ei, asm_dzx0_standard, _net_cartridge, __BSS_head
 defc PAGEIN      = $3FF9
 defc PAGEOUT     = $007C
 defc PUSHPAGEB   = $3E87
@@ -14,18 +14,29 @@ defc RESERVEPAGE = $3E9F
 defc WINDOW      = $2000          ; MEMORY_WINDOW in memory_map.h
 defc PAGE_BYTES  = 4096           ; MEMORY_PAGE_BYTES
 defc OWNER       = $4F            ; MEMORY_OWNER
+defc STAGE_BASE  = 4              ; MEMORY_ASSETS
+defc OVL_FIRST   = 5              ; MEMORY_OVL_FIRST
+defc REGIONS     = 24             ; MEMORY_TOTAL_REGIONS: eight required, sixteen optional
+defc OVL_SLOT_BYTES      = 3840   ; OVERLAY_SLOT_BYTES
+defc OVL_MATCH_BSS_BYTES = 768    ; OVL_MATCH_BSS_BYTES
+
+SECTION data_user
+PUBLIC _memory_pages, _overlay_current, _memory_page, _memory_writes
+PUBLIC _memory_offset, _memory_buffer, _memory_length
+_memory_pages:     defb 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0
+_overlay_current:  defb $FF
+_memory_page:      defb 0
+_memory_writes:    defb 0
+_memory_offset:    defw 0
+_memory_buffer:    defw 0
+_memory_length:    defw 0
+source:            defw 0
+reserved:          defb 0
 
 SECTION bss_user
-PUBLIC _memory_page, _memory_writes, _memory_offset, _memory_buffer, _memory_length, _memory_pages
-defc REGIONS = 20                 ; MEMORY_TOTAL_REGIONS: four required, sixteen optional
-_memory_pages:  defs REGIONS     ; the page each region holds, 0 before memory_init
-_memory_page:   defs 1
-_memory_writes: defs 1
-_memory_offset: defs 2
-_memory_buffer: defs 2
-_memory_length: defs 2
-source:         defs 2
-reserved:       defs 1
+PUBLIC _overlay_slot, _ovl_match_bss
+_overlay_slot:  defs OVL_SLOT_BYTES
+_ovl_match_bss: defs OVL_MATCH_BSS_BYTES
 history_full:   defs 1
 
 SECTION code_user
@@ -61,7 +72,7 @@ history_offset:
     rrca
     ld   e, a
     ld   d, 0
-    ld   hl, _memory_pages + 4
+    ld   hl, _memory_pages + 8
     add  hl, de
     ld   de, 64
     ld   (_memory_length), de
@@ -176,7 +187,7 @@ take_arguments:
 ; void memory_copy(void): memory_length bytes between memory_buffer and the page's
 ; memory_offset: 0 reads, 1 writes, 2 expands the ZX0 data there into memory_buffer (length 1
 ; for the bounds check), 3 finds a key, 4 compares the list payload,
-; 6 invalidates one history row, 7 invalidates every row in its page.
+; 5 expands ZX0 from memory_buffer into the page, 6 invalidates one history row, 7 invalidates every row in its page.
 ; Nothing for zero bytes or past the page.
 _memory_copy:
     ld   a, (_memory_page)
@@ -197,9 +208,12 @@ _memory_copy:
     add  hl, de
     ld   de, (_memory_buffer)
     ld   a, (_memory_writes)
-    dec  a
+    cp   1
+    jr   z, write_dir
+    cp   5
     jr   nz, direction_set
-    ex   de, hl                   ; write: from the buffer into the window
+write_dir:
+    ex   de, hl                   ; write/expand-in: from the buffer into the window
 direction_set:
     ld   (source), hl
     ld   (_memory_buffer), de     ; now the target
@@ -214,6 +228,8 @@ direction_set:
     ld   a, (_memory_writes)
     cp   6
     jr   nc, history_marks
+    cp   5
+    jr   z, expand
     cp   2
     jr   z, expand
     jr   c, copy_bytes
@@ -307,4 +323,122 @@ reserve_ok:
     call asm_z80_pop_ei
     ld   a, (reserved)
     ld   l, a
+    ret
+
+; Called once from BASIC USR after all LOAD ""CODE blocks finish, before CRT startup,
+; to stage assets and overlays from OuijaStg (__BSS_head) into SRAM regions 4..7.
+; Preserves IX, IY, and HL' for ZX Spectrum BASIC.
+_memory_stage:
+    push ix
+    push iy
+    exx
+    push hl
+    exx
+    call _net_cartridge
+    ld   a, l
+    or   a
+    jr   z, stage_done
+    ld   b, 4
+    ld   ix, __BSS_head
+    ld   de, __BSS_head + 8
+    ld   hl, _memory_pages + STAGE_BASE
+stage_loop:
+    push bc
+    ld   a, b
+    cp   4
+    ld   a, 1
+    jr   z, stage_mode
+    ld   a, 5
+stage_mode:
+    ld   (_memory_writes), a
+    ld   c, (ix + 0)
+    inc  ix
+    ld   b, (ix + 0)
+    inc  ix
+    ld   (_memory_length), bc
+    ld   (_memory_buffer), de
+    ex   de, hl
+    add  hl, bc
+    ex   de, hl
+    ld   a, (hl)
+    or   a
+    jr   nz, stage_next
+    push hl
+    push de
+    call _memory_reserve
+    pop  de
+    pop  hl
+    or   a
+    jr   z, stage_pop_done
+    ld   (hl), a
+    ld   (_memory_page), a
+    push hl
+    push de
+    ld   hl, 0
+    ld   (_memory_offset), hl
+    call _memory_copy
+    pop  de
+    pop  hl
+stage_next:
+    inc  hl
+    pop  bc
+    djnz stage_loop
+stage_done:
+    exx
+    pop  hl
+    exx
+    pop  iy
+    pop  ix
+    ret
+stage_pop_done:
+    pop  bc
+    jr   stage_done
+
+; Overlay dispatcher called from 8-byte stubs: call _overlay_enter / defb ovl_id, fn_offset.
+; Swaps caller HL and descriptor on stack cleanly without clobbering any register or stack arg.
+_overlay_enter:
+    ex   (sp), hl                 ; stack: [saved_HL, caller_RET, args...]; HL = &desc
+    push af
+    push bc
+    push de
+    ld   a, (hl)                  ; A = ovl_id (0..2)
+    inc  hl
+    ld   e, (hl)                  ; E = jump table offset (fn_idx * 3)
+    ld   hl, _overlay_current
+    cp   (hl)
+    jr   z, ovl_ready
+    push af
+    push de
+    ld   c, a
+    ld   b, 0
+    ld   hl, _memory_pages + OVL_FIRST
+    add  hl, bc
+    ld   a, (hl)
+    or   a
+    jr   z, ovl_pop_skip
+    ld   (_memory_page), a
+    xor  a
+    ld   (_memory_writes), a
+    ld   hl, 0
+    ld   (_memory_offset), hl
+    ld   hl, _overlay_slot
+    ld   (_memory_buffer), hl
+    ld   hl, OVL_SLOT_BYTES
+    ld   (_memory_length), hl
+    call _memory_copy
+    pop  de
+    pop  af
+    ld   (_overlay_current), a
+    jr   ovl_ready
+ovl_pop_skip:
+    pop  de
+    pop  af
+ovl_ready:
+    ld   d, 0
+    ld   hl, _overlay_slot
+    add  hl, de                   ; HL = &_overlay_slot[fn_offset]
+    pop  de
+    pop  bc
+    pop  af
+    ex   (sp), hl                 ; stack: [target_jp, caller_RET, args...]; HL = saved_HL
     ret

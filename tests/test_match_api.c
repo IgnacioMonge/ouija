@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static char incoming[8192], sent[4096];
+static char incoming[66200], sent[4096];
 static unsigned offset, length, fragment, closes, connects, sent_used;
 static unsigned poll_calls, recv_calls, send_calls;
 static int fail_send, fail_connect, bad_poll, hangup;
@@ -216,6 +216,27 @@ static void streamed_names(void)
     }
 }
 
+/* An unframed lobby ends at HUP, not when its byte count wraps at 64 KiB. */
+static void unframed_past_64k(void)
+{
+    unsigned rows = 0, seen_rows = 0, limit = 200000;
+    int r;
+    reset(); fragment = 64;
+    length = (unsigned)sprintf(incoming, "HTTP/1.1 200 OK\r\n\r\n{\"peers\":[");
+    while (length < 66000u) {
+        length += (unsigned)sprintf(incoming + length, "%s{\"device\":\"%016x\"}", rows ? "," : "", rows);
+        ++rows;
+    }
+    length += (unsigned)sprintf(incoming + length, "]}");
+    assert(length < sizeof incoming);
+    while ((r = match_api_poll()) == MATCH_API_PEER || !r) {
+        if (r) ++seen_rows;
+        assert(--limit);
+    }
+    assert(r == 1 && offset == length && seen_rows == rows);
+    assert(match_api_reply()->type == MATCH_REPLY_PEERS && match_api_reply()->count == 255);
+}
+
 static int receive_http(const char *http)
 {
     offset = 0;
@@ -410,6 +431,7 @@ int main(void)
     bounded_reads();
     request_scratch();
     streamed_names();
+    unframed_past_64k();
     for (i = 1; i <= 64; ++i) {
         assert(response(200, pair, i) == 1);
         r = match_api_reply();

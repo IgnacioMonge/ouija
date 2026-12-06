@@ -18,7 +18,7 @@ def compile_renderer():
     compiler = shutil.which("zcc")
     if not compiler:
         raise SystemExit("z88dk zcc must be on PATH")
-    inputs = [ROOT / "tests/renderer_fixture.c", ROOT / "tests/renderer_ports.asm", ROOT / "src/ui.c", ROOT / "src/ui_render.asm",
+    inputs = [ROOT / "tests/renderer_fixture.c", ROOT / "tests/renderer_ports.asm", ROOT / "src/ui.c", ROOT / "src/ui_panels.c", ROOT / "src/ui_render.asm",
               *[ROOT / "src" / name for name in ("view.h", "ui.h", "ui_internal.h", "abi.h",
                  "contact_profile.h", "conversation_state.h", "history_row.h", "client_limits.h", "messages.h")],
               *[ROOT / "tools" / name for name in ("test_renderer.py", "test_v40.py", "v40_assets.py", "build.py")],
@@ -30,7 +30,7 @@ def compile_renderer():
                "-pragma-define:CRT_ENABLE_STDIO=0", "-pragma-define:CLIB_MALLOC_HEAP_SIZE=0",
                "-pragma-define:CLIB_STDIO_HEAP_SIZE=0", "-pragma-define:CRT_ORG_BSS=-1",
                "-pragma-define:CRT_INITIALIZE_BSS=1", "-I../../src", "-Ca-I../../src",
-               "../../tests/renderer_fixture.c", "../../tests/renderer_ports.asm", "../../src/ui.c", "../../src/ui_render.asm",
+               "../../tests/renderer_fixture.c", "../../tests/renderer_ports.asm", "../../src/ui.c", "../../src/ui_panels.c", "../../src/ui_render.asm",
                "-m", "-o", "Renderer"]
     result = subprocess.run(command, cwd=OUT, capture_output=True, text=True)
     log = result.stdout + result.stderr
@@ -96,8 +96,8 @@ def verify_renderer(table):
     empty = machine_for(table, 0)
     populated = machine_for(table, 1)
     assert screen(empty) != screen(populated)
-    expect_text(populated, "BOB", 200, 64)  # the online favourite leads (T-53)
-    expect_text(populated, "ALICE", 200, 48)
+    expect_text(populated, "BOB", 200, 56)  # the online favourite leads (T-53)
+    expect_text(populated, "ALICE", 200, 40)  # its heading moved to row 4
     expect_text(populated, "ALICE < HELLO FROM ALICE", 12, 40)
     expect_text(populated, "ALICE < SECOND MESSAGE", 12, 48)
     expect_text(populated, "DRAFT", 16, 160)
@@ -141,7 +141,7 @@ def verify_renderer(table):
     for theme in (2, 4):
         invoke(populated, table, "_ui_key", ord(str(theme)))
         # Rows in display order: BOB (favourite), ALICE, CAROL, then DAVE offline.
-        for row, favorite, state in ((1, 0, 0), (3, 1, 1), (5, 0, 2), (6, 0, 3)):
+        for row, favorite, state in ((0, 0, 0), (2, 1, 1), (4, 0, 2), (5, 0, 3)):  # headings above
             glyph = bytes(populated.memory[address(192, (5 + row) * 8 + dy)] for dy in range(8))
             assert glyph == mono_marker(favorite, state), ("presence", theme, row)
         results[f"theme-{theme}"] = screen(populated)

@@ -18,7 +18,9 @@ void conversation_new_session(void);
 void conversation_disconnect(void);
 void conversation_send(uint8_t slot) __z88dk_fastcall;
 void conversation_tick(void);
+#ifdef OUIJA_HOST
 void conversation_clear(uint8_t slot) __z88dk_fastcall;
+#endif
 void conversation_read(uint8_t slot) __z88dk_fastcall;
 uint8_t conversation_scroll(uint8_t slot, uint8_t down) __z88dk_callee;
 void conversation_forget(uint8_t slot) __z88dk_fastcall;

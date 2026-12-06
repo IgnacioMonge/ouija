@@ -6,13 +6,19 @@
 #include "history_row.h"
 
 /* Session facts owned by the application. selected is the cursor row and open the chat
-   ENTER opened (VIEW_LOBBY for none). saved_list: 0 closed, 1 friends, 2 blocked;
-   saved_index is its physical entry. */
+   ENTER opened (VIEW_LOBBY for none). saved_list: 0 closed, 1 friends, 2 blocked, 3 help,
+   4 about; saved_index is its physical entry. */
+enum {
+    PANEL_CHAT = 0, PANEL_FRIENDS = 1, PANEL_BLOCKED = 2,
+    PANEL_HELP = 3, PANEL_ABOUT = 4, PANEL_SETTINGS = 5, PANEL_SOUNDS = 6
+};
 typedef struct {
     uint8_t connected, selected, open, saved_list, saved_index;
     uint8_t clock_valid, clock_hour, clock_minute, clock_second;
     uint8_t lobby_phase;
     uint8_t roster_focus; /* Nonzero while choosing a row or waiting for the selected chat request. */
+    int8_t cfg_tz;
+    uint8_t cfg_theme, cfg_startup, cfg_filter, cfg_dirty;
 } AppView;
 
 const AppView *view_app(void);
@@ -55,6 +61,9 @@ const char *view_history(uint8_t slot, uint8_t row) __z88dk_callee;
 const char *view_saved_name(const char *serial) __z88dk_fastcall;
 const char *view_saved_entry(uint8_t list, uint8_t index) __z88dk_callee;
 uint8_t view_saved_ready(uint8_t list) __z88dk_fastcall;
+uint8_t view_sound_mask(void);
+const char *view_service(void);
+const char *view_name(void);
 /* A catalogue reference's text (messages.h), borrowed until the next one; other text as is. */
 const char *view_text(const char *text) __z88dk_fastcall;
 /* Expands the empty v40 frame into the display file. */

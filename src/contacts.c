@@ -269,56 +269,55 @@ uint8_t contacts_next_missed(uint8_t slot) __z88dk_fastcall
 uint8_t contact_listed(uint8_t slot) __z88dk_fastcall
 {
     uint8_t f = facts[slot];
-    return (f & KNOWN) && (!favorites_only || (f & FAVORITE));
+    /* A requester stays listed under FAVS: Y/N answer on its row. */
+    return (f & KNOWN) && (!favorites_only || (f & FAVORITE) || (f & TRUST_MASK) == (TRUST_REQUEST << TRUST_SHIFT));
 }
 
-/* Confirmed links, favourites, lobby, blocked. The middle groups put online first; slot
-   order within each state. 255 starts the contact walk, MAX_CONTACTS ends it. */
+/* Pending requests, confirmed links, favourites, lobby, blocked. The favourite and lobby
+   groups put online first; slot order within each state. 255 starts the contact walk,
+   MAX_CONTACTS ends it. */
 static uint8_t group(uint8_t slot) __z88dk_fastcall
 {
     uint8_t f = facts[slot];
-    if ((f & TRUST_MASK) == TRUST_MASK) return 5;
-    if (f & LINKED) return 0;
-    return (uint8_t)((f & FAVORITE ? 1 : 3) + !(f & ONLINE));
+    if ((f & TRUST_MASK) == TRUST_MASK) return 6;
+    if ((f & TRUST_MASK) == (TRUST_REQUEST << TRUST_SHIFT)) return 0;
+    if (f & LINKED) return 1;
+    return (uint8_t)((f & FAVORITE ? 2 : 4) + !(f & ONLINE));
 }
 /* The display order is cached: draw_lobby walks it once per row and once per listed contact,
    so a cursor move must not rescan the directory for each step. Any change to facts or to the
-   favourites filter invalidates the order. The cartridge counts six buckets and fills them
+   favourites filter invalidates the order. The cartridge counts seven buckets and fills them
    in two passes over the directory. */
 #define UNLISTED 255u
-static uint8_t order[MAX_CONTACTS + LOBBY_GROUPS], position[MAX_CONTACTS], order_count;
+OUIJA_STATIC_ASSERT(order_fits_cpir, MAX_CONTACTS + LOBBY_GROUPS <= 255);
+static uint8_t order[MAX_CONTACTS + LOBBY_GROUPS], order_count;
 #ifndef OUIJA_HOST
-static uint8_t order_buckets[6];
+static uint8_t order_buckets[7];
 #endif
 #ifdef OUIJA_HOST
 static void order_build(void)
 {
     uint8_t g, i, n = 0, last = 255, header;
-    memset(position, UNLISTED, sizeof position);
-    for (g = 0; g < 6; ++g)
+    for (g = 0; g < 7; ++g)
         for (i = 0; i < MAX_CONTACTS; ++i)
             if (contact_listed(i) && group(i) == g) {
-                header = LOBBY_CONNECTED + ((g + 1u) >> 1);
+                header = g ? LOBBY_CONNECTED + g / 2u : LOBBY_REQUESTS;
                 if (header != last) order[n++] = last = header;
-                position[i] = n; order[n++] = i;
+                order[n++] = i;
             }
     order_count = n; order_clean = 1;
 }
 #else
-/* Count six buckets, then place each contact once. The middle groups share their heading.
+/* Count seven buckets, then place each contact once. Each online/offline pair shares its heading.
    No SRAM access is needed to rebuild or navigate. Facts bits are asserted below. */
-OUIJA_STATIC_ASSERT(order_bits, KNOWN == 1u && ONLINE == 2u && FAVORITE == 16u && MAX_CONTACTS == 128u);
+OUIJA_STATIC_ASSERT(order_bits, KNOWN == 1u && ONLINE == 2u && FAVORITE == 16u && MAX_CONTACTS == 128u &&
+    TRUST_MASK == 96u && TRUST_REQUEST == 1 && TRUST_BLOCKED == 3 && LOBBY_REQUESTS == 132u);
 static void order_build(void) __naked
 {
     __asm
-        ld hl, _position
-        ld de, _position + 1
-        ld bc, 127
-        ld (hl), 255
-        ldir
         ld hl, _order_buckets
         ld de, _order_buckets + 1
-        ld bc, 5
+        ld bc, 6
         ld (hl), 0
         ldir
         ld d, 0                 ; count first, then place each contact
@@ -335,7 +334,12 @@ static void order_build(void) __naked
         ld a, (hl)
         and b
         cp b
+        jr z, ob_listed
+        ld a, (hl)
+        and 97                  ; KNOWN | trust
+        cp 33                   ; a known requester passes FAVS
         jr nz, ob_next
+    ob_listed:
         call ob_classify
         push hl
         ld hl, _order_buckets
@@ -352,14 +356,6 @@ static void order_build(void) __naked
     ob_place:
         ld c, (hl)
         inc (hl)                ; next visual rank in this bucket
-        ld hl, _position
-        ld a, l
-        add a, e
-        ld l, a
-        jr nc, ob_position
-        inc h
-    ob_position:
-        ld (hl), c
         ld hl, _order
         ld a, l
         add a, c
@@ -389,9 +385,13 @@ static void order_build(void) __naked
         or a
         jr z, ob_empty
         ld a, d
-        inc a
+        or a
+        ld a, 132               ; bucket 0: REQUESTS
+        jr z, ob_heading
+        ld a, d
         srl a
-        add a, 128
+        add a, 128              ; buckets 1..6: 128 + bucket / 2
+    ob_heading:
         cp b
         jr z, ob_same_heading
         ld b, a
@@ -413,12 +413,12 @@ static void order_build(void) __naked
         inc hl
         inc d
         ld a, d
-        cp 6
+        cp 7
         jr nz, ob_prefix
         ld a, e
         ld (_order_count), a
         ld d, 1
-        jr ob_restart
+        jp ob_restart            ; beyond JR range
     ob_done:
         ld a, 1
         ld (_order_clean), a
@@ -426,16 +426,18 @@ static void order_build(void) __naked
     ob_classify:
         ld a, (hl)
         and 96
-        cp 96
-        ld a, 5
-        ret z
+        sub 32
+        ret z                   ; request: bucket 0
+        cp 64
+        ld a, 6
+        ret z                   ; blocked
         bit 7, (hl)
-        ld a, 0
+        ld a, 1
         ret nz
         bit 4, (hl)
-        ld a, 1
+        ld a, 2
         jr nz, ob_presence
-        ld a, 3
+        ld a, 4
     ob_presence:
         bit 1, (hl)
         ret nz
@@ -454,12 +456,41 @@ static void order_ready(void)
 }
 uint8_t contact_order(void) { order_ready(); return order_epoch; }
 static uint16_t rank(uint8_t slot) __z88dk_fastcall { return (uint16_t)group(slot) << 8 | slot; }
-/* Where slot sits in the order: its own place if listed, else the count of rows before it. */
-static uint8_t place(uint8_t slot) __z88dk_fastcall
+#ifdef OUIJA_HOST
+static uint8_t find_order(uint8_t slot) __z88dk_fastcall
+{
+    const uint8_t *p = order_count ? memchr(order, slot, order_count) : 0;
+    return p ? (uint8_t)(p - order) : UNLISTED;
+}
+#else
+static uint8_t find_order(uint8_t slot) __naked __z88dk_fastcall
+{
+    (void)slot;
+    __asm
+        ld a, (_order_count)
+        or a
+        jr z, fo_none
+        ld c, a
+        ld b, 0
+        ld a, l
+        ld hl, _order
+        cpir
+        jr nz, fo_none
+        dec hl
+        ld de, _order
+        or a
+        sbc hl, de
+        ret
+    fo_none:
+        ld l, 255
+        ret
+    __endasm;
+}
+#endif
+/* Insertion index when an unlisted slot is stepped past. */
+static uint8_t insert_at(uint8_t slot) __z88dk_fastcall
 {
     uint8_t p;
-    order_ready();
-    if ((p = position[slot]) != UNLISTED) return p;
     for (p = 0; p < order_count; ++p)
         if (order[p] < MAX_CONTACTS && rank(order[p]) >= rank(slot)) break;
     return p;
@@ -467,8 +498,10 @@ static uint8_t place(uint8_t slot) __z88dk_fastcall
 uint8_t contact_next(uint8_t slot) __z88dk_fastcall
 {
     uint8_t p;
-    if (slot >= MAX_CONTACTS) { order_ready(); p = 0; }
-    else { p = place(slot); if (position[slot] != UNLISTED) ++p; }
+    order_ready();
+    if (slot >= MAX_CONTACTS) p = 0;
+    else if ((p = find_order(slot)) != UNLISTED) ++p;
+    else p = insert_at(slot);
     if (p < order_count && order[p] >= MAX_CONTACTS) ++p;
     return p < order_count ? order[p] : MAX_CONTACTS;
 }
@@ -477,7 +510,7 @@ uint8_t contact_rank(uint8_t slot) __z88dk_fastcall
 {
     if (slot >= MAX_CONTACTS) return UNLISTED;
     order_ready();
-    return position[slot];
+    return find_order(slot);
 }
 uint8_t contact_at(uint8_t rank) __z88dk_fastcall
 {
@@ -487,8 +520,9 @@ uint8_t contact_at(uint8_t rank) __z88dk_fastcall
 uint8_t contact_prev(uint8_t slot) __z88dk_fastcall
 {
     uint8_t p;
-    if (slot >= MAX_CONTACTS) { order_ready(); p = order_count; }
-    else p = place(slot);
+    order_ready();
+    if (slot >= MAX_CONTACTS) p = order_count;
+    else if ((p = find_order(slot)) == UNLISTED) p = insert_at(slot);
     if (p && order[p - 1] >= MAX_CONTACTS) --p;
     return p ? order[p - 1] : MAX_CONTACTS;
 }

@@ -36,11 +36,30 @@ Z80_FLAGS = (
     "-compiler=sdcc",
     "-clib=sdcc_iy",
     "--opt-code-size",
-    "--max-allocs-per-node50000",
+    "--max-allocs-per-node200000",
     "--fomit-frame-pointer",
     "-Wall",
 )
 STACK_TOP, STACK_BYTES = 0xFF58, 512
+OVERLAY_SLOT_BYTES, OVL_MATCH_BSS_BYTES, OVL_REGION_FIRST = 3840, 768, 5
+OVERLAY_STUBS = {
+    "_match_api_start", "_match_api_request_buffer", "_match_api_poll", "_match_api_reply", "_match_api_close",
+    "_saved_load_all", "_saved_remove", "_saved_set_favorite", "_saved_set_blocked",
+    "_saved_load_config", "_saved_save_config",
+    "_ui_draw_panel",
+}
+OVERLAY_SPECS = (
+    ("match", "src/match_api.c",
+     ("_match_api_start", "_match_api_request_buffer", "_match_api_poll", "_match_api_reply", "_match_api_close"),
+     (), True, OVL_MATCH_BSS_BYTES),
+    ("saved", "src/saved_io.c",
+     ("_saved_load_all", "_saved_remove", "_saved_set_favorite", "_saved_set_blocked",
+      "_saved_load_config", "_saved_save_config"),
+     ("-lsdk/spectranext.lib",), False, 0),
+    ("panels", "src/ui_panels.c",
+     ("_ui_draw_panel",),
+     (), False, 0),
+)
 
 
 def symbols(path):
@@ -104,6 +123,76 @@ def stage_sdk(sdk, build):
     return hashlib.sha256(archive).hexdigest()
 
 
+def write_exports(map_path, out_path):
+    lines = []
+    for name, addr in re.findall(r"^(\w+)\s*=\s*\$([0-9A-Fa-f]+)\s*;\s*addr,\s*public\b",
+                                 map_path.read_text(encoding="utf-8"), re.M):
+        if name in OVERLAY_STUBS:
+            continue
+        if name.startswith("__") and not name.startswith("___"):
+            continue
+        lines.append(f"PUBLIC {name}\ndefc {name} = ${addr.upper()}")
+    out_path.write_text("\n".join(lines) + "\n", encoding="ascii")
+
+
+def build_overlay(compiler, z80asm, build, slot_addr, match_bss_addr, spec, region):
+    name, src_rel, entries, libs, uses_match_bss, bss_limit = spec
+    obj_name = f"ovl_{name}.o"
+    cc_cmd = [compiler, *Z80_FLAGS, "-Isdk", "-Iconfig", "-c", f"../{src_rel}", "-o", obj_name]
+    cc_res = subprocess.run(cc_cmd, cwd=build, capture_output=True, text=True)
+    cc_log = cc_res.stdout + cc_res.stderr
+    (build / f"ovl_{name}-cc.log").write_text(cc_log, encoding="utf-8")
+    if cc_res.returncode or "warning" in cc_log.lower():
+        raise SystemExit(cc_log)
+
+    entry_asm = build / f"ovl_{name}_entry.asm"
+    bss_org = match_bss_addr if uses_match_bss else 0
+    lines = [
+        "SECTION code_ovl_jump",
+        f"org ${slot_addr:04X}",
+        f"EXTERN {', '.join(entries)}",
+        *[f"    jp {sym}" for sym in entries],
+        "SECTION code_compiler",
+        "SECTION code_user",
+        "SECTION code_driver",
+        "SECTION rodata_compiler",
+        "SECTION rodata_user",
+        "SECTION rodata_driver",
+        "SECTION data_compiler",
+        "SECTION data_user",
+        "SECTION bss_compiler",
+        f"org ${bss_org:04X}",
+        "SECTION bss_user",
+    ]
+    entry_asm.write_text("\n".join(lines) + "\n", encoding="ascii")
+
+    ld_cmd = [z80asm, "-b", "-m", f"-o=ovl_{name}", entry_asm.name, obj_name, "ovl_exports.asm", *libs]
+    ld_res = subprocess.run(ld_cmd, cwd=build, capture_output=True, text=True)
+    ld_log = ld_res.stdout + ld_res.stderr
+    (build / f"ovl_{name}-ld.log").write_text(ld_log, encoding="utf-8")
+    if ld_res.returncode or "warning" in ld_log.lower():
+        raise SystemExit(ld_log)
+
+    ovl_map = build / f"ovl_{name}.map"
+    ovl_table = symbols(ovl_map)
+    for forbidden in ("__data_compiler_size", "__data_user_size", "__code_home_size", "__code_crt_init_size"):
+        if ovl_table.get(forbidden, 0) != 0:
+            raise SystemExit(f"Overlay {name} has non-zero {forbidden}: {ovl_table[forbidden]} B")
+    bss_bytes = ovl_table.get("__bss_compiler_size", 0) + ovl_table.get("__bss_user_size", 0)
+    if bss_bytes > bss_limit:
+        raise SystemExit(f"Overlay {name} BSS {bss_bytes} B exceeds limit {bss_limit} B")
+
+    raw_bin = build / f"ovl_{name}_code_ovl_jump.bin"
+    data = raw_bin.read_bytes()
+    if len(data) > OVERLAY_SLOT_BYTES:
+        raise SystemExit(f"Overlay {name} code {len(data)} B exceeds {OVERLAY_SLOT_BYTES} B slot")
+    out_bin = build / f"ovl_{name}.bin"
+    out_bin.write_bytes(data)
+    for extra in build.glob(f"ovl_{name}_*.bin"):
+        extra.unlink()
+    return out_bin, {"name": name, "bytes": len(data), "bss_bytes": bss_bytes, "sram_region": region}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--spectranext", type=Path, default=ROOT.parent / "SpectraNext")
@@ -128,8 +217,9 @@ def main():
     if revision != SDK_REVISION:
         raise SystemExit(f"SDK revision must be {SDK_REVISION}, found {revision}")
     compiler = shutil.which("zcc")
-    if not compiler:
-        raise SystemExit("z88dk zcc must be on PATH")
+    z80asm = shutil.which("z88dk-z80asm")
+    if not compiler or not z80asm:
+        raise SystemExit("z88dk zcc and z88dk-z80asm must be on PATH")
     build = ROOT / "build"
     config = build / "config"
     config.mkdir(parents=True, exist_ok=True)
@@ -140,16 +230,20 @@ def main():
         f'#define OUIJA_UTC_OFFSET {args.utc_offset}\n', encoding="ascii")
     patch_digest = sha256(SDK_XFS_PATCH)
     sdk_archive_sha256 = stage_sdk(sdk, build)
-    command = [compiler, *Z80_FLAGS, "-startup=31", "-zorg=24000",
+    command = [compiler, *Z80_FLAGS, "-startup=31", "-zorg=24576",
                "-pragma-define:CLIB_MALLOC_HEAP_SIZE=0",
                "-pragma-define:CLIB_STDIO_HEAP_SIZE=0", "-pragma-define:CRT_ENABLE_STDIO=0",
+               "-pragma-define:CRT_ON_EXIT=0x10001",
                f"-pragma-define:CRT_STACK_SIZE={STACK_BYTES}", f"-pragma-define:REGISTER_SP={STACK_TOP}",
                # BSS follows the code in RAM but not in the TAP: the CRT zeroes it at start.
                "-pragma-define:CRT_ORG_BSS=-1", "-pragma-define:CRT_INITIALIZE_BSS=1",
-               # The first 8.7 KB load in contended RAM: the network and the SDK wrappers, not the
-               # UI nor (T-36) the MATCH parser, which loops over every byte of a reply.
-               "-Isdk", "-Iconfig", "../src/main.c", "../src/net.c", "../src/communication.c", "../src/link_notices.c", "../src/saved.c", "../src/match_api.c", "../src/ui.c", "../src/app.c", "../src/app_ports.c", "../src/contacts.c", "../src/conversation.c", "../src/codec.c", "../src/history.c", "../src/memory.c",
-               "../src/frame.asm", "../src/ui_render.asm", "../src/resident_ports.asm", "../src/memory.asm", "../src/codec.asm", "-lsdk/spectranext.lib", "-m", "-o", "OuijaZX", "-create-app"]
+               # The first 8.0 KB ($6000..$7FFF) load in contended RAM: the network and SDK wrappers, leaving UI
+               # above contended RAM while cold overlays run in _overlay_slot above $8000.
+               "-Isdk", "-Iconfig", "../src/main.c", "../src/net.c", "../src/communication.c", "../src/link_notices.c",
+               "../src/saved.c", "../src/ui.c", "../src/app.c", "../src/app_ports.c", "../src/contacts.c",
+               "../src/conversation.c", "../src/codec.c", "../src/history.c", "../src/memory.c", "../src/sound.c",
+               "../src/frame.asm", "../src/ui_render.asm", "../src/resident_ports.asm", "../src/memory.asm",
+               "../src/codec.asm", "../src/sound.asm", "../src/overlay_stubs.asm", "-lsdk/spectranext.lib", "-m", "-o", "OuijaZX", "-create-app"]
     prepare_v40(ROOT / "assets/ui-v40.screen", build)
     sources = [*sorted((ROOT / "src").glob("*")), ROOT / "assets/font64.bin",
                ROOT / "assets/ui-v40.screen", ROOT / "tools/v40_assets.py", ROOT / "tools/cold.py",
@@ -164,17 +258,23 @@ def main():
         raise SystemExit(log)
     if any(sha256(ROOT / name) != digest for name, digest in source_hashes.items()):
         raise SystemExit("Sources changed during compilation; rebuild the final tree")
-    cold = cold_page.tap(build)  # the loader and the cold page's TAP block (tools/cold.py)
     map_path = build / "OuijaZX.map"
     table = symbols(map_path)
-    match_code = re.findall(
-        r"^\w+\s*=\s*\$([0-9A-Fa-f]+)\s*; addr, [^,]*, [^,]*, match_api_c, code_",
-        map_path.read_text(),
-        re.M,
-    )
-    match_code_start = min((int(addr, 16) for addr in match_code), default=0)
-    if match_code_start < 0x8000:
-        raise SystemExit("MATCH code must link entirely at or above $8000")
+    slot_addr = table["_overlay_slot"]
+    match_bss_addr = table["_ovl_match_bss"]
+    stage_addr = table["_memory_stage"]
+    if slot_addr < 0x8000:
+        raise SystemExit(f"Overlay slot must link at or above $8000, found ${slot_addr:04X}")
+    write_exports(map_path, build / "ovl_exports.asm")
+    overlay_bins, overlay_reports = [], []
+    for index, spec in enumerate(OVERLAY_SPECS):
+        ovl_bin, ovl_report = build_overlay(
+            compiler, z80asm, build, slot_addr, match_bss_addr, spec, OVL_REGION_FIRST + index
+        )
+        overlay_bins.append(ovl_bin)
+        overlay_reports.append(ovl_report)
+    cold, assets = cold_page.tap(build, stage_addr, overlay_bins, table["__BSS_head"], STACK_TOP - STACK_BYTES)
+    match_code_start = slot_addr
     end = table["__BSS_END_tail"]
     floor = STACK_TOP - STACK_BYTES
     if end > floor:
@@ -182,6 +282,7 @@ def main():
     version = subprocess.run([compiler, "-v"], capture_output=True, text=True)
     report = {
         "target": "Classic ZX Spectrum 48K / Spectranext cartridge",
+        "version": cold_page.version(),
         "sdk_revision": revision,
         "transport": "public MATCH HTTPS + persistent peer UDP",
         "service": args.service, "stun_host": args.stun, "stun_port": args.stun_port,
@@ -196,21 +297,26 @@ def main():
             for name in (*SDK_HEADERS, "spectranext.lib", SDK_LICENSE)
         },
         "match_code_start": match_code_start,
+        "overlay_slot": slot_addr,
+        "overlay_slot_bytes": OVERLAY_SLOT_BYTES,
         "tap_bytes": (build / "OuijaZX.tap").stat().st_size,
         "resident_bytes": (build / "OuijaZX_CODE.bin").stat().st_size,
         "origin": table["__crt_org_code"], "bss_end": end,
         "bss_bytes": end - table["__BSS_head"],
         "headroom_to_stack": floor - end,
         "cold_page_bytes": len(cold),
+        "assets_page_bytes": len(assets),
         "stack_top": STACK_TOP, "stack_reserved_bytes": STACK_BYTES,
-        "stack_high_water": "NOT MEASURED", "overlays": [],
+        "stack_high_water": "NOT MEASURED", "overlays": overlay_reports,
         "hardware": "PENDING",
     }
     report["artifact_sha256"] = {name: sha256(build / name) for name in
                                  ("OuijaZX.tap", "OuijaZX_CODE.bin", "OuijaZX.map")}
     (build / "build.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    ovl_summary = ", ".join(f"{o['name']}={o['bytes']}B(bss {o['bss_bytes']}B)" for o in overlay_reports)
     print(f"TAP {report['tap_bytes']} B; resident {report['resident_bytes']} B; "
-          f"BSS end ${end:04X}; headroom to stack {floor - end} B; stack {STACK_BYTES} B; cold page {len(cold)} B; overlays 0")
+          f"BSS end ${end:04X}; headroom to stack {floor - end} B; stack {STACK_BYTES} B; "
+          f"cold page {len(cold)} B; assets {len(assets)} B; overlays {len(overlay_reports)} ({ovl_summary})")
 
 
 if __name__ == "__main__":

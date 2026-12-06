@@ -8,20 +8,26 @@ OUIJA_STATIC_ASSERT(drafts_fit_page, MEMORY_DRAFTS_BYTES <= MEMORY_PAGE_BYTES);
 OUIJA_STATIC_ASSERT(lists_fit_page, MEMORY_LISTS_BYTES <= MEMORY_PAGE_BYTES);
 OUIJA_STATIC_ASSERT(saved_search_layout, MEMORY_LISTS == 2 && SAVED_LIMIT == 32 && SAVED_LIST_BYTES == 261);
 OUIJA_STATIC_ASSERT(catalog_fits_page, MEMORY_CATALOG_BYTES < MEMORY_PAGE_BYTES);
+OUIJA_STATIC_ASSERT(assets_fit_page, MEMORY_ASSETS_BYTES <= MEMORY_PAGE_BYTES);
+OUIJA_STATIC_ASSERT(overlay_fits_page, OVERLAY_SLOT_BYTES <= MEMORY_PAGE_BYTES);
 OUIJA_STATIC_ASSERT(references_small, MESSAGE_COUNT < MESSAGE_REFERENCE_END);
 OUIJA_STATIC_ASSERT(history_page_layout, HISTORY_ROWS == 64 && HISTORY_ROWS * HISTORY_ROW_BYTES == MEMORY_PAGE_BYTES);
 /* memory.asm repeats these values by hand: change both together. */
 OUIJA_STATIC_ASSERT(memory_asm_mirror, MEMORY_WINDOW == 0x2000u && MEMORY_PAGE_BYTES == 4096u && MEMORY_OWNER == 0x4Fu &&
-                    MEMORY_TOTAL_REGIONS == 20 && MEMORY_HISTORY == 4 && HISTORY_KEYS == 1024 && HISTORY_ROW_BYTES == 64u &&
-                    MEMORY_HISTORY_WRITE == 1 && MEMORY_HISTORY_INVALIDATE == 2 && MEMORY_HISTORY_RESET == 3);
+                    MEMORY_REGIONS == 8 && MEMORY_TOTAL_REGIONS == 24 && MEMORY_HISTORY == 8 && HISTORY_KEYS == 1024 &&
+                    HISTORY_ROW_BYTES == 64u && OVERLAY_SLOT_BYTES == 3840u && OVL_MATCH_BSS_BYTES == 768u &&
+                    MEMORY_OVL_FIRST == 5 && MEMORY_HISTORY_WRITE == 1 && MEMORY_HISTORY_INVALIDATE == 2 &&
+                    MEMORY_HISTORY_RESET == 3);
 static char line[MESSAGE_BYTES];
 
 #ifdef OUIJA_HOST
 static uint8_t history_full;
 /* Host tests hold each region to its own size, so a stray record fails there. The cold page
    holds the catalogue from the start, as memory_boot leaves it on the cartridge. */
-static const uint16_t region_bytes[MEMORY_REGIONS] = {MEMORY_DIRECTORY_BYTES, MEMORY_DRAFTS_BYTES, MEMORY_LISTS_BYTES,
-                                                      MEMORY_CATALOG_BYTES};
+static const uint16_t region_bytes[MEMORY_REGIONS] = {
+    MEMORY_DIRECTORY_BYTES, MEMORY_DRAFTS_BYTES, MEMORY_LISTS_BYTES,
+    MEMORY_CATALOG_BYTES, MEMORY_ASSETS_BYTES, MEMORY_PAGE_BYTES, MEMORY_PAGE_BYTES, MEMORY_PAGE_BYTES
+};
 static uint8_t pages[MEMORY_TOTAL_REGIONS][MEMORY_PAGE_BYTES];
 static uint8_t history_pages[MAX_CHATS];
 #define MESSAGE_TEXT(name, text) text,
@@ -88,7 +94,7 @@ uint8_t memory_history(uint16_t key, void *record, uint8_t mode)
 /* memory.asm: memory_read and memory_write take their arguments into these and fall into
    memory_copy: one DI window, PAGEIN, PUSHPAGEB page, LDIR (or ZX0 when memory_writes is 2),
    POPPAGEB, PAGEOUT. It copies nothing for zero bytes or for a copy that would run past the page. */
-extern uint8_t memory_page, memory_writes, memory_pages[MEMORY_TOTAL_REGIONS];
+extern uint8_t memory_page, memory_writes, memory_pages[MEMORY_TOTAL_REGIONS], overlay_current;
 extern uint16_t memory_offset, memory_length;
 extern void *memory_buffer;
 void memory_copy(void);
@@ -99,6 +105,8 @@ uint8_t memory_init(void)
     uint8_t i;
     for (i = 0; i < MEMORY_REGIONS; ++i) {
         if (memory_pages[i]) continue;      /* a reconnect keeps the pages it holds */
+        /* Only the loader fills assets and overlays: a page reserved here would be blank. */
+        if (i >= MEMORY_ASSETS) return 0;
         memory_pages[i] = memory_reserve();
         if (!memory_pages[i]) return 0;
     }
@@ -107,6 +115,7 @@ uint8_t memory_init(void)
 uint8_t memory_boot(void)
 {
     if (!memory_init()) return 0;
+    overlay_current = 0xFF;
     memory_write(MEMORY_COLD, 0, (const void *)MEMORY_COLD_LOAD, MEMORY_PAGE_BYTES);
     return 1;
 }
@@ -120,7 +129,7 @@ const char *memory_text(const char *text) __z88dk_fastcall
 }
 void memory_unpack(uint16_t offset, void *target) __z88dk_callee
 {
-    if (!(memory_page = memory_pages[MEMORY_COLD])) return;
+    if (!(memory_page = memory_pages[MEMORY_ASSETS])) return;
     memory_offset = offset; memory_buffer = target; memory_length = 1; memory_writes = 2;
     memory_copy();
 }
