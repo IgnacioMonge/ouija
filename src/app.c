@@ -4,7 +4,6 @@
 #include "net.h"
 #include "ui.h"
 #include "frame.h"
-#include "history.h"
 #include "contacts.h"
 #include "conversation.h"
 #include "conversation_ports.h"
@@ -27,7 +26,7 @@ static uint8_t clock_ticks;
 #define blocks_unsaved MSG(BLOCKS_UNSAVED)
 #define blocked_notice MSG(BLOCKED)
 #define chats_full MSG(CHATS_FULL)
-OUIJA_STATIC_ASSERT(chats_full_text, MAX_CHATS == 16);
+OUIJA_STATIC_ASSERT(chats_full_text, MAX_CHATS == 12);
 static void close_chat(void);
 static void settle(void);
 static uint8_t trust_of(uint8_t slot) __z88dk_fastcall { return contacts_profile(slot)->trust; }
@@ -197,7 +196,6 @@ uint8_t app_prepare_storage(void)
             if (contacts_filtered() != cfg->filter) contacts_toggle_favorites();
         }
     }
-    if (!history_init()) { app_disconnect(MSG(NO_HISTORY)); return 0; }
     return 1;
 }
 
@@ -449,7 +447,6 @@ static void scroll_chat(uint8_t down) __z88dk_fastcall
 {
     const ConversationState *chat;
     if (app_facts.open >= MAX_CONTACTS || !conversation_scroll(app_facts.open, down)) return;
-    if (!down) history_expect_older();
     ui_chat_scroll(!down);
     chat = conversation_state(app_facts.open);
     if (!chat->scroll) {

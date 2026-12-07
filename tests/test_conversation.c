@@ -105,7 +105,7 @@ static void unread_and_scroll(void)
 {
     uint16_t seq;
     reset();
-    for (seq = 1; seq <= 100; ++seq) assert(conversation_receive(0, seq, "new"));
+    for (seq = 1; seq <= HISTORY_ROWS + 36u; ++seq) assert(conversation_receive(0, seq, "new"));
     assert(conversation_state(0)->unread == 99 && conversation_state(0)->history_count == HISTORY_ROWS);
     for (seq = 0; seq < HISTORY_ROWS - CHAT_ROWS; ++seq) assert(conversation_scroll(0, 0));
     assert(conversation_state(0)->scroll == HISTORY_ROWS - CHAT_ROWS && !conversation_scroll(0, 0));

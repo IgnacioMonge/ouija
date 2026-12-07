@@ -15,12 +15,12 @@ def check_resident_ops(machine, table, call):
             expected = bytes((wall // 3600, wall // 60 % 60, wall % 60))
             assert bytes(machine.memory[clock - 1:clock + 4]) == b"#" + expected + b"#"
     scratch = 0x5B00
-    page_slot = table["_memory_pages"] + 2
+    page_slot = table["_memory_pages"]  # MEMORY_LISTS: the directory's page, from MEMORY_LISTS_AT
     page = machine.memory[page_slot]
     original = machine.sram[page]
     data = bytearray(original)
     for which in range(2):
-        begin = which * 261 + 4
+        begin = 2688 + which * 261 + 4
         keys = [bytes([which + 1] * 7 + [index]) for index in range(32)]
         payload = b"".join(keys)
         data[begin : begin + 256] = payload

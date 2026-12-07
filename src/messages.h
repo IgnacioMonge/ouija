@@ -19,7 +19,7 @@
     X(BLOCKS_UNSAVED, "Blocks not saved") \
     X(SAVING_BLOCKS, "Saving block list...") \
     X(BLOCKED, "Blocked (USER > UNBLCK)") \
-    X(CHATS_FULL, "16 chats open: USER > CLOSE one") \
+    X(CHATS_FULL, "12 chats open: USER > CLOSE one") \
     X(RENEW, "Reconnect to renew the session") \
     X(HISTORY_SAVE, "Could not save history") \
     X(HISTORY_UPDATE, "Could not update history") \
@@ -28,7 +28,6 @@
     X(SEND_FAILED, "Send failed; draft kept") \
     X(NO_ACK, "No ACK; check before resending") \
     X(LISTS_UNREADABLE, "Saved lists unreadable; retry ONLINE") \
-    X(NO_HISTORY, "Cannot open the XFS history") \
     X(REQUEST_EXPIRED, "'s request expired") \
     X(MESSAGE_FROM, "New message from ") \
     X(REQUEST_SENT, "Chat request sent") \

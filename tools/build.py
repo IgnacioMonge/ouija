@@ -40,8 +40,9 @@ Z80_FLAGS = (
     "--fomit-frame-pointer",
     "-Wall",
 )
-STACK_TOP, STACK_BYTES = 0xFF58, 512
-OVERLAY_SLOT_BYTES, OVL_MATCH_BSS_BYTES, OVL_REGION_FIRST = 3840, 768, 5
+# The stack ends at the top of memory, over the UDG area the client never prints from.
+STACK_TOP, STACK_BYTES = 0x10000, 512
+OVERLAY_SLOT_BYTES, OVL_MATCH_BSS_BYTES, OVL_REGION_FIRST = 3840, 768, 3
 OVERLAY_STUBS = {
     "_match_api_start", "_match_api_request_buffer", "_match_api_poll", "_match_api_reply", "_match_api_close",
     "_saved_load_all", "_saved_remove", "_saved_set_favorite", "_saved_set_blocked",
@@ -234,7 +235,7 @@ def main():
                "-pragma-define:CLIB_MALLOC_HEAP_SIZE=0",
                "-pragma-define:CLIB_STDIO_HEAP_SIZE=0", "-pragma-define:CRT_ENABLE_STDIO=0",
                "-pragma-define:CRT_ON_EXIT=0x10001",
-               f"-pragma-define:CRT_STACK_SIZE={STACK_BYTES}", f"-pragma-define:REGISTER_SP={STACK_TOP}",
+               f"-pragma-define:CRT_STACK_SIZE={STACK_BYTES}", f"-pragma-define:REGISTER_SP={STACK_TOP & 0xFFFF}",
                # BSS follows the code in RAM but not in the TAP: the CRT zeroes it at start.
                "-pragma-define:CRT_ORG_BSS=-1", "-pragma-define:CRT_INITIALIZE_BSS=1",
                # The first 8.0 KB ($6000..$7FFF) load in contended RAM: the network and SDK wrappers, leaving UI

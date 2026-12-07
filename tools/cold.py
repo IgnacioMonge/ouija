@@ -61,7 +61,7 @@ def catalog(header=ROOT / "src/messages.h"):
 
 
 def _slot(name, header=ROOT / "src/memory_map.h"):
-    return int(re.search(rf"#define {name} (\d+)u?\b", header.read_text(encoding="ascii")).group(1))
+    return int(re.search(rf"#define {name} (0x[0-9A-Fa-f]+|\d+)u?\b", header.read_text(encoding="ascii")).group(1), 0)
 
 
 def messages_block():
@@ -133,6 +133,9 @@ def tap(build, stage_addr, overlay_bins, stage_load, stack_floor, name="OuijaZX"
     assert origin - 1 - (23755 + len(program)) >= 512, (
         f"BASIC loader ({len(program)} B) leaves only {origin - 1 - (23755 + len(program))} B below CLEAR {origin - 1}"
     )
+    # Buffers in the RAM the loader leaves behind (memory_map.h) stay clear of its program and of the code.
+    assert _slot("LOW_RAM_END") == origin, f"LOW_RAM_END is not the origin {origin:#06x}"
+    assert _slot("LOW_RAM_SCRATCH") >= 23755 + len(program), "LOW_RAM_SCRATCH overlaps the BASIC loader"
     basic = (b"\0\0" + header[2:12] + len(program).to_bytes(2, "little") + (10).to_bytes(2, "little")
              + len(program).to_bytes(2, "little"))
     cold = messages_block()
@@ -142,8 +145,11 @@ def tap(build, stage_addr, overlay_bins, stage_load, stack_floor, name="OuijaZX"
         ovl = Path(ovl_path)
         data = ovl.read_bytes()
         assert len(data) <= slot_limit, f"{ovl_path} ({len(data)} B) exceeds {slot_limit} B"
+        # The page carries the overlay's length after its slot: _overlay_enter copies only that many bytes.
+        image = ovl.with_suffix(".page")
+        image.write_bytes(data.ljust(slot_limit, b"\0") + len(data).to_bytes(2, "little"))
         zx0_path = ovl.with_suffix(".zx0")
-        subprocess.run(["z88dk-zx0", "-f", str(ovl), str(zx0_path)], check=True)
+        subprocess.run(["z88dk-zx0", "-f", str(image), str(zx0_path)], check=True)
         zdata = zx0_path.read_bytes()
         assert 0 < len(zdata) <= slot_limit, f"{zx0_path} ({len(zdata)} B) invalid"
         staged.append(zdata)

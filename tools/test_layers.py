@@ -51,13 +51,13 @@ MODULES = {
     "sound.c": {"sound.h"},
     "link_notices.c": {"link_events.h", "session_events.h", "messages.h"},
     "main.c": {"ui.h", "app.h", "frame.h", "net.h", "memory.h"},
-    "app.c": {"app.h", "view.h", "frame.h", "net.h", "ui.h", "history.h", "contacts.h", "conversation.h",
+    "app.c": {"app.h", "view.h", "frame.h", "net.h", "ui.h", "contacts.h", "conversation.h",
               "conversation_ports.h", "roster_prefs.h", "saved.h", "session_events.h", "link_events.h",
               "memory.h", "messages.h", "sound.h"},
     "app_ports.c": {"contacts.h", "conversation.h", "peer_directory.h", "roster_prefs.h", "saved.h",
                     "view.h", "conversation_ports.h", "history.h", "memory.h", "net.h", "sound.h"},
 }
-SDK_USERS = {"net.c", "match_api.c", "history.c", "saved_io.c"}
+SDK_USERS = {"net.c", "match_api.c", "saved_io.c"}
 OVERLAY_UNITS = {"match_api.c", "saved_io.c", "ui_panels.c"}
 HEADERS = {
     "abi.h": set(),

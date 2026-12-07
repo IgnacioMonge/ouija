@@ -151,7 +151,6 @@ int8_t match_api_poll(void)
 }
 const MatchReply *match_api_reply(void) { return &api_answer; }
 void match_api_close(void) { ++api_closes; }
-uint8_t history_init(void) { return 1; }
 void app_disconnect(const char *reason)
 { strncpy(disconnect_reason, reason ? memory_text(reason) : "", sizeof disconnect_reason - 1); connected = 0; app_lobby_phase(LOBBY_OFFLINE); }
 void app_ready(const char *display)
@@ -217,7 +216,6 @@ uint8_t app_prepare_storage(void)
     if (!saved_load_all()) {
         app_disconnect("Saved lists unreadable; retry ONLINE"); return 0;
     }
-    if (!history_init()) { app_disconnect("Cannot open the XFS history"); return 0; }
     return 1;
 }
 #else

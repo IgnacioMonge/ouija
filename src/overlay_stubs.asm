@@ -3,6 +3,14 @@
 SECTION code_user
 EXTERN _overlay_enter
 
+; The saved overlay calls these SDK functions and has neither the room nor the BSS for them:
+; the aliases keep them linked in the resident, where its link finds them.
+EXTERN _spxf_select_slot, _spxf_open, _spxf_read, _spxf_close
+defc overlay_keeps_select_slot = _spxf_select_slot
+defc overlay_keeps_open = _spxf_open
+defc overlay_keeps_read = _spxf_read
+defc overlay_keeps_close = _spxf_close
+
 PUBLIC _match_api_start, _match_api_request_buffer, _match_api_poll
 PUBLIC _match_api_reply, _match_api_close
 _match_api_start:

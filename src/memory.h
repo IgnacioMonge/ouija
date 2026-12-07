@@ -4,7 +4,7 @@
 #define OUIJA_MEMORY_H
 #include "memory_map.h"
 
-/* Reserves one SRAM page per region; 0 when the cartridge has none left. */
+/* Reserves the pages the loader did not: 0 when the cartridge lacks any of the 18. */
 uint8_t memory_init(void);
 /* At start, with the cartridge present and before anything draws: reserve the pages and copy
    the cold block from MEMORY_COLD_LOAD. On 0 retain that block for a later retry; no UI yet. */
@@ -20,9 +20,12 @@ void memory_write(uint8_t region, uint16_t offset, const void *from, uint16_t le
 uint8_t memory_find_key(uint8_t list, const uint8_t *key) __z88dk_callee;
 /* Compare all 32 packed entries to their read-back copy while paging once. */
 uint8_t memory_list_matches(uint8_t list, const uint8_t *entries) __z88dk_callee;
-/* Optional per-chat SRAM mirror. READ/WRITE copy a full history row; INVALIDATE marks
-   one row unavailable; RESET drops the chat's mirror. Only WRITE reserves a page.
-   Returns 0 without copying when no optional page is available. */
-enum { MEMORY_HISTORY_READ, MEMORY_HISTORY_WRITE, MEMORY_HISTORY_INVALIDATE, MEMORY_HISTORY_RESET };
-uint8_t memory_history(uint16_t key, void *record, uint8_t mode) __z88dk_callee;
+/* A chat's history, HISTORY_ROWS rows to its page. row is HISTORY_LINE_BYTES: kind, a space,
+   up to CHAT_WIDTH characters, NUL. WRITE packs it into the row's record and READ unpacks it.
+   The space is not stored, and the text keeps six bits a character: lower case reads back as
+   upper case and ` { | } ~ as @ [ \ ] ^. The caller checks what it writes. 0 past the last key,
+   without the page, or reading a record whose length is no row's; a record never written may
+   read as anything. */
+enum { MEMORY_HISTORY_READ, MEMORY_HISTORY_WRITE };
+uint8_t memory_history(uint16_t key, char *row, uint8_t mode) __z88dk_callee;
 #endif

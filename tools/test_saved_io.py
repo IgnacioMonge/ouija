@@ -317,10 +317,10 @@ def main():
     for block in (1, 0):
         fs.calls.clear()
         fs.read_sizes.clear()
-        m.set_memory_block(0xFD58, b"\xa5" * 512)
+        m.set_memory_block(ui.STACK_FLOOR, b"\xa5" * ui.STACK_BYTES)
         ui.call(m, "_saved_set_blocked", stack_args=struct.pack("<HB", 0x2400, block))
-        stack = 512 - next(
-            i for i, b in enumerate(m.memory[0xFD58:0xFF58]) if b != 0xA5
+        stack = ui.STACK_BYTES - next(
+            i for i, b in enumerate(m.memory[ui.STACK_FLOOR : ui.STACK_TOP]) if b != 0xA5
         )
         assert m.l == 1 and fs.committed == {TARGET} and fs.path is None
         assert (

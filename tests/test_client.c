@@ -33,7 +33,7 @@ static unsigned draws, chat_renders, chat_scrolls, closes, connects, sends, canc
 static uint8_t sent_slot, sent_state, favorite_value;
 static uint16_t sent_seq;
 static int send_failure, state_failure, favorite_failure, history_failure;
-static int lists_fail, history_init_fails, config_fail, config_save_fail;
+static int lists_fail, config_fail, config_save_fail;
 static SavedConfig saved_cfg = {SOUND_MASK_ALL, 1, 1, 0, 0};
 static unsigned config_saves;
 static int8_t last_utc_hours = 1;
@@ -50,8 +50,6 @@ uint8_t saved_load_all(void) { return !lists_fail; }
 uint8_t saved_load_config(void) { return !config_fail; }
 uint8_t saved_save_config(const SavedConfig *cfg) __z88dk_fastcall { if (config_save_fail) return 0; saved_cfg = *cfg; ++config_saves; return 1; }
 const SavedConfig *saved_config(void) { return &saved_cfg; }
-uint8_t history_init(void) { memset(history_rows, 0, sizeof history_rows); return !history_init_fails; }
-void history_expect_older(void) {}
 const char *history_read(uint16_t key) { return key < MAX_CONTACTS * HISTORY_ROWS ? history_rows[key] : 0; }
 uint8_t history_write(uint16_t key, const char *text) {
     if (++history_writes == history_fail_at) return 0;
@@ -347,7 +345,7 @@ static void partial_receive(void) {
         history_writes = 0; history_fail_at = fail_at;
         assert(!app_receive(0, 20, text));
         n = conversation_state(0)->history_count;
-        assert(conversation_state(0)->unread == (filled ? HISTORY_ROWS : 0));
+        assert(conversation_state(0)->unread == (filled ? 99 : 0)); /* the unread count stops at 99 */
         history_failure = 1;
         assert(!app_receive(0, 20, text) && conversation_state(0)->history_count == n);
         history_failure = 0; history_fail_at = 0;
@@ -355,7 +353,7 @@ static void partial_receive(void) {
         assert(app_receive(0, 20, text));
         assert(conversation_state(0)->history_count == (filled ? HISTORY_ROWS : 4));
         assert(conversation_state(0)->history_head == (filled ? 4 : 0));
-        assert(conversation_state(0)->unread == (filled ? HISTORY_ROWS + 1 : 1));
+        assert(conversation_state(0)->unread == (filled ? 99 : 1));
         n = (conversation_state(0)->history_head + conversation_state(0)->history_count - 4) % HISTORY_ROWS;
         assert(history_rows[n][0] == '>' && strlen(history_rows[n]) == 33);
         assert(history_rows[(n + 1) % HISTORY_ROWS][0] == 'i' && strlen(history_rows[(n + 1) % HISTORY_ROWS]) == 42);
@@ -696,10 +694,10 @@ static void chats_and_sweep(void)
     for (i = 0; i < MAX_CHATS; ++i) assert(conversation_has(i));
     assert(!app_link_allowed(MAX_CHATS) && !conversation_has(MAX_CHATS));
     select_row(MAX_CHATS); n = net_requests; app_key(13);
-    assert(net_requests == n && !strcmp(last_notice, "16 chats open: USER > CLOSE one") && view == 0);
+    assert(net_requests == n && !strcmp(last_notice, "12 chats open: USER > CLOSE one") && view == 0);
     app_request(ASK); select_row(ASK); assert(asked);
     app_key('y');
-    assert(contacts_profile(ASK)->trust == TRUST_REQUEST && !conversation_has(ASK) && !strcmp(last_notice, "16 chats open: USER > CLOSE one"));
+    assert(contacts_profile(ASK)->trust == TRUST_REQUEST && !conversation_has(ASK) && !strcmp(last_notice, "12 chats open: USER > CLOSE one"));
     app_key('n'); assert(!asked && contacts_profile(ASK)->trust == TRUST_NONE);
     /* CLOSE frees the chat; the row and its consent stay. */
     select_row(1); n = forgets; app_action(UI_ACTION_CLOSE);
@@ -986,11 +984,9 @@ int main(void) {
     assert(app_peer(ada, "Ada_lab", 1) == 0);
     app_connect();
     assert(contacts_count() == 1 && !contacts_profile(0)->online && !strcmp(contacts_profile(0)->name, "Ada_lab"));
-    lists_fail = history_init_fails = 1;
+    lists_fail = 1;
     assert(!app_prepare_storage() && !strcmp(last_notice, "Saved lists unreadable; retry ONLINE"));
     lists_fail = 0;
-    assert(!app_prepare_storage() && !strcmp(last_notice, "Cannot open the XFS history"));
-    history_init_fails = 0;
     assert(app_prepare_storage());
 
     /* Sound triggers, anti-spam initial sync, 4-tab CONFIG (live for the session, SAVE persists), and startup modes. */

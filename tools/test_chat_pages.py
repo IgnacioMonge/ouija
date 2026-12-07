@@ -1,72 +1,20 @@
-"""Exercise linked Z80 history, optional SRAM mirrors and the real SDK XFS bridge."""
+"""Exercise the linked Z80 history: packed rows in each chat's SRAM page, with no XFS call."""
 
-import re
 import struct
 
 import cart_sram
 import test_ui as ui
-from test_saved_io import CartridgeFiles, HLCALL, VECTORS
+from test_saved_io import CartridgeFiles
 
-BUFFER = 0x5B00  # Real Spectrum RAM below the linked CODE; outside both cartridge windows.
-
-
-class HistoryFiles(CartridgeFiles):
-    """The history file at the cartridge ROM boundary, including partial transfers."""
-
-    def __init__(self, machine):
-        super().__init__(machine)
-        self.short = None
-        self.write_budget = None
-
-    def dispatch(self, machine):
-        op = VECTORS[machine.hl if machine.pc == HLCALL else machine.ix]
-        if op == "SLOT":
-            return super().dispatch(machine)
-        assert not machine.iff1
-        self.calls.append(op)
-        machine.f &= ~1
-        if op == "OPEN":
-            assert self.path is None and machine.de == 0x303 and machine.bc == 0
-            name = bytes(machine.memory[machine.hl:machine.hl + 32]).split(b"\0", 1)[0]
-            assert name == b"/OUIJAZX.HST"
-            self.path, self.pos, machine.a = name, 0, 3
-            self.files[name] = b""
-            return
-        assert self.path == b"/OUIJAZX.HST" and machine.a == 3
-        data = self.files[self.path]
-        if op == "SEEK":
-            assert machine.bc == 0 and machine.de == 0 and machine.hl % 64 == 0
-            self.pos = machine.hl
-            assert self.pos < ui.CHATS * ui.ROWS * 64
-        elif op == "WRITE":
-            if self.write_budget == 0:
-                machine.a, machine.f = 5, machine.f | 1
-                return
-            if self.write_budget is not None:
-                self.write_budget -= 1
-            count = min(machine.bc, self.short or machine.bc)
-            assert 0 < count <= 64 and self.pos + count <= ui.CHATS * ui.ROWS * 64
-            part = bytes(machine.memory[machine.hl:machine.hl + count])
-            self.files[self.path] = data[:self.pos] + part + data[self.pos + count:]
-            self.pos += count
-            machine.bc = count
-        elif op == "READ":
-            self.read_sizes.append(machine.bc)
-            part = data[self.pos:self.pos + min(machine.bc, self.short or machine.bc)]
-            if not part:
-                machine.a, machine.f = 0x21, machine.f | 1
-                return
-            machine.set_memory_block(machine.de, part)
-            self.pos += len(part)
-            machine.bc = len(part)
-        elif op == "CLOSE":
-            self.path = None
-        else:
-            raise AssertionError(("unexpected history operation", op))
+BUFFER = 0x5D10  # Free Spectrum RAM below the linked CODE; outside both cartridge windows.
+ROW = ui.cold._slot("LOW_RAM_ROW")  # where history_read leaves a row: below the origin, no map symbol
+RECORD = 32  # HISTORY_ROW_BYTES
+ALL = ui.PAGES + ui.CHATS
+KEYS = ui.CHATS * ui.ROWS
 
 
 class UnknownSram(cart_sram.CartMachine):
-    """Fresh pages contain garbage; correctness must come from Memoria's initialization."""
+    """Fresh pages contain garbage; nothing may depend on what a page held when it was reserved."""
 
     def __init__(self):
         super().__init__()
@@ -82,153 +30,114 @@ class UnknownSram(cart_sram.CartMachine):
             self.sram[page] = b"\xa5" * cart_sram.PAGE
 
 
-def client(extra):
+def client(pages):
+    """A cartridge with that many free pages, the loader's four included."""
     machine = UnknownSram()
     ui.load_client(machine)
     machine.set_breakpoint(0x1003)
-    machine.next_page = cart_sram.LAST_PAGE - (8 + extra) + 1
-    ui.stage_client(machine)  # the loader's four pages; memory_boot reserves only the other four
+    machine.next_page = cart_sram.LAST_PAGE - pages + 1
+    ui.stage_client(machine)  # the loader's four pages; memory_boot reserves the other fourteen
+    files = CartridgeFiles(machine)
     ui.call(machine, "_memory_boot", iff=1)
-    assert machine.l == 1 and len(machine.sram) == machine.reservations == 8
-    # Detection alone is stubbed. History, Memoria and all spxf functions stay linked.
-    machine.set_memory_block(ui.TABLE["_spxn_detect"], bytes.fromhex("210100c9"))
-    files = HistoryFiles(machine)
-    ui.call(machine, "_history_init", iff=1)
-    assert machine.l == 1 and files.calls == ["SLOT", "OPEN"]
-    mandatory = tuple(ui.region(machine, i) for i in range(8))
-    return machine, files, mandatory
+    return machine, files
 
 
 def put(machine, key, text, ok=True):
-    encoded = text.encode("ascii")
-    assert len(encoded) <= 64
+    encoded = text.encode("latin1")
     machine.set_memory_block(BUFFER, encoded + b"\0")
     ui.call(machine, "_history_write", iff=1, stack_args=struct.pack("<HH", key, BUFFER))
     assert bool(machine.l) == ok, ("write", key, text, machine.l)
+    assert bytes(machine.memory[BUFFER:BUFFER + len(encoded) + 1]) == encoded + b"\0", "the write changed its row"
 
 
 def get(machine, key):
     ui.call(machine, "_history_read", key, iff=1)
     if not machine.hl:
         return None
-    row = bytes(machine.memory[machine.hl:machine.hl + 64])
+    assert machine.hl == ROW
+    row = bytes(machine.memory[ROW:ROW + ui.LINE])
     assert b"\0" in row, ("unterminated row", key)
     return row.split(b"\0", 1)[0].decode("ascii")
 
 
-def discard_window(machine):
-    ui.call(machine, "_storage_scratch", iff=1)
-    machine.set_memory_block(machine.hl, b"\xff" * (2 * ui.LIST))
+def fold(text):
+    return text[:2] + "".join(chr(ord(c) - 32) if ord(c) >= 96 else c for c in text[2:])
 
 
-def intact(machine, mandatory):
-    assert tuple(ui.region(machine, i) for i in range(8)) == mandatory
-    assert not machine.paged_in and machine.page_b is None and not machine.page_stack
-
-
-def mirrors():
-    machine, files, mandatory = client(16)
-    machine.set_memory_block(BUFFER, b"KEEP")
-    for key, mode in ((64, 0), (64, 2), (64, 3), (1024, 1), (65535, 1)):
-        ui.call(machine, "_memory_history", iff=1, stack_args=struct.pack("<HHB", key, BUFFER, mode))
-        assert machine.l == 0 and machine.reservations == 8
-        assert bytes(machine.memory[BUFFER:BUFFER + 4]) == b"KEEP"
+def rows():
+    machine, files = client(ALL)
+    assert machine.l == 1 and len(machine.sram) == machine.reservations == ALL
+    pages = bytes(machine.memory[ui.TABLE["_memory_pages"]:ui.TABLE["_memory_pages"] + ALL])
+    assert len(set(pages)) == ALL and all(pages)
+    shared = tuple(ui.page(machine, i) for i in range(ui.PAGES))
+    # A page holds what it held when reserved until its rows are written: such a record is no row.
+    assert get(machine, 0) is None and get(machine, KEYS - 1) is None
     expected = {}
-    for chat in range(16):
-        for row in (0, 31, 63):
-            key = chat * 64 + row
-            expected[key] = f"> chat {chat:02d} row {row:02d}"
+    for chat in range(ui.CHATS):
+        for row in (0, 1, ui.ROWS // 2 - 1, ui.ROWS - 1):
+            key = chat * ui.ROWS + row
+            expected[key] = f"> Chat {chat:02d} row {row:03d} `{{|}}~"
+            before = ui.page(machine, ui.PAGES + chat)
             put(machine, key, expected[key])
-    assert len(machine.sram) == machine.reservations == 24
-    optional = bytes(machine.memory[ui.TABLE["_memory_pages"] + 8:ui.TABLE["_memory_pages"] + 24])
-    assert len(set(optional)) == 16 and all(optional)
-    required = bytes(machine.memory[ui.TABLE["_memory_pages"]:ui.TABLE["_memory_pages"] + 8])
-    assert set(optional).isdisjoint(required)
-    ui.call(machine, "_memory_init", iff=1)
-    assert machine.l == 1 and machine.reservations == 24
-    discard_window(machine)
-    files.calls.clear()
+            after = ui.page(machine, ui.PAGES + chat)
+            at = row * RECORD
+            assert after[:at] == before[:at] and after[at + RECORD:] == before[at + RECORD:], "write outside the record"
+            assert after[at] == ord(">") and after[at + 1] == len(expected[key]) - 2
     for key in reversed(expected):
-        assert get(machine, key) == expected[key]
-    assert not files.calls, ("warm switch touched XFS", files.calls)
-    # Unknown bytes in a fresh page are misses; an untouched XFS row remains empty.
-    assert get(machine, 1) == "" and "READ" in files.calls
-    discard_window(machine)
-    files.calls.clear()
-    assert get(machine, 1) == "" and not files.calls
-    intact(machine, mandatory)
-
+        assert get(machine, key) == fold(expected[key])
+    assert get(machine, 2) is None
     # Background delivery updates and a recycled chat overwrite their physical rows.
     for marker in ("? pending", "+ acknowledged", "! failed", "> recycled chat"):
-        put(machine, 64, marker)
-        discard_window(machine)
-        files.calls.clear()
-        assert get(machine, 0) == expected[0]
-        assert get(machine, 64) == marker
-        assert get(machine, 1023) == expected[1023]
-        assert not files.calls
-    long_row = "z" * 63
-    files.short = 3
-    put(machine, 127, long_row)
-    files.short = None
-    discard_window(machine)
-    files.calls.clear()
-    assert get(machine, 127) == long_row and not files.calls
-    put(machine, 127, "invalid\nrow", ok=False)
-    assert get(machine, 127) == long_row and not files.calls
-
-    # Neither a partial row nor a failed final commit may resurrect the previous mirror.
-    for budget in (2, 16):
-        files.short, files.write_budget = 4, budget
-        put(machine, 64, "interrupted replacement", ok=False)
-        files.short, files.write_budget = None, None
-        discard_window(machine)
-        files.calls.clear()
-        assert get(machine, 64) is None and "READ" in files.calls
-        put(machine, 64, "recovered")
-    discard_window(machine)
-    files.calls.clear()
-    ui.call(machine, "_history_init", iff=1)  # Active reconnect keeps the file and mirrors.
-    assert machine.l == 1 and get(machine, 64) == "recovered" and not files.calls
-    # Simulate closing the session through the linked SDK, then clear the owning flag.
-    ui.call(machine, "_spxf_close", 3, iff=1)
-    entries = re.findall(r"^_active\s*=\s*\$([0-9A-Fa-f]+).*?,\s*history_c,", (ui.BUILD / "OuijaZX.map").read_text(), re.M)
-    assert len(entries) == 1, ("history's private active flag", entries)
-    machine.memory[int(entries[0], 16)] = 0
-    ui.call(machine, "_history_init", iff=1)
-    assert machine.l == 1
-    put(machine, 65, "new session")
-    assert get(machine, 64) == "" and get(machine, 65) == "new session"
-    intact(machine, mandatory)
-    print("PASS: 16 independent SRAM chat mirrors, zero warm XFS, delivery/recycle, partial writes and session reset")
+        put(machine, ui.ROWS, marker)
+        assert get(machine, 0) == fold(expected[0])
+        assert get(machine, ui.ROWS) == fold(marker)
+        assert get(machine, KEYS - 1) == fold(expected[KEYS - 1])
+    # The longest row and the shortest; the kind keeps its case.
+    longest = "o " + "z" * 40
+    put(machine, ui.ROWS - 1, longest)
+    assert get(machine, ui.ROWS - 1) == "o " + "Z" * 40
+    put(machine, ui.ROWS - 2, "i ")
+    assert get(machine, ui.ROWS - 2) == "i "
+    # Rows Persistencia refuses never reach a page.
+    held = dict(machine.sram)
+    for key, text in ((ui.ROWS - 1, "o " + "z" * 41), (5, ""), (5, ">"), (5, ">x"), (5, "> invalid\nrow"),
+                      (5, "> \x7f"), (5, "> \xe9"), (KEYS, "> late"), (65535, "> late")):
+        put(machine, key, text, ok=False)
+    assert get(machine, KEYS) is None and get(machine, 65535) is None
+    assert {page: bytes(data) for page, data in machine.sram.items()} == {page: bytes(data) for page, data in held.items()}
+    assert get(machine, ui.ROWS - 1) == "o " + "Z" * 40
+    # A reconnect keeps the pages and their rows.
+    ui.call(machine, "_memory_init", iff=1)
+    assert machine.l == 1 and machine.reservations == ALL and get(machine, 0) == fold(expected[0])
+    assert tuple(ui.page(machine, i) for i in range(ui.PAGES)) == shared
+    assert not machine.paged_in and machine.page_b is None and not machine.page_stack
+    assert not files.calls, ("history touched XFS", files.calls)
+    for name in ("_history_init", "_history_expect_older", "_spxf_seek", "_spxf_write"):
+        assert name not in ui.TABLE, (name, "is still linked")
+    print(f"PASS: {ui.CHATS} chats of {ui.ROWS} packed rows in their own SRAM pages, folding, bounds, delivery/recycle and no XFS")
 
 
-def exhausted(extra):
-    machine, files, mandatory = client(extra)
-    for chat in range(3):
-        put(machine, chat * 64, f"> chat {chat}")
-    attempts = machine.reservations
-    assert len(machine.sram) == 8 + extra and attempts == 9 + extra
-    discard_window(machine)
-    files.calls.clear()
-    assert get(machine, 0) == "> chat 0"
-    assert bool(files.calls) == (extra == 0)
-    discard_window(machine)
-    files.calls.clear()
-    assert get(machine, 64) == "> chat 1" and "READ" in files.calls
-    assert get(machine, 128) == "> chat 2"
-    put(machine, 129, "> still writable")
-    assert get(machine, 129) == "> still writable" and machine.reservations == attempts
-    intact(machine, mandatory)
-    print(f"PASS: {8 + extra} SRAM pages total, XFS fallback and no repeated failed reservations")
+def short(pages):
+    machine, files = client(pages)
+    assert machine.l == 0 and len(machine.sram) == pages and machine.reservations == pages + 1
+    put(machine, KEYS - 1, "> no page", ok=False)
+    assert get(machine, KEYS - 1) is None
+    held = bytes(machine.memory[ui.TABLE["_memory_pages"]:ui.TABLE["_memory_pages"] + ALL])
+    machine.next_page = cart_sram.FIRST_PAGE  # the cartridge frees pages; a retry takes only the missing ones
+    for page in range(cart_sram.FIRST_PAGE, cart_sram.FIRST_PAGE + ALL - pages):
+        assert page not in machine.sram
+    ui.call(machine, "_memory_boot", iff=1)
+    now = bytes(machine.memory[ui.TABLE["_memory_pages"]:ui.TABLE["_memory_pages"] + ALL])
+    assert machine.l == 1 and len(machine.sram) == ALL and now[:pages] == held[:pages] and len(set(now)) == ALL
+    put(machine, KEYS - 1, "> a page now")
+    assert get(machine, KEYS - 1) == "> A PAGE NOW" and not files.calls
+    print(f"PASS: {pages} of {ALL} SRAM pages refuse to start and keep what they hold for the retry")
 
 
 def main():
-    if "_memory_history" not in ui.TABLE:
-        raise SystemExit(f"Build does not contain SRAM chat mirrors: {ui.BUILD}")
-    mirrors()
-    exhausted(0)
-    exhausted(1)
+    rows()
+    short(ALL - 1)
+    short(ui.PAGES)
 
 
 if __name__ == "__main__":

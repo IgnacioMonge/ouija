@@ -8,7 +8,8 @@ import z80
 
 PAGEIN, PAGEOUT, SETPAGEB, PUSHPAGEB, POPPAGEB, RESERVEPAGE = 0x3FF9, 0x007C, 0x3E36, 0x3E87, 0x3E8A, 0x3E9F
 WINDOW, PAGE = 0x2000, 4096
-FIRST_PAGE, LAST_PAGE = 0xC3, 0xDB
+# Firmware 1.4 hands out $C1-$D7 and its own modules take the first three at boot: 20 pages are left.
+FIRST_PAGE, LAST_PAGE = 0xC4, 0xD7
 _Base = z80.Z80Machine
 
 

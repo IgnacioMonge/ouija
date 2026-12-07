@@ -9,9 +9,10 @@ import cold
 import cart_sram  # noqa: F401  (Memoria's cartridge calls, emulated for every machine below)
 import z80
 
-from build import ROOT, sha256, symbols
+from build import ROOT, STACK_BYTES, STACK_TOP, sha256, symbols
 
 BUILD = ROOT / "build"
+STACK_FLOOR = STACK_TOP - STACK_BYTES
 TABLE = symbols(BUILD / "OuijaZX.map")
 # The staged assets, overlays and cold page carried by the shipped TAP (tools/cold.py).
 _TAP = cold._blocks((BUILD / "OuijaZX.tap").read_bytes())
@@ -37,8 +38,12 @@ assert b'\xef""\xaf:\xef""\xaf:\xef""\xaf:\xf9\xc0' in _TAP[1], "loader must fin
 # Layer state is private: these are the addresses of its fields in the linked image.
 CHAT, PEER = 6, 19  # resident ConversationState, ContactProfile sizes
 RECORD, DRAFT = 21, 121  # SRAM records: serial + name per contact, draft per chat (memory_map.h)
-DIRECTORY, DRAFTS, LISTS = 0, 1, 2  # Memoria regions
-CONTACTS, CHATS, ROWS = 128, 16, 64  # directory slots, chats, history rows per chat
+# Memoria regions: the page's index in memory_pages and the region's offset in it (memory_map.h)
+DIRECTORY, LISTS, COLD_PAGE, ASSETS_PAGE, DRAFTS, OVERLAY_PAGES = (0, 0), (0, 2688), (1, 0), (2, 0), (2, 1016), 3
+PAGES, STAGED = 6, 4  # the shared pages and how many of them the loader fills; one history page per chat follows
+CONTACTS, CHATS, ROWS = 128, 12, 128  # directory slots, chats, history rows per chat
+LINE = 43  # HISTORY_LINE_BYTES: a history row as a string
+NEEDED = PAGES - STAGED + CHATS  # pages memory_boot reserves
 CHAT_ROWS = 12
 LIST = 4 + 32 * 8 + 1  # SAVED_LIST_BYTES: magic, 32 binary serials, XOR
 UNREAD, DRAFT_LEN, CURSOR, COUNT, HEAD, SCROLL = range(6)  # ConversationState fields
@@ -57,12 +62,17 @@ def trust(machine, slot):
     return facts(machine, slot) >> 5 & 3
 
 
-def region(machine, number):
+def page(machine, number):
     return machine.page(machine.memory[TABLE["_memory_pages"] + number])
 
 
-def sram_write(machine, number, offset, data):
-    page = machine.memory[TABLE["_memory_pages"] + number]
+def region(machine, where):
+    return page(machine, where[0])[where[1]:]
+
+
+def sram_write(machine, where, offset, data):
+    page = machine.memory[TABLE["_memory_pages"] + where[0]]
+    offset += where[1]
     assert page != machine.page_b, "a test writes SRAM only while Memoria has it unmapped"
     old = machine.sram[page]
     machine.sram[page] = old[:offset] + bytes(data) + old[offset + len(data):]
@@ -90,7 +100,7 @@ def screen_address(x, y):
 
 def call(machine, name, arg=0, *, iff=0, stack_args=b""):
     machine.set_memory_block(0x1000, b"\xcd" + TABLE[name].to_bytes(2, "little"))
-    machine.pc, machine.sp = 0x1000, 0xFF58 - len(stack_args)
+    machine.pc, machine.sp = 0x1000, (STACK_TOP - len(stack_args)) & 0xFFFF
     if stack_args:
         machine.set_memory_block(machine.sp, stack_args)
     machine.ix, machine.iy = 0x1234, 0x5678
@@ -110,18 +120,18 @@ def call(machine, name, arg=0, *, iff=0, stack_args=b""):
                 continue
             elif machine.pc == TABLE["_history_read"]:
                 machine.history_reads += 1
-                machine.set_memory_block(0x2300, machine.history_rows.get(machine.hl, bytes(64)))
+                machine.set_memory_block(0x2300, machine.history_rows.get(machine.hl, bytes(LINE)))
                 machine.hl = 0x2300
             elif machine.pc == TABLE["_history_write"]:
                 args = bytes(machine.memory[machine.sp + 2:machine.sp + 6])
                 index, pointer = struct.unpack("<HH", args)
-                text = bytes(machine.memory[pointer:pointer + 64]).split(b"\0", 1)[0]
-                assert index < CHATS * ROWS and len(text) <= 63
+                text = bytes(machine.memory[pointer:pointer + LINE]).split(b"\0", 1)[0]
+                assert index < CHATS * ROWS and len(text) < LINE
                 machine.history_writes += 1
                 if machine.history_writes == machine.history_fail_at:
                     machine.hl = 0
                 else:
-                    machine.history_rows[index] = text.ljust(64, b"\0")
+                    machine.history_rows[index] = text.ljust(LINE, b"\0")
                     machine.hl = 1
             else:
                 assert machine.pc == 0x1003
@@ -129,7 +139,7 @@ def call(machine, name, arg=0, *, iff=0, stack_args=b""):
             target = int.from_bytes(machine.memory[machine.sp:machine.sp + 2], "little")
             machine.sp += 6 if machine.pc == TABLE["_history_write"] else 2
             machine.pc = target
-    assert (machine.sp, machine.ix, machine.iy, machine.iff1, machine.iff2) == (0xFF58, 0x1234, 0x5678, iff, iff), name
+    assert (machine.sp, machine.ix, machine.iy, machine.iff1, machine.iff2) == (STACK_TOP & 0xFFFF, 0x1234, 0x5678, iff, iff), name
 
 
 def text_reference(text, x, y, scale=1):
@@ -202,9 +212,8 @@ def boot():
             stage_client(m, zero_bss=False)
             m.clear_breakpoint(0x1003)
         m.next_page = cart_sram.LAST_PAGE - available + 1
-        m.set_memory_block(TABLE["_history_init"], bytes.fromhex("2e01c9"))
         m.set_input_callback(lambda port: 0xFF)
-        m.pc, m.sp = TABLE["__crt_org_code"], 0xFF58
+        m.pc, m.sp = TABLE["__crt_org_code"], STACK_TOP & 0xFFFF
         m.iff1 = m.iff2 = 0
         for symbol in ("_main", "_frame_wait", "_app_init", "_app_connect", "_app_pump"):
             m.set_breakpoint(TABLE[symbol])
@@ -229,12 +238,12 @@ def boot():
         m.pc = int.from_bytes(m.memory[m.sp:m.sp + 2], "little")
         m.sp += 2
 
-    for present, available in ((False, 0), *((True, n) for n in range(5))):
+    for present, available in ((False, 0), *((True, n) for n in (0, 1, PAGES - STAGED, NEEDED - 1, NEEDED))):
         m = start(present, available)
         payload = bytes(m.memory[0x4000:0x5000])
-        staged = 4 if present else 0
+        staged = STAGED if present else 0
         assert len(m.sram) == m.sram_copies == staged
-        if available < 4:
+        if available < NEEDED:
             until(m, "_frame_wait")
             assert len(m.sram) == staged + available
             assert m.sram_copies == staged, "boot failure mapped SRAM"
@@ -250,45 +259,46 @@ def boot():
             # Cartridge inserted / page availability restored, followed by one ENTER.
             m.set_memory_block(TABLE["_net_cartridge"], bytes.fromhex("2e01c9"))
             m.set_input_callback(lambda port: 0xFE if port & 0x40FF == 0x00FE else 0xFF)  # row 6, ENTER
-            m.next_page = cart_sram.FIRST_PAGE + 4
+            m.next_page = cart_sram.FIRST_PAGE + STAGED
             finish_wait(m)
             if not present:
                 # Nothing staged the assets and overlays, and OuijaStg is gone: blank pages must
                 # not pass for them, so this load can only be repeated.
                 until(m, "_frame_wait")
-                assert len(m.sram) == 4 and m.sram_copies == 0, "boot accepted unstaged overlay pages"
+                assert len(m.sram) == PAGES - STAGED and m.sram_copies == 0, "boot accepted unstaged overlay pages"
                 expect_ikkle(m, "No free SRAM. Press ENTER to retry", 0, 22)
                 continue
         until(m, "_app_init")
-        assert len(m.sram) == 8 and m.sram_copies == 5, "boot did not copy cold data exactly once"
+        assert len(m.sram) == PAGES + CHATS and m.sram_copies == STAGED + 1, "boot did not copy cold data exactly once"
         assert bytes(m.memory[0x4000:0x5000]) == payload, "drawing preceded cold copy"
-        assert bytes(region(m, 3)) == payload
+        assert bytes(region(m, COLD_PAGE)) == payload
         m.clear_breakpoint(TABLE["_app_init"])
         until(m, "_app_connect")
-        assert bytes(region(m, 3)) == payload, "UI damaged cold SRAM"
+        assert bytes(region(m, COLD_PAGE)) == payload, "UI damaged cold SRAM"
         assert bytes(m.memory[0x4000:0x5000]) != payload, "normal UI did not render"
         assert m.memory[TABLE["_connected"]] == 0
         assert cstring(bytes(m.memory[TABLE["_clock_cache"]:TABLE["_clock_cache"] + 8])) == b"--:--:--"
 
     # The staged pages hold what the loader put there, and BSS no longer holds OuijaStg.
-    m = start(True, 4)
+    m = start(True, NEEDED)
     payload = bytes(m.memory[0x4000:0x5000])
     until(m, "_app_init")
     assert bytes(m.memory[TABLE["__BSS_head"]:TABLE["__BSS_head"] + 8]) == bytes(8)
-    assert len(m.sram) == 8 and m.sram_copies == 5, "memory_boot did not keep pre-staged pages"
-    assert bytes(region(m, 4))[:len(ASSETS)] == ASSETS
+    assert len(m.sram) == PAGES + CHATS and m.sram_copies == STAGED + 1, "memory_boot did not keep pre-staged pages"
+    assert bytes(region(m, ASSETS_PAGE))[:len(ASSETS)] == ASSETS
     for i, name in enumerate(("match", "saved", "panels")):
         raw = (BUILD / f"ovl_{name}.bin").read_bytes()
-        assert bytes(region(m, 5 + i))[:len(raw)] == raw
-    assert bytes(region(m, 3)) == payload
+        assert bytes(page(m, OVERLAY_PAGES + i))[:len(raw)] == raw
+        assert bytes(page(m, OVERLAY_PAGES + i))[3840:3842] == len(raw).to_bytes(2, "little"), "the page lacks its overlay's length"
+    assert bytes(region(m, COLD_PAGE)) == payload
     m.clear_breakpoint(TABLE["_app_init"])
     until(m, "_app_connect")
-    assert bytes(region(m, 3)) == payload and bytes(region(m, 4))[:len(ASSETS)] == ASSETS
+    assert bytes(region(m, COLD_PAGE)) == payload and bytes(region(m, ASSETS_PAGE))[:len(ASSETS)] == ASSETS
 
     # The shared copy gate independently rejects every unreserved region.
     m = z80.Z80Machine(); load_client(m); m.set_breakpoint(0x1003)
     m.set_memory_block(0x2200, b"KEEP")
-    for number in range(8):
+    for number in range(PAGES + CHATS):
         for operation in ("_memory_read", "_memory_write"):
             call(m, operation, stack_args=struct.pack("<BHHH", number, 0, 0x2200, 4))
             assert bytes(m.memory[0x2200:0x2204]) == b"KEEP" and m.sram_copies == 0
@@ -408,7 +418,8 @@ def contact(machine, slot, offset, size=1):
     else:
         state = bytes(machine.memory[TABLE["_conversation_states"] + CHAT * index:][:CHAT])
         if machine.memory[TABLE["_draft_chat"]] == index:
-            text = bytes(machine.memory[TABLE["_draft"]:TABLE["_draft"] + state[DRAFT_LEN]])
+            draft = cold._slot("LOW_RAM_DRAFT")  # the printer buffer: no map symbol
+            text = bytes(machine.memory[draft:draft + state[DRAFT_LEN]])
         else:
             text = region(machine, DRAFTS)[index * DRAFT:index * DRAFT + state[DRAFT_LEN]]
     serial = record[:8].hex().encode() + b"\0" if f & 1 else bytes(17)
@@ -425,7 +436,7 @@ def cstring(data):
 def history(machine, slot):
     count, head = contact(machine, slot, 141, 2)
     base = (chat_index(machine, slot) or 0) * ROWS
-    return [cstring(machine.history_rows.get(base + ((head + n) % ROWS), bytes(64)))
+    return [cstring(machine.history_rows.get(base + ((head + n) % ROWS), bytes(LINE)))
             for n in range(count)]
 
 
@@ -660,7 +671,6 @@ def stubbed_client():
     machine.history_rows = {}
     machine.history_reads = machine.history_writes = machine.history_fail_at = 0
     machine.set_breakpoint(TABLE["_history_read"]); machine.set_breakpoint(TABLE["_history_write"])
-    machine.set_memory_block(TABLE["_history_init"], b"\x2E\x01\xC9")
     machine.set_memory_block(TABLE["_net_send_message"], b"\xC1" + b"\x33" * 5 + b"\xC5\x2E\x01\xC9")
     machine.set_memory_block(TABLE["_saved_set_favorite"], b"\xC1\xD1\x33\xC5\x2E\x01\xC9")
     machine.set_memory_block(TABLE["_saved_set_blocked"], b"\xC1\xD1\x33\xC5\x2E\x01\xC9")
@@ -705,9 +715,9 @@ def navigation_saved_test():
     menu_open(m, 0); assert bytes(m.memory[TABLE["_ui_menu_labels"] + 6:TABLE["_ui_menu_labels"] + 12]) == b"DISCNT"
 
     m = setup()
-    m.set_memory_block(0xFD58, b"\xA5" * 512)
+    m.set_memory_block(STACK_FLOOR, b"\xA5" * STACK_BYTES)
     free = TABLE["__BSS_END_tail"]
-    m.set_memory_block(free, b"\xA7" * (0xFD58 - free))
+    m.set_memory_block(free, b"\xA7" * (STACK_FLOOR - free))
     for i in range(2, 16): peer(m, i, "Peer_%d" % i)
     m.set_memory_block(TABLE["_lists_ready"], b"\x01\x01")
     for at, magic, first in ((0, b"OZF2", 10), (LIST, b"OZB2", 100)):
@@ -785,7 +795,7 @@ def navigation_saved_test():
     key(m, 3); m.set_memory_block(TABLE["_lists_ready"], b"\0\0"); call(m, "_app_menu_config"); key(m, 6); key(m, 6)
     expect_pixels(m, text_reference("LIST UNAVAILABLE; RECONNECT", 12, 48))
     assert m.memory[TABLE["_saved_index"]] == 255
-    assert bytes(m.memory[free:0xFD58]) == b"\xA7" * (0xFD58 - free), "saved manager wrote past BSS"
+    assert bytes(m.memory[free:STACK_FLOOR]) == b"\xA7" * (STACK_FLOOR - free), "saved manager wrote past BSS"
     # 32 entries: eight rows follow the selection, and the footer rows stay the footer.
     m.set_memory_block(TABLE["_lists_ready"], b"\x01\x01")
     data = bytearray(LIST); data[:4] = b"OZF2"
@@ -804,9 +814,9 @@ def navigation_saved_test():
     assert all(m.memory[0x5800 + 15 * 32 + c] == 0x46 for c in range(1, 22))
     expect_ikkle(m, tab_hint, icol(tab_hint), 16)
     assert all(m.memory[0x5800 + 16 * 32 + c] == 0x46 for c in range(1, 22))
-    touched = [i for i, byte in enumerate(m.memory[0xFD58:0xFF58]) if byte != 0xA5]
-    navigation_saved_test.stack = 512 - min(touched)
-    assert navigation_saved_test.stack < 512
+    touched = [i for i, byte in enumerate(m.memory[STACK_FLOOR:STACK_TOP]) if byte != 0xA5]
+    navigation_saved_test.stack = STACK_BYTES - min(touched)
+    assert navigation_saved_test.stack < STACK_BYTES
     return ["held Enter cannot cross menu/list into sending; shortcut release never edits a draft",
             "connection transitions close stale STATUS menus",
             "CONFIG manages all saved entries offline with full live slots, atomic rollback and background unread"]
@@ -1138,78 +1148,46 @@ def draft_wrap_cursor_test():
 
 
 def history_wrap_test():
-    """Real history I/O keeps the 16-bit next row, caches up to the last row (KEYS - 1) and stops at KEYS."""
+    """Real history rows: the last key lands at the end of the last chat's page, KEYS is refused, and
+    scrolling a full ring reads each entering row from the chat's page."""
     keys = CHATS * ROWS
     last = keys - 1
-    text = (BUILD / "OuijaZX.map").read_text()
-
-    def local(name):
-        return int(re.search(rf"^{name}\s*=\s*\$([0-9A-Fa-f]+)\s*;\s*addr,\s*\w+,\s*,\s*history_c,", text, re.M)[1], 16)
-
+    row, buffer = cold._slot("LOW_RAM_ROW"), 0x5D10  # below the origin: no map symbols; the buffer is free RAM there
     machine = z80.Z80Machine()
-    machine.next_page = cart_sram.LAST_PAGE + 1
     load_client(machine)
     machine.set_breakpoint(0x1003)
-    # spxf_read callee (fd, buffer, size): count at $2000, return the requested size.
-    machine.set_memory_block(TABLE["_spxf_read"], bytes.fromhex("21002034d133c1e1d5c9"))
-    machine.memory[local("_active")] = 1
-    machine.set_memory_block(local("_allocated"), keys.to_bytes(2, "little"))
-    machine.set_memory_block(local("_next"), last.to_bytes(2, "little"))
+    stage_client(machine)
+    call(machine, "_memory_boot")
+    assert machine.hl & 255 == 1 and len(machine.sram) == PAGES + CHATS
+
+    def write(key, text):
+        machine.set_memory_block(buffer, text + b"\0")
+        call(machine, "_history_write", stack_args=struct.pack("<HH", key, buffer))
+        return machine.hl & 255
+
+    assert write(last, b"> High row") == 1
+    record = page(machine, PAGES + CHATS - 1)[(ROWS - 1) * 32:]
+    assert len(record) == 32 and record[0] == ord(">") and record[1] == 8, "the last row is not the page's last record"
     call(machine, "_history_read", last)
-    assert int.from_bytes(machine.memory[local("_next"):local("_next") + 2], "little") == keys, "the last row lost the high next byte"
-    window = local("_window")
-
-    def start(first):
-        machine.memory[local("_loaded")] = machine.memory[0x2000] = 0
-        machine.set_memory_block(local("_next"), first.to_bytes(2, "little"))
-
-    # A low page plus the last chat's page: two six-row transfers, no extra seek.
-    for first in (48, keys - 26):
-        start(first)
-        for key in range(first, first + 12):
-            call(machine, "_history_read", key)
-            assert machine.hl == window + (key - first) % 6 * 64, ("row pointer", key, hex(machine.hl))
-        assert machine.memory[0x2000] == 2, ("spxf_read calls for a page", first, machine.memory[0x2000])
-        assert int.from_bytes(machine.memory[local("_next"):local("_next") + 2], "little") == first + 12
-    start(keys - 6)
-    for key in range(keys - 6, keys):
-        call(machine, "_history_read", key)
-        assert machine.hl == window + (key - keys + 6) * 64
-    assert machine.memory[0x2000] == 1, "cache up to the last row reread the window"
-    assert int.from_bytes(machine.memory[local("_next"):local("_next") + 2], "little") == keys
+    assert machine.hl == row and cstring(bytes(machine.memory[row:row + LINE])) == b"> HIGH ROW"
+    before = dict(machine.sram)
+    assert write(keys, b"> High row") == 0, "row KEYS was written"
     call(machine, "_history_read", keys)
-    assert machine.hl == 0 and machine.memory[0x2000] == 1, "row KEYS reached XFS"
+    assert machine.hl == 0 and machine.sram == before, "row KEYS reached a page"
 
-    # Actual seek_row(last) must pass offset last * 64 and retain the final-row write bounds.
-    # spxf_seek callee: unpack fd/offset/whence/position, record low offset, return position.
-    machine.set_memory_block(TABLE["_spxf_seek"], bytes.fromhex("e1c1d1f1e3783202207b3203207023732372233600210000c9"))
-    machine.set_memory_block(TABLE["_spxf_write"], bytes.fromhex("21042034d133c1e1d5c9"))
-    machine.memory[0x2004] = 0
-    machine.set_memory_block(0x2300, b"> High row\0")
-    call(machine, "_history_write", stack_args=struct.pack("<HH", last, 0x2300))
-    assert machine.hl & 255 == 1 and machine.memory[0x2004] == 2
-    assert bytes(machine.memory[0x2002:0x2004]) == (last * 64).to_bytes(2, "little")
-    call(machine, "_history_write", stack_args=struct.pack("<HH", keys, 0x2300))
-    assert machine.hl & 255 == 0 and machine.memory[0x2004] == 2, "write row KEYS reached XFS"
-    machine.set_memory_block(local("_allocated"), b"\0\0")
-    machine.set_memory_block(0x2002, b"##\0")
-    call(machine, "_history_write", stack_args=struct.pack("<HH", keys, 0x2300))
-    assert machine.hl & 255 == 0 and machine.memory[0x2004] == 0, "invalid row preallocated records"
-    assert bytes(machine.memory[0x2002:0x2004]) == b"##", "invalid row reached seek"
-    assert bytes(machine.memory[local("_allocated"):local("_allocated") + 2]) == b"\0\0"
-
-    # Drive real scroll keys through the app and XFS window starting with a cold cache.
+    # Drive real scroll keys through the app over a full ring of real rows.
     call(machine, "_app_init"); ready(machine); peer(machine, 0, "Ada", favorite=1)
-    machine.next_page = cart_sram.LAST_PAGE + 1  # Exercise XFS prefetch; SRAM mirrors have their own integration check.
     call(machine, "_app_key", 13)
+    for index in range(ROWS):
+        assert write(index, b"> row %d" % index) == 1
     machine.memory[chat_at(machine, 0, COUNT)] = ROWS  # full ring
-    machine.set_memory_block(local("_allocated"), ROWS.to_bytes(2, "little"))
-    start(0)
     for step in range(1, 13):
+        copies = machine.sram_copies
         call(machine, "_app_key", 128)
         assert machine.memory[chat_at(machine, 0, SCROLL)] == step
-        assert machine.memory[0x2000] == (step + 5) // 6, ("backward XFS refills", step)
-        assert int.from_bytes(machine.memory[0x2002:0x2004], "little") == (ROWS - 18 if step <= 6 else ROWS - 24) * 64
+        # One window for the entering row; leaving the latest row also reads its footer notice from the cold page.
+        assert machine.sram_copies == copies + 1 + (step == 1), ("SRAM copies for one entering row", step)
+        assert cstring(bytes(machine.memory[row:row + LINE])) == b"> ROW %d" % (ROWS - CHAT_ROWS - step)
 
 
 def match_api_test():
@@ -1247,7 +1225,7 @@ def match_api_test():
 
     def run(name, stack_args=b""):
         machine.set_memory_block(0x1000, b"\xcd" + TABLE[name].to_bytes(2, "little"))
-        machine.pc, machine.sp = 0x1000, 0xFF58 - len(stack_args)
+        machine.pc, machine.sp = 0x1000, (STACK_TOP - len(stack_args)) & 0xFFFF
         if stack_args:
             machine.set_memory_block(machine.sp, stack_args)
         machine.ix, machine.iy = 0x1234, 0x5678
@@ -1299,7 +1277,7 @@ def match_api_test():
         return poll_reply(timings)
 
     DEVICE, NAME = 49, 66  # MatchReply: status, type, count, pair{connection[37], endpoint[8]}, device, name
-    machine.set_memory_block(0xFD58, b"\xA5" * 512)
+    machine.set_memory_block(STACK_FLOOR, b"\xA5" * STACK_BYTES)
     connection = b"12345678-abcd-4567-8910-123456789abc"
     pair = (b'{"connection":"%s","initiator":"0123456789abcdef","peer":{"device":"fedcba9876543210",'
             b'"name":"0|Ada_lab","address":{%%s"ip":"192.0.2.42","port":65535}}}' % connection)
@@ -1343,8 +1321,8 @@ def match_api_test():
     wire["data"] = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}"
     result, reply = poll_reply()
     assert result == 1 and machine.memory[reply + 2] == 3, "overflow poisoned the next HTTP response"
-    touched = [i for i, byte in enumerate(machine.memory[0xFD58:0xFF58]) if byte != 0xA5]
-    stack = 512 - min(touched)
+    touched = [i for i, byte in enumerate(machine.memory[STACK_FLOOR:STACK_TOP]) if byte != 0xA5]
+    stack = STACK_BYTES - min(touched)
     assert stack < 256, ("parser stack", stack)
     return stack, {"wire_bytes": wire_bytes, "pumps": len(timings),
                    "first_poll_t_states": timings[0], "peak_poll_t_states": max(timings)}
@@ -1431,8 +1409,15 @@ def overlay_switch_test():
         m.set_breakpoint(stub_addr)
     call(m, "_app_init"); ready(m)
     assert m.memory[TABLE["_overlay_current"]] == 0xFF
+    match, saved, panels = ((BUILD / f"ovl_{name}.bin").read_bytes() for name in ("match", "saved", "panels"))
+    assert len(panels) < len(saved) < len(match), "the tail checks below need this order"
+
+    def slot(start, end):
+        return bytes(m.memory[TABLE["_overlay_slot"] + start:TABLE["_overlay_slot"] + end])
+
     menu_choose(m, 5, 0)
     assert m.memory[TABLE["_overlay_current"]] == 2
+    assert slot(0, len(panels)) == panels and slot(len(panels), 3840) == bytes(3840 - len(panels)), "the copy ran past the overlay"
     expect_pixels(m, text_reference("EDIT         OPEN OR CLOSE MENU", 12, 56))
 
     call(m, "_match_api_request_buffer")
@@ -1443,6 +1428,8 @@ def overlay_switch_test():
 
     call(m, "_saved_load_all")
     assert (m.l, m.memory[TABLE["_overlay_current"]]) == (1, 1)
+    # A switch copies the overlay's own bytes: what the longer one left after them stays.
+    assert slot(0, len(saved)) == saved and slot(len(saved), len(match)) == match[len(saved):]
 
     call(m, "_match_api_request_buffer")
     assert m.memory[TABLE["_overlay_current"]] == 0 and m.hl == req
@@ -1452,6 +1439,7 @@ def overlay_switch_test():
 
     call(m, "_app_key", 6)  # Help -> About reloads OVL_PANELS and draws the About card
     assert m.memory[TABLE["_overlay_current"]] == 2 and m.memory[TABLE["_saved_list"]] == 4
+    assert slot(0, len(panels)) == panels and slot(len(panels), len(match)) == match[len(panels):]
     expect_pixels(m, text_reference("APP MESSENGER FOR SPECTRANEXT", (3 + (41 - 29) // 2) * 4, 64))
 
 
@@ -1564,7 +1552,7 @@ def sound_settings_test():
             saved_ticks = m.ticks_to_stop
             saved_halted = getattr(m, "halted", False)
             saved_stub = bytes(m.memory[0x1000:0x1010])
-            saved_stack = bytes(m.memory[saved_sp:0xFF58])
+            saved_stack = bytes(m.memory[saved_sp:STACK_TOP])
             assert m.memory[TABLE["_overlay_current"]] == 0
             call(m, "_app_receive", stack_args=struct.pack("<BHH", 0, 99, 0x2400))
             assert m.memory[TABLE["_overlay_current"]] == 0, "OVL_MATCH was overwritten during CONFIG send_idle"
@@ -1582,7 +1570,7 @@ def sound_settings_test():
     m.set_memory_block(0x2380, b"inst1\0")
     args = struct.pack("<HHH", 0x2300, 0x2380, 1)
     m.set_memory_block(0x1000, b"\xcd" + TABLE["_match_api_start"].to_bytes(2, "little"))
-    m.pc, m.sp = 0x1000, 0xFF58 - len(args)
+    m.pc, m.sp = 0x1000, (STACK_TOP - len(args)) & 0xFFFF
     m.set_memory_block(m.sp, args)
     m.ix, m.iy, m.ticks_to_stop = 0x1234, 0x5678, 5_000_000
     while True:
@@ -1596,7 +1584,7 @@ def sound_settings_test():
             action()
             m.sp += drop
             m.pc = ret_to
-    assert m.l == 0 and idle_ran[0] and (m.sp, m.ix, m.iy) == (0xFF58 - len(args), 0x1234, 0x5678)
+    assert m.l == 0 and idle_ran[0] and (m.sp, m.ix, m.iy) == ((STACK_TOP - len(args)) & 0xFFFF, 0x1234, 0x5678)
     assert m.memory[TABLE["_overlay_current"]] == 0, "OVL_MATCH was overwritten during CONFIG send_idle"
     return ["1-bit beeper, 4-tab CONFIG (SETTINGS/SOUNDS + SAVE/BREAK), BUSY and overlay reentrancy guard"]
 
@@ -1950,7 +1938,7 @@ def request_notice_length_test():
 def main():
     from test_v40 import check_v40, pixels
     from test_resident_ops import check_resident_ops
-    from test_chat_pages import mirrors, exhausted
+    from test_chat_pages import rows, short
 
     report = json.loads((BUILD / "build.json").read_text())
     check_resident_ops(stubbed_client(), TABLE, call)
@@ -1959,7 +1947,7 @@ def main():
     for name, digest in report["artifact_sha256"].items():
         assert sha256(BUILD / name) == digest, ("stale artifact", name)
     layout = stubbed_client()
-    call(layout, "_memory_init"); assert layout.hl & 255 == 1 and len(layout.sram) == 8
+    call(layout, "_memory_init"); assert layout.hl & 255 == 1 and len(layout.sram) == PAGES + CHATS
     for slot in range(CONTACTS):
         call(layout, "_contacts_profile", slot)
         assert layout.hl == TABLE["_shown"], ("ContactProfile is the expanded copy", slot)
@@ -1981,12 +1969,12 @@ def main():
     roster_counts = full_roster_test()
     parser_stack, match_timing = match_api_test()
     checks = connection_card_test() + chat_focus_restore_test() + check_v40() + sound_settings_test() + request_notice_test() + request_notice_cache_test() + request_notice_length_test()
-    mirrors(); exhausted(0); exhausted(1)
-    checks += ["16 independent SRAM chat mirrors preserve XFS writes, delivery/recycle and reconnect; exhausted four/five-page cartridges retain XFS fallback without repeated allocations"]
+    rows(); short(PAGES + CHATS - 1); short(PAGES)
+    checks += [f"{CHATS} chats of {ROWS} packed rows in their own SRAM pages with no XFS call, delivery/recycle and reconnect; a cartridge short of its {PAGES + CHATS} pages refuses to start and keeps what it holds for the retry"]
     machine = stubbed_client()
-    machine.set_memory_block(0xFD58, b"\xA5" * 512)
+    machine.set_memory_block(STACK_FLOOR, b"\xA5" * STACK_BYTES)
     free = TABLE["__BSS_END_tail"]
-    machine.set_memory_block(free, b"\xA7" * (0xFD58 - free))
+    machine.set_memory_block(free, b"\xA7" * (STACK_FLOOR - free))
     writes, write_counts = [], roster_counts
     chat = cells(5, 16, 1, 22)
     lobby = cells(4, 16, 24, 31)  # row 4 holds the heading above the window
@@ -2220,7 +2208,7 @@ def main():
     theme_marks("pending")
     assert contact(machine, 0, 140) == b"\0"
     call(machine, "_app_link_allowed", 1); assert chat_index(machine, 1) == 1
-    machine.history_rows[ROWS] = b"+ Confirmado".ljust(64, b"\0")
+    machine.history_rows[ROWS] = b"+ Confirmado".ljust(LINE, b"\0")
     machine.memory[chat_at(machine, 1, COUNT)] = 1
     point_at(1); key(machine, 13); link(machine, 1)
     assert machine.memory[0x58A1] == 0x43
@@ -2424,10 +2412,10 @@ def main():
     assert machine.memory[0x2101] == 1 and machine.memory[TABLE["_connected"]] == 0
     checks += ["requests show blinking contact and notice without blocking chats, navigation or open menus",
                "DISCNT confirms Y/N and resets session lobby, contacts and active chats"]
-    assert bytes(machine.memory[free:0xFD58]) == b"\xA7" * (0xFD58 - free), "write between BSS and stack"
-    touched = [i for i, byte in enumerate(machine.memory[0xFD58:0xFF58]) if byte != 0xA5]
-    stack = max(512 - min(touched) if touched else 0, navigation_saved_test.stack)
-    assert stack < 512
+    assert bytes(machine.memory[free:STACK_FLOOR]) == b"\xA7" * (STACK_FLOOR - free), "write between BSS and stack"
+    touched = [i for i, byte in enumerate(machine.memory[STACK_FLOOR:STACK_TOP]) if byte != 0xA5]
+    stack = max(STACK_BYTES - min(touched) if touched else 0, navigation_saved_test.stack)
+    assert stack < STACK_BYTES
     result = {"result": "PASS", "checks": checks, "themes": 4,
               "abi": "SP/IX/IY/IFF preserved on direct app/UI calls; scroll checked with IFF 0/1",
               "stack_exercised_bytes": stack, "match_api_stack_bytes": parser_stack,

@@ -961,7 +961,7 @@ El TAP de desarrollo que se probó el 2026-11-30 usa el servicio `ouijazx.dev`. 
 | Entrar | Al arrancar, el cliente intenta conectar. Cuando MATCH confirma la entrada, los clientes del mismo servicio pueden descubrirse. Desde STATUS se puede desconectar o volver a entrar. |
 | Recorrer el lobby | Se muestran hasta 12 filas de un directorio de 128 contactos. Primero aparecen los favoritos conectados, luego los demás conectados y al final los desconectados que se conservan. Mover el cursor mantiene la conversación y su borrador. |
 | Pedir conversación | ENTER sobre un desconocido envía una solicitud. El destinatario selecciona su fila y pulsa Y para aceptar, N para rechazar o BREAK para dejar la solicitud pendiente. Un favorito o un contacto ya aceptado puede volver a abrirse con ENTER. El bloqueo prevalece sobre el favorito. |
-| Conversar | Los mensajes y sus acuses viajan entre los dos dispositivos por UDP. El cliente admite 16 chats abiertos. Tras el emparejamiento vuelve a anunciarse y conserva los enlaces activos. Mientras hay una solicitud entrante pendiente, MATCH puede aplazar el refresco del directorio. |
+| Conversar | Los mensajes y sus acuses viajan entre los dos dispositivos por UDP. El cliente admite 12 chats abiertos (§32.1). Tras el emparejamiento vuelve a anunciarse y conserva los enlaces activos. Mientras hay una solicitud entrante pendiente, MATCH puede aplazar el refresco del directorio. |
 | Salir | Si un contacto desaparece de la siguiente lista completa, el cliente conserva un enlace activo. Mantiene como desconectados los favoritos, bloqueados y contactos con un chat o una solicitud pendiente. Retira los demás. |
 
 La prueba de conexión pendiente requiere dos clientes en el mismo servicio. Ambos deben verse antes de pedir chat. Después se comprueban la salida y la reentrada. La entrega de un mensaje con acuse en ambos sentidos se valida por separado.
@@ -976,7 +976,7 @@ El TAP LAN mide 39.686 B (SHA256 `2c51e07f4953f52db94d4af62c7b7667c4a46451ea146c
 
 USER > BLOCK corta el enlace y cierra la vista. Un chat existente conserva su plaza, historial, borrador y cursor. Mientras el contacto está bloqueado, el cliente descarta solicitudes y mensajes. Desbloquear desde USER o CONFIG mantiene el chat cerrado hasta que se vuelva a abrir. USER > CLOSE libera la plaza.
 
-Si falta el cartucho o no se pueden reservar las cuatro páginas de SRAM, el cliente muestra el motivo antes de inicializar el lobby. ENTER reintenta. En una reserva parcial conserva tanto las páginas ya obtenidas como los datos cargados desde el TAP. Las pruebas Z80 recorren el arranque normal, la ausencia de cartucho y la recuperación con cero, una, dos o tres páginas disponibles.
+Si falta el cartucho o no se pueden reservar las páginas de SRAM que necesita (18 desde §32.4), el cliente muestra el motivo antes de inicializar el lobby. ENTER reintenta. En una reserva parcial conserva tanto las páginas ya obtenidas como los datos cargados desde el TAP. Las pruebas Z80 recorren el arranque normal, la ausencia de cartucho y la recuperación con cero, una, dos o tres páginas disponibles.
 
 MATCH libera el contacto de una solicitud rechazada al terminar SELECT. Al empezar cada petición y cada reintento reinicia las marcas de presencia. Así, una lista interrumpida no mantiene conectado a un contacto ausente de la siguiente lista completa.
 
@@ -1106,9 +1106,9 @@ Pasaron 44 comprobaciones Z80 de interfaz en el cliente, con cero escrituras de 
 
 BREAK (Caps Shift+Espacio) sale del editor y deja el chat a la vista. En el directorio desaparece el cursor de escritura. Caps Shift+6/7 recorre los contactos y ENTER abre la fila señalada; en el editor recorren el historial del chat (§31.11). ENTER sobre el mismo chat recupera el editor con su borrador intacto. Los menús, CONFIG y las solicitudes Y/N conservan sus propios controles.
 
-Cada uno de los 16 chats abiertos conserva por separado hasta 64 filas de historial, su posición de lectura y un borrador de hasta 120 caracteres con su cursor. Al volver al chat se reconstruyen las dos líneas del editor y el panel de mensajes. Si llegan mensajes en segundo plano, la lectura permanece anclada mientras la fila siga en el historial circular. El directorio, la presencia, el reloj y los avisos siguen mostrando los datos actuales.
+Cada uno de los 12 chats abiertos conserva por separado hasta 128 filas de historial, su posición de lectura y un borrador de hasta 120 caracteres con su cursor. Al volver al chat se reconstruyen las dos líneas del editor y el panel de mensajes. Si llegan mensajes en segundo plano, la lectura permanece anclada mientras la fila siga en el historial circular. El directorio, la presencia, el reloj y los avisos siguen mostrando los datos actuales.
 
-XFS guarda el historial de la sesión. Sobre las cuatro páginas SRAM obligatorias, el cliente reserva bajo demanda hasta una página opcional de 4 KiB por chat. Las 64 filas de 64 B caben en esa página. Una escritura actualiza la copia SRAM después de confirmar el último byte en XFS. Si falla, la fila se vuelve a consultar en XFS. Cuando se agotan las páginas opcionales, los demás chats utilizan la ventana de seis filas del Spectrum.
+El historial de la sesión vive solo en la SRAM del cartucho: cada chat tiene desde el arranque una página de 4 KiB con sus 128 filas de 32 B, y XFS ya no interviene (§32.5, decisión del 2026-12-07). Hasta esa fecha XFS guardaba el historial y la página SRAM era una copia opcional de 64 filas.
 
 El [TAP LAN verificado](../build/lan/OuijaZX.tap) ocupa 40.245 B, con SHA256 `2954a0892d7cbdf175ebf62339d01843379c8474f77ab47aa108ad4ebf02dd44`. Usa el nombre del cartucho, el servicio `ouijazx.dev`, STUN en `192.168.0.211:3478` y UTC+1. El residente ocupa 36.170 B desde $5DC0. La BSS ocupa 4.548 B y termina en $FCCE, a 138 B del suelo de pila. Con los nombres de servicio y servidor de longitud máxima quedan 46 B. Pila reservada de 512 B, con 126 B ejercitados por la aplicación, 66 B por MATCH y 79 B por el guardado. Página fría de 3.951 B. Cero overlays.
 
@@ -1170,32 +1170,122 @@ Decisión del usuario del 2026-12-07: Caps Shift+3/4 «es algo difícil», así 
 
 ## 32. Capas actuales del cliente
 
-Este es el mapa vigente del cliente del cartucho, comprobado el 2026-12-05 contra las fuentes de `main` `23a1bdd`. Sustituye a las tablas de §19 y §23 como referencia. Las medidas proceden del TAP LAN de §31.6 (SHA256 `2954a089…`), que la recompilación de `23a1bdd` reproduce byte a byte.
+Este es el mapa vigente del cliente del cartucho, comprobado el 2026-12-07 contra las fuentes de este árbol, sobre `main` `80df7c9`. Sustituye a las tablas de §19 y §23 como referencia. También sustituye lo que §29 a §31 dicen sobre el número de chats, las páginas SRAM y el historial. Las medidas proceden del TAP LAN de §32.6.
+
+### 32.1 Decisiones del usuario sobre la memoria
+
+Una auditoría de solo lectura de la memoria y del historial (`work/memory-audit/REPORT.md`, 2026-12-07) midió 46 B de margen hasta la pila y dejó cuatro preguntas. Respuesta del usuario: «Empieza con P0. Respecto a tus preguntas. El historial no tiene por qué sobrevivir al apagado. 2. El texto es siempre mayúsculas, puedes sustuir los caracteres. 3. No quiero 2 tipos de guardado, prefiero 12 chats con 128 sólo; 4. Hazlo.»
+
+| Decisión | Efecto |
+|---|---|
+| El historial no sobrevive al apagado | El historial vive solo en la SRAM del cartucho. El cliente ya no crea ni lee `/OUIJAZX.HST` y el aviso «Cannot open the XFS history» desaparece. |
+| El texto es siempre mayúsculas | Cada carácter guardado ocupa 6 bits. Las minúsculas se guardan como mayúsculas y `` ` { | } ~ `` como `@ [ \ ] ^`. La pantalla ya mostraba el texto en mayúsculas. |
+| Un solo tipo de guardado: 12 chats de 128 filas | `MAX_CHATS` baja de 16 a 12 y `HISTORY_ROWS` sube de 64 a 128. Cada chat tiene su página SRAM desde el arranque. El aviso al abrir el decimotercero es «12 chats open: USER > CLOSE one». |
+| Rehacer esta sección | Hecho aquí. |
+
+El registro de cada paso, con sus medidas de build, está en `work/memory-audit/REPORT.md` §9.
+
+### 32.2 Capas
 
 `main.c` arranca el cliente y en cada frame llama a `frame_wait`, `app_pump` y la lectura del teclado. La composición coordina siete capas mediante llamadas directas. Cada capa solo incluye las cabeceras que `tools/test_layers.py` le permite.
 
 | Capa | Ficheros | Estado propio | Ubicación | Frontera |
 |---|---|---|---|---|
 | Composición | `main.c`, `app.c`, `app_ports.c`, `link_notices.c`, `resident_ports.asm` | `app_facts`: conexión, cursor, chat abierto, listas guardadas, reloj, fase del lobby y foco del directorio | BSS | `app.h`, `view.h`, `roster_prefs.h`; alias `defc` sin coste en `resident_ports.asm` |
-| Conexión y descubrimiento | `net.c`, `match_api.c` | Identidad, socket UDP, enlaces, sesión MATCH, `packet` de 148 B y búfer HTTP | El código de MATCH enlaza desde `$8000`; la red y el SDK, en RAM contenida | `net.h`, `match_api.h`, `session_events.h`, `link_events.h`, `peer_directory.h` |
+| Conexión y descubrimiento | `net.c`; `match_api.c` en el overlay `match` | Identidad, socket UDP, enlaces, sesión MATCH, `packet` de 148 B y búfer HTTP | La red y el SDK, en el residente y en RAM contendida. MATCH se ejecuta en el hueco de overlays y guarda su estado en `ovl_match_bss` (768 B) | `net.h`, `match_api.h`, `session_events.h`, `link_events.h`, `peer_directory.h` |
 | Comunicación entre pares | `communication.c` | Envío pendiente, sesión del emisor y último mensaje aceptado por contacto | BSS | `communication.h` |
 | Contactos y presencia | `contacts.c` | Presencia, consentimiento, favorito, bloqueo reflejado y orden de 128 filas | BSS; serial y nombre, 21 B por fila, en la región SRAM 0 | `contacts.h`, `contact_profile.h`, `peer_directory.h` |
-| Conversaciones | `conversation.c` | 16 chats de 6 B (no leídos, borrador, cursor, historial y desplazamiento), recepciones parciales y fila temporal | BSS; borradores de 121 B en la región SRAM 1 | `conversation.h`, `conversation_ports.h`, `conversation_state.h`, `history_row.h` |
-| Persistencia | `saved.c`, `history.c` | Listas de favoritos y bloqueos; historial de sesión de 64 filas de 64 B por chat | Listas en la región SRAM 2 y en XFS. Historial en XFS, con copia opcional en las regiones 4 a 19 y ventana de 522 B en BSS | `saved.h`, `history.h`, `storage_read.h`, `storage_scratch.h` |
-| Memoria | `memory.c`, `memory.asm`, `memory_map.h` | Página de cada región y línea temporal de avisos | Ventana Page B en `$2000`; página fría en la región 3 | `memory.h` |
-| UX | `ui.c`, `ui_render.asm` | Teclado, menú inferior, avisos y cachés de pantalla | Residente y BSS | `ui.h`; `ui_internal.h` solo entre sus dos ficheros; lee `view.h` |
+| Conversaciones | `conversation.c` | 12 chats de 6 B (no leídos, borrador, cursor, historial y desplazamiento), recepciones parciales y fila temporal de 43 B | BSS. El borrador en edición y el texto que espera su acuse, 121 B cada uno, en el búfer de impresora. Los borradores de los 12 chats, en la región SRAM 2 | `conversation.h`, `conversation_ports.h`, `conversation_state.h`, `history_row.h` |
+| Persistencia | `saved.c`, `history.c`; `saved_io.c` en el overlay `saved` | Listas de favoritos y bloqueos; historial de sesión de 128 filas por chat | Listas en la región SRAM 0 y en XFS. Historial solo en SRAM, regiones 6 a 17. El búfer de 522 B para leer y verificar las listas y la fila leída, de 43 B, quedan bajo el origen | `saved.h`, `history.h`, `storage_read.h`, `storage_scratch.h` |
+| Memoria | `memory.c`, `memory.asm`, `memory_map.h`, `overlay_stubs.asm` | Página de cada región, overlay cargado y línea temporal de avisos | Ventana Page B en `$2000`; hueco de overlays de 3.840 B por encima de `$8000` | `memory.h` |
+| UX | `ui.c`, `ui_render.asm`, `sound.c`, `sound.asm`; `ui_panels.c` en el overlay `panels` | Teclado, menú inferior, avisos, sonido y cachés de pantalla | Residente y BSS | `ui.h`, `sound.h`; `ui_internal.h` solo entre sus ficheros; lee `view.h` |
 
 `codec.c`, `codec.asm` y `frame.asm` no guardan estado. Convierten seriales, números y la hora, y esperan el frame.
 
-**Memoria del cartucho.** Memoria es la única capa que pagina. Al arrancar reserva cuatro páginas de 4 KiB: directorio (0), borradores (1), listas (2) y página fría (3). La página fría contiene el catálogo de avisos, el marco v40, los planos de atributos de los cuatro temas y la tira del menú. El cargador la deja en `$4000` y `memory_boot` la copia antes del primer dibujo. Cada chat puede reservar después una página opcional para su historial. Las demás capas copian sus registros con `memory_read`, `memory_write` y `memory_history`.
+### 32.3 RAM del Spectrum
 
-**Ubicación.** El residente ocupa 36.170 B desde `$5DC0`. La BSS, con los búferes de red, termina en `$FCCE`. Quedan 138 B hasta el suelo de pila en `$FD58`, bajo una pila de 512 B con cima en `$FF58`. La página fría ocupa 3.951 B y no hay overlays. `tools/build.py` falla si el código de MATCH baja de `$8000` o si la BSS invade la pila.
+| Rango | Bytes | Contenido |
+|---|---:|---|
+| `$4000-$5AFF` | 6.912 | Pantalla. El cargador deja aquí el bloque frío hasta que `memory_boot` lo copia a la SRAM. |
+| `$5B00-$5BF1` | 242 | Búfer de impresora: `draft` (`$5B00`) y `pending_text` (`$5B79`), 121 B cada uno. Quedan 14 B libres. |
+| `$5C00-$5CCA` | 203 | Variables de sistema y canales. Las usa la IM1 de la ROM. |
+| `$5CCB-$5D0B` | 65 | Cargador BASIC. |
+| `$5D0C-$5DBF` | 180 | Libre. |
+| `$5DC0-$5FC9` | 522 | Búfer de las listas guardadas: lectura y verificación, 261 B cada una. |
+| `$5FCA-$5FF4` | 43 | Fila de historial leída. Quedan 11 B libres hasta el origen. |
+| `$6000-$D81B` | 30.748 | Residente: código, constantes y datos iniciados. Es lo que va en el TAP. |
+| `$D81C-$F4AA` | 7.311 | BSS. Incluye el hueco de overlays (3.840 B) y `ovl_match_bss` (768 B). Durante la carga aloja el bloque de staging. |
+| `$F4AB-$FDFF` | 2.389 | Margen. |
+| `$FE00-$FFFF` | 512 | Pila. El CRT arranca con `ld sp,$0000`. |
+
+Los búferes bajo `$6000` no están en el TAP ni en la BSS y arrancan con contenido desconocido: cada uno se escribe antes de leerse. `src/memory_map.h` fija sus direcciones y `tools/cold.py` comprueba que no pisan el cargador ni el origen. `tools/build.py` falla si el hueco de overlays baja de `$8000`, si la BSS invade la pila o si el bloque de staging no cabe entre el residente y la pila.
+
+Pila medida: 143 B en el peor camino de la suite de interfaz y 66 B en el analizador de MATCH; 16 B la IM1 de la ROM 48K y 20 B la de las ROM 48 de las máquinas 128K; 8 B la secuencia de paginación del firmware 1.4 en FuseX. Las llamadas XFS, TLS y UDP del firmware no están medidas y por eso la reserva sigue en 512 B.
+
+### 32.4 SRAM del cartucho
+
+Memoria es la única capa que pagina. El firmware 1.4 entrega 20 páginas de 4 KiB (`$C4-$D7`) tras un arranque en frío. El cliente necesita 18 al arrancar y deja dos al firmware.
+
+| Región | Página | Contenido | Bytes usados | Quién la llena |
+|---|---|---|---:|---|
+| 0 | 0 | Directorio: 128 × 21 B | 2.688 | `memory_boot` reserva; Contactos escribe |
+| 0 | 0, desde 2.688 | Listas guardadas: 2 × 261 B | 522 | Persistencia |
+| 1 | 1 | Catálogo de avisos | 3.330 | El cargador lo deja en `$4000`; `memory_boot` lo copia |
+| 2 | 2 | Assets: marco v40, cuatro temas y tira del menú | 1.016 | Cargador |
+| 2 | 2, desde 1.016 | Borradores: 12 × 121 B | 1.452 | Conversaciones |
+| 3 a 5 | 3 a 5 | Overlays `match`, `saved` y `panels`, expandidos, con su longitud en el desplazamiento 3.840 | 3.720, 3.106 y 2.107 | Cargador |
+| 6 a 17 | 6 a 17 | Historial: una página por chat, 128 registros de 32 B | 4.096 | `memory_boot` reserva; Persistencia escribe |
+
+**Carga.** El TAP lleva tres bloques CODE. `OuijaStg` contiene los assets en bruto y los tres overlays en ZX0, y se carga sobre el futuro BSS. `memory_stage` reserva las páginas 2 a 5 y expande cada overlay dentro de la suya. `OuijaCold` se carga en `$4000`. Ya en el cliente, `memory_boot` reserva las otras 14 páginas y copia el catálogo.
+
+**Arranque sin páginas.** Si el cartucho no tiene 18 páginas libres, el cliente muestra «No free SRAM. Press ENTER to retry» antes de inicializar el lobby. ENTER reintenta y conserva las páginas ya obtenidas y lo que el cargador dejó en ellas. La tabla de páginas del firmware solo se borra en el arranque del cartucho. Si BASIC abre *streams* antes de cargar, la ROM reserva páginas propias y pueden faltar. Si el cartucho real dejara menos de 18 por la ruta de carga habitual, la alternativa es reservar la página de cada chat al abrirlo.
+
+**Overlays.** `match`, `saved` y `panels` comparten un hueco de 3.840 B en la BSS. Cada llamada a una función de overlay pasa por un trampolín del residente. Si el overlay pedido no es el cargado, `overlay_enter` copia su página al hueco: solo los bytes del overlay, cuya longitud deja el cargador detrás del hueco en la misma página. El overlay `saved` no tiene BSS; por eso `spxf_open`, `spxf_read`, `spxf_close` y `spxf_select_slot` se quedan en el residente, retenidas por cuatro alias en `overlay_stubs.asm`.
+
+**Interrupciones.** Cada copia entre RAM y SRAM es una ventana con las interrupciones deshabilitadas: `PAGEIN`, `PUSHPAGEB`, la copia, `POPPAGEB` y `PAGEOUT`. El botón Magic (NMI) dentro de una ventana puede corromper la copia en curso; no hay defensa en el cliente y queda como límite conocido.
+
+### 32.5 Historial
+
+La clave de una fila es `chat × 128 + fila`. Solo Conversaciones la calcula y mantiene el anillo. Persistencia valida la fila y Memoria la empaqueta dentro de la ventana de paginación, directamente entre la página y el búfer del llamante.
+
+| Elemento | Formato |
+|---|---|
+| Fila en RAM | Cadena de hasta 43 B: un carácter de tipo, un espacio, hasta 40 caracteres y el NUL |
+| Registro en SRAM | 32 B: el tipo, la longitud del texto y 30 B con el texto a 6 bits por carácter, en grupos de cuatro caracteres por cada tres bytes. El espacio de separación no se guarda |
+| Fila sin escribir | Un registro cuya longitud pasa de 40 no es una fila. Conversaciones solo lee filas que ha escrito, así que el contenido previo de la página no llega a la pantalla |
+
+`history_write` rechaza una fila vacía, sin espacio tras el tipo, de más de 40 caracteres o con bytes fuera de 32 a 126, y una clave que no existe. `history_read` devuelve la fila en un búfer prestado hasta la lectura siguiente. Una fila escrita o leída cuesta una ventana de paginación y ninguna llamada XFS. El historial se pierde al apagar o reiniciar el cartucho; favoritos, bloqueos y CONFIG siguen en XFS.
+
+### 32.6 Medidas y verificación
+
+Build del perfil LAN (`--service ouijazx.dev --stun 192.168.0.211 --stun-port 3478 --utc-offset 60`). El [TAP LAN](../build/lan/OuijaZX.tap) ocupa 41.828 B, con SHA256 `b47db8563f9d618adeee6a4baf0b8aea143007154925933cfeb5ce30a4e26c2e`.
+
+| Medida | `80df7c9` | Ahora |
+|---|---:|---:|
+| Residente | 31.935 B | 30.748 B |
+| BSS | 8.299 B | 7.311 B |
+| Fin de la BSS | `$FD2A` | `$F4AB` |
+| Suelo de la pila | `$FD58` | `$FE00` |
+| Margen hasta la pila | 46 B | 2.389 B |
+| Margen con nombres de longitud máxima (servicio de 32 caracteres, STUN de 63) | no cabía (deducido: cuesta 113 B más que el perfil LAN) | 2.276 B |
+| Chats abiertos | 16 | 12 |
+| Filas de historial por chat | 64 | 128 |
+| Páginas SRAM | 8 fijas y hasta 12 de historial | 18 fijas |
+| Overlays `match`, `saved`, `panels` | 3.720, 3.095 y 2.107 B | 3.720, 3.106 y 2.107 B |
+| Copia al cambiar de overlay | 3.840 B siempre | La longitud del overlay |
+
+Pasan las nueve suites: capas con los objetos del cartucho, cliente host, red host, renderer contra el cliente, v40, interfaz Z80 (47 comprobaciones, pila 143 B, analizador 66 B), listas guardadas, páginas de chat y archivado. `tools/test_chat_pages.py` escribe y lee filas en los 12 chats, comprueba que ninguna escritura sale de su registro, que el historial no llama a XFS y que con 17 o con 6 páginas el cliente no arranca y conserva lo obtenido para el reintento. `git diff --check` no informa de nada.
+
+En FuseX con la ROM 1.4, en un escritorio Win32 privado: con programas de prueba, el menú NMI no altera `$5B00-$5BFF` ni `$5D0C-$5FFF`, y la secuencia de paginación usa 8 B de pila. El TAP final, cargado con `LOAD ""` tras salir del índice de Spectranet, reserva sus 18 páginas y llega a la bienvenida, con el reloj NTP en marcha y el paso «2/3 Finding public address» (`work/memory-audit/fusex-client-boot.png`). No pasó de ahí porque el STUN de la LAN no estaba en marcha. El chat, el historial y el cambio de overlays no se han ejecutado en FuseX, y nada se ha probado en el cartucho: **HW PENDING**.
+
+### 32.7 Ejecución, búferes compartidos y guardias
 
 **Contextos de ejecución.** El cliente usa la IM1 de la ROM y no instala interrupciones propias. `main` las desactiva al arrancar y `frame_wait` las habilita solo para esperar el frame. Durante un envío TCP bloqueante, el SDK llama a `spxn_send_idle`. Esa llamada espera un frame, avanza la interfaz y atiende UDP sin volver a entrar en MATCH.
 
 **Búferes compartidos.** Algunos búferes se prestan entre fases:
 
-- Las listas toman prestada la ventana del historial para leer y verificar su archivo. El historial la vuelve a cargar en la lectura siguiente.
+- El búfer de las listas sirve para leer un archivo y para verificarlo tras escribirlo.
+- `history_read` presta la fila hasta la lectura siguiente.
 - `net_identify` usa `packet` antes de abrir el socket.
 - MATCH prepara su petición en los últimos 192 B del búfer HTTP.
 - `memory_text` presta una línea hasta la siguiente llamada, y `ui_notify` la copia.

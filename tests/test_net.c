@@ -352,7 +352,7 @@ static void listed_peers(void)
     chats_full = 1; old = notifications; strcpy(expected, instance);
     pair_answer(id, uuid_a, &peer_a);
     assert(!LINK(15).stage && strcmp(instance, expected) && notifications == old + 1);
-    assert(!strcmp(notification, "16 chats open: USER > CLOSE one"));
+    assert(!strcmp(notification, "12 chats open: USER > CLOSE one"));
     chats_full = 0;
     assert(net_request(15)); next_api();
     sprintf(expected, "\"connect_to\":\"%s\"", id); assert(strstr(api_body, expected));

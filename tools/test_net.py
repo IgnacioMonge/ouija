@@ -39,7 +39,8 @@ for custom_name in ("", "Ignacio"):
     subprocess.run([str(exe)], cwd=ROOT, check=True)
 for name in ("match_api", "history", "saved"):
     exe = build / f"test_{name}.exe"
-    extra = {"match_api": ["src/codec.c"], "saved": ["src/saved_io.c", "src/codec.c", "src/memory.c"]}.get(name, [])
+    extra = {"match_api": ["src/codec.c"], "history": ["src/memory.c"],
+             "saved": ["src/saved_io.c", "src/codec.c", "src/memory.c"]}.get(name, [])
     cfg_inc = ["-Ibuild/config"] if name == "saved" else []
     subprocess.run([*flags, *cfg_inc, f"src/{name}.c", f"tests/test_{name}.c", *extra, "-o", str(exe)], cwd=ROOT, check=True)
     subprocess.run([str(exe)], cwd=ROOT, check=True)

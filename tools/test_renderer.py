@@ -49,7 +49,7 @@ def invoke(machine, table, name, arg=0):
     spans = [(table["_fixture_view"], 11), (table["_fixture_local_state"], 1)]  # AppView and local state
     before = [bytes(machine.memory[start:start + size]) for start, size in spans]
     machine.set_memory_block(0x1000, b"\xcd" + table[name].to_bytes(2, "little"))
-    machine.pc, machine.sp, machine.hl = 0x1000, STACK_TOP, arg
+    machine.pc, machine.sp, machine.hl = 0x1000, STACK_TOP & 0xFFFF, arg
     machine.ix, machine.iy = 0x1234, 0x5678
     machine.iff1 = machine.iff2 = 0
     machine.ticks_to_stop = 5_000_000
@@ -59,7 +59,7 @@ def invoke(machine, table, name, arg=0):
         if events & machine._BREAKPOINT_HIT:
             assert machine.pc == 0x1003, (name, hex(machine.pc))
             break
-    assert (machine.sp, machine.ix, machine.iy) == (STACK_TOP, 0x1234, 0x5678), name
+    assert (machine.sp, machine.ix, machine.iy) == (STACK_TOP & 0xFFFF, 0x1234, 0x5678), name
     first, last = table["__rodata_compiler_head"], table["__rodata_compiler_tail"]
     assert bytes(machine.memory[first:last]) == machine.readonly, (name, "changed read-only facts")
     if name != "_fixture_setup":
@@ -192,7 +192,7 @@ def main():
     table, digests, command = compile_renderer()
     forbidden = ("_app_", "_net_", "_communication_", "_conversation_", "_contacts_", "_spxn_", "_spxf_")
     assert not any(name.startswith(forbidden) for name in table), "live module linked into renderer fixture"
-    assert not {"_history_read", "_history_write", "_history_init", "_saved_load_all"} & table.keys()
+    assert not {"_history_read", "_history_write", "_saved_load_all"} & table.keys()
     results = verify_renderer(table)
     comparison = compare_client(results) if args.compare_client else {}
     report = {"source_sha256": digests, "command": command,

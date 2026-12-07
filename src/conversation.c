@@ -6,7 +6,7 @@
 #include <string.h>
 
 OUIJA_STATIC_ASSERT(conv_state_size, sizeof(ConversationState) == 6u);
-OUIJA_STATIC_ASSERT(row_fits_record, ROW_TEXT + CHAT_WIDTH < HISTORY_ROW_BYTES);
+OUIJA_STATIC_ASSERT(row_is_history_line, ROW_TEXT + CHAT_WIDTH + 1u == HISTORY_LINE_BYTES);
 
 /* MAX_CHATS chats, each owned by one directory slot (owner = slot + 1, 0 when free). A slot
    without a chat reads as no_chat: empty, nothing unread. Writers check conversation_has. */
@@ -14,13 +14,22 @@ static ConversationState conversation_states[MAX_CHATS], no_chat;
 static uint8_t owners[MAX_CHATS];
 /* One chat's draft in main RAM, the rest in the drafts region (Memoria). draft_len, in the
    resident state, says how much of a record is text. */
-static char draft[TEXT_MAX + 1], no_draft[1];
+#ifdef OUIJA_HOST
+static char draft[TEXT_MAX + 1], pending_text[TEXT_MAX + 1];
+#else
+/* Both live in the printer buffer, outside the TAP and the BSS. Neither is read before it is
+   written: a draft is loaded from its region first, and pending_text only matters while pending_id is set. */
+#define draft ((char *)LOW_RAM_DRAFT)
+#define pending_text ((char *)LOW_RAM_PENDING)
+#endif
+OUIJA_STATIC_ASSERT(printer_buffer_layout, LOW_RAM_DRAFT + TEXT_MAX + 1u <= LOW_RAM_PENDING &&
+                                            LOW_RAM_PENDING + TEXT_MAX + 1u <= LOW_RAM_PRINTER_END);
+static char no_draft[1];
 static uint8_t draft_chat = MAX_CHATS;
-static char row[HISTORY_ROW_BYTES];
+static char row[HISTORY_LINE_BYTES];
 static uint16_t next_id, pending_id, pending_ticks;
 static uint8_t pending_contact, pending_row;
 /* Retransmission copy: the input line empties as soon as a send starts. */
-static char pending_text[TEXT_MAX + 1];
 typedef struct { uint16_t seq; uint8_t offset, length; } Receiving;
 static Receiving receiving[MAX_CHATS], no_receive;
 
@@ -32,7 +41,7 @@ static uint8_t chat_of(uint8_t slot) __z88dk_fastcall
     return at ? (uint8_t)(at - owners) : MAX_CHATS;
 }
 #else
-OUIJA_STATIC_ASSERT(owner_scan_size, MAX_CHATS == 16);
+OUIJA_STATIC_ASSERT(owner_scan_size, MAX_CHATS == 12);
 static uint8_t chat_of(uint8_t slot) __naked __z88dk_fastcall
 {
     (void)slot;
@@ -40,11 +49,11 @@ static uint8_t chat_of(uint8_t slot) __naked __z88dk_fastcall
         ld a,l
         inc a                       ; owner 0 finds a free chat
         ld hl,_owners
-        ld bc,16
+        ld bc,12
         cpir
-        ld l,16
+        ld l,12
         ret nz
-        ld a,15
+        ld a,11
         sub c                       ; index from the remaining count
         ld l,a
         ret
@@ -59,7 +68,7 @@ uint8_t conversation_available(uint8_t slot) __z88dk_fastcall
     return conversation_has(slot) || chat_of(255) != MAX_CHATS;
 }
 
-#define DRAFT_AT(chat) ((uint16_t)(chat) * MEMORY_DRAFT_BYTES)
+#define DRAFT_AT(chat) (MEMORY_DRAFTS_AT + (uint16_t)(chat) * MEMORY_DRAFT_BYTES)
 static char *draft_of(uint8_t chat) __z88dk_fastcall
 {
     if (chat == MAX_CHATS) { no_draft[0] = 0; return no_draft; }
@@ -387,7 +396,7 @@ uint8_t conversation_edit(uint8_t slot, uint8_t key) __z88dk_callee
     return 1;
 }
 #else
-OUIJA_STATIC_ASSERT(editor_layout, sizeof(ConversationState) == 6 && TEXT_MAX == 120 && MAX_CHATS == 16 && MAX_CONTACTS == 128);
+OUIJA_STATIC_ASSERT(editor_layout, sizeof(ConversationState) == 6 && TEXT_MAX == 120 && MAX_CHATS == 12 && MAX_CONTACTS == 128);
 /* Draft editing is on every keystroke. Keep its state in IX and shift the suffix,
    including its terminator, directly in the current draft. */
 uint8_t conversation_edit(uint8_t slot, uint8_t key) __naked __z88dk_callee
@@ -403,7 +412,7 @@ uint8_t conversation_edit(uint8_t slot, uint8_t key) __naked __z88dk_callee
         call _chat_of
         pop de                      ; D = key
         ld a,l
-        cp 16
+        cp 12
         jp nc,edit_absent
         push ix
         push hl
