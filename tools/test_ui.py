@@ -659,6 +659,111 @@ def lobby_scroll_test():
             assert bytes(m.memory[0x4000:0x5B00]) == expected, ("lobby scroll", step, iff)
 
 
+def scroll_mark_test():
+    """The scroll mark (user decisions 2026-12-07): while the user scrolls the chat, four black
+    dots two scanlines apart on its right frame line (x = 181), at y0, y0 + 2, y0 + 4 and
+    y0 + 6 with y0 = 33 + 102 * top // last as in the approved mockup; 45 frames after the last
+    scroll the line is whole again. Bitmap only. The corners (y = 32 and 143), the contacts
+    frame and any move that is not the user's chat scroll show none."""
+    track = range(32, 144)  # the straight line and both corners
+
+    def lines(m):
+        """Both right frame lines with their corners, and the attributes of their cells."""
+        return (bytes(m.memory[screen_address(22 * 8, y)] for y in track),
+                bytes(m.memory[screen_address(31 * 8, y)] for y in track),
+                bytes(m.memory[0x5800 + row * 32 + col] for row in range(4, 18) for col in (22, 31)))
+
+    def dotted(whole, top, last):
+        chat = bytearray(whole[0])
+        y0 = 33 + 102 * top // last
+        for y in (y0, y0 + 2, y0 + 4, y0 + 6):
+            assert 33 <= y <= 142 and chat[y - track[0]] & 4, "the mark cuts the straight line only"
+            chat[y - track[0]] &= ~4
+        return (bytes(chat),) + whole[1:]
+
+    def frames(m, count):
+        for _ in range(count):
+            call(m, "_ui_tick")
+
+    m = stubbed_client(); call(m, "_app_init"); ready(m)
+    for slot in range(20):
+        peer(m, slot, f"PEER{slot:02d}")
+    settle_lobby(m)
+    whole = lines(m)
+    assert all(b & 4 for b in whole[0][1:-1]) and all(b & 0x10 for b in whole[1][1:-1])
+
+    # The contacts window scrolls to its end and back: no mark anywhere.
+    tops = set()
+    for code in [10] * 24 + [11] * 24:
+        key(m, code); settle_lobby(m)
+        tops.add(m.memory[TABLE["_lobby_top"]])
+        assert lines(m) == whole, "the roster shows no mark"
+    assert len(tops) > 2, "the roster must have scrolled"
+
+    # Chat: 20 one-row messages, twelve visible. Incoming rows move the text without a mark.
+    slot = m.memory[TABLE["_selected"]]
+    key(m, 13); link(m, slot)
+    assert m.memory[TABLE["_view"]] == slot and not m.memory[TABLE["_roster_focus"]]
+    for seq in range(20):
+        receive(m, slot, seq + 1, f"LINE {seq}")
+        assert lines(m) == whole, "an incoming message shows no mark"
+    settle_lobby(m)
+    assert m.memory[chat_at(m, slot, COUNT)] == 20 and lines(m) == whole
+    for scroll in range(1, 9):
+        key(m, 128)
+        assert m.memory[chat_at(m, slot, SCROLL)] == scroll
+        assert lines(m) == dotted(whole, 8 - scroll, 8), ("chat mark", scroll)
+    key(m, 128)
+    assert m.memory[chat_at(m, slot, SCROLL)] == 8, "top of the history"
+    frames(m, 44)
+    assert lines(m) == dotted(whole, 0, 8), "the mark stays 45 frames after the last scroll"
+    frames(m, 1)
+    assert lines(m) == whole
+    for scroll in range(7, -1, -1):
+        key(m, 129)
+        assert lines(m) == dotted(whole, 8 - scroll, 8), ("chat mark down", scroll)
+    frames(m, 45)
+    assert lines(m) == whole
+    receive(m, slot, 21, "LINE 20")
+    assert m.memory[chat_at(m, slot, COUNT)] == 21 and lines(m) == whole, "new row at the newest end"
+    # A full redraw repaints the frame; the pending expiry then leaves the line whole.
+    key(m, 128)
+    assert lines(m) == dotted(whole, 8, 9)
+    call(m, "_ui_render", 16); frames(m, 45)
+    assert lines(m) == whole
+    # Another chat or a panel repaints the whole chat: the mark goes at once.
+    key(m, 128); key(m, 3); key(m, 10)
+    assert lines(m) == dotted(whole, 7, 9), "the chat is still on screen"
+    other = m.memory[TABLE["_selected"]]
+    key(m, 13); link(m, other)
+    assert m.memory[TABLE["_view"]] == other != slot and lines(m) == whole, "another chat"
+    key(m, 3); key(m, 11); key(m, 13)
+    assert m.memory[TABLE["_view"]] == slot and m.memory[chat_at(m, slot, SCROLL)] == 2
+    key(m, 129)
+    assert lines(m) == dotted(whole, 8, 9)
+    menu_choose(m, 4, 0)
+    assert m.memory[TABLE["_saved_list"]] == 5 and lines(m) == whole, "a panel"
+    key(m, 3); frames(m, 45)
+    assert not m.memory[TABLE["_saved_list"]] and lines(m) == whole
+    # LIVE repaints the whole chat at its newest row: no mark is left behind.
+    key(m, 128)
+    assert m.memory[chat_at(m, slot, SCROLL)] == 2 and lines(m) == dotted(whole, 7, 9)
+    key(m, 134)
+    assert not m.memory[chat_at(m, slot, SCROLL)] and lines(m) == whole, "LIVE"
+    # The routine itself, every place of every history length, 12 rows on screen.
+    worst = places = 0
+    for last in range(1, ROWS - 12 + 1):
+        for top in range(last + 1):
+            m.set_memory_block(0x1010, bytes((0, 0, 0, last + 12, 0, last - top)))
+            call(m, "_scroll_mark_chat", 0x1010)
+            worst = max(worst, 5_000_000 - m.ticks_to_stop)
+            places += 1
+            assert lines(m) == dotted(whole, top, last), ("place", top, last)
+    frames(m, 45)
+    assert lines(m) == whole and 9_000 < worst < 10_500, worst
+    print(f"PASS: scroll mark, {places} places to the pixel, worst scroll {worst} T")
+
+
 def stubbed_client():
     """The linked client with XFS intercepted, the network stubbed in emulator RAM and its SRAM
     pages reserved and cold/assets/overlays staged, matching loader + memory_boot."""
@@ -1965,7 +2070,7 @@ def main():
     assert TABLE["timer_roll_font"] == TABLE["ikkle_packed"]
     assert TABLE["_frame_wait"] == TABLE["frame_wait_plain"]
     assert TABLE["_rom_frames"] == 0x5C78, "udp_send must read FRAMES"
-    boot(); overlay_switch_test(); scroll_test(); lobby_scroll_test(); draft_cursor_test(); long_draft_test(); draft_wrap_cursor_test(); history_wrap_test(); codec_test(); renamed_history_test(); menu_focus_test(); menu_pixels_test()
+    boot(); overlay_switch_test(); scroll_test(); lobby_scroll_test(); scroll_mark_test(); draft_cursor_test(); long_draft_test(); draft_wrap_cursor_test(); history_wrap_test(); codec_test(); renamed_history_test(); menu_focus_test(); menu_pixels_test()
     roster_counts = full_roster_test()
     parser_stack, match_timing = match_api_test()
     checks = connection_card_test() + chat_focus_restore_test() + check_v40() + sound_settings_test() + request_notice_test() + request_notice_cache_test() + request_notice_length_test()
@@ -1984,6 +2089,11 @@ def main():
     top = cells(1, 2, 26, 31)
     context = cells(3, 3, 1, 22)
     count = cells(18, 18, 24, 31)
+    # The scroll mark: bitmap only, the chat's frame line beside text rows 5..16.
+    chat_mark = {screen_address(22 * 8, y) for y in range(33, 143)}
+
+    def mark_gone():
+        for _ in range(45): call(machine, "_scroll_mark_tick")
 
     def record_write(address, value):
         writes.append(address); machine.memory[address] = value
@@ -2244,9 +2354,9 @@ def main():
     assert history(machine, 0)[-1] == b"> Message %d for scroll" % (ROWS + 9)
     same_as_redraw("append scroll")
     reads = machine.history_reads
-    measured("scroll older", lambda: key(machine, 128), chat | notice, 3200)
+    measured("scroll older", lambda: key(machine, 128), chat | notice | chat_mark, 3200)
     assert contact(machine, 0, 143) == b"\x01" and machine.history_reads == reads + 1
-    same_as_redraw("scroll older")
+    mark_gone(); same_as_redraw("scroll older")
     before = bytes(machine.memory[a] for a in sorted(chat))
     receive(machine, 0, 42, "Arrives while reading")
     assert contact(machine, 0, 143) == b"\x02" and contact(machine, 0, 18) == b"\x01"
@@ -2254,9 +2364,9 @@ def main():
     point_at(1); key(machine, 13); point_at(0); key(machine, 13)
     assert contact(machine, 0, 143) == b"\x02" and contact(machine, 0, 18) == b"\x01"
     reads = machine.history_reads
-    measured("scroll newer", lambda: key(machine, 129), chat | notice, 3200)
+    measured("scroll newer", lambda: key(machine, 129), chat | notice | chat_mark, 3200)
     assert contact(machine, 0, 143) == b"\x01" and machine.history_reads == reads + 1
-    same_as_redraw("scroll newer")
+    mark_gone(); same_as_redraw("scroll newer")
     key(machine, 130)
     assert contact(machine, 0, 143) == contact(machine, 0, 18) == b"\0"
     before = history(machine, 0)

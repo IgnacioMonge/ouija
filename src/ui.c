@@ -922,6 +922,8 @@ static void chat_arrows(void)
 
 /* One row is formatted and painted synchronously. A one-byte ACK marker reuses
    its cached body, so updating delivery status never reads the history file. */
+OUIJA_STATIC_ASSERT(scroll_mark_layout, offsetof(ConversationState, history_count) == 3 &&
+    offsetof(ConversationState, scroll) == 5 && CHAT_ROWS == 12 && HISTORY_ROWS - CHAT_ROWS <= 127);
 OUIJA_STATIC_ASSERT(chat_format_width, CHAT_WIDTH == 40 && ROW_FIRST_CELLS == 38 && ROW_LABEL_MAX == 12);
 static uint8_t format_chat(const char *line, const char *name, const char *cache) __naked __z88dk_callee
 {
@@ -1413,7 +1415,7 @@ void ui_render(uint8_t flags) __z88dk_fastcall
     if (flags & UI_LOBBY) { lobby_from = 0; draw_lobby(flags & UI_ALL ? LOBBY_ROWS : LOBBY_NAMES); }
     else if (flags & UI_CURSOR) draw_cursor();
     if (flags & (UI_CHAT | UI_STATUS)) { chat_arrows(); draw_context(); }
-    if (flags & (UI_CHAT | UI_ALL)) draw_chat(0, CHAT_ROWS);
+    if (flags & (UI_CHAT | UI_ALL)) { scroll_mark_off(); draw_chat(0, CHAT_ROWS); } /* new text is no scroll */
     if (flags & UI_INPUT) draw_input();
     if (flags & UI_STATUS) draw_status();
     if ((flags & (UI_STATUS | UI_CHAT | UI_CURSOR | UI_LOBBY)) && !notif_timeout && !(ask_on & 1)) notice_text();
@@ -1432,6 +1434,7 @@ void ui_chat_scroll(uint8_t older) __z88dk_fastcall
 {
     uint8_t row = scroll_main_zone(older ? 0 : 1);
     draw_chat(row, row + 1); chat_arrows(); draw_context();
+    scroll_mark_chat(view_chat(S->open));
 }
 
 void ui_boot_error(const char *reason) __z88dk_fastcall
@@ -1482,6 +1485,7 @@ void ui_tick(void)
         }
     }
     if (lobby_pending) draw_lobby(LOBBY_NAMES);
+    scroll_mark_tick();
     if (++caret_ticks == 50) caret_ticks = 0;
     if ((caret_ticks == 0 || caret_ticks == 25) && !ui_menu_visible && !S->saved_list && S->open < MAX_CONTACTS && !S->roster_focus)
         draw_input();

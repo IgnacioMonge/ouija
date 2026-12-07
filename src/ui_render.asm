@@ -680,6 +680,94 @@ scroll_attributes:
     ldir
     ret
 
+; Scroll mark (user decisions 2026-12-07). While the user scrolls the chat, four black dots
+; two scanlines apart are cut into its right frame line (x = 181) at y0, y0 + 2, y0 + 4 and
+; y0 + 6, with y0 = 33 + 102 * top / last: 33 at the oldest row, 135 at the newest, so the
+; corners at y = 32 and y = 143 stay. The line is whole again 45 frames after the last
+; scroll, or at once when the whole chat is repainted. Column 22 holds only that line and no panel scroll moves it, so the mark goes by
+; setting the bit again. Bitmap only. All three clobber AF, BC, DE, HL only.
+PUBLIC _scroll_mark_chat, _scroll_mark_tick, _scroll_mark_off
+
+; void scroll_mark_chat(const ConversationState *chat) __z88dk_fastcall
+; Call after a scroll: history_count (+3) exceeds the window, scroll (+5) is the rows below.
+_scroll_mark_chat:
+    inc hl
+    inc hl
+    inc hl
+    ld a, (hl)
+    sub CHAT_CACHE_ROWS
+    ld e, a                     ; last top, 1..127
+    inc hl
+    inc hl
+    sub (hl)
+    ld d, a                     ; top = last top - scroll
+    call mark_off               ; the mark showing, if any; keeps DE, leaves BC = 0
+    ld hl, 0x4196               ; x = 181, y = 33
+    ld b, 102                   ; 102 * D / E in 102 additions, one scanline a carry
+mark_step:
+    ld a, c
+    add a, d
+    cp e
+    jr c, mark_keep
+    sub e
+mark_keep:
+    ld c, a
+    call nc, mark_down
+    djnz mark_step
+    ld (mark_at), hl
+    ld a, 45
+    ld (mark_ticks), a
+    ld a, 4
+    jr mark_draw
+
+; void scroll_mark_tick(void): once a frame.
+_scroll_mark_tick:
+    ld hl, mark_ticks
+    ld a, (hl)
+    or a
+    ret z
+    dec (hl)
+    ret nz
+; void scroll_mark_off(void): the line whole again; a whole line stays whole.
+_scroll_mark_off:
+mark_off:
+    xor a
+    ld hl, (mark_at)
+; HL = the first dot's byte. A = 4 cuts the four dots, 0 sets them.
+mark_draw:
+    ld c, a
+    ld b, 4
+mark_dot:
+    ld a, (hl)
+    or 4
+    xor c
+    cp (hl)
+    jr z, mark_same             ; a whole line takes no write
+    ld (hl), a
+mark_same:
+    call mark_down
+    call mark_down
+    djnz mark_dot
+    ret
+; HL = a screen byte: the one a scanline below. Clobbers A.
+mark_down:
+    inc h
+    ld a, h
+    and 7
+    ret nz
+    ld a, l
+    add a, 32
+    ld l, a
+    ret c
+    ld a, h
+    sub 8
+    ld h, a
+    ret
+
+SECTION data_user
+mark_at: defw 0x4196            ; first dot of the last mark; y = 33 until the first one
+SECTION code_user
+
 ; NetChessZX 66150ddd taboption.asm + timer_roll.asm, GPL-2.0-only.
 ; Original descriptor, callback dispatch, focus and four-phase Ikkle rolling.
 ; Adaptations: resident BSS/font, six Ouija tabs with 6-character labels; menu
@@ -1554,6 +1642,7 @@ font64_packed:
 
 SECTION bss_user
 cache_scr_base: defs 2
+mark_ticks: defs 1           ; frames until the scroll mark goes; 0 = none
 cache_atr_base: defs 2
 cache_row_y: defs 1
 ikkle_screen: defs 2         ; _ikkle_draw: scanline base of its row

@@ -1168,6 +1168,20 @@ Decisión del usuario del 2026-12-07: Caps Shift+3/4 «es algo difícil», así 
 - **HELP.** Las filas pasan a «CS+6 / CS+7  Select or scroll» y «CS+ENTER  Latest message».
 - **Medidas.** TAP 43.011 B, residente 31.935 B (+93 B frente a `2b728e5`), final de BSS `$FD2A` y 46 B de margen hasta la pila. Las nueve suites pasan. HW PENDING.
 
+### 31.12 Marca de scroll
+
+Decisiones del usuario del 2026-12-07. La idea parte de la barra de scroll de SPX Browser, el navegador de ficheros de la beta 2.1-9ba5a90d del firmware ([captura](mockups/spx-browser-2.1-scrollbar.png)): «podríamos mostrarlo cuando se hace scroll en la pantalla. Sería algo muy sencillo y sutil». Rechazó un indicador de 3 px («Rompen el esquema de la ventana de chat») y un hueco negro proporcional («es demasiado»), y pidió «un trazado discontinuo, pero de menor altura». Aprobó esa maqueta («Bárbaro») y, al no caber la primera versión en C (398 B, con la división de la biblioteca), indicó: «Hazlo en ASM. Más rápido, más limpio, más compacto». Una primera versión en ensamblador alineaba la marca con las filas de texto y la mostraba también en los contactos; la decisión final la sustituye: «la quiero por pixeles […] quiero que esta feature esté ultraoptimizada y sea como me la enseñaste al inicio. El scrollbar sólo debe estar presente cuando se mueve el texto del chat por el usuario, en ningún otro caso más por ahora. No debe tocar las esquinas».
+
+- **Marca.** Cuatro puntos negros, uno cada dos líneas, en la línea derecha del marco del chat (x=181, columna 22). Solo cambia el bitmap. Esa columna no contiene nada más y el scroll del panel no la mueve.
+- **Posición.** Al píxel, como en la maqueta: puntos en `y0`, `y0+2`, `y0+4` e `y0+6`, con `y0 = 33 + 102 × primera fila visible / última posible`. `y0` va de 33 (principio del historial) a 135 (final), de modo que la marca ocupa y=33..141 y nunca toca las esquinas del marco (y=32 e y=143).
+- **Cuándo.** Solo con las teclas de scroll del chat, a cada paso. Los contactos no tienen marca, y un mensaje entrante que desplaza el texto tampoco la muestra. La línea vuelve a estar entera 45 frames (0,9 s) después del último scroll, o de inmediato cuando se repinta el chat entero (otro chat, un panel, LIVE, un redibujado completo). Con BREAK el chat sigue en pantalla y la marca agota sus 0,9 s.
+- **Código.** `scroll_mark_chat`, `scroll_mark_tick` y `scroll_mark_off` en `src/ui_render.asm`: 90 B de código, 2 B de datos y 1 B de BSS, más tres llamadas desde `src/ui.c`. La división `102 × fila / última` se hace con 102 sumas, y cada acarreo baja el puntero de pantalla una línea, así que no hay cálculo de dirección por punto. Quitar la marca es volver a poner el bit; sobre una línea ya entera no escribe nada. Peor caso de un scroll: 10.290 T, medido en `scroll_mark_test` sobre el cliente enlazado, que compara con la fórmula las 6.902 combinaciones de fila y última fila de un historial de 128 filas.
+- **Descartado.** Un contador sin comprobar el cero (escribiría en pantalla cada 5 s) y dibujar con XOR (dejaría puntos tras un redibujado completo).
+- **Opciones descartadas por el usuario (2026-12-07, «Dejarlo así»).** Ahorros estimados, no compilados: rutina `PIXEL-ADD` de la ROM (unos 14 B; añade una dependencia de la ROM de 48K y las suites no la cargan) y la dirección de la marca como operando automodificado (2 B).
+- **Imágenes.** [GIF](mockups/scroll-mark.gif), [fotogramas](mockups/scroll-mark.png) y [detalle](mockups/scroll-mark-zoom.png) del cliente Z80, generados por `specs/mockups/scroll-mark-capture.py`.
+- **Medidas.** Integrada sobre `main` `ba7d366` el 2026-12-07 (historial de 128 filas, §32). TAP LAN de 41.925 B, SHA256 `6de463e151245b087386a11a310b4f7ab17a7f1a6b85e4070700e123b17c9968`. Residente de 30.855 B, 107 B más que sin la marca. La BSS termina en `$F517` y deja 2.281 B hasta el suelo de pila (`$FE00`): la marca cuesta 108 B. Overlays `match`, `saved` y `panels` de 3.720, 3.106 y 2.107 B, sin cambio. Pila ejercitada de 143 B. Pasan las nueve suites de §32.6 y `test_resident_ops`, con `scroll_mark_test` nuevo en `tools/test_ui.py`. **HW PENDING**: sin probar en FuseX ni en el cartucho.
+- **Caminos al scroll.** `ui_chat_scroll` solo se llama desde `scroll_chat` de `src/app.c`, y este solo desde ↑/↓ en el editor (§31.11) y Caps Shift+3/4 o Symbol Shift+Q/W. LIVE repinta el chat entero y no deja marca.
+
 ## 32. Capas actuales del cliente
 
 Este es el mapa vigente del cliente del cartucho, comprobado el 2026-12-07 contra las fuentes de este árbol, sobre `main` `80df7c9`. Sustituye a las tablas de §19 y §23 como referencia. También sustituye lo que §29 a §31 dicen sobre el número de chats, las páginas SRAM y el historial. Las medidas proceden del TAP LAN de §32.6.
@@ -1213,9 +1227,9 @@ El registro de cada paso, con sus medidas de build, está en `work/memory-audit/
 | `$5D0C-$5DBF` | 180 | Libre. |
 | `$5DC0-$5FC9` | 522 | Búfer de las listas guardadas: lectura y verificación, 261 B cada una. |
 | `$5FCA-$5FF4` | 43 | Fila de historial leída. Quedan 11 B libres hasta el origen. |
-| `$6000-$D81B` | 30.748 | Residente: código, constantes y datos iniciados. Es lo que va en el TAP. |
-| `$D81C-$F4AA` | 7.311 | BSS. Incluye el hueco de overlays (3.840 B) y `ovl_match_bss` (768 B). Durante la carga aloja el bloque de staging. |
-| `$F4AB-$FDFF` | 2.389 | Margen. |
+| `$6000-$D886` | 30.855 | Residente: código, constantes y datos iniciados. Es lo que va en el TAP. |
+| `$D887-$F516` | 7.312 | BSS. Incluye el hueco de overlays (3.840 B) y `ovl_match_bss` (768 B). Durante la carga aloja el bloque de staging. |
+| `$F517-$FDFF` | 2.281 | Margen. |
 | `$FE00-$FFFF` | 512 | Pila. El CRT arranca con `ld sp,$0000`. |
 
 Los búferes bajo `$6000` no están en el TAP ni en la BSS y arrancan con contenido desconocido: cada uno se escribe antes de leerse. `src/memory_map.h` fija sus direcciones y `tools/cold.py` comprueba que no pisan el cargador ni el origen. `tools/build.py` falla si el hueco de overlays baja de `$8000`, si la BSS invade la pila o si el bloque de staging no cabe entre el residente y la pila.
@@ -1258,9 +1272,9 @@ La clave de una fila es `chat × 128 + fila`. Solo Conversaciones la calcula y m
 
 ### 32.6 Medidas y verificación
 
-Build del perfil LAN (`--service ouijazx.dev --stun 192.168.0.211 --stun-port 3478 --utc-offset 60`). El [TAP LAN](../build/lan/OuijaZX.tap) ocupa 41.828 B, con SHA256 `b47db8563f9d618adeee6a4baf0b8aea143007154925933cfeb5ce30a4e26c2e`.
+Build del perfil LAN (`--service ouijazx.dev --stun 192.168.0.211 --stun-port 3478 --utc-offset 60`). El [TAP LAN](../build/lan/OuijaZX.tap) ocupa 41.925 B, con SHA256 `6de463e151245b087386a11a310b4f7ab17a7f1a6b85e4070700e123b17c9968`, e incluye la marca de scroll de §31.12: residente de 30.855 B, BSS de 7.312 B hasta `$F517` y 2.281 B de margen. Con nombres de longitud máxima quedan 2.168 B por diferencia, sin compilar. La tabla compara `80df7c9` con `4af4243`, antes de la marca (TAP de 41.828 B, SHA256 `b47db8563f9d618adeee6a4baf0b8aea143007154925933cfeb5ce30a4e26c2e`).
 
-| Medida | `80df7c9` | Ahora |
+| Medida | `80df7c9` | `4af4243` |
 |---|---:|---:|
 | Residente | 31.935 B | 30.748 B |
 | BSS | 8.299 B | 7.311 B |

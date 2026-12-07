@@ -12,6 +12,10 @@ void print_str64_char(uint8_t c) __z88dk_fastcall;
 void scroll_lobby_pixels(uint8_t up) __z88dk_fastcall;
 void lobby_heading_rule(uint8_t row, uint8_t halves, uint8_t attr) __z88dk_callee;
 void lobby_count_shift(void);
+/* Scroll mark: dots on the chat's right frame line for 45 frames after the user scrolls it. */
+void scroll_mark_chat(const void *chat) __z88dk_fastcall;  /* its ConversationState, after a user scroll */
+void scroll_mark_tick(void);
+void scroll_mark_off(void);  /* the line whole again, now */
 /* Layout of each palette record emitted by v40_assets.py. */
 typedef struct { uint8_t ink[8], chat_bar, contacts_bar, selection; } Palette;
 extern const Palette v40_palettes[];
