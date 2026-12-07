@@ -1227,14 +1227,14 @@ El registro de cada paso, con sus medidas de build, está en `work/memory-audit/
 | `$5D0C-$5DBF` | 180 | Libre. |
 | `$5DC0-$5FC9` | 522 | Búfer de las listas guardadas: lectura y verificación, 261 B cada una. |
 | `$5FCA-$5FF4` | 43 | Fila de historial leída. Quedan 11 B libres hasta el origen. |
-| `$6000-$D076` | 28.791 | Residente: código, constantes y datos iniciados. Es lo que va en el TAP. |
-| `$D077-$ED13` | 7.325 | BSS. Incluye el hueco de overlays (3.840 B) y `ovl_match_bss` (768 B). Durante la carga aloja el bloque de staging. |
-| `$ED14-$FDFF` | 4.332 | Margen. |
+| `$6000-$CF1C` | 28.445 | Residente: código, constantes y datos iniciados. Es lo que va en el TAP. |
+| `$CF1D-$EBB9` | 7.325 | BSS. Incluye el hueco de overlays (3.840 B) y `ovl_match_bss` (768 B). Durante la carga aloja el bloque de staging. |
+| `$EBBA-$FDFF` | 4.678 | Margen. |
 | `$FE00-$FFFF` | 512 | Pila. El CRT arranca con `ld sp,$0000`. |
 
 Los búferes bajo `$6000` no están en el TAP ni en la BSS y arrancan con contenido desconocido: cada uno se escribe antes de leerse. `src/memory_map.h` fija sus direcciones y `tools/cold.py` comprueba que no pisan el cargador ni el origen. `tools/build.py` falla si el hueco de overlays baja de `$8000`, si la BSS invade la pila o si el bloque de staging no cabe entre el residente y la pila.
 
-Pila medida: 123 B en el peor camino de la suite de interfaz y 66 B en el analizador de MATCH; 16 B la IM1 de la ROM 48K y 20 B la de las ROM 48 de las máquinas 128K; 8 B la secuencia de paginación del firmware 1.4 en FuseX. Las llamadas XFS, TLS y UDP del firmware no están medidas y por eso la reserva sigue en 512 B.
+Pila medida: 123 B en el peor camino de la suite de interfaz y 64 B en el analizador de MATCH; 16 B la IM1 de la ROM 48K y 20 B la de las ROM 48 de las máquinas 128K; 8 B la secuencia de paginación del firmware 1.4 en FuseX. Las llamadas XFS, TLS y UDP del firmware no están medidas y por eso la reserva sigue en 512 B.
 
 ### 32.4 SRAM del cartucho
 
@@ -1247,7 +1247,7 @@ Memoria es la única capa que pagina. El firmware 1.4 entrega 20 páginas de 4 K
 | 1 | 1 | Catálogo de avisos | 3.330 | El cargador lo deja en `$4000`; `memory_boot` lo copia |
 | 2 | 2 | Assets: marco v40, cuatro temas y tira del menú | 1.016 | Cargador |
 | 2 | 2, desde 1.016 | Borradores: 12 × 121 B | 1.452 | Conversaciones |
-| 3 a 5 | 3 a 5 | Overlays `match`, `saved` y `panels`, expandidos, con su longitud en el desplazamiento 3.840 | 3.549, 2.158 y 1.447 | Cargador |
+| 3 a 5 | 3 a 5 | Overlays `match`, `saved` y `panels`, expandidos, con su longitud en el desplazamiento 3.840 | 2.990, 2.158 y 1.447 | Cargador |
 | 6 a 17 | 6 a 17 | Historial: una página por chat, 128 registros de 32 B | 4.096 | `memory_boot` reserva; Persistencia escribe |
 
 **Carga.** El TAP lleva tres bloques CODE. `OuijaStg` contiene los assets en bruto y los tres overlays en ZX0, y se carga sobre el futuro BSS. `memory_stage` reserva las páginas 2 a 5 y expande cada overlay dentro de la suya. `OuijaCold` se carga en `$4000`. Ya en el cliente, `memory_boot` reserva las otras 14 páginas y copia el catálogo.
@@ -1272,7 +1272,7 @@ La clave de una fila es `chat × 128 + fila`. Solo Conversaciones la calcula y m
 
 ### 32.6 Medidas y verificación
 
-Build del perfil LAN (`--service ouijazx.dev --stun 192.168.0.211 --stun-port 3478 --utc-offset 60`). El [TAP LAN](../build/lan/OuijaZX.tap) ocupa 38.915 B, con SHA256 `698cf6eb981d69df5b750fc9123586b4d3a30aacd8cab8945c8bf7946f4f132e`, e incluye la marca de scroll de §31.12, las hojas en ensamblador de §32.8 y el render de §32.9: residente de 28.791 B, BSS de 7.325 B hasta `$ED14` y 4.332 B de margen. Con nombres de longitud máxima quedan 4.219 B por diferencia, sin compilar. Los overlays `match`, `saved` y `panels` ocupan 3.549, 2.158 y 1.447 B. La tabla compara `80df7c9` con `4af4243`, antes de la marca y del ensamblador (TAP de 41.828 B, SHA256 `b47db8563f9d618adeee6a4baf0b8aea143007154925933cfeb5ce30a4e26c2e`).
+Build del perfil LAN (`--service ouijazx.dev --stun 192.168.0.211 --stun-port 3478 --utc-offset 60`). El [TAP LAN](../build/lan/OuijaZX.tap) ocupa 38.198 B, con SHA256 `d423aeb804c8ca095918c5ff4485f5dd52bebe6da7e8d1da620d510e50c7dc81`, e incluye la marca de scroll de §31.12, los dos lotes de hojas en ensamblador de §32.8 y el render de §32.9: residente de 28.445 B, BSS de 7.325 B hasta `$EBBA` y 4.678 B de margen. Con nombres de longitud máxima quedan 4.565 B por diferencia, sin compilar. Los overlays `match`, `saved` y `panels` ocupan 2.990, 2.158 y 1.447 B. La tabla compara `80df7c9` con `4af4243`, antes de la marca y del ensamblador (TAP de 41.828 B, SHA256 `b47db8563f9d618adeee6a4baf0b8aea143007154925933cfeb5ce30a4e26c2e`).
 
 | Medida | `80df7c9` | `4af4243` |
 |---|---:|---:|
@@ -1288,7 +1288,7 @@ Build del perfil LAN (`--service ouijazx.dev --stun 192.168.0.211 --stun-port 34
 | Overlays `match`, `saved`, `panels` | 3.720, 3.095 y 2.107 B | 3.720, 3.106 y 2.107 B |
 | Copia al cambiar de overlay | 3.840 B siempre | La longitud del overlay |
 
-Pasan las nueve suites: capas con los objetos del cartucho, cliente host, red host, renderer contra el cliente, v40, interfaz Z80 (47 comprobaciones, pila 123 B, analizador 66 B), listas guardadas, páginas de chat y archivado. `tools/test_chat_pages.py` escribe y lee filas en los 12 chats, comprueba que ninguna escritura sale de su registro, que el historial no llama a XFS y que con 17 o con 6 páginas el cliente no arranca y conserva lo obtenido para el reintento. `git diff --check` no informa de nada.
+Pasan las nueve suites: capas con los objetos del cartucho, cliente host, red host, renderer contra el cliente, v40, interfaz Z80 (47 comprobaciones, pila 123 B, analizador 64 B), listas guardadas, páginas de chat y archivado. `tools/test_chat_pages.py` escribe y lee filas en los 12 chats, comprueba que ninguna escritura sale de su registro, que el historial no llama a XFS y que con 17 o con 6 páginas el cliente no arranca y conserva lo obtenido para el reintento. `git diff --check` no informa de nada.
 
 En FuseX con la ROM 1.4, en un escritorio Win32 privado: con programas de prueba, el menú NMI no altera `$5B00-$5BFF` ni `$5D0C-$5FFF`, y la secuencia de paginación usa 8 B de pila. El TAP final, cargado con `LOAD ""` tras salir del índice de Spectranet, reserva sus 18 páginas y llega a la bienvenida, con el reloj NTP en marcha y el paso «2/3 Finding public address» (`work/memory-audit/fusex-client-boot.png`). No pasó de ahí porque el STUN de la LAN no estaba en marcha. El chat, el historial y el cambio de overlays no se han ejecutado en FuseX, y nada se ha probado en el cartucho: **HW PENDING**.
 
@@ -1392,9 +1392,80 @@ El estado oculto son los hechos de los contactos, el orden, los estados de chat,
 
 Cuatro saltos reales escapaban a los primeros recorridos y se detectan desde que el diferencial añadió su caso: `dl_window` con `diff_window`, dos de `help_row` con las cachés de pie desfasadas de `diff_panels` y la comprobación de tipo de fila de `ui_chat_row` con el texto repetido de `diff_scroll`.
 
-**Sin convertir.** En `ui.c` quedan 19 funciones C, unos 1,1 KB: `spectrum_render_menu`, `notify`, `ui_menu_key`, `draw_context`, `draw_input`, `ui_init`, `draw_lobby_name`, `draw_heading` y otras menores. Del analizador MATCH quedan `next_peer`, `line_done`, `known`, `header`, `value`, `parse` y `feed`. `udp_poll`, `net_poll`, `handle_reply`, `app_key`, `saved_key`, `contacts_peer` y casi todo `app.c` son sobre todo llamadas y dan poca ganancia. Tampoco se han aplicado los arreglos en C detectados en la revisión (`same_endpoint` con un solo `memcmp`, un ayudante para `draft_of`).
+**Sin convertir.** Tras este primer lote quedaban en `ui.c` 19 funciones C, unos 1,1 KB: `spectrum_render_menu`, `notify`, `ui_menu_key`, `draw_context`, `draw_input`, `ui_init`, `draw_lobby_name`, `draw_heading` y otras menores. Del analizador MATCH quedaban `next_peer`, `line_done`, `known`, `header`, `value`, `parse` y `feed`. El segundo lote, más abajo, convierte casi todas. `udp_poll`, `net_poll`, `handle_reply`, `app_key`, `saved_key`, `contacts_peer` y casi todo `app.c` son sobre todo llamadas y dan poca ganancia. Tampoco se han aplicado los arreglos en C detectados en la revisión (`same_endpoint` con un solo `memcmp`, un ayudante para `draft_of`).
 
 **Límites.** Sin probar en FuseX ni en el cartucho: HW PENDING. `net.c` y `communication.c` no se ejecutan en la suite de interfaz, que sustituye las entradas de red; sus hojas solo las cubren `diff_direct`, `diff_net` y las pruebas de host del gemelo C. Ningún diferencial mide tiempo: una mutación que solo añade repintados idénticos no se detecta.
+
+#### Segundo lote: analizador MATCH y resto de `ui.c`
+
+Rama `claude/ecstatic-hypatia-f56b1f` (2026-12-07). Se hizo sobre `f27f6ce` y, por decisión del usuario («Scroll primero»), se rebasó sobre `0b80456` cuando el render de §32.9 ya estaba en `main`; el rebase solo dio conflictos en la documentación. Sin integrar en `main` ni subir: el usuario la integrará. Las tablas de §32.3, §32.4 y §32.6 y el TAP LAN versionado ya incluyen el cambio. Aquí se compara con `0b80456`, y todo lo que sigue se midió y verificó de nuevo tras el rebase.
+
+**Funciones.** Son 50 más, con las mismas reglas del primer lote: 115 en total.
+
+| Módulo | Funciones | Gemelo C |
+|---|---|---|
+| `match_api.c` (overlay `match`) | `bad`, `ws`, `skip`, `check`, `must`, `eat`, `expect`, `end_or`, `word`, `integer`, `bounded`, `number`, `hex_digit`, `unicode`, `lookup`, `keep_line`, `row`, `known`, `member`, `object`, `array`, `value`, `parse`, `frame`, `header`, `line_done`, `feed`, `skip_ws`, `peers_prefix`, `pending`, `next_peer`, `drain_rx`, `match_api_poll` | Sí |
+| `ui.c` | `ui_ask`, `spectrum_render_menu`, `ui_menu_shown`, `ui_menu_key`, `draw_context`, `draw_heading`, `draw_lobby_name`, `lobby_activity`, `welcome_line`, `ui_input_dirty`, `ui_chat_mark`, `draw_input`, `ui_init`, `ui_notify`, `ui_notify_now`, `ui_request`, `ui_key` | No: el host no compila `ui.c` |
+
+Detalles que cambian sin efecto visible:
+
+- Los ayudantes del analizador (`bad`, `ws`, `skip`, `must`, `eat`, `expect`, `pending`) devuelven además su resultado en las banderas y conservan BC y DE. Solo los gemelos en ensamblador se apoyan en ello; el contrato está en el comentario de cada uno.
+- `next_peer` guarda la cuenta y el byte que aparta en la pila, no en 10 B de BSS, y mueve el resto del búfer con `ldir` en lugar de `memmove`.
+- `drain_rx` mantiene `rx_at` y `rx_left` en memoria a cada paso, sin copias locales.
+- `ip_bytes` desaparece: `ip` suma el desplazamiento 41 de `x`, guardado por un `OUIJA_STATIC_ASSERT`.
+- `known` no reproduce el `default` del C para las claves 5 a 7: `member` nunca las pasa.
+- Las palabras `true`, `false`, `null`, `chunked`, `keep-alive`, `HTTP/1.1 ` y `"peers"` son tablas `static const` que usan los dos gemelos.
+- `notify` pierde su entrada C: `ui_notify`, `ui_notify_now` y `ui_request` entran en un cuerpo común con el mensaje en HL y las marcas en A. Compara, copia y mide el texto en línea, con el mismo relleno de ceros que `strncpy`.
+- `inverse_attr` queda en línea en `spectrum_render_menu`, que compone los 32 atributos en la pila sin marco IX. `is_heading`, que nadie llamaba, desaparece.
+- Los títulos de panel y las cabeceras del lobby son tablas de ancho fijo (9 y 10 bytes), no punteros. Las ocho teclas de cursor del menú están en una tabla.
+- `draw_context` ya no comprueba si `view_peer` devuelve 0: `contacts_profile` nunca lo hace.
+
+**Medidas.** Build LAN completo con `tools/build.py`. [TAP LAN](../build/lan/OuijaZX.tap) de 38.198 B, SHA256 `d423aeb804c8ca095918c5ff4485f5dd52bebe6da7e8d1da620d510e50c7dc81`.
+
+| Medida | `0b80456` | Segundo lote |
+|---|---:|---:|
+| TAP LAN | 38.915 B | 38.198 B |
+| Residente | 28.791 B | 28.445 B |
+| BSS | 7.325 B | 7.325 B |
+| Fin de la BSS | `$ED14` | `$EBBA` |
+| Margen hasta la pila | 4.332 B | 4.678 B |
+| Overlay `match` (libre en su hueco) | 3.549 B (291 B) | 2.990 B (850 B) |
+| Overlays `saved` y `panels` | 2.158 y 1.447 B | 2.158 y 1.447 B |
+| BSS del overlay `match` | 710 B | 700 B |
+| Pila ejercitada (interfaz y analizador) | 123 y 66 B | 123 y 64 B |
+| Cambio de tema | 122.483 a 127.726 T | 121.609 a 126.780 T |
+| Mensaje recibido en el chat abierto | 163.625 T | 163.625 T |
+| Scroll del chat (más antiguo, más reciente) | 87.855 y 88.497 T | 87.800 y 88.442 T |
+| Scroll de contactos hacia abajo | 58.060 T | 57.821 T |
+| Parpadeo con una solicitud sin leer | 8.049 T | 8.030 T |
+| Parpadeo sin marcas | 1.948 T | 1.948 T |
+
+El residente baja 346 B, todos en `ui.c`, y el overlay `match` 559 B. La pila reservada sigue en 512 B.
+
+**Verificación.** Pasan las nueve suites y `tools/test_resident_ops.py`. `tools/bench_render.py` da las mismas pantallas que en `0b80456`. `git diff --check` no informa de nada. `run.py check` ejecuta ahora catorce diferenciales contra un build de `0b80456`, que reproduce el TAP versionado en ese commit, y todos dan salida idéntica. Dos cambian respecto a la tabla anterior:
+
+| Diferencial | Recorrido | Compara |
+|---|---|---|
+| `diff_match` | 30.000 casos: peticiones (JSON en el búfer propio o ajeno, instancia válida o no), respuestas HTTP con versiones, cabeceras y trozos válidos y malformados, JSON generado, fallos de transporte en conexión, envío y lectura, y reutilización del flujo | Filas, sondeos hasta el resultado, resultado, dos sondeos posteriores, `MatchReply` y llamadas al SDK con sus bytes |
+| `diff_menu` (nuevo) | 12.000 pasos: menú por teclado y por llamada directa a `ui_menu_key`, elecciones completas que la aplicación obedece (estados, listas, temas y los seis paneles), avisos, solicitudes, pregunta Y/N, temas, `ui_init` sobre variables ensuciadas, texto y mensajes | Pantalla, estado oculto, estáticos de la interfaz, paleta, teclas de confirmación tomadas y respuesta del menú |
+
+`run.py` corta una ejecución mutada en su primera línea distinta de la referencia y la da por detectada si pasa 120 s sin escribir: una mutación puede dejarla en un bucle. Con `--more` invierte también los bytes que se leen como `RET` o `CALL` condicionales.
+
+**Mutaciones.** La pasada final, con `--all --more` sobre el build de la tabla, cubre las 196 etiquetas del ensamblador de los dos módulos: las 143 de `match_api.c`, que incluyen las cinco funciones del primer lote, y las 53 de las funciones nuevas de `ui.c`. En 61 no hay ningún byte que se lea como salto, `RET` o `CALL` condicional. De 382 mutaciones, algún diferencial detecta 378: 265 de 267 en `match` y 113 de 115 en `ui.c`. Las 50 entradas con `RET` se detectan todas. Cuatro mutaciones de `drain_rx` y `match_api_poll` y la entrada de `match_api_poll` se detectan porque la ejecución no termina: el cliente deja de leer la respuesta y el caso no acaba; repetidas sin carga, se detienen en la misma línea. Las cuatro sin detectar son operandos o direcciones, ninguna un salto:
+
+| Mutación | Qué toca | Juicio |
+|---|---|---|
+| `sm_focus`+9, en `spectrum_render_menu` | Operando: la máscara `0xC0` pasa a `0xC8` | Equivalente con las cuatro paletas: ninguna barra tiene el bit 3 sin el bit 0 |
+| `_draw_input`+10 | Byte alto de la dirección de la cadena vacía | No es una condición; sin demostrar equivalente |
+| `sc_close`+9 y +19, en `scan` (primer lote) | Desplazamientos de dos `jr`; el salto condicional, un byte antes del primero, sí se detecta | No son condiciones; sin demostrar equivalentes |
+
+Los bytes de operando y de dirección que coinciden con un código de salto cambian con el enlace, y con ellos el recuento: antes del rebase, con el residente 228 B más corto, la misma pasada dio 347 de 354, con siete operandos o direcciones sin detectar.
+
+Tres condiciones reales escapaban al primer recorrido y se detectan desde que el diferencial añadió su caso: el signo del exponente en `number`, con exponentes negativos en `diff_match`; la segunda lectura de `match_api_poll` cuando llegan datos, con la cuenta de sondeos por caso; y la tecla de confirmación que `ui_menu_key` retira al lector de teclado, que `diff_menu` compara y suelta en cada paso. Tras el rebase, cuatro direcciones de `ui_init` pasaron a leerse como `CALL NC` y escapaban: `diff_menu` ensucia ahora las variables que `ui_init` reinicia y las compara antes del redibujo.
+
+**Sin convertir.** En `match_api.c` quedan en C `match_api_start` (353 B: ABI de C con tres argumentos en la pila y casi todo llamadas; sus bytes están en el overlay y no cuentan para el margen) y `put`, `put_decimal`, `match_api_close`, `fail`, `match_api_reply` y `match_api_request_buffer`, que en ensamblador ocupan lo mismo. En `ui.c` quedan `ui_chat_room` y `ui_chat_scroll`, que el encargo dejó fuera con el resto del scroll mientras el render de §32.9 estaba en curso; `ui_boot_error`, que ningún diferencial ejecuta; y `ui_menu_hide`, un salto de 3 B en los dos lenguajes. `net.c`, `app.c` y los demás módulos no se han tocado.
+
+**Límites.** Sin probar en FuseX ni en el cartucho: HW PENDING. `diff_match` sustituye el SDK de red por un guion: cubre el analizador y el sondeo, no los tiempos reales de TLS. Los contratos de registros entre los ayudantes del analizador no los comprueba el compilador; los cubren los diferenciales y las mutaciones.
 
 ### 32.9 Render de texto y scroll frente a SpecTalkZX
 
