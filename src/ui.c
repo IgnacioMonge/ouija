@@ -1928,46 +1928,13 @@ void ui_chat_row(uint8_t index, const char *row_text) __naked __z88dk_callee
         ld b,a                      ; B = text attribute
         push bc
         push de
-        ld a,d
-        or a
-        jr z,ucr_body
-        add a,a
-        dec a                       ; prefix columns
+        ld a,c
         push af
-        push ix
-        ld d,e
-        ld e,a
-        push de                     ; width, attribute
+        inc sp                      ; row
+        push ix                     ; cache
         ld hl,_chat_text
         push hl
-        ld b,3
-        push bc                     ; row, column
-        call _changed_text
-        pop af
-    ucr_body:
-        pop de
-        pop bc
-        push bc
-        push de
-        ld e,a
-        ld d,0                      ; DE = prefix columns
-        push ix
-        pop hl
-        add hl,de
-        push hl                     ; cache + prefix
-        ld a,41
-        sub e
-        ld l,a
-        ld h,b
-        push hl                     ; width, attribute
-        ld hl,_chat_text
-        add hl,de
-        push hl
-        ld a,e
-        add a,3
-        ld b,a
-        push bc                     ; row, column
-        call _changed_text
+        call _chat_line             ; bitmap of the bytes that changed; cache = text
         pop de                      ; D = prefix cells, E = prefix attribute
         pop bc                      ; B = text attribute, C = row
         ld l,c
@@ -1981,25 +1948,32 @@ void ui_chat_row(uint8_t index, const char *row_text) __naked __z88dk_callee
         or 0x58
         ld h,a
         inc l                       ; attribute cell 1 of the row
-        ld c,21
-    ucr_attr:
-        ld a,d
-        or a
+        ld a,21
+        sub d
+        ld c,a                      ; C = text cells
         ld a,b
-        jr z,ucr_put
-        dec d
+        ld b,d                      ; B = prefix cells
+        ld d,a                      ; D = text attribute
         ld a,e
-    ucr_put:
+        call ucr_run
+        ld b,c
+        ld a,d
+        call ucr_run
+    ucr_done:
+        pop ix
+        jp _chat_arrows
+    ucr_run:                        ; B cells of attribute A from HL; writes only a change
+        inc b
+        jr ucr_next
+    ucr_cell:
         cp (hl)
         jr z,ucr_kept
         ld (hl),a
     ucr_kept:
-        inc hl
-        dec c
-        jr nz,ucr_attr
-    ucr_done:
-        pop ix
-        jp _chat_arrows
+        inc l
+    ucr_next:
+        djnz ucr_cell
+        ret
     ucr_self:
         defm "YOU"
         defb 0
@@ -2302,8 +2276,14 @@ static void paint_input(const char *draft, uint8_t length, uint8_t cursor) __nak
     ei_viewport:
         push hl
         pop ix                  ; first visible byte of the draft
+        ld hl,_input_length
+        ld a,(hl)
+        ld (hl),c
+        cp c
+        jr nc,ei_reach
         ld a,c
-        ld (_input_length),a
+    ei_reach:
+        ex af,af'               ; the longer of the drawn and the new text
         ld a,(_input_caret)
         bit 7,a
         jr nz,ei_hidden
@@ -2334,7 +2314,14 @@ static void paint_input(const char *draft, uint8_t length, uint8_t cursor) __nak
         jr ei_end
     ei_all:
         ld c,0
+        jr ei_whole
     ei_end:
+        ex af,af'               ; nothing changes past the longer text and its caret
+        call ei_cell_index
+        inc a
+        cp 118
+        jr c,ei_bounds
+    ei_whole:
         ld a,118
     ei_bounds:
         ld b,a                  ; exclusive end

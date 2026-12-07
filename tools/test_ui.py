@@ -760,7 +760,7 @@ def scroll_mark_test():
             places += 1
             assert lines(m) == dotted(whole, top, last), ("place", top, last)
     frames(m, 45)
-    assert lines(m) == whole and 9_000 < worst < 10_500, worst
+    assert lines(m) == whole and 1_500 < worst < 2_100, worst
     print(f"PASS: scroll mark, {places} places to the pixel, worst scroll {worst} T")
 
 
@@ -2327,7 +2327,7 @@ def main():
     del machine.history_rows[ROWS]; machine.memory[chat_at(machine, 1, COUNT)] = 0
     measured("stale ACK", lambda: (receipt(machine, 1, 1), receipt(machine, 0, 2)), set(), 0)
     reads = machine.history_reads
-    measured("ACK", lambda: receipt(machine, 0, 1), cells(5, 5, 3, 4), 9)
+    measured("ACK", lambda: receipt(machine, 0, 1), cells(5, 5, 3, 4), 11)
     assert machine.history_reads == reads + 1 and history(machine, 0) == [b"+ Hi Ada"]
     reads = machine.history_reads
     measured("incoming", lambda: receive(machine, 0, 1, "Hi Ignacio, still here."), cells(6, 6, 1, 22))

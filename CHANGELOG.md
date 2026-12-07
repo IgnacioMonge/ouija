@@ -37,6 +37,7 @@ Estado: `HW PENDING`. Las compilaciones anteriores funcionaron en el cartucho; l
   - Pantalla compartida: el chat y su editor a la izquierda, la lista de contactos a la derecha y el reloj NTP en la cabecera. El lobby sigue activo mientras se lee o se escribe.
   - Cuatro temas (`SPCTNX`, `TERMNL`, `COMNDR` y `ALTOX`) que se cambian en vivo y conservan el contenido de la pantalla.
   - Menú inferior con EDIT: `STATUS`, `USER`, `VIEW`, `THEME`, `CONFIG` e `INFO`. `INFO` ofrece `HELP`, con los atajos, y `ABOUT`.
+  - Texto de 64 columnas y scroll de los paneles en ensamblador, derivados de SpecTalkZX: una fila de chat solo redibuja los bytes que cambian y los paneles se desplazan sin mover el marco ([§32.9 del dossier](specs/ouijazx.md#329-render-de-texto-y-scroll-frente-a-spectalkzx)).
   - El pie del chat muestra la acción disponible y da prioridad a las solicitudes, los errores y los avisos. La interfaz está en inglés.
 - **Red y arranque**
   - Descubrimiento por HTTPS en MATCH, dirección pública por STUN y mensajes directos por UDP entre los dos Spectrum, cada uno con su acuse. No hay relay, cifrado entre pares ni identidades verificadas.

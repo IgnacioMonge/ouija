@@ -68,12 +68,13 @@ _v40_editor_char:
     bit 7,l
     jp z,_print_str64_char
     res 7,l
-    call _print_str64_char
-    call p64_get_scr_base
-    call dbc_add_col
+    call _print_str64_char      ; leaves L = the cell's byte offset
+    ld a,(cache_scr_base + 1)
+    ld h,a
+    ld a,(_g_ps64_col)
+    rra
     ld c,0xE0
-    bit 0,b
-    jr z,editor_cursor
+    jr nc,editor_cursor
     ld c,0x0E
 editor_cursor:
     inc h
@@ -89,12 +90,13 @@ editor_cursor_scan:
 ; Clock/status use the same BOWL glyph, one scanline higher than body text.
 ; Move only this half-cell so an adjacent character can be updated independently.
 _v40_clock_char:
-    call _print_str64_char
-    call p64_get_scr_base
-    call dbc_add_col
+    call _print_str64_char      ; leaves L = the cell's byte offset
+    ld a,(cache_scr_base + 1)
+    ld h,a
+    ld a,(_g_ps64_col)
+    rra
     ld c,0xf0
-    bit 0,b
-    jr z,v40_clock_move
+    jr nc,v40_clock_move
     ld c,0x0f
 v40_clock_move:
     ld b,7
@@ -143,27 +145,15 @@ _compute_attr_base:
     add hl, de
     ret
 
-; A=ASCII32..127, HL=three packed row pairs. Clobbers BC, preserves DE/IX/IY.
-packed_glyph_addr:
-    ld l, a
-    ld h, 0
-    ld c, l
-    ld b, h
-    add hl, hl
-    add hl, bc
-    ld bc, font64_packed - 96
-    add hl, bc
-    ret
-
 ; =============================================================================
 ; 64-COLUMN PRINTING
 ; =============================================================================
 
 ; -----------------------------------------------------------------------------
-; Cache helper: returns the screen row base from the cache and refreshes attr on a miss.
-; Input: (none, uses _g_ps64_y and cache_row_y)
-; Output: HL = base addr
-; Destroys: AF, DE (only on a cache miss)
+; Cache helper: the cell's screen byte from the row cache; refreshes both bases on a miss.
+; Input: (none, uses _g_ps64_y, _g_ps64_col and cache_row_y)
+; Output: HL = row base + col/2, B = col
+; Destroys: AF; preserves DE (the caller's glyph pointer)
 ; -----------------------------------------------------------------------------
 p64_get_scr_base:
     ld a, (_g_ps64_y)
@@ -171,6 +161,14 @@ p64_get_scr_base:
     cp (hl)
     jr nz, p64_scr_miss
     ld hl, (cache_scr_base)
+; HL += col/2 and B = col, for the caller's parity test.
+dbc_add_col:
+    ld a, (_g_ps64_col)
+    ld b, a
+    srl a
+    ; screen row base L is a multiple of 32; col/2 0..31 never carries into H
+    add a, l
+    ld l, a
     ret
 p64_scr_miss:
     ld (hl), a             ; A = g_ps64_y, HL = &cache_row_y
@@ -179,10 +177,31 @@ p64_scr_miss:
     ld (cache_scr_base), hl
     ld a, b
     push hl                ; Guardar screen base
+    push de                ; the glyph pointer
     call _compute_attr_base
     ld (cache_atr_base), hl
+    pop de
     pop hl                 ; Devolver screen base
-    ret
+    jr dbc_add_col
+
+p64_space_path:
+    call p64_get_scr_base   ; HL = screen byte, B = col (for parity)
+
+    ; Space clear (8 scanlines): C = nibble preserve mask
+    ; Even col (bit0=0) -> AND 0x0F ; odd col (bit0=1) -> AND 0xF0
+    bit 0, b
+    ld c, 0xF0
+    jr nz, p64_space_clear
+    ld c, 0x0F
+p64_space_clear:
+    ld b, 8
+p64_clear_scan:
+    ld a, (hl)
+    and c
+    ld (hl), a
+    inc h
+    djnz p64_clear_scan
+    jr p64_set_attr
 
 ; -----------------------------------------------------------------------------
 ; void print_str64_char(uint8_t ch) __z88dk_fastcall
@@ -195,20 +214,24 @@ _print_str64_char:
     ; Validate character. Space/control/high bytes use direct clear path.
     ld a, l
     cp 33
-    jp c, p64_space_path
+    jr c, p64_space_path
     cp 130                  ; 128..129: chat-mark triangles after the font
-    jp nc, p64_space_path
+    jr nc, p64_space_path
 
 p64_not_space:
-    ; Locate the packed glyph (3 bytes = 6 scanlines).
-    call packed_glyph_addr  ; Input: A = char, Output: HL = packed glyph
-    push hl                 ; Save the packed font pointer
+    ; Locate the packed glyph (3 bytes = 6 scanlines) in DE.
+    ld l, a
+    ld h, 0
+    ld e, l
+    ld d, h
+    add hl, hl
+    add hl, de
+    ld de, font64_packed - 96
+    add hl, de
+    ex de, hl
 
-    ; Obtener screen base (cache o lookup)
-    call p64_get_scr_base   ; HL = screen row base
-    call dbc_add_col        ; HL += col/2, B = col (for parity)
-
-    pop de                  ; DE = packed font pointer
+    ; Screen base (cache or lookup) plus col/2; B = col (for parity)
+    call p64_get_scr_base
 
     ; Decidir lado izquierdo o derecho
     bit 0, b
@@ -288,37 +311,147 @@ p64_set_attr:
     ld (hl), a
     ret
 
-p64_space_path:
-    ; Obtener screen base (cache o lookup)
-    call p64_get_scr_base   ; HL = screen row base
-    call dbc_add_col        ; HL += col/2, B = col (for parity)
-
-    ; Space clear (8 scanlines): C = nibble preserve mask
-    ; Even col (bit0=0) -> AND 0x0F ; odd col (bit0=1) -> AND 0xF0
-    bit 0, b
-    ld c, 0xF0
-    jr nz, p64_space_clear
-    ld c, 0x0F
-p64_space_clear:
-    ld b, 8
-p64_clear_scan:
+; void chat_line(const char *text, char *cache, uint8_t row) __z88dk_callee
+; text[0..40] is drawn at columns 3..43, bytes 1..21 of screen row `row`; column 2, the left
+; half of byte 1, is always blank (v40 frame; every chat writer starts at column 3). A byte is
+; drawn whole, both characters at once with no screen read, only when one of them differs from
+; cache, which then equals text. Bitmap only: the caller sets the attributes. Each glyph scan
+; pair is written through RRD, so its upper scan holds the right glyph alone for about 30 T.
+; Uses the alternate set; preserves IX, IY and the interrupt state.
+PUBLIC _chat_line
+_chat_line:
+    pop hl                      ; return
+    exx
+    pop hl                      ; HL' = text
+    pop de                      ; DE' = cache
+    ld b, 21                    ; B' = bytes left
+    exx
+    dec sp
+    pop af                      ; A = row
+    push hl
+    call _compute_screen_base   ; HL = the row's scan 0
+    inc l                       ; byte 1
+    exx
+    ld a, (de)                  ; byte 1 holds text[0] alone
+    cp (hl)
+    jr nz, cl_first
+    inc hl
+    inc de
+    exx
+    inc l
+    exx
+    dec b
+cl_next:                        ; alternate set: HL' text, DE' cache, B' bytes left
+    ld a, (de)
+    cp (hl)
+    jr nz, cl_left_new
+    inc hl
+    inc de
+    ld a, (de)
+    cp (hl)
+    jr nz, cl_right_new
+    inc hl
+    inc de
+    exx
+    inc l                       ; both characters unchanged: skip the byte
+    exx
+    djnz cl_next
+    ret
+cl_first:
+    ld a, ' '                   ; column 2
+    jr cl_have_left
+cl_right_new:
+    dec hl
+    ld a, (hl)                  ; the unchanged left character
+    inc hl
+    jr cl_have_left
+cl_left_new:
     ld a, (hl)
-    and c
+    ld (de), a
+    inc hl
+    inc de
+cl_have_left:
+    ex af, af'                  ; A' = left character
+    ld a, (hl)
+    ld (de), a
+    inc hl
+    inc de
+    exx                         ; A = right character, HL = the byte's scan 0
+    sub 33                      ; 33..129 have glyphs; anything else draws blank
+    cp 97
+    jr nc, cl_right_blank
+    push hl
+    ld l, a
+    ld h, 0
+    ld c, l
+    ld b, h
+    add hl, hl
+    add hl, bc
+    ld bc, font64_packed + 3
+    add hl, bc
+    ld b, h
+    ld c, l                     ; BC = right glyph
+    ex af, af'
+    sub 33
+    cp 97
+    jr c, cl_left_glyph
+    ld de, font64_packed        ; the space glyph: three zero bytes
+    pop hl
+    jr cl_write
+cl_right_blank:
+    ex af, af'
+    sub 33
+    cp 97
+    jr nc, cl_blank_byte
+    push hl
+    ld bc, font64_packed
+cl_left_glyph:
+    ld l, a
+    ld h, 0
+    ld e, l
+    ld d, h
+    add hl, hl
+    add hl, de
+    ld de, font64_packed + 3
+    add hl, de
+    ex de, hl                   ; DE = left glyph
+    pop hl
+cl_write:
+    ld (hl), 0                  ; scan 0
+    inc h
+    REPT 3                      ; a glyph byte is [upper:lower] scan nibbles
+    ld a, (bc)                  ; right [UR:LR]
+    ld (hl), a
+    ld a, (de)                  ; left [UL:LL]
+    rrca
+    rrca
+    rrca
+    rrca                        ; [LL:UL]
+    rrd                         ; (hl) = [UL:UR], A = [LL:LR]
+    inc h
     ld (hl), a
     inc h
-    djnz p64_clear_scan
-    jr p64_set_attr
-
-; Shared: HL += col/2, and B = col (for parity test by caller).
-; Caller _print_str64_char needs B = col for `bit 0, b`.
-dbc_add_col:
-    ld a, (_g_ps64_col)
-    ld b, a
-    srl a
-    ; screen row base L is a multiple of 32; col/2 0..31 never carries into H
-    add a, l
-    ld l, a
+    inc bc
+    inc de
+    ENDR
+    ld (hl), 0                  ; scan 7
+cl_byte_done:
+    ld a, h
+    sub 7
+    ld h, a
+    inc l
+    exx
+    dec b
+    jp nz, cl_next
     ret
+cl_blank_byte:
+    xor a
+    REPT 7
+    ld (hl), a
+    inc h
+    ENDR
+    ld (hl), a
+    jr cl_byte_done
 
 ; =============================================================================
 ; IKKLE-4 FONT DATA (nibble-packed, 128 bytes, uppercase only)
@@ -467,20 +600,12 @@ id_char_loop:
     ld b, a                     ; B = physical x byte
 
     ld a, (hl)
-    cp 32
-    jr c, id_set_attr_space
-    cp 132
-    jr nc, id_set_attr_space
-    cp 128
-    jr nc, id_arrow
-    cp 96
-    jr c, id_no_fold
-    sub 32                      ; lowercase -> uppercase
-id_no_fold:
     sub 32
-    jr id_glyph
-id_arrow:
-    sub 64
+    cp 100                      ; below 32 or above 131: no glyph
+    jr nc, id_set_attr_space
+    cp 64
+    jr c, id_glyph
+    sub 32                      ; lowercase folds to uppercase; 128..131 are the arrows
 id_glyph:
     add a, a
     ld e, a
@@ -619,36 +744,27 @@ sp_row_loop:
     push bc                     ; row_count, row_delta
     push de                     ; col, width
     push af                     ; dest_row
+    add a, c
     call _compute_screen_base
     ld a, l
     or d
     ld l, a
     pop af
-    push hl                     ; dest ptr
     push af                     ; dest_row
-    add a, c
+    push hl                     ; src ptr
     call _compute_screen_base
     ld a, l
     or d
-    ld l, a                     ; HL = src ptr
-    ld c, e                     ; C = width
-    pop af                      ; dest_row
-    pop de                      ; DE = dest ptr
-    push af                     ; dest_row
-    ld b, 8
-sp_scanline_loop:
-    push bc
-    push hl
-    push de
+    ld l, a
+    ld a, e                     ; A = width for the whole row
+    ex de, hl                   ; DE = dest ptr
+    pop hl                      ; HL = src ptr
     ld b, 0
-    ldir
-    pop de
-    pop hl
-    pop bc
-    inc d
-    inc h
-    djnz sp_scanline_loop
-    ld b, 0
+    call sp_scan_pair
+    call sp_scan_pair
+    call sp_scan_pair
+    call sp_scan_pair
+    ld c, a
     call scroll_attributes
     pop af
     pop de
@@ -659,6 +775,31 @@ sp_scanline_loop:
     sub 2                       ; down
 sp_next:
     djnz sp_row_loop
+    ret
+
+; Two scanlines, the first left to right and the second right to left, so neither pointer is
+; saved or reloaded. A = width, a multiple of 7; B = 0. HL and DE end two scanlines below.
+sp_scan_pair:
+    ld c, a
+sp_scan_right:
+    REPT 7
+    ldi
+    ENDR
+    jp pe, sp_scan_right
+    inc h
+    inc d
+    dec l
+    dec e
+    ld c, a
+sp_scan_left:
+    REPT 7
+    ldd
+    ENDR
+    jp pe, sp_scan_left
+    inc h
+    inc d
+    inc l
+    inc e
     ret
 
 
@@ -701,19 +842,46 @@ _scroll_mark_chat:
     inc hl
     sub (hl)
     ld d, a                     ; top = last top - scroll
-    call mark_off               ; the mark showing, if any; keeps DE, leaves BC = 0
-    ld hl, 0x4196               ; x = 181, y = 33
-    ld b, 102                   ; 102 * D / E in 102 additions, one scanline a carry
-mark_step:
-    ld a, c
-    add a, d
-    cp e
-    jr c, mark_keep
+    call mark_off               ; the mark showing, if any; keeps DE
+    ld l, d
+    ld h, 0
+    ld b, h
+    ld c, l
+    add hl, hl
+    add hl, bc
+    add hl, hl                  ; 6 * top
+    ld b, h
+    ld c, l
+    add hl, hl
+    add hl, hl
+    add hl, hl
+    add hl, hl
+    add hl, bc                  ; 102 * top <= 12954
+    ld b, 8                     ; L = HL / E in eight steps: H < E because top <= last
+mark_divide:
+    add hl, hl
+    ld a, h
     sub e
-mark_keep:
+    jr c, mark_less
+    ld h, a
+    inc l
+mark_less:
+    djnz mark_divide
+    ld a, l
+    add a, 33                   ; y0 = 33..135
     ld c, a
-    call nc, mark_down
-    djnz mark_step
+    rrca
+    rrca
+    rrca
+    and 31
+    call _compute_screen_base   ; keeps BC
+    ld a, c
+    and 7
+    or h
+    ld h, a
+    ld a, l
+    or 22                       ; x = 181 is in byte 22
+    ld l, a
     ld (mark_at), hl
     ld a, 45
     ld (mark_ticks), a

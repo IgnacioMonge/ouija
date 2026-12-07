@@ -9,6 +9,9 @@ extern uint8_t g_ps64_y, g_ps64_col, g_ps64_attr;
 extern char ui_menu_labels[];
 extern char chat_cache[CHAT_ROWS][CHAT_WIDTH + 3];
 void print_str64_char(uint8_t c) __z88dk_fastcall;
+/* Chat text[0..40] in bytes 1..21 of screen row `row`: draws only the bytes whose characters
+   differ from cache and leaves cache equal to text. Bitmap only. */
+void chat_line(const char *text, char *cache, uint8_t row) __z88dk_callee;
 void scroll_lobby_pixels(uint8_t up) __z88dk_fastcall;
 void lobby_heading_rule(uint8_t row, uint8_t halves, uint8_t attr) __z88dk_callee;
 void lobby_count_shift(void);
