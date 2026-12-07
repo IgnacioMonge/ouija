@@ -730,7 +730,7 @@ static uint8_t hexid(const uint8_t *r) __naked SPXN_FASTCALL
 }
 #endif
 
-/* One peer object into reply.device/name; returns zero when it is not usable.
+/* row: one peer object into reply.device/name; returns zero when it is not usable.
    A rejected name leaves the marker 1 in name[0]: no accepted character is below 32. */
 #ifdef OUIJA_HOST
 static void keep_line(char *dst) SPXN_FASTCALL

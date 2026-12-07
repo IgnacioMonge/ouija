@@ -6,10 +6,10 @@ mutate <dir> <label>...: invert the first conditional jump after each label of t
 (--overlay match|panels|saved: of that overlay) and report which differential notices; with --all,
 every byte up to the next symbol that reads as a conditional jump, which also flips some operands; with --more, also the bytes
 that read as a conditional RET or CALL. entry <dir> <function>...: the same with a RET at the entry of each function, for the ones
-that have no conditional jump. A mutated run stops at its first line that departs from the reference.
+that have no conditional jump. A mutated run stops at its first line that departs from the reference, or when it stalls.
 The references are not versioned: record them in a checkout of 54f81e3, the last commit before the ASM leaves, built the same way.
 Run from the repository root, after the LAN build that tools/test_ui.py needs."""
-import pathlib, re, subprocess, sys
+import pathlib, re, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -19,6 +19,7 @@ RUNS = (("diff_lobby", "400"), ("diff_chat", "600"), ("diff_boot", ""), ("diff_c
         ("diff_menu", "12000"))
 OVERLAY = {"match": "diff_match", "panels": "diff_panels", "saved": "diff_saved"}  # the differential that loads each overlay
 JUMPS = {0x28, 0x20, 0x38, 0x30, 0xCA, 0xC2, 0xDA, 0xD2}
+STALL = 120  # seconds without a line of output
 MORE = {0xC0, 0xC8, 0xD0, 0xD8, 0xC4, 0xCC, 0xD4, 0xDC}  # ret and call on z, nz, c, nc: XOR 8 inverts them too
 
 
@@ -29,18 +30,29 @@ def output(name, steps, *specs):
 
 
 def departs(name, steps, spec, ref):
-    """Run a differential with a mutation; true, and the run ends, at the first output that is not the reference's."""
+    """Run a differential with a mutation; true, and the run ends, at the first output that is not the reference's.
+    A run that prints nothing for STALL seconds has departed too: the mutation left it in a loop."""
     run = subprocess.Popen([sys.executable, "-u", str(HERE / f"{name}.py"), *(steps.split() or ["0"]), spec],
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    seen, stalled = [time.monotonic()], []
+
+    def watch():
+        while run.poll() is None:
+            if time.monotonic() - seen[0] > STALL:
+                stalled.append(1); run.kill()
+            time.sleep(2)
+
+    threading.Thread(target=watch, daemon=True).start()
     at = 0
     for line in run.stdout:
+        seen[0] = time.monotonic()
         if ref[at:at + len(line)] != line:
             run.kill(); run.wait()
             return True
         at += len(line)
     rest = run.stderr.read()
     run.wait()
-    return ref[at:] != rest
+    return bool(stalled) or ref[at:] != rest
 
 
 def mutate(out, labels, overlay, entry=False, every=False, more=False):

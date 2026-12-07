@@ -1,5 +1,5 @@
 """Fuzz the linked MATCH client on the Z80: requests, HTTP framing, JSON and transport faults.
-One line per case: rows delivered, result, two polls after it, a hash of every MatchReply seen, and the
+One line per case: rows delivered, polls taken, result, two polls after it, a hash of every MatchReply seen, and the
 calls that reached the SDK (t: TLS connect, s: bytes sent and their hash, c: close)."""
 import hashlib, random, struct, sys
 sys.path.insert(0, "tools")
@@ -72,13 +72,13 @@ def name():
                    for _ in range(n))
 def number():
     return mostly(pick("1", "80", "65535", "65529", "65530", "6553", "6554", "40000"), "0", "65536", "70000", "99999999", "007", "00",
-                  "-1", "1.5", "1e5", "1E+2", "1e-", "1.", ".5", "12a", "", "4294967296")
+                  "-1", "1.5", "1e5", "1E+2", "1e-", "1e-5", "2E-3", "1e+-5", "1e-+5", "1.", ".5", "12a", "", "4294967296")
 def ip():
     return mostly(pick("192.0.2.42", "1.2.3.4", "255.255.255.255", "0.0.0.0"), "256.1.1.1", "1.2.3", "1.2.3.4.5", "01.2.3.4", "1..2.3",
                   "a.b.c.d", "1.2.3.4 ", "999999.1.1.1")
 def junk(depth=0):
     kind = rng.randrange(8 if depth < 5 else 4)
-    if kind == 0: return pick("0", "1", "-12", "1.5", "1e5", "1E+2", "65536", number())
+    if kind == 0: return pick("0", "1", "-12", "1.5", "1e5", "1E+2", "1e-5", "2.5E-3", "1e+-5", "65536", number())
     if kind == 1: return '"%s"' % name()
     if kind == 2: return mostly(pick("true", "false", "null"), "nul", "True")
     if kind == 3: return pick("[]", "{}", "[ ]", "{ }", '"]"', '"}{"', '"\\"["')
@@ -181,15 +181,15 @@ for case in range(int(sys.argv[1])):
     wire.update(data=data, at=0, step=pick(64, 64, 1, 7, 33), log=[], fault=fault, where=rng.randrange(len(data) + 1),
                 code=pick(128, 0xFFFE, 0x84, 0x86), boot=pick(0, 0, 0, 2, 4, 128), connect=mostly(0, 0xFFFF, 0xFFFA, p=0.99),
                 sendfail=mostly(0, 1, 2, p=0.985))
-    seen = hashlib.sha256()
+    seen = hashlib.sha256(); polls = 0
     try:
         got = run("_match_api_start", args)
         wire["boot"] = None
-        rows = idle = 0; result = "stall"; patience = 1600 if rng.random() < 0.02 else 40
+        rows = idle = polls = 0; result = "stall"; patience = 1600 if rng.random() < 0.02 else 40
         if got: result = "start %d" % got; reply(seen, got)
         while not got and idle < patience:
             idle = idle + 1 if wire["at"] >= len(wire["data"]) else 0
-            got = run("_match_api_poll")
+            got = run("_match_api_poll"); polls += 1
             if got:
                 reply(seen, got)
                 if got == 2: rows += 1; idle = got = 0
@@ -199,6 +199,6 @@ for case in range(int(sys.argv[1])):
         result = "%s %d %d" % (result, after[0], after[1])
     except AssertionError as error:
         result = "assert " + str(error)[:40]
-    print(case, len(text), rows, result, seen.hexdigest()[:16], " ".join(wire["log"]), flush=True)
+    print(case, len(text), rows, polls, result, seen.hexdigest()[:16], " ".join(wire["log"]), flush=True)
     if "--show" in sys.argv: print(repr(wire["data"][:300]))
 for at, val in patched: assert m.memory[at] == val, "the overlay was reloaded over the mutation"

@@ -55,6 +55,7 @@ STATICS = (
     ("_lobby_top", 1),
     ("_app_facts", 16),
     ("_ui_c", 194),
+    ("consumed_row_df", 2),  # the confirmation keys the menu took from the keyboard reader
 )
 NOTICES = (
     "",
@@ -117,6 +118,8 @@ def shot(tag, extra=""):
         extra,
         flush=True,
     )
+    # The keyboard reader lets go of the keys the menu took: each step shows only its own.
+    m.set_memory_block(TABLE["consumed_row_df"], bytes(2))
 
 
 def notice():
