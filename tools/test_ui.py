@@ -550,6 +550,7 @@ def keyboard_tests(machine):
 
     shortcuts = [((0, 0), (3, bit)) for bit in range(5)] + [((0, 0), (4, bit)) for bit in range(5)]
     shortcuts += [((0, 0), (7, 0)), ((7, 1), (2, 0)), ((7, 1), (2, 1)), ((7, 1), (2, 2)), ((7, 1), (5, 2))]
+    shortcuts += [((0, 0), (6, 0))]
     for modifier, base in shortcuts:
         machine.set_memory_block(TABLE["_last_k"], bytes(4))
         assert read(modifier, base)
@@ -557,6 +558,15 @@ def keyboard_tests(machine):
         for _ in range(40): assert read(base) == 0, ("shortcut release typed", modifier, base)
         for _ in range(9): read()
         assert read(base), ("released base stayed blocked", base)
+    # ENTER and CS+ENTER are one physical key: Caps Shift coming or going over a held ENTER types nothing.
+    for first, rest in [(((0, 0), (6, 0)), [((6, 0),)]), (((6, 0),), [((0, 0), (6, 0)), ((6, 0),), ((0, 0), (6, 0))]),
+                        (((0, 0), (6, 0)), [((0, 0), (7, 1), (6, 0)), ((7, 1), (6, 0)), ((6, 0),)])]:
+        machine.set_memory_block(TABLE["_last_k"], bytes(4))
+        assert read(*first) in (13, 134)
+        for keys in rest:
+            for _ in range(3): assert read(*keys) == 0, ("held ENTER typed again", first, keys)
+    machine.set_memory_block(TABLE["_last_k"], bytes(4))
+    assert read((0, 0), (3, 2)) == 128 and read((0, 0), (4, 3)) == 11, "Caps Shift+3 hid the Caps Shift+7 after it"
     for keys, expected in [(((6, 0),), 13), (((0, 0), (3, 0)), 7), (((0, 0), (3, 1)), 6),
                            (((0, 0), (7, 0)), 3), (((7, 1), (5, 2)), 130), (((7, 1), (2, 2)), 133)]:
         machine.set_memory_block(TABLE["_last_k"], bytes(4))

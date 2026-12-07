@@ -1689,6 +1689,8 @@ rk_check_new:
     ; --- Case fold check: ignore Shift release (e.g. 'S' -> 's') ---
     ; If last_k and k differ only by bit 5, then validate folded letter.
     xor b
+    cp 13 ^ 134
+    jr z, rk_enter_pair
     cp 32
     jr nz, rk_new_emit
     ld a, b
@@ -1698,9 +1700,19 @@ rk_check_new:
     cp 'z'+1
     jr nc, rk_new_emit
     ; Same letter, just shift change -> update but don't emit
+rk_same_key:
     ld a, b
     ld (_last_k), a
     jr rk_ret_zero
+
+rk_enter_pair:
+    ; ENTER and CS+ENTER are one physical key: Caps Shift coming or going over a held ENTER
+    ; must not type it again. Other code pairs share this XOR (128 and 11), so name the key.
+    ld a, b
+    cp 13
+    jr z, rk_same_key
+    cp 134
+    jr z, rk_same_key
 
 rk_new_emit:
     ; last_k = k

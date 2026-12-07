@@ -1167,6 +1167,7 @@ Decisión del usuario del 2026-12-07: Caps Shift+3/4 «es algo difícil», así 
 - **Volver al final.** Caps Shift+ENTER (código 134 del lector) es LIVE en el editor, como Symbol Shift+I/E, y ENTER en cualquier otro sitio. Así, quien mantiene Caps Shift desde la navegación sigue eligiendo con ENTER. No se repite al mantenerla.
 - **HELP.** Las filas pasan a «CS+6 / CS+7  Select or scroll» y «CS+ENTER  Latest message».
 - **Medidas.** TAP 43.011 B, residente 31.935 B (+93 B frente a `2b728e5`), final de BSS `$FD2A` y 46 B de margen hasta la pila. Las nueve suites pasan. HW PENDING.
+- **Corrección del 2026-12-08: un ENTER por pulsación.** Decisión del usuario tras la auditoría de `48dccd0..cec9ca4`: «Corrige B-1». El lector entregaba 13 o 134 según estuviera Caps Shift y contaba cada cambio como tecla nueva: soltar Caps Shift antes que ENTER, o añadirlo con ENTER ya pulsado, repetía el ENTER. En el emulador eso enviaba el borrador, pedía conversación dos veces, avanzaba dos temas o quitaba dos favoritos. Ahora `rk_check_new` de `src/ui_render.asm` trata 13 y 134 como la misma tecla física, igual que ya hacía con mayúscula y minúscula: actualiza `last_k` y no emite nada. Se compara el código y no solo la diferencia, porque otras parejas (128 y 11) comparten ese XOR. Con ENTER pulsado antes que Caps Shift vale el ENTER; con Caps Shift antes, vale LIVE. `tools/test_ui.py` añade Caps Shift+ENTER a los atajos y prueba las tres secuencias, dentro de la comprobación de atajos ya existente (siguen siendo 47). Sin cambiar: con Caps Shift+ENTER y otra tecla encima, soltar esa tecla repite el 134, por la prioridad de filas del lector, que ya existía. Medidas: residente 28.458 B (+13 B), BSS de 7.325 B hasta `$EBC7`, margen 4.665 B, pila reservada 512 B con 123 B ejercitados y 64 B en el analizador, overlays sin cambio (2.990, 2.158 y 1.447 B). TAP LAN de 38.205 B, SHA256 `0bc72bc65198b4b5ed1942c40a6871ae6ba376c72293b2da9185effc6537dd21`. Pasan las nueve suites y `tools/test_resident_ops.py`; los diferenciales de `work/asm-leaves/run.py` no se han ejecutado, porque sus referencias no están versionadas. HW PENDING.
 
 ### 31.12 Marca de scroll
 
@@ -1227,9 +1228,9 @@ El registro de cada paso, con sus medidas de build, está en `work/memory-audit/
 | `$5D0C-$5DBF` | 180 | Libre. |
 | `$5DC0-$5FC9` | 522 | Búfer de las listas guardadas: lectura y verificación, 261 B cada una. |
 | `$5FCA-$5FF4` | 43 | Fila de historial leída. Quedan 11 B libres hasta el origen. |
-| `$6000-$CF1C` | 28.445 | Residente: código, constantes y datos iniciados. Es lo que va en el TAP. |
-| `$CF1D-$EBB9` | 7.325 | BSS. Incluye el hueco de overlays (3.840 B) y `ovl_match_bss` (768 B). Durante la carga aloja el bloque de staging. |
-| `$EBBA-$FDFF` | 4.678 | Margen. |
+| `$6000-$CF29` | 28.458 | Residente: código, constantes y datos iniciados. Es lo que va en el TAP. |
+| `$CF2A-$EBC6` | 7.325 | BSS. Incluye el hueco de overlays (3.840 B) y `ovl_match_bss` (768 B). Durante la carga aloja el bloque de staging. |
+| `$EBC7-$FDFF` | 4.665 | Margen. |
 | `$FE00-$FFFF` | 512 | Pila. El CRT arranca con `ld sp,$0000`. |
 
 Los búferes bajo `$6000` no están en el TAP ni en la BSS y arrancan con contenido desconocido: cada uno se escribe antes de leerse. `src/memory_map.h` fija sus direcciones y `tools/cold.py` comprueba que no pisan el cargador ni el origen. `tools/build.py` falla si el hueco de overlays baja de `$8000`, si la BSS invade la pila o si el bloque de staging no cabe entre el residente y la pila.
@@ -1272,7 +1273,7 @@ La clave de una fila es `chat × 128 + fila`. Solo Conversaciones la calcula y m
 
 ### 32.6 Medidas y verificación
 
-Build del perfil LAN (`--service ouijazx.dev --stun 192.168.0.211 --stun-port 3478 --utc-offset 60`). El [TAP LAN](../build/lan/OuijaZX.tap) ocupa 38.198 B, con SHA256 `d423aeb804c8ca095918c5ff4485f5dd52bebe6da7e8d1da620d510e50c7dc81`, e incluye la marca de scroll de §31.12, los dos lotes de hojas en ensamblador de §32.8 y el render de §32.9: residente de 28.445 B, BSS de 7.325 B hasta `$EBBA` y 4.678 B de margen. Con nombres de longitud máxima quedan 4.565 B por diferencia, sin compilar. Los overlays `match`, `saved` y `panels` ocupan 2.990, 2.158 y 1.447 B. La tabla compara `80df7c9` con `4af4243`, antes de la marca y del ensamblador (TAP de 41.828 B, SHA256 `b47db8563f9d618adeee6a4baf0b8aea143007154925933cfeb5ce30a4e26c2e`).
+Build del perfil LAN (`--service ouijazx.dev --stun 192.168.0.211 --stun-port 3478 --utc-offset 60`). El [TAP LAN](../build/lan/OuijaZX.tap) ocupa 38.205 B, con SHA256 `0bc72bc65198b4b5ed1942c40a6871ae6ba376c72293b2da9185effc6537dd21`, e incluye la marca de scroll de §31.12, los dos lotes de hojas en ensamblador de §32.8, el render de §32.9 y la corrección del lector de §31.11: residente de 28.458 B, BSS de 7.325 B hasta `$EBC7` y 4.665 B de margen. Con nombres de longitud máxima quedan 4.552 B por diferencia, sin compilar. Los overlays `match`, `saved` y `panels` ocupan 2.990, 2.158 y 1.447 B. La tabla compara `80df7c9` con `4af4243`, antes de la marca y del ensamblador (TAP de 41.828 B, SHA256 `b47db8563f9d618adeee6a4baf0b8aea143007154925933cfeb5ce30a4e26c2e`).
 
 | Medida | `80df7c9` | `4af4243` |
 |---|---:|---:|
