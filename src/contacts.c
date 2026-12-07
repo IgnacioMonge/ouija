@@ -35,6 +35,7 @@ static uint8_t seen[MAX_CONTACTS / 8];
 static uint8_t local_state, favorites_only, known_count;
 
 /* A held profile of this slot follows every change to it. */
+#ifdef OUIJA_HOST
 static void expand(uint8_t slot) __z88dk_fastcall
 {
     uint8_t f = facts[slot];
@@ -45,12 +46,113 @@ static void expand(uint8_t slot) __z88dk_fastcall
     shown.trust = (f & TRUST_MASK) >> TRUST_SHIFT;
     if (!shown.id) memset(shown.name, 0, sizeof shown.name);
 }
+#else
+/* The cartridge twins of the leaves below test the facts bits and fill the profile by offset. */
+OUIJA_STATIC_ASSERT(facts_bits, KNOWN == 1u && ONLINE == 2u && STATE_MASK == 12u && FAVORITE == 16u &&
+    TRUST_MASK == 96u && LINKED == 128u && MAX_CONTACTS == 128u && TRUST_REQUEST == 1 && TRUST_BLOCKED == 3 &&
+    offsetof(ContactProfile, name) == 2 && offsetof(ContactProfile, online) == 15 &&
+    offsetof(ContactProfile, state) == 16 && offsetof(ContactProfile, favorite) == 17 &&
+    offsetof(ContactProfile, trust) == 18);
+static void expand(uint8_t slot) __naked __z88dk_fastcall
+{
+    (void)slot;
+    __asm
+        ld c,l
+        ld h,0
+        ld de,_facts
+        add hl,de
+        ld b,(hl)                   ; B = facts, C = slot
+        ld hl,_shown
+        ld de,0
+        bit 0,b
+        jr z,ex_id
+        ld e,c
+        inc de                      ; id = slot + 1
+    ex_id:
+        ld (hl),e
+        inc hl
+        ld (hl),d
+        inc hl                      ; HL = name
+        ld a,d
+        or e
+        ld a,13
+        jr nz,ex_named
+    ex_clear:                       ; an unknown slot has no name
+        ld (hl),0
+        inc hl
+        dec a
+        jr nz,ex_clear
+        jr ex_facts
+    ex_named:
+        add a,l
+        ld l,a
+        jr nc,ex_facts
+        inc h
+    ex_facts:
+        ld a,b
+        rrca
+        and 1
+        ld (hl),a                   ; online
+        inc hl
+        ld a,b
+        rrca
+        rrca
+        and 3
+        ld (hl),a                   ; state
+        inc hl
+        ld a,b
+        rrca
+        rrca
+        rrca
+        rrca
+        and 1
+        ld (hl),a                   ; favorite
+        inc hl
+        ld a,b
+        rlca
+        rlca
+        rlca
+        and 3
+        ld (hl),a                   ; trust
+        ret
+    __endasm;
+}
+#endif
+#ifdef OUIJA_HOST
 static void set_facts(uint8_t slot, uint8_t value) __z88dk_callee
 {
     if ((facts[slot] ^ value) & (KNOWN | ONLINE | FAVORITE | TRUST_MASK | LINKED)) order_clean = 0;
     facts[slot] = value;
     if (slot == shown_slot) expand(slot);
 }
+#else
+static void set_facts(uint8_t slot, uint8_t value) __naked __z88dk_callee
+{
+    (void)slot; (void)value;
+    __asm
+        pop hl
+        pop bc                      ; C = slot, B = value
+        push hl
+        ld h,0
+        ld l,c
+        ld de,_facts
+        add hl,de
+        ld a,(hl)
+        xor b
+        and 0xf3                    ; a change of state alone keeps the order
+        jr z,sf_order
+        xor a
+        ld (_order_clean),a
+    sf_order:
+        ld (hl),b
+        ld a,(_shown_slot)
+        cp c
+        ret nz
+        ld l,c
+        jp _expand
+    __endasm;
+}
+#endif
 
 const ContactProfile *contacts_profile(uint8_t slot) __z88dk_fastcall
 {
@@ -163,6 +265,7 @@ uint8_t contacts_peer(const char *serial, const char *name, uint8_t online, uint
     return slot;
 }
 
+#ifdef OUIJA_HOST
 uint8_t contacts_state(uint8_t slot, uint8_t state, uint8_t online) __z88dk_callee
 {
     uint8_t f, next;
@@ -175,17 +278,118 @@ uint8_t contacts_state(uint8_t slot, uint8_t state, uint8_t online) __z88dk_call
     set_facts(slot, next);
     return 1;
 }
+#else
+uint8_t contacts_state(uint8_t slot, uint8_t state, uint8_t online) __naked __z88dk_callee
+{
+    (void)slot; (void)state; (void)online;
+    __asm
+        pop hl
+        pop bc                      ; C = slot, B = state
+        dec sp
+        pop af                      ; A = online
+        push hl
+        cp 2
+        jr nc,cs_no
+        add a,a
+        ld d,a                      ; D = the ONLINE bit
+        ld a,b
+        cp 3
+        jr nc,cs_no
+        add a,a
+        add a,a
+        or d
+        ld d,a                      ; D = the state and ONLINE bits
+        bit 7,c
+        jr nz,cs_no
+        ld hl,_facts
+        ld b,0
+        add hl,bc
+        ld a,(hl)
+        ld e,a                      ; E = facts as they are
+        rrca
+        jr nc,cs_no
+        ld a,e
+        and 0xf1
+        or d
+        bit 1,d
+        jr nz,cs_next
+        and 0x7f                    ; offline drops the link
+    cs_next:
+        cp e
+        jr z,cs_no
+        ld b,a
+        push bc
+        call _set_facts
+        ld l,1
+        ret
+    cs_no:
+        ld l,0
+        ret
+    __endasm;
+}
+#endif
 
 static uint8_t trust_of(uint8_t slot) __z88dk_fastcall { return (facts[slot] & TRUST_MASK) >> TRUST_SHIFT; }
+#ifdef OUIJA_HOST
 static void set_trust(uint8_t slot, uint8_t trust) __z88dk_callee
 {
     set_facts(slot, (uint8_t)((facts[slot] & (uint8_t)~TRUST_MASK) | (trust << TRUST_SHIFT)));
 }
+#else
+static void set_trust(uint8_t slot, uint8_t trust) __naked __z88dk_callee
+{
+    (void)slot; (void)trust;
+    __asm
+        pop hl
+        pop bc                      ; C = slot, B = trust
+        push hl
+        ld a,b
+        rrca
+        rrca
+        rrca
+        ld d,a                      ; trust at its two bits
+        ld hl,_facts
+        ld b,0
+        add hl,bc
+        ld a,(hl)
+        and 0x9f
+        or d
+    st_store:                       ; facts of slot C take A
+        ld b,a
+        push bc
+        call _set_facts
+        ret
+    __endasm;
+}
+#endif
 static uint8_t favorite_of(uint8_t slot) __z88dk_fastcall { return (facts[slot] & FAVORITE) != 0; }
+#ifdef OUIJA_HOST
 static void set_favorite(uint8_t slot, uint8_t value) __z88dk_callee
 {
     set_facts(slot, value ? facts[slot] | FAVORITE : facts[slot] & (uint8_t)~FAVORITE);
 }
+#else
+static void set_favorite(uint8_t slot, uint8_t value) __naked __z88dk_callee
+{
+    (void)slot; (void)value;
+    __asm
+        pop hl
+        pop bc                      ; C = slot, B = value
+        push hl
+        ld d,b
+        ld hl,_facts
+        ld b,0
+        add hl,bc
+        ld a,(hl)
+        and 0xef
+        inc d
+        dec d
+        jr z,st_store
+        or 0x10
+        jr st_store
+    __endasm;
+}
+#endif
 
 void contacts_request(uint8_t slot) __z88dk_fastcall { set_trust(slot, TRUST_REQUEST); }
 uint8_t contacts_asking(uint8_t slot) __z88dk_fastcall
@@ -229,6 +433,7 @@ void contacts_block(uint8_t slot, uint8_t value) __z88dk_callee
     if (value) contacts_set_linked(slot, 0);
     set_trust(slot, value ? TRUST_BLOCKED : favorite_of(slot) ? TRUST_ACCEPTED : TRUST_NONE);
 }
+#ifdef OUIJA_HOST
 uint8_t contacts_set_linked(uint8_t slot, uint8_t on) __z88dk_callee
 {
     uint8_t f, next;
@@ -238,6 +443,51 @@ uint8_t contacts_set_linked(uint8_t slot, uint8_t on) __z88dk_callee
     set_facts(slot, next);
     return 1;
 }
+#else
+uint8_t contacts_set_linked(uint8_t slot, uint8_t on) __naked __z88dk_callee
+{
+    (void)slot; (void)on;
+    __asm
+        pop hl
+        pop bc                      ; C = slot, B = on
+        push hl
+        bit 7,c
+        jr nz,sl_no
+        ld d,b
+        ld hl,_facts
+        ld b,0
+        add hl,bc
+        ld a,(hl)
+        ld e,a                      ; E = facts as they are
+        rrca
+        jr nc,sl_no
+        ld a,e
+        and 0x7f
+        ld b,a                      ; B = facts without the link
+        inc d
+        dec d
+        jr z,sl_next
+        bit 1,e
+        jr z,sl_next                ; offline
+        ld a,e
+        and 0x60
+        cp 0x60
+        jr z,sl_next                ; blocked
+        set 7,b
+    sl_next:
+        ld a,b
+        cp e
+        jr z,sl_no
+        push bc
+        call _set_facts
+        ld l,1
+        ret
+    sl_no:
+        ld l,0
+        ret
+    __endasm;
+}
+#endif
 
 void contacts_saved_removed(uint8_t slot, uint8_t list) __z88dk_callee
 {
@@ -252,12 +502,50 @@ void contacts_forget(uint8_t slot) __z88dk_fastcall
     (void)contacts_missed(slot);
 }
 
+#ifdef OUIJA_HOST
 uint8_t contacts_missed(uint8_t slot) __z88dk_fastcall
 {
     uint8_t *b = seen + (slot >> 3), m = (uint8_t)(1 << (slot & 7)), missed = !(*b & m);
     *b &= (uint8_t)~m;
     return missed;
 }
+#else
+uint8_t contacts_missed(uint8_t slot) __naked __z88dk_fastcall
+{
+    (void)slot;
+    __asm
+        ld a,l
+        and 7
+        ld b,a
+        inc b
+        xor a
+        scf
+    cm_bit:
+        rla
+        djnz cm_bit
+        ld c,a                      ; C = the bit of the slot
+        ld a,l
+        rrca
+        rrca
+        rrca
+        and 0x1f
+        ld e,a
+        ld d,b
+        ld hl,_seen
+        add hl,de
+        ld a,(hl)
+        and c
+        ld e,l
+        ld l,1
+        ret z                       ; not seen: missed
+        ld l,e
+        xor (hl)
+        ld (hl),a
+        ld l,0
+        ret
+    __endasm;
+}
+#endif
 
 uint8_t contacts_next_missed(uint8_t slot) __z88dk_fastcall
 {
@@ -266,16 +554,45 @@ uint8_t contacts_next_missed(uint8_t slot) __z88dk_fastcall
     return MAX_CONTACTS;
 }
 
+#ifdef OUIJA_HOST
 uint8_t contact_listed(uint8_t slot) __z88dk_fastcall
 {
     uint8_t f = facts[slot];
     /* A requester stays listed under FAVS: Y/N answer on its row. */
     return (f & KNOWN) && (!favorites_only || (f & FAVORITE) || (f & TRUST_MASK) == (TRUST_REQUEST << TRUST_SHIFT));
 }
+#else
+uint8_t contact_listed(uint8_t slot) __naked __z88dk_fastcall
+{
+    (void)slot;
+    __asm
+        ld h,0
+        ld de,_facts
+        add hl,de
+        ld e,(hl)
+        ld l,0
+        bit 0,e
+        ret z
+        inc l
+        ld a,(_favorites_only)
+        or a
+        ret z
+        bit 4,e
+        ret nz
+        ld a,e
+        and 0x60
+        cp 0x20                     ; a requester stays listed under FAVS
+        ret z
+        dec l
+        ret
+    __endasm;
+}
+#endif
 
 /* Pending requests, confirmed links, favourites, lobby, blocked. The favourite and lobby
    groups put online first; slot order within each state. 255 starts the contact walk,
    MAX_CONTACTS ends it. */
+#ifdef OUIJA_HOST
 static uint8_t group(uint8_t slot) __z88dk_fastcall
 {
     uint8_t f = facts[slot];
@@ -284,6 +601,38 @@ static uint8_t group(uint8_t slot) __z88dk_fastcall
     if (f & LINKED) return 1;
     return (uint8_t)((f & FAVORITE ? 2 : 4) + !(f & ONLINE));
 }
+#else
+static uint8_t group(uint8_t slot) __naked __z88dk_fastcall
+{
+    (void)slot;
+    __asm
+        ld h,0
+        ld de,_facts
+        add hl,de
+        ld e,(hl)
+        ld a,e
+        and 0x60
+        ld l,6
+        cp 0x60
+        ret z
+        ld l,0
+        cp 0x20
+        ret z
+        inc l
+        bit 7,e
+        ret nz
+        ld l,2
+        bit 4,e
+        jr nz,gr_online
+        ld l,4
+    gr_online:
+        bit 1,e
+        ret nz
+        inc l
+        ret
+    __endasm;
+}
+#endif
 /* The display order is cached: draw_lobby walks it once per row and once per listed contact,
    so a cursor move must not rescan the directory for each step. Any change to facts or to the
    favourites filter invalidates the order. The cartridge counts seven buckets and fills them

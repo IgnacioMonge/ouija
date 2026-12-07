@@ -7,6 +7,7 @@
 #include "storage_scratch.h"
 #include "client_config.h"
 #include <string.h>
+#include <stddef.h>
 
 #define OLD_BYTES 141u
 #define OLD_LIMIT 8u
@@ -19,7 +20,14 @@ static const uint8_t no_serial[8];
 OUIJA_STATIC_ASSERT(list_fits_scratch, LIST_BYTES <= STORAGE_SCRATCH_BYTES);
 OUIJA_STATIC_ASSERT(compare_fits_scratch, LIST_BYTES + 8u <= STORAGE_SCRATCH_BYTES);
 OUIJA_STATIC_ASSERT(saved_io_search_slots, SAVED_LIMIT == 32u);
+#if (OUIJA_UTC_OFFSET / 60) >= -12 && (OUIJA_UTC_OFFSET / 60) <= 14
+#define DEFAULT_UTC_HOURS (OUIJA_UTC_OFFSET / 60)
+#else
+#define DEFAULT_UTC_HOURS 1
+#endif
 
+/* The host tests compile the C below; the cartridge runs the ASM after it, routine by routine. */
+#ifdef OUIJA_HOST
 /* The list in the scratch, borrowed until the next history read or list call. */
 static uint8_t *list_load(uint8_t l) __z88dk_fastcall
 {
@@ -28,7 +36,6 @@ static uint8_t *list_load(uint8_t l) __z88dk_fastcall
     return list;
 }
 
-#ifdef OUIJA_HOST
 static uint8_t checksum(const uint8_t *data, uint16_t size) __z88dk_callee
 {
     uint8_t result = 0;
@@ -36,32 +43,6 @@ static uint8_t checksum(const uint8_t *data, uint16_t size) __z88dk_callee
     return result;
 }
 
-#else
-static uint8_t checksum(const uint8_t *data, uint16_t size) __naked __z88dk_callee
-{
-    (void)data; (void)size;
-    __asm
-        pop de
-        pop hl
-        pop bc
-        push de
-        ld d, 0
-    sum_loop:
-        ld a, b
-        or c
-        jr z, sum_end
-        ld a, (hl)
-        xor d
-        ld d, a
-        inc hl
-        dec bc
-        jr sum_loop
-    sum_end:
-        ld l, d
-        ret
-    __endasm;
-}
-#endif
 
 /* OZF1/OZB1 in place: each serial, upper or lower case, packed in its slot. */
 static uint8_t migrate(uint8_t *list) __z88dk_fastcall
@@ -178,14 +159,7 @@ static uint8_t list_set(uint8_t l, const char *id, uint8_t value) __z88dk_callee
 uint8_t saved_set_favorite(const char *id, uint8_t value) __z88dk_callee { return list_set(0, id, value); }
 uint8_t saved_set_blocked(const char *id, uint8_t value) __z88dk_callee { return list_set(1, id, value); }
 
-static int8_t default_utc_hours(void)
-{
-#if (OUIJA_UTC_OFFSET / 60) >= -12 && (OUIJA_UTC_OFFSET / 60) <= 14
-    return (int8_t)(OUIJA_UTC_OFFSET / 60);
-#else
-    return 1;
-#endif
-}
+static int8_t default_utc_hours(void) { return (int8_t)DEFAULT_UTC_HOURS; }
 
 static void cfg_defaults(SavedConfig *c) __z88dk_fastcall
 {
@@ -259,3 +233,1008 @@ uint8_t saved_save_config(const SavedConfig *cfg) __z88dk_fastcall
     *saved_config_data() = next;
     return 1;
 }
+
+#else
+OUIJA_STATIC_ASSERT(saved_io_layout, LIST_BYTES == 261u && MEMORY_LISTS == 0 && MEMORY_LISTS_AT == 2688u &&
+    OLD_BYTES == 141u && OLD_LIMIT == 8u && CFG_BYTES == 8u && SAVED_LIST_UNVERIFIED == 2);
+OUIJA_STATIC_ASSERT(saved_io_sdk, SPXN_OK == 0 && SPXF_RDONLY == 1 && ROM_ERR_ENOENT == 2);
+OUIJA_STATIC_ASSERT(saved_io_config, sizeof(SavedConfig) == 5u && offsetof(SavedConfig, sound_mask) == 0u &&
+    offsetof(SavedConfig, utc_hours) == 1u && offsetof(SavedConfig, theme) == 2u &&
+    offsetof(SavedConfig, startup) == 3u && offsetof(SavedConfig, filter) == 4u);
+static const SavedConfig cfg_default = {0x1Fu, DEFAULT_UTC_HOURS, 1u, 0u, 0u};
+
+/* The pieces the routines below share.
+   sum_bytes: HL = data, BC = size: D = their XOR, HL = the byte after them.
+   cmp8: Z when the 8 bytes at DE and HL are equal (cmp_bytes: B of them).
+   list_at: A = list: HL = its offset in the lists region. Keeps BC and DE.
+   at_entry: HL = a list, B = entry: HL = that entry.
+   ready_at: C = list: HL = its ready flag, A = the flag. Keeps BC.
+   list_io: A = list, carry set to write the scratch to SRAM and clear to read it: HL = scratch. */
+static void saved_pieces(void) __naked
+{
+    __asm
+    sum_bytes:
+        ld d, 0
+    sum_loop:
+        ld a, b
+        or c
+        ret z
+        ld a, (hl)
+        xor d
+        ld d, a
+        inc hl
+        dec bc
+        jr sum_loop
+    cmp8:
+        ld b, 8
+    cmp_bytes:
+        ld a, (de)
+        cp (hl)
+        ret nz
+        inc de
+        inc hl
+        djnz cmp_bytes
+        ret
+    list_at:
+        ld hl, 2688
+        or a
+        ret z
+        ld hl, 2949
+        ret
+    at_entry:
+        ld e, b
+        ld d, 0
+        ex de, hl
+        add hl, hl
+        add hl, hl
+        add hl, hl
+        add hl, de
+        ld de, 4
+        add hl, de
+        ret
+    ready_at:
+        push bc
+        call _saved_ready_flags
+        pop bc
+        ld e, c
+        ld d, 0
+        add hl, de
+        ld a, (hl)
+        ret
+    list_io:
+        push af
+        call list_at
+        push hl
+        call _storage_scratch
+        pop de
+        pop af
+        push hl
+        ld bc, 261
+        push bc
+        push hl
+        push de
+        ld b, 0
+        push bc
+        inc sp
+        jr c, li_write
+        call _memory_read
+        pop hl
+        ret
+    li_write:
+        call _memory_write
+        pop hl
+        ret
+    __endasm;
+}
+
+/* file_read: HL = path, BC = the size of a whole file, DE = bytes of the scratch to clear first.
+   A = 1: the file is in the scratch, BC = its bytes, and it ends there. A = 2: no such file.
+   A = 0: slot 0, the file or its end could not be read. Without slot 0 the file state is
+   unknown; only ENOENT is an absent file. */
+static void saved_file(void) __naked
+{
+    __asm
+    file_read:
+        push hl
+        push bc
+        push de
+        call _storage_scratch
+        pop bc
+        push hl
+        ld (hl), 0
+        ld d, h
+        ld e, l
+        inc de
+        dec bc
+        ldir
+        ld l, 0
+        call _spxf_select_slot
+        ld a, h
+        or l
+        push af
+        call _spxn_rom_error_clear
+        pop af
+        jp nz, fr_fail
+        ld hl, 4
+        add hl, sp
+        ld e, (hl)
+        inc hl
+        ld d, (hl)
+        ld hl, 0
+        push hl
+        inc hl
+        push hl
+        push de
+        call _spxf_open
+        bit 7, h
+        jr nz, fr_absent
+        ld a, l                 ; the descriptor
+        pop de                  ; the next byte to fill
+        pop bc                  ; bytes left
+        pop hl
+        push bc
+    fr_more:
+        ld h, a
+        ld a, b
+        or c
+        ld a, h
+        jr z, fr_probe
+        push af
+        push de
+        push bc
+        push bc
+        push de
+        push af
+        inc sp
+        call _spxf_read
+        pop bc
+        pop de
+        bit 7, h
+        jr nz, fr_bad
+        push hl
+        ld a, c
+        sub l
+        ld a, b
+        sbc a, h
+        pop hl
+        jr c, fr_bad            ; more than was asked for
+        ld a, h
+        or l
+        jr z, fr_short
+        ex de, hl
+        add hl, de
+        ex de, hl
+        ld a, c
+        sub l
+        ld c, a
+        ld a, b
+        sbc a, h
+        ld b, a
+        pop af
+        jr fr_more
+    fr_short:
+        pop af
+    fr_probe:                   ; a longer file is not this file: one more byte must not come
+        push bc
+        ex de, hl
+        add hl, bc
+        ld de, 1
+        push af
+        push de
+        push hl
+        push af
+        inc sp
+        call _spxf_read
+        ld a, h
+        or l
+        ld e, 1
+        jr z, fr_ended
+        dec e
+    fr_ended:
+        pop af
+        jr fr_close
+    fr_bad:
+        pop af
+        push bc
+        ld e, 0
+    fr_close:                   ; A = descriptor, E = read so far
+        push de
+        ld l, a
+        call _spxf_close
+        pop de
+        ld a, h
+        or l
+        jr z, fr_closed
+        ld e, 0
+    fr_closed:
+        pop bc
+        pop hl
+        or a
+        sbc hl, bc
+        ld b, h
+        ld c, l
+        ld a, e
+        ret
+    fr_absent:
+        call _spxn_rom_error
+        ld a, l
+        cp 2
+        ld a, 2
+        jr z, fr_out
+    fr_fail:
+        xor a
+    fr_out:
+        pop hl
+        pop hl
+        pop hl
+        ret
+    __endasm;
+}
+
+/* migrate: HL = an OZF1/OZB1 list; A = 1 and NZ once each serial, upper or lower case, is
+   packed in its slot, in place. Each 8-byte destination is at or behind its 17-byte source. */
+static void saved_migrate(void) __naked
+{
+    __asm
+    migrate:
+        push hl
+        ld bc, 141
+        call sum_bytes
+        pop hl
+        ld a, d
+        or a
+        jr nz, mg_bad
+        ld de, 4
+        add hl, de
+        ld d, h
+        ld e, l
+        ld b, 8
+    mg_entry:
+        push bc
+        push hl
+        push de
+        ld bc, 16
+        add hl, bc
+        ld a, (hl)
+        or a
+        jr nz, mg_fail
+        pop de
+        pop hl
+        push hl
+        push de
+        ld a, (hl)
+        or a
+        jr z, mg_empty
+        ld b, 16
+    mg_case:
+        ld a, (hl)
+        cp 65
+        jr c, mg_kept
+        cp 71
+        jr nc, mg_kept
+        add a, 32
+        ld (hl), a
+    mg_kept:
+        inc hl
+        djnz mg_case
+        pop de
+        pop hl
+        push hl
+        push de
+        push de
+        push hl
+        call _serial_pack
+        ld a, l
+        or a
+        jr z, mg_fail
+        jr mg_next
+    mg_empty:
+        ld b, 8
+    mg_zero:
+        ld (de), a
+        inc de
+        djnz mg_zero
+    mg_next:
+        pop hl
+        ld bc, 8
+        add hl, bc
+        ex de, hl
+        pop hl
+        ld c, 17
+        add hl, bc
+        pop bc
+        djnz mg_entry
+        ld h, d
+        ld l, e
+        ld (hl), 0
+        inc de
+        ld bc, 192
+        ldir
+        ld a, 1
+        or a
+        ret
+    mg_fail:
+        pop de
+        pop hl
+        pop bc
+    mg_bad:
+        xor a
+        ret
+    __endasm;
+}
+
+/* read_list: A = list. The file into the scratch, checked: A = 1 and NZ when it holds a valid
+   list (or none exists).
+   load_list: A = list. The checked file into SRAM, and its ready flag. */
+static void saved_read(void) __naked
+{
+    __asm
+    read_list:
+        push af
+        add a, a
+        add a, a
+        ld e, a
+        ld d, 0
+        ld hl, _list_files
+        add hl, de
+        ld a, (hl)
+        inc hl
+        ld h, (hl)
+        ld l, a
+        ld bc, 261
+        ld d, b
+        ld e, c
+        call file_read
+        pop de                  ; D = list
+        dec a
+        jr z, rl_check
+        dec a
+        jr z, rl_none
+        xor a
+        ret
+    rl_none:
+        inc a
+        ret
+    rl_check:                   ; BC = bytes read
+        push bc
+        push de
+        call _storage_scratch
+        pop de
+        push hl
+        ex de, hl
+        ld a, h
+        add a, a
+        add a, a
+        ld l, a
+        ld h, 0
+        ld bc, _list_magic
+        add hl, bc
+        ld b, 3
+        call cmp_bytes
+        ld a, (de)              ; the format digit
+        pop hl
+        pop bc
+        jr nz, rl_no
+        cp 50
+        jr nz, rl_old
+        ld a, b
+        dec a
+        jr nz, rl_no
+        ld a, c
+        cp 5
+        jr nz, rl_no
+        ld bc, 260
+        call sum_bytes
+        ld a, d
+        cp (hl)
+        jr nz, rl_no
+        ld a, 1
+        or a
+        ret
+    rl_old:
+        cp 49
+        jr nz, rl_no
+        ld a, b
+        or a
+        jr nz, rl_no
+        ld a, c
+        cp 141
+        jp z, migrate
+    rl_no:
+        xor a
+        ret
+    load_list:
+        push af
+        call read_list
+        pop bc
+        push af
+        push bc
+        ld a, b
+        scf
+        call nz, list_io
+        call _saved_ready_flags
+        pop bc
+        pop af
+        ld e, b
+        ld d, 0
+        add hl, de
+        ld (hl), a
+        ret
+    __endasm;
+}
+
+uint8_t saved_load_all(void) __naked
+{
+    __asm
+        xor a
+        call load_list
+        ld a, 1
+        call load_list
+        call _saved_ready_flags
+        ld a, (hl)
+        or a
+        jr z, la_no
+        inc hl
+        ld a, (hl)
+        or a
+        jr z, la_no
+        ld a, 1
+    la_no:
+        ld l, a
+        ret
+    __endasm;
+}
+
+/* list_change: C = list, B = entry, HL = the key to put there: A = the result.
+   The file first, atomically; SRAM keeps the old list if that fails. RENAME may publish the
+   new file although the call reports an error, so the file read back then decides. A file
+   that cannot be read, or matches neither the old nor intended list, leaves the last known
+   list read-only until the next load. */
+static void saved_change(void) __naked
+{
+    __asm
+    list_change:
+        push hl
+        push bc
+        call ready_at
+        dec a
+        jr z, lc_ready
+        inc a
+        jp lc_out
+    lc_ready:
+        ld a, c
+        or a
+        call list_io
+        pop bc
+        push bc
+        call at_entry
+        ex de, hl
+        ld hl, 2
+        add hl, sp
+        ld a, (hl)
+        inc hl
+        ld h, (hl)
+        ld l, a
+        ld bc, 8
+        ldir
+        call _storage_scratch
+        ex de, hl
+        pop bc
+        push bc
+        ld a, c
+        add a, a
+        add a, a
+        ld l, a
+        ld h, 0
+        ld bc, _list_magic
+        add hl, bc
+        ld bc, 4
+        push de
+        ldir
+        pop hl
+        push hl
+        ld bc, 260
+        call sum_bytes
+        ld (hl), d
+        pop de
+        ld hl, 261
+        push hl
+        push de
+        ld hl, 4
+        add hl, sp
+        ld a, (hl)
+        add a, a
+        add a, a
+        ld l, a
+        ld h, 0
+        ld de, _list_files
+        add hl, de
+        ld e, (hl)
+        inc hl
+        ld d, (hl)
+        inc hl
+        ld a, (hl)
+        inc hl
+        ld h, (hl)
+        ld l, a
+        push hl
+        push de
+        call _spxf_replace_atomic
+        ld a, h
+        or l
+        jp z, lc_store
+        pop bc
+        push bc
+        ld a, c
+        call read_list
+        jp z, lc_unverified
+        call _storage_scratch
+        pop bc
+        push bc
+        call at_entry
+        push hl                 ; the entry as the file has it
+        ex de, hl
+        ld hl, 4
+        add hl, sp
+        ld a, (hl)
+        inc hl
+        ld h, (hl)
+        ld l, a
+        call cmp8
+        ld a, 0
+        jr nz, lc_other
+        inc a
+    lc_other:
+        push af                 ; A = 1: the file has the key
+        call _storage_scratch
+        ld de, 261
+        add hl, de
+        push hl                 ; the old entry goes after the list
+        ld de, 8
+        push de
+        push hl
+        ld hl, 10
+        add hl, sp
+        ld c, (hl)
+        inc hl
+        ld b, (hl)
+        ld a, c
+        call list_at
+        call at_entry
+        push hl
+        xor a
+        push af
+        inc sp
+        call _memory_read
+        pop de
+        pop af
+        pop hl
+        push af
+        push hl
+        push de
+        or a
+        jr nz, lc_known
+        call cmp8
+        jr nz, lc_drop3
+    lc_known:                   ; with the old entry back, an exact comparison catches foreign edits
+        pop hl
+        pop de
+        push de
+        ld bc, 8
+        ldir
+        call _storage_scratch
+        ld de, 4
+        add hl, de
+        push hl
+        ld hl, 6
+        add hl, sp
+        ld a, (hl)
+        push af
+        inc sp
+        call _memory_list_matches
+        ld a, l
+        or a
+        jr z, lc_drop2
+        pop de
+        pop af
+        or a
+        jr z, lc_out
+        ld hl, 2
+        add hl, sp
+        ld a, (hl)
+        inc hl
+        ld h, (hl)
+        ld l, a
+        ld bc, 8
+        ldir
+    lc_store:
+        pop bc
+        push bc
+        ld a, c
+        scf
+        call list_io
+        ld a, 1
+        jr lc_out
+    lc_drop3:
+        pop hl
+    lc_drop2:
+        pop hl
+        pop hl
+    lc_unverified:
+        pop bc
+        push bc
+        call ready_at
+        ld a, 2
+        ld (hl), a
+    lc_out:
+        pop bc
+        pop bc
+        ret
+    __endasm;
+}
+
+uint8_t saved_remove(uint8_t l, uint8_t index) __naked __z88dk_callee
+{
+    (void)l; (void)index;
+    __asm
+        pop hl
+        pop bc                  ; C = list, B = entry
+        push hl
+        push bc
+        push bc
+        call _saved_entry
+        pop bc
+        ld a, h
+        or l
+        ld l, a
+        ret z
+        ld hl, _no_serial
+        call list_change
+        ld l, a
+        ret
+    __endasm;
+}
+
+/* list_set: C = list, HL = serial text, B = nonzero to add it and 0 to take it out: A = result. */
+static void saved_set(void) __naked
+{
+    __asm
+    list_set:
+        push hl
+        push bc
+        call ready_at
+        pop bc
+        pop de
+        dec a
+        jr z, ls_ready
+        inc a
+        ret
+    ls_ready:
+        ld hl, -8
+        add hl, sp
+        ld sp, hl               ; the packed serial
+        push bc
+        push hl
+        push hl
+        push de
+        call _serial_pack
+        ld a, l
+        or a
+        pop hl
+        jr z, ls_zero
+        push hl
+        ld de, _no_serial
+        call cmp8
+        pop hl
+        jr z, ls_zero
+        pop bc
+        push bc
+        push hl
+        push hl
+        ld a, c
+        push af
+        inc sp
+        call _memory_find_key
+        ld a, l
+        pop hl
+        pop bc
+        push bc
+        cp 32
+        jr nc, ls_absent
+        inc b
+        dec b
+        jr nz, ls_one
+        ld b, a
+        ld hl, _no_serial
+        call list_change
+        jr ls_out
+    ls_absent:
+        inc b
+        dec b
+        jr z, ls_one
+        push hl
+        ld hl, _no_serial
+        push hl
+        ld a, c
+        push af
+        inc sp
+        call _memory_find_key
+        ld a, l
+        pop hl
+        pop bc
+        push bc
+        cp 32
+        jr nc, ls_zero
+        ld b, a
+        call list_change
+        jr ls_out
+    ls_one:
+        ld a, 1
+        jr ls_out
+    ls_zero:
+        xor a
+    ls_out:
+        ld hl, 10
+        add hl, sp
+        ld sp, hl
+        ret
+    __endasm;
+}
+
+uint8_t saved_set_favorite(const char *id, uint8_t value) __naked __z88dk_callee
+{
+    (void)id; (void)value;
+    __asm
+        ld c, 0
+    ss_list:
+        pop de
+        pop hl
+        dec sp
+        pop af
+        push de
+        ld b, a
+        call list_set
+        ld l, a
+        ret
+    __endasm;
+}
+
+uint8_t saved_set_blocked(const char *id, uint8_t value) __naked __z88dk_callee
+{
+    (void)id; (void)value;
+    __asm
+        ld c, 1
+        jr ss_list
+    __endasm;
+}
+
+/* A missing file is the defaults. OZC1 has only the sound mask; OZC2 adds the time zone and
+   one byte with theme, startup state and filter. A bad field refuses the whole file. */
+uint8_t saved_load_config(void) __naked
+{
+    __asm
+        ld hl, _cfg_file
+        ld bc, 8
+        ld de, 9
+        call file_read
+        cp 2
+        jr z, lg_default
+        dec a
+        jr nz, lg_no
+        ld a, b
+        or a
+        jr nz, lg_no
+        ld a, c
+        cp 8
+        jr nz, lg_no
+        call _storage_scratch
+        push hl
+        ld de, _cfg_magic
+        ld b, 3
+        call cmp_bytes
+        pop hl
+        jr nz, lg_no
+        push hl
+        ld bc, 7
+        call sum_bytes
+        ld a, d
+        cp (hl)
+        pop hl
+        jr nz, lg_no
+        inc hl
+        inc hl
+        inc hl
+        ld a, (hl)              ; the format digit
+        inc hl
+        ld b, (hl)              ; sound mask
+        inc hl
+        ld c, (hl)              ; time zone
+        inc hl
+        ld d, (hl)              ; theme, startup, filter
+        cp 50
+        jr z, lg_two
+        cp 49
+        jr nz, lg_no
+        ld a, (_cfg_default+1)
+        ld c, a
+        ld d, 0
+        jr lg_store
+    lg_two:
+        ld a, c
+        add a, 12
+        cp 27
+        jr nc, lg_no
+        ld a, d
+        and 0xE0
+        jr nz, lg_no
+    lg_store:
+        push bc
+        push de
+        call _saved_config_data
+        pop de
+        pop bc
+        ld a, b
+        and 31
+        ld (hl), a
+        inc hl
+        ld (hl), c
+        inc hl
+        ld a, d
+        and 3
+        inc a
+        ld (hl), a
+        inc hl
+        ld a, d
+        rrca
+        rrca
+        and 3
+        ld (hl), a
+        inc hl
+        ld a, d
+        rrca
+        rrca
+        rrca
+        rrca
+        and 1
+        ld (hl), a
+        ld l, 1
+        ret
+    lg_default:
+        call _saved_config_data
+        ex de, hl
+        ld hl, _cfg_default
+        ld bc, 5
+        ldir
+        ld l, 1
+        ret
+    lg_no:
+        ld l, 0
+        ret
+    __endasm;
+}
+
+/* Out-of-range fields are saved as their defaults; the live settings change once the file has them. */
+uint8_t saved_save_config(const SavedConfig *cfg) __naked __z88dk_fastcall
+{
+    (void)cfg;
+    __asm
+        ld a, (hl)
+        and 31
+        ld b, a                 ; sound mask
+        inc hl
+        ld a, (hl)
+        inc hl
+        ld c, a                 ; time zone
+        add a, 12
+        cp 27
+        jr c, sc_zone
+        ld a, (_cfg_default+1)
+        ld c, a
+    sc_zone:
+        ld a, (hl)
+        inc hl
+        dec a
+        cp 4
+        jr c, sc_theme
+        xor a
+    sc_theme:
+        inc a
+        ld d, a                 ; theme
+        ld a, (hl)
+        inc hl
+        cp 4
+        jr c, sc_startup
+        xor a
+    sc_startup:
+        ld e, a                 ; startup state
+        ld a, (hl)
+        or a
+        jr z, sc_filter
+        ld a, 1
+    sc_filter:
+        push af                 ; filter
+        push de
+        push bc
+        call _storage_scratch
+        push hl
+        ex de, hl
+        ld hl, _cfg_magic
+        ld bc, 4
+        ldir
+        ld hl, 2
+        add hl, sp
+        ld c, (hl)
+        inc hl
+        ld b, (hl)
+        inc hl
+        ld a, b
+        ld (de), a
+        inc de
+        ld a, c
+        ld (de), a
+        inc de
+        ld c, (hl)              ; startup state
+        inc hl
+        ld b, (hl)              ; theme
+        inc hl
+        inc hl
+        ld a, (hl)              ; filter
+        add a, a
+        add a, a
+        or c
+        add a, a
+        add a, a
+        ld c, a
+        ld a, b
+        dec a
+        and 3
+        or c
+        ld (de), a
+        pop hl
+        push hl
+        ld bc, 7
+        call sum_bytes
+        ld (hl), d
+        ld l, 0
+        call _spxf_select_slot
+        ld a, h
+        or l
+        jr nz, sc_fail
+        pop de
+        ld hl, 8
+        push hl
+        push de
+        ld hl, _cfg_temp
+        push hl
+        ld hl, _cfg_file
+        push hl
+        call _spxf_replace_atomic
+        ld a, h
+        or l
+        jr nz, sc_kept
+        call _saved_config_data
+        pop bc
+        ld (hl), b
+        inc hl
+        ld (hl), c
+        inc hl
+        pop de
+        ld (hl), d
+        inc hl
+        ld (hl), e
+        inc hl
+        pop af
+        ld (hl), a
+        ld l, 1
+        ret
+    sc_fail:
+        pop hl
+    sc_kept:
+        pop hl
+        pop hl
+        pop hl
+        ld l, 0
+        ret
+    __endasm;
+}
+#endif

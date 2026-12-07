@@ -112,7 +112,7 @@ OUIJA_STATIC_ASSERT(lobby_count_digits, MAX_CONTACTS < 200);
 uint8_t current_theme = 1;
 uint8_t g_ps64_y, g_ps64_col, g_ps64_attr;
 static uint8_t input_from, input_to, dirty_row = 255;
-static char dirty_mark;
+static char dirty_mark[2]; /* [1] stays 0: the marker is a one-character line */
 typedef struct { char name[12]; uint8_t state, attr, slot, names, bits, look; } LobbyRow;
 static LobbyRow lobby_cache[LOBBY_ROWS];
 typedef struct {
@@ -154,12 +154,31 @@ static uint8_t inverse_attr(uint8_t attr) __z88dk_fastcall
     return (attr & 0xC0u) | ((attr & 7) << 3) | ((attr >> 3) & 7);
 }
 
-static void two_digits(char *out, uint8_t value) __z88dk_callee
+/* td_put, for the ASM callers: HL = out, A = value. HL ends after the two characters; BC and
+   DE are kept. Above 99 it writes two dashes. */
+static void two_digits(void) __naked
 {
-    char tens = '0';
-    if (value > 99) { out[0] = out[1] = '-'; return; }
-    while (value >= 10) { value -= 10; ++tens; }
-    out[0] = tens; out[1] = '0' + value;
+    __asm
+    td_put:
+        cp 100
+        jr c,td_tens
+        ld (hl),0x2d
+        inc hl
+        ld (hl),0x2d
+        inc hl
+        ret
+    td_tens:
+        ld (hl),0x2f
+    td_ten:
+        inc (hl)
+        sub 10
+        jr nc,td_ten
+        add a,0x3a
+        inc hl
+        ld (hl),a
+        inc hl
+        ret
+    __endasm;
 }
 
 static void icon(uint8_t row, uint8_t cell, const uint8_t *shape, uint8_t attr) __naked __z88dk_callee
@@ -339,36 +358,185 @@ static void copy_upper12(const char *src) __naked __z88dk_fastcall
 
 static void paint_arrows(uint8_t col_up, uint8_t col_dn, uint8_t bits, uint8_t attr) __z88dk_callee;
 
-static void notice_text(void)
+OUIJA_STATIC_ASSERT(notice_refs, MESSAGE_ASK + 1u == 0x35 && MESSAGE_UNSAVED_SETTINGS + 1u == 0x44 &&
+    MESSAGE_IDLE_OFFLINE + 1u == 0x53 && MESSAGE_IDLE_WAIT + 1u == 0x54 && MESSAGE_IDLE_EMPTY + 1u == 0x55 &&
+    MESSAGE_IDLE_LOBBY + 1u == 0x56 && MESSAGE_IDLE_CHAT + 1u == 0x57 && MESSAGE_IDLE_SELECT + 1u == 0x58 &&
+    PANEL_SETTINGS == 5 && LOBBY_RETRYING == 4 && offsetof(AppView, roster_focus) == 10 &&
+    offsetof(AppView, cfg_dirty) == 15 && NOTICE_COLS == 40 && offsetof(UiCache, footer) == 118);
+/* The footer line: the request question, the notice in flight (reference 0) or the hint for
+   the current focus. A hint already shown returns at once. */
+static void notice_text(void) __naked
 {
-    uint8_t ref, cell, width;
-    if (ask_on & 1) ref = MESSAGE_ASK + 1;
-    else if (notif_timeout) ref = 0;
-    else {
-        if (S->saved_list >= PANEL_SETTINGS && S->cfg_dirty) ref = MESSAGE_UNSAVED_SETTINGS + 1;
-        else if (!S->connected) ref = S->lobby_phase ? MESSAGE_IDLE_WAIT + 1 : MESSAGE_IDLE_OFFLINE + 1;
-        else if (S->selected >= MAX_CONTACTS) ref = S->lobby_phase == LOBBY_RETRYING ?
-            MESSAGE_IDLE_WAIT + 1 : MESSAGE_IDLE_EMPTY + 1;
-        else if (S->roster_focus) ref = MESSAGE_IDLE_SELECT + 1;
-        else if (S->selected == S->open && !S->saved_list) ref = MESSAGE_IDLE_CHAT + 1;
-        else ref = MESSAGE_IDLE_LOBBY + 1;
-        if (idle_hint == ref) return;
-    }
-    idle_hint = ref;
-    width = arrow_bits && !notif_timeout && !(ask_on & 1) ? NOTICE_COLS - 4 : NOTICE_COLS;
-    if (width != notice_width) {
-        /* Clear the arrows' cells; the text there is drawn again. */
-        notice_width = width;
-        icon(18, 20, 0, palette->chat_bar); icon(18, 21, 0, palette->chat_bar);
-        memset(footer_cache + NOTICE_COLS - 4, 255, 4);
-    }
-    cell = compose_notice(view_text((const char *)(uintptr_t)ref));
-    memset(chat_text + width, ' ', NOTICE_COLS - width); chat_text[NOTICE_COLS] = 0;
-    /* Ikkle spaces leave the glyph's top scanline: clear the old cell and force a repaint. */
-    if (notice_glyph && notice_glyph != cell) { icon(18, notice_glyph, 0, palette->chat_bar); footer_cache[0] = 255; }
-    changed_ikkle(18, 3, chat_text, NOTICE_COLS, palette->chat_bar, footer_cache);
-    if ((notice_glyph = cell) && blink_on) icon(18, cell, bang, palette->chat_bar);
-    if (width < NOTICE_COLS) paint_arrows(20, 21, arrow_bits, palette->chat_bar);
+    __asm
+        ld a,(_ask_on)
+        rrca
+        ld c,0x35                   ; the request question
+        jr c,nt_show
+        ld a,(_notif_timeout)
+        or a
+        ld c,0
+        jr nz,nt_show
+        ld hl,_view_facts+3         ; panel
+        ld a,(hl)
+        cp 5
+        jr c,nt_idle
+        ld a,(_view_facts+15)
+        or a
+        ld c,0x44                   ; unsaved settings
+        jr nz,nt_hint
+    nt_idle:
+        ld a,(_view_facts+9)
+        ld b,a                      ; B = lobby phase
+        ld a,(_view_facts)
+        or a
+        jr nz,nt_online
+        ld c,0x53                   ; offline
+        ld a,b
+        or a
+        jr z,nt_hint
+        inc c                       ; connecting
+        jr nt_hint
+    nt_online:
+        ld a,(_view_facts+1)
+        cp 128
+        jr c,nt_row
+        ld c,0x55                   ; empty lobby
+        ld a,b
+        cp 4
+        jr nz,nt_hint
+        dec c                       ; retrying
+        jr nt_hint
+    nt_row:
+        ld c,0x58                   ; choosing a row
+        ld a,(_view_facts+10)
+        or a
+        jr nz,nt_hint
+        ld c,0x56                   ; lobby
+        ld a,(_view_facts+1)
+        ld b,a
+        ld a,(_view_facts+2)
+        cp b
+        jr nz,nt_hint
+        ld a,(hl)
+        or a
+        jr nz,nt_hint
+        inc c                       ; the open chat
+    nt_hint:
+        ld a,(_idle_hint)
+        cp c
+        ret z
+    nt_show:
+        ld a,c
+        ld (_idle_hint),a
+        push bc
+        ld b,40
+        ld a,(_arrow_bits)
+        or a
+        jr z,nt_width
+        ld a,(_notif_timeout)
+        or a
+        jr nz,nt_width
+        ld a,(_ask_on)
+        rrca
+        jr c,nt_width
+        ld b,36                     ; a hint leaves two cells to the scroll arrows
+    nt_width:
+        ld hl,_notice_width
+        ld a,b
+        cp (hl)
+        jr z,nt_text
+        ld (hl),a
+        ld b,20                     ; clear the arrow cells; the text there is drawn again
+        call nt_blank
+        ld b,21
+        call nt_blank
+        ld hl,0xffff
+        ld (_ui_c+154),hl
+        ld (_ui_c+156),hl
+    nt_text:
+        pop hl
+        ld h,0
+        call _view_text
+        call _compose_notice
+        push hl                     ; L = cell of the request glyph, 0 for none
+        ld a,(_notice_width)
+        ld e,a
+        ld d,0
+        ld hl,_chat_text
+        add hl,de
+        ld a,40
+        sub e
+        ld b,a
+        ld a,0x20
+        call rt_fill
+        ld (hl),0
+        pop bc
+        ld a,(_notice_glyph)
+        or a
+        jr z,nt_draw
+        cp c
+        jr z,nt_draw
+        push bc                     ; Ikkle spaces keep the top scanline of the glyph: clear its
+        ld b,a                      ; old cell and force a repaint
+        call nt_blank
+        pop bc
+        ld a,255
+        ld (_ui_c+118),a
+    nt_draw:
+        push bc
+        ld hl,_ui_c+118
+        push hl
+        ld a,8
+        call rt_ink
+        ld h,a
+        ld l,40
+        push hl
+        ld hl,_chat_text
+        push hl
+        ld hl,0x0312                ; row 18, column 3
+        push hl
+        call _changed_ikkle
+        pop bc
+        ld a,c
+        ld (_notice_glyph),a
+        or a
+        jr z,nt_arrows
+        ld a,(_blink_on)
+        or a
+        jr z,nt_arrows
+        ld b,c
+        ld de,_bang
+        call nt_icon
+    nt_arrows:
+        ld a,(_notice_width)
+        cp 40
+        ret nc
+        ld a,8
+        call rt_ink
+        push af
+        inc sp
+        ld a,(_arrow_bits)
+        ld d,a
+        ld e,21
+        push de
+        ld a,20
+        push af
+        inc sp
+        call _paint_arrows
+        ret
+    nt_blank:
+        ld de,0
+    nt_icon:                        ; footer cell B takes shape DE in the chat bar colours
+        ld a,8
+        call rt_ink
+        push af
+        inc sp
+        push de
+        ld c,18
+        push bc
+        call _icon
+        ret
+    __endasm;
 }
 
 void ui_ask(uint8_t on) __z88dk_fastcall
@@ -448,43 +616,128 @@ static void draw_context(void)
     changed_text(3, 2, chat_text, 12, palette->chat_bar, context_cache);
 }
 
-static void draw_status(void)
+OUIJA_STATIC_ASSERT(status_refs, MESSAGE_HEADER_PRESENCE + 1u == 0x59 && MESSAGE_HEADER_PROGRESS + 1u == 0x5a &&
+    LOBBY_READY == 5 && offsetof(AppView, connected) == 0 && offsetof(AppView, clock_valid) == 5 &&
+    offsetof(AppView, clock_second) == 8 && offsetof(AppView, lobby_phase) == 9 && LOBBY_NAMES == 1);
+/* State 0..2 presence, 3 offline, 4..7 the connection steps. The LED is a solid square in the
+   colour themes; the mono themes tell the states apart by its shape. */
+static void draw_status(void) __naked
 {
-    static const uint8_t leds[4][6] = {
-        {0x3C, 0x3C, 0x3C, 0x3C, 0, 0}, /* connected (and colour themes) */
-        {0x3C, 0x24, 0x24, 0x3C, 0, 0}, /* mono offline: hollow square */
-        {0x30, 0x30, 0x0C, 0x0C, 0, 0}, /* mono connecting (1-3/3): TL + BR quarters */
-        {0x30, 0x30, 0x30, 0x30, 0, 0}  /* mono retrying: left half */
-    };
-    static const uint8_t inks[] = {4, 6, 2, 7, 6, 6, 6, 6};
-    uint8_t state = S->lobby_phase && S->lobby_phase < LOBBY_READY ? S->lobby_phase + 3u :
-                    S->connected ? view_local_state() : 3;
-    uint8_t led_idx = (current_theme == 2 || current_theme == 4) ?
-        (state < 3 ? 0 : state == 3 ? 1 : state < 7 ? 2 : 3) : 0;
-    char clock[9] = "--:--:--";
-    if (S->clock_valid) {
-        two_digits(clock, S->clock_hour);
-        two_digits(clock + 3, S->clock_minute);
-        two_digits(clock + 6, S->clock_second);
-    }
-    if (state != status_led) {
-        const char *labels = view_text(MSG_IF(state < 4, HEADER_PRESENCE, HEADER_PROGRESS));
-        g_ps64_col = 52; g_ps64_y = 1; g_ps64_attr = palette->ink[5];
-        v40_header_text(labels + (state & 3u) * 8u, status_cache);
-        icon(1, 30, leds[led_idx], palette->ink[inks[state]]);
-        status_led = state;
-    }
-    g_ps64_col = 54; g_ps64_y = 2; g_ps64_attr = palette->ink[7];
-    v40_header_text(clock, clock_cache);
+    __asm
+        ld a,(_view_facts+9)
+        or a
+        jr z,ds_presence
+        cp 5
+        jr nc,ds_presence
+        add a,3
+        jr ds_state
+    ds_presence:
+        ld a,(_view_facts)
+        or a
+        ld a,3
+        jr z,ds_state
+        call _view_local_state
+        ld a,l
+    ds_state:
+        ld hl,_status_led
+        cp (hl)
+        jr z,ds_clock
+        ld (hl),a
+        ld c,a                      ; C = state
+        push bc
+        ld hl,0x59                  ; presence labels
+        cp 4
+        jr c,ds_labels
+        inc l                       ; progress labels
+    ds_labels:
+        call _view_text
+        pop bc
+        push bc
+        ld a,c
+        and 3
+        add a,a
+        add a,a
+        add a,a
+        ld e,a
+        ld d,0
+        add hl,de
+        ex de,hl                    ; DE = this state among four 8-character labels
+        ld a,52
+        ld (_g_ps64_col),a
+        ld a,1
+        ld (_g_ps64_y),a
+        ld a,5
+        call rt_ink
+        ld (_g_ps64_attr),a
+        ld hl,_ui_c+178             ; status cache
+        push hl
+        push de
+        call _v40_header_text
+        pop bc
+        ld b,0
+        ld hl,ds_inks
+        add hl,bc
+        ld a,(hl)
+        call rt_ink
+        push af
+        inc sp                      ; attribute
+        ld hl,ds_leds
+        ld a,(_current_theme)
+        cp 2
+        jr z,ds_mono
+        cp 4
+        jr nz,ds_led
+    ds_mono:
+        ld hl,ds_shape
+        add hl,bc
+        ld c,(hl)
+        ld hl,ds_leds
+        add hl,bc
+    ds_led:
+        push hl
+        ld hl,0x1e01                ; row 1, cell 30
+        push hl
+        call _icon
+    ds_clock:
+        ld hl,_chat_text
+        ld de,_view_facts+5
+        ld b,3
+    ds_field:
+        inc de
+        ld a,(_view_facts+5)        ; without a valid clock every field is two dashes
+        or a
+        ld a,255
+        jr z,ds_digits
+        ld a,(de)
+    ds_digits:
+        call td_put
+        ld (hl),0x3a
+        inc hl
+        djnz ds_field
+        ld a,54
+        ld (_g_ps64_col),a
+        ld a,2
+        ld (_g_ps64_y),a
+        ld a,7
+        call rt_ink
+        ld (_g_ps64_attr),a
+        ld hl,_ui_c+158             ; clock cache
+        push hl
+        ld hl,_chat_text
+        push hl
+        call _v40_header_text
+        ret
+    ds_inks:
+        defb 4,6,2,7,6,6,6,6        ; palette ink by state
+    ds_shape:
+        defb 0,0,0,6,12,12,12,18    ; mono LED by state, as an offset into ds_leds
+    ds_leds:
+        defb 0x3c,0x3c,0x3c,0x3c,0,0 ; connected, and every state in the colour themes
+        defb 0x3c,0x24,0x24,0x3c,0,0 ; offline: hollow square
+        defb 0x30,0x30,0x0c,0x0c,0,0 ; connecting: two quarters
+        defb 0x30,0x30,0x30,0x30,0,0 ; retrying: left half
+    __endasm;
 }
-
-/* Distinct 5x5 presence shapes: solid circle, A1 left-half, B2 minus middle row, hollow circle. */
-static const uint8_t presence_shapes[4][6] = {
-    {0x70, 0xF8, 0xF8, 0xF8, 0x70, 0},
-    {0x70, 0xE8, 0xE8, 0xE8, 0x70, 0},
-    {0x70, 0xF8, 0x88, 0xF8, 0x70, 0},
-    {0x70, 0x88, 0x88, 0x88, 0x70, 0}
-};
 
 static void draw_heading(uint8_t row, uint8_t group) __z88dk_callee
 {
@@ -503,23 +756,61 @@ static void draw_lobby_name(uint8_t row, LobbyRow *cache) __z88dk_callee
     changed_text(row, 50, chat_text, sizeof cache->name, cache->attr, cache->name);
 }
 
-enum { MARK_OFFLINE = 3, MARK_EMPTY, MARK_BLOCKED, MARK_REQUEST, MARK_UNREAD = 8, MARK_FAVORITE = 16 };
+/* Marker byte: presence 0..2, 3 offline, 4 empty, 5 blocked, 6 request; +8 unread, +16 favourite. */
+OUIJA_STATIC_ASSERT(marker_profile, offsetof(ContactProfile, online) == 15 && offsetof(ContactProfile, state) == 16 &&
+    offsetof(ContactProfile, favorite) == 17 && offsetof(ContactProfile, trust) == 18 && TRUST_BLOCKED == 3);
 
-static uint8_t lobby_marker(const LobbyRow *cache) __z88dk_fastcall
+/* IX = row cache. Returns the marker in A; draw_row is the only caller. */
+static void lobby_marker(void) __naked
 {
-    const ContactProfile *c;
-    uint8_t state, favorite;
-    if (!cache->bits) return MARK_EMPTY;
-    if (cache->look & 8) {
-        if (!(cache->look & 1)) return MARK_EMPTY;
-        if (!(cache->look & 4)) return MARK_REQUEST;
-        c = view_status(cache->slot);
-        return (c->online ? c->state : MARK_OFFLINE) | MARK_UNREAD;
-    }
-    c = view_status(cache->slot);
-    favorite = c->favorite ? MARK_FAVORITE : 0;
-    state = c->trust == TRUST_BLOCKED ? MARK_BLOCKED : c->online ? c->state : MARK_OFFLINE;
-    return favorite | state;
+    __asm
+        ld a,(ix+16)
+        or a
+        ld a,4
+        ret z                   ; no contact: empty
+        ld c,(ix+17)
+        bit 3,c
+        jr z,lm_status
+        bit 0,c
+        ret z                   ; still 4
+        bit 2,c
+        ld a,6
+        ret z                   ; request
+    lm_status:
+        push bc
+        ld l,(ix+14)
+        call _view_status
+        pop bc
+        ld de,15
+        add hl,de               ; online, state, favorite, trust
+        ld a,(hl)
+        inc hl
+        or a
+        ld a,3                  ; offline
+        jr z,lm_presence
+        ld a,(hl)
+    lm_presence:
+        bit 3,c
+        jr z,lm_plain
+        or 8                    ; unread
+        ret
+    lm_plain:
+        inc hl
+        ld b,(hl)               ; favorite
+        inc hl
+        ld e,a
+        ld a,(hl)
+        cp 3
+        ld a,5                  ; blocked
+        jr z,lm_favorite
+        ld a,e
+    lm_favorite:
+        inc b
+        dec b
+        ret z
+        or 16
+        ret
+    __endasm;
 }
 
 /* Overlay a 2x2 dot in the top-right corner of cell 24 (x 5..6, scans 0..1). */
@@ -548,26 +839,103 @@ static void fav_sparkle(uint8_t row) __naked __z88dk_fastcall
     __endasm;
 }
 
-static void draw_lobby_marker(uint8_t row, const LobbyRow *cache) __z88dk_callee
+/* IX = row cache holding the marker, E = screen row. Shapes are 5x5: solid circle, left half,
+   minus the middle row, hollow circle, unread envelope, blocked cross. lobby_marker never
+   yields state 7. */
+static void draw_lobby_marker(void) __naked
 {
-    static const uint8_t unread[] = {0xF8, 0xD8, 0xA8, 0x88, 0xF8, 0};
-    static const uint8_t cross[] = {136, 80, 32, 80, 136, 0};
-    static const uint8_t inks[] = {4, 6, 2, 7};
-    uint8_t mark = cache->state, state = mark & 7, attr = cache->attr;
-    uint8_t mono = current_theme == 2 || current_theme == 4;
-    const uint8_t *shape = 0;
-    if (state == MARK_BLOCKED) shape = cross;
-    else if (state == MARK_REQUEST) shape = bang;
-    else if (state < MARK_EMPTY)
-        shape = (mark & MARK_UNREAD) ? unread : presence_shapes[state];
-    if (!mono && shape) {
-        uint8_t ink = palette->ink[state == MARK_REQUEST ? 2 : state < MARK_OFFLINE ? inks[state] : 7];
-        if ((cache->look & 2) && cache->bits) {
-            if ((ink & 7) != ((attr >> 3) & 7)) attr = (attr & 0xF8u) | (ink & 7);
-        } else attr = ink;
-    }
-    icon(row, 24, shape, attr);
-    if (shape && state < MARK_EMPTY && (mark & MARK_FAVORITE)) fav_sparkle(row);
+    __asm
+        push de
+        ld b,(ix+12)            ; marker
+        ld a,b
+        and 7
+        ld c,a                  ; state
+        ld d,(ix+13)            ; row attribute
+        ld hl,0
+        cp 4
+        jr z,dlm_icon           ; empty: clear the cell
+        ld a,(_current_theme)
+        cp 2
+        jr z,dlm_shape          ; mono themes keep the row attribute
+        cp 4
+        jr z,dlm_shape
+        ld hl,dlm_inks
+        ld e,c
+        ld d,0
+        add hl,de
+        ld e,(hl)
+        ld hl,(_palette)
+        add hl,de
+        ld e,(hl)               ; E = ink attribute
+        ld d,(ix+13)
+        bit 1,(ix+17)
+        jr z,dlm_ink
+        ld a,(ix+16)
+        or a
+        jr z,dlm_ink
+        ld a,d                  ; selected row: its paper stays
+        rrca
+        rrca
+        rrca
+        xor e
+        and 7
+        jr z,dlm_shape          ; an ink equal to the paper would vanish
+        ld a,d
+        xor e
+        and 0xf8
+        xor e
+        ld d,a
+        jr dlm_shape
+    dlm_ink:
+        ld d,e
+    dlm_shape:
+        ld a,c
+        ld hl,_bang
+        cp 6
+        jr z,dlm_icon
+        cp 5
+        jr z,dlm_index          ; cross
+        bit 3,b
+        jr z,dlm_index          ; presence 0..3
+        ld a,4                  ; unread
+    dlm_index:
+        ld l,a
+        add a,a
+        add a,l
+        add a,a                 ; six scanlines each
+        ld hl,dlm_shapes
+        add a,l
+        ld l,a
+        jr nc,dlm_icon
+        inc h
+    dlm_icon:
+        pop bc                  ; C = row
+        push bc
+        ld b,24
+        push de
+        inc sp                  ; attribute
+        push hl
+        push bc
+        call _icon
+        pop de
+        ld a,(ix+12)
+        bit 4,a
+        ret z
+        and 7
+        cp 4
+        ret nc
+        ld l,e
+        jp _fav_sparkle
+    dlm_inks:
+        defb 4,6,2,7,0,7,2      ; palette ink by state
+    dlm_shapes:
+        defb 0x70,0xf8,0xf8,0xf8,0x70,0
+        defb 0x70,0xe8,0xe8,0xe8,0x70,0
+        defb 0x70,0xf8,0x88,0xf8,0x70,0
+        defb 0x70,0x88,0x88,0x88,0x70,0
+        defb 0xf8,0xd8,0xa8,0x88,0xf8,0
+        defb 136,80,32,80,136,0
+    __endasm;
 }
 
 /* Keep the 18-byte row cache in IX across the read-only view calls. */
@@ -770,18 +1138,11 @@ static uint8_t draw_row(uint8_t index, uint8_t slot) __naked __z88dk_callee
         inc sp
         call _draw_lobby_name
     dr_marker:
-        push ix
-        pop hl
         call _lobby_marker
         pop de
-        ld a,l
         cp (ix+12)
         jr z,dr_done
         ld (ix+12),a
-        push ix
-        ld a,e
-        push af
-        inc sp
         call _draw_lobby_marker
     dr_done:
         pop bc
@@ -795,10 +1156,38 @@ static uint8_t draw_row(uint8_t index, uint8_t slot) __naked __z88dk_callee
 static const uint8_t arrow_up[] = {0, 0x10, 0x38, 0x7C, 0, 0};
 static const uint8_t arrow_down[] = {0, 0x3E, 0x1C, 0x08, 0, 0};
 
-static void paint_arrows(uint8_t col_up, uint8_t col_dn, uint8_t bits, uint8_t attr) __z88dk_callee
+static void paint_arrows(uint8_t col_up, uint8_t col_dn, uint8_t bits, uint8_t attr) __naked __z88dk_callee
 {
-    icon(18, col_up, bits & 1 ? arrow_up : 0, attr);
-    icon(18, col_dn, bits & 2 ? arrow_down : 0, attr);
+    (void)col_up; (void)col_dn; (void)bits; (void)attr;
+    __asm
+        pop hl
+        pop bc                      ; C = cell of the up arrow, B = of the down arrow
+        pop de                      ; E = bits, D = attribute
+        push hl
+        push bc
+        push de
+        ld b,c
+        ld hl,0
+        bit 0,e
+        jr z,pa_up
+        ld hl,_arrow_up
+    pa_up:
+        call pa_icon
+        pop de
+        pop bc
+        ld hl,0
+        bit 1,e
+        jr z,pa_icon
+        ld hl,_arrow_down
+    pa_icon:                        ; cell B of row 18 takes shape HL in attribute D
+        push de
+        inc sp
+        push hl
+        ld c,18
+        push bc
+        call _icon
+        ret
+    __endasm;
 }
 
 static uint8_t is_heading(uint8_t code) __z88dk_fastcall
@@ -808,116 +1197,488 @@ static uint8_t is_heading(uint8_t code) __z88dk_fastcall
 
 /* A heading at the top of the window moves into the panel's empty row 4, so the twelve rows
    below hold the next items: the window never starts on a heading. */
-static void draw_lead(void)
+static void draw_lead(void) __naked
 {
-    uint8_t code = lobby_top ? view_at(lobby_top - 1) : 0, cell;
-    if (!is_heading(code)) code = 0;
-    if (code == lobby_lead) return;
-    lobby_lead = code;
-    if (code) draw_heading(4, code & 127);
-    else for (cell = 24; cell < 31; ++cell) icon(4, cell, 0, palette->ink[7]);
+    __asm
+        ld a,(_lobby_top)
+        or a
+        jr z,dld_code
+        dec a
+        ld l,a
+        call _view_at
+        ld a,l
+        sub 128
+        cp 5
+        ld a,l
+        jr c,dld_code
+        xor a                       ; not a heading: row 4 stays blank
+    dld_code:
+        ld hl,_lobby_lead
+        cp (hl)
+        ret z
+        ld (hl),a
+        or a
+        jr z,dld_blank
+        and 127
+        ld h,a
+        ld l,4
+        push hl
+        call _draw_heading
+        ret
+    dld_blank:
+        ld b,24
+    dld_cell:
+        push bc
+        ld a,7
+        call rt_ink
+        push af
+        inc sp
+        ld hl,0
+        push hl
+        ld c,4
+        push bc
+        call _icon
+        pop bc
+        inc b
+        ld a,b
+        cp 31
+        jr nz,dld_cell
+        ret
+    __endasm;
 }
 
-static void draw_lobby_arrows(void)
+static void draw_lobby_arrows(void) __naked
 {
-    uint8_t arrows = (lobby_top > (lobby_lead != 0)) | ((lobby_top < lobby_last_top) << 1);
-    if (arrows != lobby_arrows) {
-        paint_arrows(24, 30, arrows, palette->contacts_bar);
-        lobby_arrows = arrows;
-    }
+    __asm
+        ld a,(_lobby_lead)
+        or a
+        jr z,dla_first
+        ld a,1                      ; a heading in row 4 stands for row 0 of the list
+    dla_first:
+        ld hl,_lobby_top
+        cp (hl)
+        ld a,0
+        rla                         ; bit 0: rows above the window
+        ld b,a
+        ld a,(hl)
+        ld hl,_lobby_last_top
+        cp (hl)
+        jr nc,dla_bits
+        set 1,b                     ; bit 1: rows below it
+    dla_bits:
+        ld a,b
+        ld hl,_lobby_arrows
+        cp (hl)
+        ret z
+        ld (hl),a
+        ld d,a
+        ld a,9                      ; contacts_bar
+        call rt_ink
+        push af
+        inc sp
+        ld e,30
+        push de
+        ld a,24
+        push af
+        inc sp
+        call _paint_arrows
+        ret
+    __endasm;
 }
 
-static void draw_lobby_count(void)
+/* "(12/64) " or, from 100 rows, "(12/128)": MAX_CONTACTS stays below 200. The text is built in
+   chat_text, which every caller only uses as scratch. */
+static void draw_lobby_count(void) __naked
 {
-    uint8_t all = view_count(), listed = view_listed(), index, cell;
-    uint8_t visible = listed - lobby_top;
-    char count[9] = "(00/00) ";
-    if (visible > LOBBY_ROWS) visible = LOBBY_ROWS;
-    /* "(12/64)" or, from 100 rows, "(12/128)": MAX_CONTACTS stays below 200. */
-    cell = 0;
-    for (index = 0; index < visible; ++index) if (view_at(lobby_top + index) < MAX_CONTACTS) ++cell;
-    two_digits(count + 1, cell);
-    if (all < 100) two_digits(count + 4, all);
-    else { count[4] = '1'; two_digits(count + 5, all - 100); count[7] = ')'; }
-    if (memcmp(count, count_cache, 8)) {
-        changed_ikkle(18, 51, count, 8, palette->contacts_bar, count_cache);
-        /* Ikkle advances in 4px steps: 32px start centred at column 51; 28px need a 2px shift. */
-        if (all < 100) lobby_count_shift();
-    }
-    lobby_last_top = listed - visible;
-    draw_lobby_arrows();
+    __asm
+        call _view_count
+        push hl                     ; L = known rows
+        call _view_listed
+        ld a,(_lobby_top)
+        ld c,a
+        ld a,l
+        sub c
+        cp 13
+        jr c,dlc_visible
+        ld a,12
+    dlc_visible:
+        ld b,a                      ; B = rows in the window
+        ld a,l
+        sub b
+        ld (_lobby_last_top),a
+        ld c,0                      ; C = contacts among them
+        inc b
+        jr dlc_more
+    dlc_at:
+        push bc
+        ld a,(_lobby_top)
+        add a,b
+        dec a
+        ld l,a
+        call _view_at
+        pop bc
+        bit 7,l                     ; headings are 128 and up
+        jr nz,dlc_more
+        inc c
+    dlc_more:
+        djnz dlc_at
+        ld hl,_chat_text
+        ld (hl),0x28
+        inc hl
+        ld a,c
+        call td_put
+        ld (hl),0x2f
+        inc hl
+        pop bc                      ; C = known rows
+        ld a,c
+        cp 100
+        jr c,dlc_all
+        ld (hl),0x31
+        inc hl
+        sub 100
+    dlc_all:
+        push af                     ; carry: two digits
+        call td_put
+        ld (hl),0x29
+        inc hl
+        pop af
+        jr nc,dlc_end
+        ld (hl),0x20
+        inc hl
+    dlc_end:
+        ld (hl),0
+        ld hl,_chat_text
+        ld de,_ui_c+186             ; count cache
+        ld b,8
+    dlc_same:
+        ld a,(de)
+        cp (hl)
+        jr nz,dlc_draw
+        inc hl
+        inc de
+        djnz dlc_same
+        jp _draw_lobby_arrows
+    dlc_draw:
+        push bc
+        ld hl,_ui_c+186
+        push hl
+        ld a,9                      ; contacts_bar
+        call rt_ink
+        ld h,a
+        ld l,8
+        push hl
+        ld hl,_chat_text
+        push hl
+        ld hl,0x3312                ; row 18, column 51
+        push hl
+        call _changed_ikkle
+        pop bc
+        ld a,c
+        cp 100
+        call c,_lobby_count_shift   ; Ikkle steps 4 px: the 28 px text needs 2 px to stay centred
+        jp _draw_lobby_arrows
+    __endasm;
 }
 
-static void draw_lobby(uint8_t names) __z88dk_fastcall
+static void draw_lobby(uint8_t names) __naked __z88dk_fastcall
 {
-    uint8_t index, listed, rank;
-    listed = view_listed();
-    rank = view_rank(S->selected);
-    if (listed <= LOBBY_ROWS) lobby_top = 0;
-    else {
-        if (lobby_top > listed - LOBBY_ROWS) lobby_top = listed - LOBBY_ROWS;
-        if (rank != 255) {
-            if (rank < lobby_top) lobby_top = rank;
-            else if (rank >= lobby_top + LOBBY_ROWS) lobby_top = rank - LOBBY_ROWS + 1;
-        }
-    }
-    if (is_heading(view_at(lobby_top))) ++lobby_top;
-    /* At most LOBBY_NAMES names a frame: a page or a list that shifts finishes over the next
-       frames from ui_tick, which resumes at the first row not drawn, and the keys keep their
-       frame. */
-    if (lobby_top != lobby_drawn_top) lobby_from = 0;
-    lobby_drawn_top = lobby_top; lobby_selected = S->selected; lobby_order = view_order();
-    lobby_pending = 0;
-    for (index = lobby_from; index < LOBBY_ROWS; ++index) {
-        if (!names) { lobby_pending = 1; break; }
-        names -= draw_row(index, view_at(lobby_top + index));
-    }
-    lobby_from = lobby_pending ? index : 0;
-    draw_lead();
-    draw_lobby_count();
+    (void)names;
+    __asm
+        push hl                     ; L = names this frame may draw
+        call _view_listed
+        push hl
+        ld a,(_view_facts+1)
+        ld l,a
+        call _view_rank
+        ld e,l                      ; E = rank of the cursor
+        pop bc                      ; C = listed rows
+        ld hl,_lobby_top
+        ld a,c
+        cp 13
+        jr nc,dl_long
+        ld (hl),0
+        jr dl_top
+    dl_long:
+        sub 12
+        cp (hl)
+        jr nc,dl_cursor
+        ld (hl),a                   ; the last full window
+    dl_cursor:
+        ld a,e
+        inc a
+        jr z,dl_top
+        dec a
+        cp (hl)
+        jr nc,dl_below
+        ld (hl),a                   ; the cursor is above the window
+        jr dl_top
+    dl_below:
+        sub (hl)
+        cp 12
+        jr c,dl_top
+        ld a,e
+        sub 11
+        ld (hl),a                   ; the cursor is below it
+    dl_top:
+        ld l,(hl)
+        call _view_at
+        ld a,l
+        sub 128
+        cp 5
+        ld hl,_lobby_top
+        jr nc,dl_window
+        inc (hl)                    ; the window never starts on a heading
+    dl_window:
+        ld a,(hl)
+        ld hl,_lobby_drawn_top
+        cp (hl)
+        ld (hl),a
+        jr z,dl_same
+        xor a
+        ld (_lobby_from),a
+    dl_same:
+        ld a,(_view_facts+1)
+        ld (_lobby_selected),a
+        call _view_order
+        ld a,l
+        ld (_lobby_order),a
+        xor a
+        ld (_lobby_pending),a
+        pop de                      ; E = names left
+        ld a,(_lobby_from)
+        ld d,a                      ; D = window row
+    dl_row:
+        ld a,d
+        cp 12
+        jr nc,dl_done
+        ld a,e
+        or a
+        jr z,dl_pending
+        push de
+        ld a,(_lobby_top)
+        add a,d
+        ld l,a
+        call _view_at
+        pop de
+        push de
+        ld h,l
+        ld l,d
+        push hl
+        call _draw_row              ; L = 1 when it drew a name
+        pop de
+        ld a,e
+        sub l
+        ld e,a
+        inc d
+        jr dl_row
+    dl_pending:
+        inc a
+        ld (_lobby_pending),a       ; ui_tick resumes at this row
+        ld a,d
+        jr dl_from
+    dl_done:
+        xor a
+    dl_from:
+        ld (_lobby_from),a
+        call _draw_lead
+        jp _draw_lobby_count
+    __endasm;
 }
 
 /* The cursor moved and nothing else did: inside the same window only its old and new rows
    change paper. One row past either edge scrolls the panel's pixels by a row and draws the row
    that enters. Anything else (a page, a new order or names, rows still pending) takes the whole
    lobby. */
-static void draw_cursor(void)
+static void draw_cursor(void) __naked
 {
-    uint8_t old, up, rank = view_rank(S->selected);
-    if (lobby_pending || view_order() != lobby_order || view_names() != lobby_cache[0].names || rank == 255)
-        goto whole;
-    if (rank < lobby_top || rank >= lobby_top + LOBBY_ROWS) {
-        up = rank >= lobby_top + LOBBY_ROWS;
-        if ((up ? rank - (lobby_top + LOBBY_ROWS - 1u) : lobby_top - rank) > 2u) goto whole;
-        do {
-            scroll_lobby_pixels(up);
-            memmove(lobby_cache + !up, lobby_cache + up, (LOBBY_ROWS - 1) * sizeof *lobby_cache);
-            lobby_top += up ? 1 : 255;
-            draw_row(up ? LOBBY_ROWS - 1 : 0, view_at(lobby_top + (up ? LOBBY_ROWS - 1 : 0)));
-            /* Going down, a heading that reaches the top takes one more row: it moves to row 4. */
-        } while (rank < lobby_top || rank >= lobby_top + LOBBY_ROWS || is_heading(view_at(lobby_top)));
-        lobby_drawn_top = lobby_top;
-    }
-    old = view_rank(lobby_selected);
-    if (old != 255 && old >= lobby_top && old < lobby_top + LOBBY_ROWS) draw_row(old - lobby_top, lobby_selected);
-    draw_row(rank - lobby_top, S->selected);
-    lobby_selected = S->selected;
-    draw_lead();
-    draw_lobby_count();
-    return;
-whole:
-    lobby_from = 0; draw_lobby(LOBBY_NAMES);
+    __asm
+        ld a,(_view_facts+1)
+        ld l,a
+        call _view_rank
+        ld a,l
+        inc a
+        jr z,dcu_whole              ; the cursor is on no listed row
+        push hl                     ; L = rank
+        ld a,(_lobby_pending)
+        or a
+        jr nz,dcu_checked
+        call _view_order
+        ld a,(_lobby_order)
+        cp l
+        jr nz,dcu_checked
+        call _view_names
+        ld a,(_lobby_cache+15)
+        cp l
+    dcu_checked:
+        pop de                      ; E = rank
+        jr nz,dcu_whole
+        ld a,(_lobby_top)
+        ld c,a
+        ld a,e
+        sub c
+        jr c,dcu_above
+        cp 12
+        jr c,dcu_rows               ; inside the window
+        sub 11                      ; rows below it
+        ld d,1
+        jr dcu_far
+    dcu_above:
+        neg
+        ld d,0
+    dcu_far:
+        cp 3
+        jr c,dcu_scroll
+    dcu_whole:                      ; a page, a new order or names, rows still pending
+        xor a
+        ld (_lobby_from),a
+        ld l,1                      ; LOBBY_NAMES
+        jp _draw_lobby
+    dcu_scroll:                     ; D = 1 towards the end of the list, E = rank
+        push de
+        ld l,d
+        call _scroll_lobby_pixels
+        pop de
+        push de
+        dec d
+        ld hl,_lobby_cache+18
+        ld de,_lobby_cache
+        jr z,dcu_copy
+        ex de,hl
+    dcu_copy:
+        ld bc,198                   ; eleven cached rows; the MATCH overlay links memmove from here
+        push bc
+        push hl
+        push de
+        call _memmove_callee
+        pop de
+        push de
+        ld hl,_lobby_top
+        ld c,0                      ; C = window row that enters
+        dec d
+        jr nz,dcu_down
+        inc (hl)
+        ld c,11
+        jr dcu_enter
+    dcu_down:
+        dec (hl)
+    dcu_enter:
+        ld a,(hl)
+        add a,c
+        push bc
+        ld l,a
+        call _view_at
+        pop bc
+        ld b,l
+        push bc
+        call _draw_row
+        pop de
+        ld a,(_lobby_top)
+        ld c,a
+        ld a,e
+        sub c
+        jr c,dcu_scroll
+        cp 12
+        jr nc,dcu_scroll
+        push de
+        ld l,c
+        call _view_at
+        pop de
+        ld a,l
+        sub 128
+        cp 5
+        jr c,dcu_scroll             ; a heading at the top moves to row 4: one more row
+        ld a,(_lobby_top)
+        ld (_lobby_drawn_top),a
+    dcu_rows:
+        push de
+        ld a,(_lobby_selected)
+        ld l,a
+        call _view_rank
+        ld a,l
+        inc a
+        jr z,dcu_new
+        ld a,(_lobby_top)
+        ld c,a
+        ld a,l
+        sub c
+        jr c,dcu_new
+        cp 12
+        jr nc,dcu_new
+        ld l,a
+        ld a,(_lobby_selected)
+        ld h,a
+        push hl
+        call _draw_row
+    dcu_new:
+        pop de
+        ld a,(_lobby_top)
+        ld c,a
+        ld a,e
+        sub c
+        ld l,a
+        ld a,(_view_facts+1)
+        ld h,a
+        push hl
+        call _draw_row
+        ld a,(_view_facts+1)
+        ld (_lobby_selected),a
+        call _draw_lead
+        jp _draw_lobby_count
+    __endasm;
 }
 
-static void chat_arrows(void)
+static void chat_arrows(void) __naked
 {
-    const ConversationState *c = !S->saved_list && S->open < MAX_CONTACTS ? view_chat(S->open) : 0;
-    uint8_t bits = c ? (c->history_count > CHAT_ROWS + c->scroll) | ((c->scroll != 0) << 1) : 0;
-    /* The footer paints them beside a hint; ui_render invalidates this cache on a full draw. */
-    if (bits != arrow_bits || context_cache[11] == (char)255) {
-        arrow_bits = bits; idle_hint = 0;
-        if (!notif_timeout && !(ask_on & 1)) notice_text();
-    }
+    __asm
+        ld c,0                      ; bit 0: older rows above the window, bit 1: newer below
+        ld a,(_view_facts+3)
+        or a
+        jr nz,ca_bits
+        ld a,(_view_facts+2)
+        cp 128
+        jr nc,ca_bits
+        ld l,a
+        call _view_chat
+        inc hl
+        inc hl
+        inc hl
+        ld a,(hl)                   ; history_count
+        inc hl
+        inc hl
+        ld b,(hl)                   ; scroll
+        ld c,0
+        sub 12
+        jr c,ca_newer
+        ld d,a
+        ld a,b
+        cp d
+        jr nc,ca_newer
+        inc c
+    ca_newer:
+        ld a,b
+        or a
+        jr z,ca_bits
+        set 1,c
+    ca_bits:
+        ld hl,_arrow_bits
+        ld a,(_ui_c+177)            ; a full draw invalidated the context cache
+        inc a
+        jr z,ca_changed
+        ld a,c
+        cp (hl)
+        ret z
+    ca_changed:
+        ld (hl),c
+        xor a
+        ld (_idle_hint),a           ; the footer paints the arrows beside a hint
+        ld a,(_notif_timeout)
+        or a
+        ret nz
+        ld a,(_ask_on)
+        rrca
+        ret c
+        jp _notice_text
+    __endasm;
 }
 
 /* One row is formatted and painted synchronously. A one-byte ACK marker reuses
@@ -1061,38 +1822,188 @@ static uint8_t format_chat(const char *line, const char *name, const char *cache
     __endasm;
 }
 
-void ui_chat_row(uint8_t index, const char *row_text) __z88dk_callee
+OUIJA_STATIC_ASSERT(chat_row_layout, sizeof(chat_cache[0]) == 43 && offsetof(ContactProfile, name) == 2 &&
+    offsetof(AppView, open) == 2 && MAX_CONTACTS == 128 && sizeof ROW_SELF == 4);
+/* IX = the row's cache: 41 cells as drawn, the prefix length and the row kind. */
+void ui_chat_row(uint8_t index, const char *row_text) __naked __z88dk_callee
 {
-    const char *line, *name = ROW_SELF;
-    char *cache;
-    uint8_t kind, body, prefix, attr, prefix_attr, col, row, cells;
-    uint8_t *attrs;
-    if (index >= CHAT_ROWS) return;
-    line = view_text(row_text);
-    kind = line[0];
-    if (kind == ROW_IN_FIRST && S->open < MAX_CONTACTS) name = view_peer(S->open)->name;
-    cache = chat_cache[index];
-    body = format_chat(line, name, cache);
-    if (cache[42] != kind || memcmp(cache, chat_text, 41)) {
-        row = 5 + index;
-        cells = body > 1 ? (body + 1u) >> 1 : 0;
-        attr = palette->ink[kind == ROW_OUT_NEXT || (cells && kind != ROW_IN_FIRST) ? 6 : 7];
-        prefix_attr = palette->ink[kind == ROW_IN_FIRST ? 5 : 3];
-        prefix = 0;
-        if (cells) {
-            prefix = cells * 2 - 1;
-            changed_text(row, 3, chat_text, prefix, prefix_attr, cache);
-        }
-        changed_text(row, 3 + prefix, chat_text + prefix, 41 - prefix, attr, cache + prefix);
-        attrs = (uint8_t *)(0x5801u + (uint16_t)row * 32u);
-        for (col = 0; col < 21; ++col, ++attrs) {
-            uint8_t desired = col < cells ? prefix_attr : attr;
-            if (*attrs != desired) *attrs = desired;
-        }
-        cache[41] = body;
-        cache[42] = kind;
-    }
-    chat_arrows();
+    (void)index; (void)row_text;
+    __asm
+        pop hl
+        dec sp
+        pop af                      ; A = index
+        ex (sp),hl                  ; HL = row text or message reference
+        cp 12
+        ret nc
+        push ix
+        push af
+        call _view_text             ; HL = line
+        pop af
+        ld ix,_chat_cache
+        ld de,43
+        ld b,a
+        inc b
+        jr ucr_cache
+    ucr_step:
+        add ix,de
+    ucr_cache:
+        djnz ucr_step
+        add a,5
+        ld c,a                      ; C = screen row
+        ld b,(hl)                   ; B = row kind
+        push bc
+        ld de,ucr_self
+        ld a,b
+        cp 0x3e                     ; received, first row: the name of the peer
+        jr nz,ucr_format
+        ld a,(_view_facts+2)
+        cp 128
+        jr nc,ucr_format
+        push hl
+        ld l,a
+        call _view_peer
+        inc hl
+        inc hl
+        ex de,hl
+        pop hl
+    ucr_format:
+        push ix
+        push de
+        push hl
+        call _format_chat           ; L = prefix length
+        pop bc
+        ld e,l
+        ld a,(ix+42)
+        cp b
+        jr nz,ucr_paint
+        push bc
+        push de
+        push ix
+        pop hl
+        ld de,_chat_text
+        ld b,41
+    ucr_same:
+        ld a,(de)
+        cp (hl)
+        jr nz,ucr_compared
+        inc hl
+        inc de
+        djnz ucr_same
+    ucr_compared:
+        pop de
+        pop bc
+        jp z,ucr_done               ; same kind and cells: nothing to draw
+    ucr_paint:
+        ld (ix+41),e
+        ld (ix+42),b
+        ld a,e
+        cp 2
+        ld a,0
+        jr c,ucr_cells
+        ld a,e
+        add a,1
+        rra                         ; (length + 1) / 2; the carry is bit 8 of the sum
+    ucr_cells:
+        ld d,a                      ; D = prefix cells
+        ld hl,0x0705                ; H = text ink, L = prefix ink
+        ld a,b
+        cp 0x3e
+        jr z,ucr_inks
+        ld l,3
+        cp 0x6f                     ; sent, continuation
+        jr z,ucr_own
+        inc d
+        dec d
+        jr z,ucr_inks
+    ucr_own:
+        dec h
+    ucr_inks:
+        ld a,l
+        push hl
+        call rt_ink
+        pop hl
+        ld e,a                      ; E = prefix attribute
+        ld a,h
+        call rt_ink
+        ld b,a                      ; B = text attribute
+        push bc
+        push de
+        ld a,d
+        or a
+        jr z,ucr_body
+        add a,a
+        dec a                       ; prefix columns
+        push af
+        push ix
+        ld d,e
+        ld e,a
+        push de                     ; width, attribute
+        ld hl,_chat_text
+        push hl
+        ld b,3
+        push bc                     ; row, column
+        call _changed_text
+        pop af
+    ucr_body:
+        pop de
+        pop bc
+        push bc
+        push de
+        ld e,a
+        ld d,0                      ; DE = prefix columns
+        push ix
+        pop hl
+        add hl,de
+        push hl                     ; cache + prefix
+        ld a,41
+        sub e
+        ld l,a
+        ld h,b
+        push hl                     ; width, attribute
+        ld hl,_chat_text
+        add hl,de
+        push hl
+        ld a,e
+        add a,3
+        ld b,a
+        push bc                     ; row, column
+        call _changed_text
+        pop de                      ; D = prefix cells, E = prefix attribute
+        pop bc                      ; B = text attribute, C = row
+        ld l,c
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld a,h
+        or 0x58
+        ld h,a
+        inc l                       ; attribute cell 1 of the row
+        ld c,21
+    ucr_attr:
+        ld a,d
+        or a
+        ld a,b
+        jr z,ucr_put
+        dec d
+        ld a,e
+    ucr_put:
+        cp (hl)
+        jr z,ucr_kept
+        ld (hl),a
+    ucr_kept:
+        inc hl
+        dec c
+        jr nz,ucr_attr
+    ucr_done:
+        pop ix
+        jp _chat_arrows
+    ucr_self:
+        defm "YOU"
+        defb 0
+    __endasm;
 }
 
 static const char *welcome_line(uint8_t row) __z88dk_fastcall
@@ -1108,27 +2019,97 @@ static const char *welcome_line(uint8_t row) __z88dk_fastcall
     return (const char *)(uintptr_t)ref;
 }
 
-static void draw_chat(uint8_t first, uint8_t end) __z88dk_callee
+OUIJA_STATIC_ASSERT(chat_window_refs, HISTORY_ROWS == 128 && MESSAGE_HISTORY_MISSING + 1u == 0x36 &&
+    offsetof(AppView, saved_list) == 3);
+/* Rows first..end of the chat window. With a dirty row set, only that history row is redrawn,
+   from its one-byte marker; dirty_mark's second byte is always 0 and doubles as the empty line. */
+static void draw_chat(uint8_t first, uint8_t end) __naked __z88dk_callee
 {
-    const ConversationState *c = S->open < MAX_CONTACTS ? view_chat(S->open) : 0;
-    uint8_t count = c && c->scroll <= c->history_count ? c->history_count - c->scroll : 0;
-    uint8_t start = count > CHAT_ROWS ? count - CHAT_ROWS : 0, i, r;
-    const char *line;
-    char dirty[2];
-    if (S->saved_list) {
-        ui_draw_panel();
-        return;
-    }
-    dirty[0] = dirty_mark; dirty[1] = 0;
-    for (i = first; i < end; ++i) {
-        if (start + i < count) {
-            r = start + i;
-            if (dirty_row < HISTORY_ROWS) { if (r == dirty_row) ui_chat_row(i, dirty); continue; }
-            line = view_history(S->open, r);
-        } else if (dirty_row < HISTORY_ROWS) continue;
-        else line = c ? "" : welcome_line(i);
-        ui_chat_row(i, line ? line : MSG(HISTORY_MISSING));
-    }
+    (void)first; (void)end;
+    __asm
+        pop hl
+        pop bc                      ; C = row, B = end
+        push hl
+        ld a,(_view_facts+3)
+        or a
+        jp nz,_ui_draw_panel
+        ld a,(_view_facts+2)
+        cp 128
+        jr nc,dc_empty
+        push bc
+        ld l,a
+        call _view_chat
+        pop bc
+        inc hl
+        inc hl
+        inc hl
+        ld a,(hl)                   ; history_count
+        inc hl
+        inc hl
+        sub (hl)                    ; scroll
+        jr nc,dc_count
+    dc_empty:
+        xor a
+    dc_count:
+        ld e,a                      ; E = rows up to the scroll position
+        sub 12
+        jr nc,dc_start
+        xor a
+    dc_start:
+        ld d,a                      ; D = history row of window row 0
+    dc_row:
+        ld a,c
+        cp b
+        ret nc
+        push bc
+        push de
+        add a,d
+        cp e
+        ld hl,_dirty_row
+        jr nc,dc_blank
+        bit 7,(hl)
+        jr nz,dc_read
+        cp (hl)
+        jr nz,dc_next
+        ld hl,_dirty_mark
+        jr dc_draw
+    dc_read:
+        ld h,a
+        ld a,(_view_facts+2)
+        ld l,a
+        push hl
+        call _view_history
+        jr dc_line
+    dc_blank:
+        bit 7,(hl)
+        jr z,dc_next
+        ld hl,_dirty_mark+1
+        ld a,(_view_facts+2)
+        cp 128
+        jr c,dc_draw
+        ld l,c
+        call _welcome_line
+    dc_line:
+        ld a,h
+        or l
+        jr nz,dc_draw
+        ld hl,0x0036                ; history unavailable
+    dc_draw:
+        pop de
+        pop bc
+        push bc
+        push de
+        push hl
+        ld a,c
+        push af
+        inc sp
+        call _ui_chat_row
+    dc_next:
+        pop de
+        pop bc
+        inc c
+        jr dc_row
+    __endasm;
 }
 
 void ui_input_dirty(uint8_t spec) __z88dk_fastcall
@@ -1141,36 +2122,139 @@ void ui_input_dirty(uint8_t spec) __z88dk_fastcall
 void ui_chat_mark(uint8_t row, char marker) __z88dk_callee
 {
     dirty_row = row;
-    dirty_mark = marker;
+    dirty_mark[0] = marker;
     draw_chat(0, CHAT_ROWS);
     dirty_row = 255;
 }
 
 /* Restore only the frame's attribute plane; text and the input cursor keep their pixels. */
-static void repaint_theme(void)
+OUIJA_STATIC_ASSERT(theme_repaint_layout, sizeof(chat_cache[0]) == 43 && offsetof(Palette, chat_bar) == 8 &&
+    offsetof(LobbyRow, attr) == 13 && offsetof(LobbyRow, look) == 17 && offsetof(AppView, saved_list) == 3 &&
+    LOBBY_ROWS == 12 && ROW_IN_FIRST == '>' && ROW_OUT_NEXT == 'o' && ROW_OUT_ACKED == '+' &&
+    ROW_OUT_PENDING == '?' && ROW_OUT_FAILED == '!');
+static void repaint_theme(void) __naked
 {
-    uint8_t *cell;
-    uint8_t attr, i, kind, prefix_cells;
-    view_theme(current_theme);
-    for (i = 0; i < CHAT_ROWS; ++i) {
-        kind = chat_cache[i][42];
-        attr = palette->ink[kind == ROW_OUT_ACKED || kind == ROW_OUT_PENDING ||
-                            kind == ROW_OUT_FAILED || kind == ROW_OUT_NEXT ? 6 : 7];
-        cell = (uint8_t *)(0x58A1u + (uint16_t)i * 32u);
-        memset(cell, attr, 21);
-        if (kind == ROW_IN_FIRST || kind == ROW_OUT_ACKED ||
-            kind == ROW_OUT_PENDING || kind == ROW_OUT_FAILED) {
-            prefix_cells = ((uint8_t)chat_cache[i][41] + 1u) >> 1;
-            memset(cell, palette->ink[kind == ROW_IN_FIRST ? 5 : 3], prefix_cells);
-        }
-        lobby_cache[i].attr = lobby_cache[i].state = lobby_cache[i].look = 255;
-    }
-    memset((void *)0x5861, palette->chat_bar, 6); /* context: columns 2..13 */
-    memset((void *)0x583A, palette->ink[5], 4);   /* status: columns 52..59 */
-    status_led = lobby_lead = 255;
-    spectrum_render_menu();
-    lobby_from = 0; draw_lobby(LOBBY_ROWS); draw_status();
-    if (S->saved_list) draw_chat(0, CHAT_ROWS);
+    __asm
+        ld a,(_current_theme)
+        ld l,a
+        call _view_theme
+        ld hl,_chat_cache+41
+        ld de,0x58a1                ; chat row 0, cell 1
+        ld b,12
+    rt_row:
+        push bc
+        ld c,(hl)                   ; cached prefix length
+        inc hl
+        ld a,(hl)                   ; row kind
+        inc hl
+        push hl
+        ld hl,0x0700                ; H = text ink, L = prefix ink (0 = no prefix)
+        cp 0x3e                     ; received, first row
+        jr nz,rt_sent
+        ld l,5
+        jr rt_text
+    rt_sent:
+        cp 0x6f                     ; sent, continuation
+        jr z,rt_own
+        cp 0x2b                     ; acked
+        jr z,rt_mark
+        cp 0x3f                     ; pending
+        jr z,rt_mark
+        cp 0x21                     ; failed
+        jr nz,rt_text
+    rt_mark:
+        ld l,3
+    rt_own:
+        dec h
+    rt_text:
+        push hl
+        ld a,h
+        call rt_ink
+        ld h,d
+        ld l,e
+        ld b,21
+        call rt_fill
+        pop hl
+        inc l
+        dec l
+        jr z,rt_next
+        ld a,c
+        add a,1
+        rra                         ; (length + 1) / 2 cells; the carry is bit 8 of the sum
+        ld b,a
+        ld a,l
+        call rt_ink
+        ld h,d
+        ld l,e
+        call rt_fill
+    rt_next:
+        ld hl,32
+        add hl,de
+        ex de,hl
+        pop hl
+        ld bc,41
+        add hl,bc
+        pop bc
+        djnz rt_row
+        ld hl,_lobby_cache+12
+        ld de,13
+        ld bc,0x0cff
+    rt_lobby:
+        ld (hl),c                   ; state
+        inc hl
+        ld (hl),c                   ; attr
+        inc hl
+        inc hl
+        inc hl
+        inc hl
+        ld (hl),c                   ; look
+        add hl,de
+        djnz rt_lobby
+        ld a,8                      ; chat_bar
+        call rt_ink
+        ld hl,0x5861                ; context: columns 2..13
+        ld b,6
+        call rt_fill
+        ld a,5
+        call rt_ink
+        ld hl,0x583a                ; status: columns 52..59
+        ld b,4
+        call rt_fill
+        ld a,255
+        ld (_status_led),a
+        ld (_lobby_lead),a
+        call _spectrum_render_menu
+        xor a
+        ld (_lobby_from),a
+        ld l,12
+        call _draw_lobby
+        call _draw_status
+        ld a,(_view_facts+3)        ; a panel covers the chat
+        or a
+        ret z
+        ld hl,0x0c00                ; rows 0..12
+        push hl
+        call _draw_chat
+        ret
+    rt_ink:                         ; A = palette offset. Returns its attribute; HL lost
+        ld hl,(_palette)
+        add a,l
+        ld l,a
+        jr nc,rt_ink_read
+        inc h
+    rt_ink_read:
+        ld a,(hl)
+        ret
+    rt_fill:                        ; B cells at HL take A; B may be 0
+        inc b
+        jr rt_fill_count
+    rt_fill_cell:
+        ld (hl),a
+        inc hl
+    rt_fill_count:
+        djnz rt_fill_cell
+        ret
+    __endasm;
 }
 
 /* The two editor rows have 58 and 60 cells. Derive their contents solely from the
@@ -1396,29 +2480,114 @@ static void draw_input(void)
     paint_input(view_draft(S->open), c->draft_len, c->cursor | ((S->roster_focus || caret_ticks >= 25) ? 128u : 0u));
 }
 
-void ui_render(uint8_t flags) __z88dk_fastcall
+OUIJA_STATIC_ASSERT(render_flags, UI_LOBBY == 1 && UI_STATUS == 2 && UI_CHAT == 4 && UI_INPUT == 8 && UI_ALL == 16 &&
+    UI_THEME == 32 && UI_CURSOR == 64 && sizeof chat_cache == 516 && sizeof lobby_cache == 216);
+void ui_render(uint8_t flags) __naked __z88dk_fastcall
 {
-    if ((flags & UI_THEME) && !(flags & UI_ALL)) repaint_theme();
-    if (flags & UI_ALL) {
-        view_frame();
-        if (current_theme != 1) view_theme(current_theme);
-        memset(chat_cache, 255, sizeof(chat_cache));
-        memset(lobby_cache, 255, sizeof(lobby_cache));
-        memset(&ui_c, 255, sizeof ui_c);
-        idle_hint = 0;
-        status_led = lobby_arrows = lobby_lead = 255; input_from = input_to = input_break = 0;
-        spectrum_render_menu();
-        chat_arrows(); notice_text();
-        flags |= UI_LOBBY | UI_INPUT | UI_STATUS;
-    }
-    /* A full redraw draws every name at once; any other at most LOBBY_NAMES a frame. */
-    if (flags & UI_LOBBY) { lobby_from = 0; draw_lobby(flags & UI_ALL ? LOBBY_ROWS : LOBBY_NAMES); }
-    else if (flags & UI_CURSOR) draw_cursor();
-    if (flags & (UI_CHAT | UI_STATUS)) { chat_arrows(); draw_context(); }
-    if (flags & (UI_CHAT | UI_ALL)) { scroll_mark_off(); draw_chat(0, CHAT_ROWS); } /* new text is no scroll */
-    if (flags & UI_INPUT) draw_input();
-    if (flags & UI_STATUS) draw_status();
-    if ((flags & (UI_STATUS | UI_CHAT | UI_CURSOR | UI_LOBBY)) && !notif_timeout && !(ask_on & 1)) notice_text();
+    (void)flags;
+    __asm
+        ld a,l
+        and 0x30
+        cp 0x20                     ; a theme change that is not a full draw
+        push hl
+        call z,_repaint_theme
+        pop bc                      ; C = flags
+        bit 4,c
+        jr z,ur_lobby
+        push bc
+        call _view_frame
+        ld a,(_current_theme)
+        cp 1
+        ld l,a
+        call nz,_view_theme
+        ld hl,_chat_cache
+        ld bc,516
+        call ur_stale
+        ld hl,_lobby_cache
+        ld bc,216
+        call ur_stale
+        ld hl,_ui_c
+        ld bc,194
+        call ur_stale
+        xor a
+        ld (_idle_hint),a
+        ld (_input_from),a
+        ld (_input_to),a
+        ld (_input_break),a
+        dec a
+        ld (_status_led),a
+        ld (_lobby_arrows),a
+        ld (_lobby_lead),a
+        call _spectrum_render_menu
+        call _chat_arrows
+        call _notice_text
+        pop bc
+        ld a,c
+        or 0x0b                     ; with the lobby, the input and the status
+        ld c,a
+    ur_lobby:
+        push bc
+        bit 0,c
+        jr z,ur_cursor
+        xor a
+        ld (_lobby_from),a
+        ld l,1                      ; a full draw takes every name at once; any other,
+        bit 4,c                     ; LOBBY_NAMES a frame
+        jr z,ur_names
+        ld l,12
+    ur_names:
+        call _draw_lobby
+        jr ur_context
+    ur_cursor:
+        bit 6,c
+        call nz,_draw_cursor
+    ur_context:
+        pop bc
+        push bc
+        ld a,c
+        and 6
+        jr z,ur_chat
+        call _chat_arrows
+        call _draw_context
+    ur_chat:
+        pop bc
+        push bc
+        ld a,c
+        and 0x14
+        jr z,ur_input
+        call _scroll_mark_off       ; new text is no scroll
+        ld hl,0x0c00
+        push hl
+        call _draw_chat
+    ur_input:
+        pop bc
+        push bc
+        bit 3,c
+        call nz,_draw_input
+        pop bc
+        push bc
+        bit 1,c
+        call nz,_draw_status
+        pop bc
+        ld a,c
+        and 0x47
+        ret z
+        ld a,(_notif_timeout)
+        or a
+        ret nz
+        ld a,(_ask_on)
+        rrca
+        ret c
+        jp _notice_text
+    ur_stale:                       ; BC bytes at HL read as never drawn
+        ld (hl),255
+        ld d,h
+        ld e,l
+        inc de
+        dec bc
+        ldir
+        ret
+    __endasm;
 }
 
 uint8_t ui_chat_room(uint8_t rows) __z88dk_fastcall
@@ -1469,35 +2638,124 @@ void ui_notify(const char *message) __z88dk_fastcall { notify(message, 0); }
 void ui_notify_now(const char *message) __z88dk_fastcall { notify(message, 1); }
 void ui_request(const char *name) __z88dk_fastcall { notify(name, 2); }
 
-void ui_tick(void)
+void ui_tick(void) __naked
 {
-    uint8_t i;
-    taboption_tick();
-    if (++blink_ticks == 25) {
-        blink_ticks = 0; blink_on ^= 1;
-        /* The footer glyph blinks in step with the list's request mark. */
-        if (notice_glyph) icon(18, notice_glyph, blink_on ? bang : 0, palette->chat_bar);
-        for (i = 0; i < LOBBY_ROWS; ++i) {
-            uint8_t slot = lobby_cache[i].slot;
-            /* look >= 8 marks a request or unread row in the displayed frame. */
-            if (slot < MAX_CONTACTS && lobby_cache[i].look >= 8)
-                draw_row(i, slot);
-        }
-    }
-    if (lobby_pending) draw_lobby(LOBBY_NAMES);
-    scroll_mark_tick();
-    if (++caret_ticks == 50) caret_ticks = 0;
-    if ((caret_ticks == 0 || caret_ticks == 25) && !ui_menu_visible && !S->saved_list && S->open < MAX_CONTACTS && !S->roster_focus)
-        draw_input();
-    if (!notif_timeout) return;
-    if (!--notif_timeout) {
-        notif_buf[0] = 0; ask_on &= 1;
-    } else if (notif_slide_pos < notif_slide_len) {
-        notif_slide_pos += 6;
-        if (notif_slide_pos > notif_slide_len) notif_slide_pos = notif_slide_len;
-    } else return;
-    /* A selected request keeps Y/N visible while the underlying notice ages. */
-    if (!(ask_on & 1)) notice_text();
+    __asm
+        call _taboption_tick
+        ld hl,_blink_ticks
+        inc (hl)
+        ld a,(hl)
+        cp 25
+        jr nz,ut_lobby
+        ld (hl),0
+        ld hl,_blink_on
+        ld a,(hl)
+        xor 1
+        ld (hl),a
+        ld c,a
+        ld a,(_notice_glyph)        ; the footer glyph blinks in step with the request marks
+        or a
+        jr z,ut_rows
+        ld b,a
+        ld de,0
+        dec c
+        jr nz,ut_glyph
+        ld de,_bang
+    ut_glyph:
+        call nt_icon
+    ut_rows:
+        ld hl,_lobby_cache+14
+        ld b,0
+    ut_row:
+        ld a,(hl)                   ; slot
+        cp 128
+        jr nc,ut_next
+        ld e,a
+        inc hl
+        inc hl
+        inc hl
+        ld a,(hl)                   ; look: 8 and up marks a request or unread row
+        dec hl
+        dec hl
+        dec hl
+        cp 8
+        jr c,ut_next
+        push bc
+        push hl
+        ld c,b
+        ld b,e
+        push bc
+        call _draw_row
+        pop hl
+        pop bc
+    ut_next:
+        ld de,18
+        add hl,de
+        inc b
+        ld a,b
+        cp 12
+        jr nz,ut_row
+    ut_lobby:
+        ld a,(_lobby_pending)
+        or a
+        ld l,1                      ; LOBBY_NAMES
+        call nz,_draw_lobby
+        call _scroll_mark_tick
+        ld hl,_caret_ticks
+        inc (hl)
+        ld a,(hl)
+        cp 50
+        jr nz,ut_caret
+        xor a
+        ld (hl),a
+    ut_caret:
+        or a
+        jr z,ut_input
+        cp 25
+        jr nz,ut_notice
+    ut_input:
+        ld a,(_ui_menu_visible)
+        ld hl,_view_facts+3
+        or (hl)
+        ld hl,_view_facts+10
+        or (hl)
+        jr nz,ut_notice
+        ld a,(_view_facts+2)
+        cp 128
+        call c,_draw_input
+    ut_notice:
+        ld hl,_notif_timeout
+        ld a,(hl)
+        or a
+        ret z
+        dec (hl)
+        jr nz,ut_slide
+        xor a
+        ld (_notif_buf),a
+        ld hl,_ask_on
+        ld a,(hl)
+        and 1
+        ld (hl),a
+        jr ut_show
+    ut_slide:
+        ld hl,_notif_slide_pos
+        ld a,(_notif_slide_len)
+        ld c,a
+        ld a,(hl)
+        cp c
+        ret nc
+        add a,6
+        cp c
+        jr c,ut_pos
+        ld a,c
+    ut_pos:
+        ld (hl),a
+    ut_show:
+        ld a,(_ask_on)              ; a selected request keeps Y/N while the notice ages
+        rrca
+        ret c
+        jp _notice_text
+    __endasm;
 }
 
 void ui_key(uint8_t key) __z88dk_fastcall

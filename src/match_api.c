@@ -6,6 +6,7 @@
 #include "codec.h"
 #include "spxtls.h"
 #include "spxn_stream.h"
+#include <stddef.h>
 #include <string.h>
 
 /* x.framing is the state that follows the headers (0: raw until close); a raw run
@@ -31,13 +32,19 @@ static const uint8_t device_runs[] = {16, 0}, uuid_runs[] = {8, 4, 4, 4, 12, 0};
    after it), cut points after the last complete element; next_peer() validates the
    elements one by one and moves the rest of the window down over them. stream: 0 undecided,
    1 inside "peers", 2 not a lobby, 3 its array closed. */
-static struct {
+static struct MatchState {
     MatchReply reply;
     uint16_t control, idle;
     char *start, *cut;
     uint8_t failed, framing, cr, length;
     uint8_t depth, quote, stream, later, flags, rx_at, rx_left;
 } x;
+#ifndef OUIJA_HOST
+/* The cartridge twins of scan() and string() reach these fields by offset. */
+OUIJA_STATIC_ASSERT(parser_fields, offsetof(struct MatchState, start) == 94 && offsetof(struct MatchState, cut) == 96 &&
+    offsetof(struct MatchState, length) == 101 && offsetof(struct MatchState, depth) == 102 &&
+    offsetof(struct MatchState, quote) == 103 && offsetof(struct MatchState, stream) == 104);
+#endif
 
 /* Request headers/body precede receive. The response window ends where rx begins;
    its final NUL borrows rx[0] only after reception has finished. */
@@ -127,6 +134,7 @@ static void word(const char *s) SPXN_FASTCALL
 }
 
 /* Decimal run at p into num; over records a value above 65535. */
+#ifdef OUIJA_HOST
 static void digits(void)
 {
     uint8_t d = (uint8_t)*p - '0';
@@ -139,6 +147,49 @@ static void digits(void)
         d = (uint8_t)*++p - '0';
     } while (d <= 9);
 }
+#else
+static void digits(void) __naked
+{
+    __asm
+        ld hl,(_p)
+        ld a,(hl)
+        sub 0x30
+        cp 10
+        jp nc,_bad
+    dg_digit:                       ; A = digit, HL = its address
+        push hl
+        ld c,a
+        ld b,0
+        ld hl,(_num)
+        ld de,6554
+        or a
+        sbc hl,de
+        jr nc,dg_over               ; ten times this no longer fits
+        add hl,de
+        ld d,h
+        ld e,l
+        add hl,hl
+        add hl,hl
+        add hl,de
+        add hl,hl
+        add hl,bc
+        ld (_num),hl
+        jr nc,dg_next
+    dg_over:
+        ld a,1
+        ld (_over),a
+    dg_next:
+        pop hl
+        inc hl
+        ld a,(hl)
+        sub 0x30
+        cp 10
+        jr c,dg_digit
+        ld (_p),hl
+        ret
+    __endasm;
+}
+#endif
 
 /* JSON integer rule: no leading zeros. */
 static void integer(void)
@@ -187,6 +238,7 @@ static uint8_t unicode(void)
 
 /* Decodes one JSON string into line. A character outside 32..126 poisons line[0] and
    fills the length, so the value matches no key or identifier and fails the name limit. */
+#ifdef OUIJA_HOST
 static void string(void)
 {
     uint8_t c, n = 0;
@@ -218,6 +270,92 @@ static void string(void)
     line[n] = 0;
     x.length = n;
 }
+#else
+static void string(void) __naked
+{
+    __asm
+        ld l,0x22
+        call _expect
+        ld hl,(_p)
+        ld de,_line                 ; DE = next cell of line, B = length so far
+        ld b,0
+    st_next:
+        ld a,(hl)
+        inc hl
+        cp 0x22
+        jr z,st_close
+        cp 32
+        jr c,st_bad
+        cp 0x5c
+        jr nz,st_put
+        ld a,(hl)
+        inc hl
+        cp 0x75
+        jr nz,st_escape
+        ld (_p),hl                  ; unicode() reads at p and may fail
+        push bc
+        push de
+        call _unicode
+        ld a,l
+        pop de
+        pop bc
+        ld hl,(_p)
+        jr st_put
+    st_escape:
+        cp 0x22
+        jr z,st_put
+        cp 0x5c
+        jr z,st_put
+        cp 0x2f
+        jr z,st_put
+        cp 0x62
+        jr z,st_control
+        cp 0x66
+        jr z,st_control
+        cp 0x6e
+        jr z,st_control
+        cp 0x72
+        jr z,st_control
+        cp 0x74
+        jr nz,st_bad
+    st_control:
+        xor a
+    st_put:
+        ld c,a
+        sub 32
+        cp 95
+        jr c,st_room
+        ld a,1                      ; outside 32..126: poison line and fill the length
+        ld (_line),a
+        ld b,127
+        ld de,_line+127
+    st_room:
+        ld a,b
+        cp 127
+        jr nc,st_next
+        ld a,c
+        ld (de),a
+        inc de
+        inc b
+        jr st_next
+    st_bad:
+        push bc
+        push de
+        call _bad                   ; parks p: it is not stored again
+        pop de
+        pop bc
+        jr st_end
+    st_close:
+        ld (_p),hl
+    st_end:
+        xor a
+        ld (de),a
+        ld a,b
+        ld (_x+101),a
+        ret
+    __endasm;
+}
+#endif
 
 static uint8_t lookup(void)
 {
@@ -231,23 +369,63 @@ static uint8_t lookup(void)
     return id;
 }
 
-/* True when line is runs of lowercase hex, joined by dashes, of exactly these lengths.
-   x.length is free here and is cheaper than a local as the run counter. */
+/* True when line is runs of lowercase hex, joined by dashes, of exactly these lengths. */
+#ifdef OUIJA_HOST
 static uint8_t hexid(const uint8_t *r) SPXN_FASTCALL
 {
     const char *s = line;
-    uint8_t c;
-    x.length = *r;
+    uint8_t c, n = *r;
     for (;;) {
         do {
             c = (uint8_t)*s++;
             if ((uint8_t)(c - '0') > 9 && (uint8_t)(c - 'a') > 5) return 0;
-        } while (--x.length);
-        x.length = *++r;
-        if (!x.length) return !*s;
+        } while (--n);
+        n = *++r;
+        if (!n) return !*s;
         if (*s++ != '-') return 0;
     }
 }
+#else
+static uint8_t hexid(const uint8_t *r) __naked SPXN_FASTCALL
+{
+    (void)r;
+    __asm
+        ex de,hl                    ; DE = run lengths
+        ld hl,_line
+    hx_run:
+        ld a,(de)
+        ld b,a
+    hx_digit:
+        ld a,(hl)
+        inc hl
+        sub 0x30
+        cp 10
+        jr c,hx_next
+        sub 0x31                    ; from a
+        cp 6
+        jr nc,hx_no
+    hx_next:
+        djnz hx_digit
+        inc de
+        ld a,(de)
+        or a
+        jr z,hx_end
+        ld a,(hl)
+        inc hl
+        cp 0x2d
+        jr z,hx_run
+    hx_no:
+        ld l,0
+        ret
+    hx_end:
+        ld a,(hl)
+        or a
+        jr nz,hx_no
+        ld l,1
+        ret
+    __endasm;
+}
+#endif
 
 static void keep_line(char *dst) SPXN_FASTCALL
 {
@@ -267,6 +445,7 @@ static char row(void)
     return x.reply.device[0];
 }
 
+#ifdef OUIJA_HOST
 static void ip(void)
 {
     static const char *json;
@@ -279,6 +458,47 @@ static void ip(void)
     end_or(0);
     p = json;
 }
+#else
+static uint8_t *ip_bytes(void) { return x.reply.u.pair.address.ip4be; }
+/* The address text is in line; x.length counts its four parts. */
+static void ip(void) __naked
+{
+    __asm
+        ld hl,(_p)
+        push hl
+        ld hl,_line
+        ld (_p),hl
+        xor a
+    ip_part:
+        ld (_x+101),a
+        or a
+        ld l,46
+        call nz,_must
+        ld hl,255
+        call _bounded
+        ld a,(_x+101)
+        ld e,a
+        ld d,0
+        push de
+        push hl
+        call _ip_bytes
+        pop bc                      ; C = the part
+        pop de
+        add hl,de
+        ld (hl),c
+        ld a,e
+        inc a
+        cp 4
+        jr c,ip_part
+        ld (_x+101),a
+        ld l,0
+        call _end_or
+        pop hl
+        ld (_p),hl
+        ret
+    __endasm;
+}
+#endif
 
 static void known(uint8_t id) SPXN_FASTCALL
 {
@@ -551,6 +771,7 @@ static uint8_t peers_prefix(const char *open) SPXN_FASTCALL
     return *s == ':' && skip_ws(s + 1) == open;
 }
 
+#ifdef OUIJA_HOST
 static void scan(char *s, uint8_t n) SPXN_CALLEE
 {
     uint8_t c;
@@ -573,6 +794,108 @@ static void scan(char *s, uint8_t n) SPXN_CALLEE
         }
     }
 }
+#else
+static void scan(char *s, uint8_t n) __naked SPXN_CALLEE
+{
+    (void)s; (void)n;
+    __asm
+        pop bc
+        pop hl                      ; HL = next byte
+        dec sp
+        pop af                      ; A = bytes to follow
+        push bc
+        or a
+        ret z
+        ld b,a
+    sc_byte:
+        ld c,(hl)
+        inc hl
+        ld de,_x+103                ; quote: 1 in a string, 2 after its backslash
+        ld a,(de)
+        or a
+        jr z,sc_plain
+        dec a
+        ld a,1
+        jr nz,sc_quote              ; the escaped character ends the escape
+        ld a,c
+        cp 0x5c
+        ld a,2
+        jr z,sc_quote
+        ld a,c
+        cp 0x22
+        jr nz,sc_next
+        xor a
+    sc_quote:
+        ld (de),a
+    sc_next:
+        djnz sc_byte
+        ret
+    sc_plain:
+        ld a,c
+        cp 0x22
+        ld a,1
+        jr z,sc_quote
+        ld a,c
+        dec de                      ; DE = depth
+        cp 0x7b
+        jr z,sc_open
+        cp 0x5b
+        jr z,sc_open
+        cp 0x7d
+        jr z,sc_close
+        cp 0x5d
+        jr nz,sc_next
+    sc_close:
+        ld a,(de)
+        dec a
+        ld (de),a
+        ld c,a                      ; C = depth left
+        ld a,(_x+104)
+        dec a
+        jr nz,sc_next               ; only a lobby is cut
+        ld a,c
+        cp 2
+        jr nz,sc_array
+        ld (_x+96),hl               ; an element closed: the cut follows it
+        jr sc_next
+    sc_array:
+        dec a
+        jr nz,sc_next
+        ld a,3                      ; the array of peers closed
+        ld (_x+104),a
+        jr sc_next
+    sc_open:
+        ex de,hl
+        inc (hl)
+        ld a,(hl)
+        ex de,hl
+        cp 2
+        jr nz,sc_next
+        ld a,c
+        cp 0x5b
+        jr nz,sc_next
+        ld de,_x+104
+        ld a,(de)
+        or a
+        jr nz,sc_next
+        ld a,2                      ; not a lobby, unless the window reads as one up to here
+        ld (de),a
+        push bc
+        push hl
+        dec hl
+        call _peers_prefix
+        ld a,l
+        pop hl
+        pop bc
+        or a
+        jr z,sc_next
+        ld a,1
+        ld (_x+104),a
+        ld (_x+94),hl
+        jr sc_next
+    __endasm;
+}
+#endif
 
 /* The walk borrows line, num and over: an element waits while a header or chunk line is
    half read (x.length counts its bytes). */

@@ -6,8 +6,46 @@
 #include <stddef.h>
 
 OUIJA_STATIC_ASSERT(panel_palette_size, sizeof(Palette) == 11u && offsetof(Palette, ink) == 0u);
-#define S VIEW_APP
-#define SAVED_ROWS 8
+OUIJA_STATIC_ASSERT(panel_facts, offsetof(AppView, saved_list) == 3 && offsetof(AppView, saved_index) == 4 &&
+    offsetof(AppView, cfg_tz) == 11 && offsetof(AppView, cfg_theme) == 12 && offsetof(AppView, cfg_startup) == 13 &&
+    offsetof(AppView, cfg_filter) == 14 && offsetof(AppView, cfg_dirty) == 15);
+OUIJA_STATIC_ASSERT(panel_numbers, PANEL_FRIENDS == 1 && PANEL_HELP == 3 && PANEL_ABOUT == 4 && PANEL_SETTINGS == 5 &&
+    PANEL_SOUNDS == 6 && SAVED_LIMIT == 32u && sizeof(chat_cache[0]) == 43u);
+OUIJA_STATIC_ASSERT(help_contiguous, MESSAGE_HELP_6 == MESSAGE_HELP_1 + 5u);
+
+/* The ASM below reads these by name: catalogue references and the texts of the two forms. */
+static const uint8_t help_first = MESSAGE_HELP_1;
+static const uint8_t saved_refs[4] = {
+    MESSAGE_SAVED_FRIENDS + 1u, MESSAGE_SAVED_BLOCKED + 1u, MESSAGE_SAVED_EMPTY + 1u, MESSAGE_SAVED_UNAVAILABLE + 1u
+};
+/* Rows 10 and 11 of each panel, by saved_list (7: any later value, drawn as help); 0 clears the row. */
+static const uint8_t panel_foot[8][2] = {
+    {MESSAGE_SAVED_KEYS_BLOCKED + 1u, MESSAGE_SAVED_TAB_FRIENDS + 1u},
+    {MESSAGE_SAVED_KEYS_FRIENDS + 1u, MESSAGE_SAVED_TAB_BLOCKED + 1u},
+    {MESSAGE_SAVED_KEYS_BLOCKED + 1u, MESSAGE_SAVED_TAB_FRIENDS + 1u},
+    {0, MESSAGE_PANEL_TAB_ABOUT + 1u},
+    {0, MESSAGE_PANEL_TAB_HELP + 1u},
+    {MESSAGE_SETTINGS_KEYS + 1u, MESSAGE_SETTINGS_TAB + 1u},
+    {MESSAGE_SOUNDS_KEYS + 1u, MESSAGE_SOUNDS_TAB + 1u},
+    {0, MESSAGE_PANEL_TAB_ABOUT + 1u},
+};
+static const uint8_t about_spec[] = {
+    2, 2, 6, MESSAGE_WELCOME_TITLE + 1u,
+    3, 2, 7, MESSAGE_ABOUT_APP + 1u,
+    5, 4, 7, MESSAGE_WELCOME_COPYRIGHT + 1u,
+    6, 2, 7, MESSAGE_ABOUT_LICENSE + 1u,
+    7, 2, 5, MESSAGE_ABOUT_URL + 1u,
+    255
+};
+static const char *const settings_labels[4] = {"TIMEZONE", "THEME", "STARTUP", "FILTER"};
+static const char *const settings_themes[4] = {"SPCTNX", "TERMNL", "COMNDR", "ALTOX"};
+static const char *const settings_startups[4] = {"ONLINE", "AWAY", "BUSY", "OFFLINE"};
+static const char *const settings_filters[2] = {"ALL", "FAVS ONLY"};
+static const char *const sound_labels[5] = {
+    "SOUNDS", "CONNECT / DISCNT", "CHAT REQUESTS", "FAVOURITE ONLINE", "NEW MESSAGES"
+};
+static const char sound_on[] = "ON", sound_off[] = "OFF";
+static const char save_label[] = "SAVE", service_label[] = "SERVICE", name_label[] = "NAME";
 
 static void draw_help_line(uint8_t row, const char *text) __naked __z88dk_callee
 {
@@ -121,15 +159,7 @@ static void draw_help_line(uint8_t row, const char *text) __naked __z88dk_callee
         djnz fca_lp
         ret
     ic_row:
-        ld hl, _chat_cache
-        or a
-        jr z, ic_base
-        ld de, 43
-    ic_mul:
-        add hl, de
-        dec a
-        jr nz, ic_mul
-    ic_base:
+        call cache_row
         ld (hl), 0xFF
         ld d, h
         ld e, l
@@ -145,18 +175,207 @@ static void draw_help_line(uint8_t row, const char *text) __naked __z88dk_callee
     __endasm;
 }
 
-/* draw_help_line clears the row first: redraw it only when its text or theme ink changed.
-   It marks the row cache with kind 111; bytes 39..40 keep the text reference. */
-static void help_line(uint8_t row, const char *text)
+/* help_row, for the ASM callers: A = row, HL = text reference. draw_help_line clears the row
+   first, so it redraws only when the text or the theme ink changed. It marks the row cache
+   with kind 111; bytes 39..40 keep the text reference. */
+static void help_line(void) __naked
 {
-    char *cache = chat_cache[row];
-    uint8_t ink = v40_palettes[(current_theme - 1u) & 3u].ink[6];
-    if (cache[42] == 111 && *(const char **)(cache + 39) == text &&
-        *(uint8_t *)(uintptr_t)(0x58A1u + (uint16_t)row * 32u) == ink) return;
-    draw_help_line(row, text);
-    *(const char **)(cache + 39) = text;
+    __asm
+    help_row:
+        ld b, a
+        push hl
+        ld e, 6
+        call pal_ink
+        ld c, a                 ; the ink the row should have
+        ld a, b
+        call cache_row
+        ld de, 39
+        add hl, de
+        pop de                  ; the text
+        push hl                 ; where the cache keeps the text drawn
+        push de
+        ld a, (hl)
+        cp e
+        jr nz, hr_draw
+        inc hl
+        ld a, (hl)
+        cp d
+        jr nz, hr_draw
+        inc hl
+        inc hl
+        ld a, (hl)
+        cp 111
+        jr nz, hr_draw
+        ld l, b
+        ld h, 0
+        add hl, hl
+        add hl, hl
+        add hl, hl
+        add hl, hl
+        add hl, hl
+        ld de, 0x58A1
+        add hl, de
+        ld a, (hl)
+        cp c
+        jr nz, hr_draw
+        pop de
+        pop hl
+        ret
+    hr_draw:
+        pop hl
+        push hl
+        push hl
+        push bc
+        inc sp
+        call _draw_help_line
+        pop de
+        pop hl
+        ld (hl), e
+        inc hl
+        ld (hl), d
+        ret
+    cache_row:                  ; A = row: HL = its cache. Keeps BC.
+        ld hl, _chat_cache
+        or a
+        ret z
+        ld de, 43
+    cw_next:
+        add hl, de
+        dec a
+        jr nz, cw_next
+        ret
+    word_at:                    ; HL = table of words, A = index: HL = that word. Keeps BC and DE.
+        add a, a
+        add a, l
+        ld l, a
+        jr nc, wa_low
+        inc h
+    wa_low:
+        ld a, (hl)
+        inc hl
+        ld h, (hl)
+        ld l, a
+        ret
+    focus_at:                   ; A = entry: B = 1 when it is the selected one. Keeps A and DE.
+        ld hl, _view_facts+4
+        ld b, 0
+        cp (hl)
+        ret nz
+        inc b
+        ret
+    __endasm;
 }
-#define draw_help_line help_line
+
+/* cfg_row, for the ASM callers: A = row, B = nonzero when focused, C = value column,
+   HL = label, DE = value or 0. The 45-character line is built on the stack. */
+static void draw_cfg_row(void) __naked
+{
+    __asm
+    cfg_row:
+        push af
+        push de
+        ex de, hl               ; DE = label
+        ld hl, -46
+        add hl, sp
+        ld sp, hl
+        push hl                 ; the line
+        ld a, 32
+        ld (hl), a
+        inc hl
+        ld (hl), a
+        inc hl
+        ld (hl), a
+        inc hl
+        inc b
+        dec b
+        jr z, cg_mark
+        ld a, 62
+    cg_mark:
+        ld (hl), a
+        inc hl
+        ld (hl), 32
+        inc hl
+        ld b, 5
+        call cg_copy
+        ex de, hl
+        ld hl, 48
+        add hl, sp
+        ld a, (hl)
+        inc hl
+        ld h, (hl)
+        ld l, a
+        ex de, hl               ; DE = value, HL = the end of the label
+        ld a, d
+        or e
+        jr z, cg_end
+    cg_pad:
+        ld a, b
+        cp c
+        jr nc, cg_value
+        ld (hl), 32
+        inc hl
+        inc b
+        jr cg_pad
+    cg_value:
+        call cg_copy
+    cg_end:
+        ld (hl), 0
+        ld hl, 51
+        add hl, sp
+        ld a, (hl)              ; row
+        pop hl
+        push hl
+        push af
+        inc sp
+        call _ui_chat_row
+        ld hl, 50
+        add hl, sp
+        ld sp, hl
+        ret
+    cg_copy:                    ; DE = text, HL = its place in the line, B = that column: up to column 43
+        ld a, (de)
+        or a
+        ret z
+        ld a, b
+        cp 43
+        ret nc
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        inc b
+        jr cg_copy
+    __endasm;
+}
+
+/* save_row: A = row, B = nonzero when focused; SAVE shows only with changes to keep.
+   paint_row: A = row, C = cells from cell 2, E = palette ink. */
+static void draw_save_row(void) __naked
+{
+    __asm
+    save_row:
+        ld c, a
+        ld a, (_view_facts+15)
+        or a
+        ld a, c
+        jp z, clear_chat_row
+        push af
+        ld hl, _save_label
+        ld de, 0
+        ld c, 5
+        call cfg_row
+        pop af
+        ld c, 2
+        ld e, 4
+    paint_row:
+        push af
+        call pal_ink
+        ld b, a
+        pop af
+        ld e, 2
+        jp fca_row
+    __endasm;
+}
 
 static void draw_card_rule(uint8_t row) __naked __z88dk_fastcall
 {
@@ -280,146 +499,420 @@ static void draw_about_lines(const uint8_t *spec) __naked __z88dk_fastcall
     __endasm;
 }
 
-static void draw_saved(void)
+/* The list around the selected entry: eight rows, so the entries above it past seven are skipped. */
+static void draw_saved(void) __naked
 {
-    uint8_t i, row = 1, seen = 0, skip = 0;
-    const char *id, *name;
-    char line[44];
-    ui_chat_row(0, MSG_IF(S->saved_list == 1, SAVED_FRIENDS, SAVED_BLOCKED));
-    /* Eight rows show the entries around the selected one: skip those above it past seven. */
-    for (i = 0; i < S->saved_index && i < SAVED_LIMIT; ++i) if (view_saved_entry(S->saved_list - 1, i)) ++seen;
-    if (seen > SAVED_ROWS - 1) skip = seen - (SAVED_ROWS - 1);
-    for (i = 0; i < SAVED_LIMIT && row <= SAVED_ROWS; ++i) {
-        id = view_saved_entry(S->saved_list - 1, i);
-        if (!id) continue;
-        if (skip) { --skip; continue; }
-        line[0] = line[1] = ' '; line[2] = i == S->saved_index ? '>' : ' '; line[3] = ' ';
-        strcpy(line + 4, id);
-        name = view_saved_name(id);
-        if (name) { line[20] = ' '; strcpy(line + 21, name); }
-        ui_chat_row(row++, line);
-    }
-    if (row == 1) ui_chat_row(row++, MSG_IF(view_saved_ready(S->saved_list - 1), SAVED_EMPTY, SAVED_UNAVAILABLE));
-    while (row <= SAVED_ROWS) ui_chat_row(row++, "");
-    ui_chat_row(9, "");
-    draw_help_line(10, MSG_IF(S->saved_list == PANEL_FRIENDS, SAVED_KEYS_FRIENDS, SAVED_KEYS_BLOCKED));
-    draw_help_line(11, MSG_IF(S->saved_list == PANEL_FRIENDS, SAVED_TAB_BLOCKED, SAVED_TAB_FRIENDS));
+    __asm
+        ld a, (_view_facts+3)
+        dec a
+        ld hl, (_saved_refs)    ; L = friends title, H = blocked title
+        jr z, dv_title
+        ld l, h
+    dv_title:
+        ld h, 0
+        push hl
+        xor a
+        push af
+        inc sp
+        call _ui_chat_row
+        ld a, (_view_facts+4)
+        cp 32
+        jr c, dv_above
+        ld a, 32
+    dv_above:
+        ld c, a                 ; entries above the selected one
+        ld b, 0
+        ld d, b                 ; how many of them exist
+    dv_count:
+        ld a, b
+        cp c
+        jr nc, dv_counted
+        push bc
+        push de
+        call dv_entry
+        pop de
+        pop bc
+        ld a, h
+        or l
+        jr z, dv_none
+        inc d
+    dv_none:
+        inc b
+        jr dv_count
+    dv_counted:
+        ld a, d
+        sub 7
+        jr nc, dv_skip
+        xor a
+    dv_skip:
+        ld d, a                 ; entries to skip
+        ld bc, 0x0001           ; B = entry, C = row
+    dv_row:
+        ld a, c
+        cp 9
+        jr nc, dv_done
+        ld a, b
+        cp 32
+        jr nc, dv_done
+        push bc
+        push de
+        call dv_entry
+        pop de
+        pop bc
+        ld a, h
+        or l
+        jr z, dv_next
+        ld a, d
+        or a
+        jr z, dv_show
+        dec d
+        jr dv_next
+    dv_show:
+        push bc
+        push de
+        call dv_line
+        pop de
+        pop bc
+        inc c
+    dv_next:
+        inc b
+        jr dv_row
+    dv_done:
+        ld a, c
+        dec a
+        jr nz, dv_blank
+        ld a, (_view_facts+3)
+        dec a
+        ld l, a
+        call _view_saved_ready
+        ld a, l
+        or a
+        ld hl, (_saved_refs+2)  ; L = no entries, H = list unavailable
+        jr nz, dv_why
+        ld l, h
+    dv_why:
+        ld h, 0
+        push hl
+        ld a, 1
+        push af
+        inc sp
+        call _ui_chat_row
+        ld c, 2
+    dv_blank:
+        ld a, c
+    dv_clear:
+        cp 9
+        ret nc
+        call clear_chat_row
+        inc a
+        jr dv_clear
+    dv_entry:                   ; B = entry: HL = its serial text, or 0
+        ld a, (_view_facts+3)
+        dec a
+        ld l, a
+        ld h, b
+        push hl
+        call _view_saved_entry
+        ret
+    dv_line:                    ; HL = serial text, B = entry, C = row: the row, on the stack
+        ex de, hl
+        ld hl, -46
+        add hl, sp
+        ld sp, hl
+        push bc
+        push hl
+        push de
+        ld (hl), 32
+        inc hl
+        ld (hl), 32
+        inc hl
+        ld a, (_view_facts+4)
+        cp b
+        ld a, 32
+        jr nz, dv_mark
+        ld a, 62
+    dv_mark:
+        ld (hl), a
+        inc hl
+        ld (hl), 32
+        inc hl
+        call dv_copy
+        pop hl
+        call _view_saved_name   ; the name of a known contact follows its serial
+        pop de                  ; the line
+        ld a, h
+        or l
+        jr z, dv_put
+        push de
+        ex de, hl
+        ld bc, 20
+        add hl, bc
+        ld (hl), 32
+        inc hl
+        call dv_copy
+        pop de
+    dv_put:
+        pop bc
+        push de
+        ld b, c
+        push bc
+        inc sp
+        call _ui_chat_row
+        ld hl, 46
+        add hl, sp
+        ld sp, hl
+        ret
+    dv_copy:                    ; DE = text, HL = destination: the text and its NUL
+        ld a, (de)
+        ld (hl), a
+        or a
+        ret z
+        inc hl
+        inc de
+        jr dv_copy
+    __endasm;
 }
 
-OUIJA_STATIC_ASSERT(help_contiguous, MESSAGE_HELP_6 == MESSAGE_HELP_1 + 5u);
-
-static void draw_card(uint8_t about) __z88dk_fastcall
+/* Help: six key lines between two rules. About: the same card with its five lines over it. */
+static void draw_card(void) __naked
 {
-    static const uint8_t about_spec[] = {
-        2, 2, 6, MESSAGE_WELCOME_TITLE + 1u,
-        3, 2, 7, MESSAGE_ABOUT_APP + 1u,
-        5, 4, 7, MESSAGE_WELCOME_COPYRIGHT + 1u,
-        6, 2, 7, MESSAGE_ABOUT_LICENSE + 1u,
-        7, 2, 5, MESSAGE_ABOUT_URL + 1u,
-        255
-    };
-    uint8_t i;
-    draw_card_rule(0);
-    for (i = 0; i < 7; ++i)
-        ui_chat_row(1 + i, (!about && i) ? (const char *)(uintptr_t)(MESSAGE_HELP_1 + i) : "");
-    if (about) draw_about_lines(about_spec);
-    draw_card_rule(8);
-    ui_chat_row(9, "");
-    ui_chat_row(10, "");
-    draw_help_line(11, MSG_IF(about, PANEL_TAB_HELP, PANEL_TAB_ABOUT));
+    __asm
+        ld l, 0
+        call _draw_card_rule
+        ld b, 1
+    dk_row:
+        push bc
+        ld hl, card_empty
+        ld a, b
+        dec a
+        jr z, dk_text
+        ld a, (_view_facts+3)
+        cp 4
+        jr z, dk_text
+        ld a, (_help_first)
+        add a, b
+        dec a
+        ld l, a
+        ld h, 0
+    dk_text:
+        push hl
+        push bc
+        inc sp
+        call _ui_chat_row
+        pop bc
+        inc b
+        ld a, b
+        cp 8
+        jr c, dk_row
+        ld a, (_view_facts+3)
+        cp 4
+        ld hl, _about_spec
+        call z, _draw_about_lines
+        ld l, 8
+        jp _draw_card_rule
+    __endasm;
 }
 
-static void paint_row_attr(uint8_t row, uint8_t cell, uint8_t cells, uint8_t ink_idx)
+static void draw_settings(void) __naked
 {
-    uint8_t a = v40_palettes[(current_theme - 1u) & 3u].ink[ink_idx];
-    uint8_t *dst = (uint8_t *)(uintptr_t)(0x58A1u + (uint16_t)row * 32u + cell);
-    while (cells--) *dst++ = a;
+    __asm
+        ld hl, -8
+        add hl, sp
+        ld sp, hl               ; the time zone text
+        ld (hl), 85
+        inc hl
+        ld (hl), 84
+        inc hl
+        ld (hl), 67
+        inc hl
+        ld a, (_view_facts+11)
+        ld c, 43
+        or a
+        jp p, dt_sign
+        neg
+        ld c, 45
+    dt_sign:
+        ld (hl), c
+        inc hl
+        ld c, 47
+    dt_tens:
+        inc c
+        sub 10
+        jr nc, dt_tens
+        add a, 58
+        ld (hl), c
+        inc hl
+        ld (hl), a
+        inc hl
+        ld (hl), 0
+        xor a
+    dt_row:
+        push af
+        or a
+        jr nz, dt_theme
+        ld hl, 2
+        add hl, sp
+        ex de, hl
+        jr dt_draw
+    dt_theme:
+        dec a
+        jr nz, dt_startup
+        ld a, (_view_facts+12)
+        dec a
+        and 3
+        ld hl, _settings_themes
+        jr dt_pick
+    dt_startup:
+        dec a
+        jr nz, dt_filter
+        ld a, (_view_facts+13)
+        and 3
+        ld hl, _settings_startups
+        jr dt_pick
+    dt_filter:
+        ld a, (_view_facts+14)
+        and 1
+        ld hl, _settings_filters
+    dt_pick:
+        call word_at
+        ex de, hl
+    dt_draw:                    ; DE = the value of this row
+        pop af
+        push af
+        call focus_at
+        ld hl, _settings_labels
+        call word_at
+        pop af
+        push af
+        ld c, 15
+        call cfg_row
+        pop af
+        push af
+        ld c, 4
+        ld e, 5
+        call paint_row
+        pop af
+        inc a
+        cp 4
+        jr c, dt_row
+        call clear_chat_row
+        call focus_at
+        ld a, 5
+        call save_row
+        ld a, 6
+        call clear_chat_row
+        call _view_service
+        ex de, hl
+        ld hl, _service_label
+        ld a, 7
+        call dt_fact
+        call _view_name
+        ex de, hl
+        ld hl, _name_label
+        ld a, 8
+        call dt_fact
+        ld hl, 8
+        add hl, sp
+        ld sp, hl
+        ret
+    dt_fact:                    ; A = row, HL = label, DE = value: a row that never takes the focus
+        push af
+        ld bc, 15
+        call cfg_row
+        pop af
+        ld c, 4
+        ld e, 5
+        jp paint_row
+    __endasm;
 }
 
-static void draw_cfg_row(uint8_t row, uint8_t focused, const char *label, const char *value, uint8_t value_at)
+static void draw_sounds(void) __naked
 {
-    char line[45];
-    uint8_t pos = 5;
-    line[0] = line[1] = line[2] = line[4] = ' ';
-    line[3] = focused ? '>' : ' ';
-    while (*label && pos < 43) line[pos++] = *label++;
-    if (value) {
-        while (pos < value_at) line[pos++] = ' ';
-        while (*value && pos < 43) line[pos++] = *value++;
-    }
-    line[pos] = 0;
-    ui_chat_row(row, line);
+    __asm
+        call _view_sound_mask
+        ld h, l                 ; one bit a row, from bit 0
+        xor a
+    dn_row:
+        ld de, _sound_off
+        srl h
+        jr nc, dn_text
+        ld de, _sound_on
+    dn_text:
+        push hl
+        push af
+        call focus_at
+        ld hl, _sound_labels
+        call word_at
+        pop af
+        push af
+        ld c, 23
+        call cfg_row
+        pop af
+        push af
+        ld c, 8
+        ld e, 5
+        call paint_row
+        pop af
+        pop hl
+        inc a
+        cp 5
+        jr c, dn_row
+        call clear_chat_row
+        call focus_at
+        ld a, 6
+        call save_row
+        ld a, 7
+        call clear_chat_row
+        inc a
+        jp clear_chat_row
+    __endasm;
 }
 
-static void format_tz(char *out, int8_t tz) __z88dk_callee
+void ui_draw_panel(void) __naked
 {
-    uint8_t abs_tz = tz < 0 ? (uint8_t)(-tz) : (uint8_t)tz;
-    out[0] = 'U'; out[1] = 'T'; out[2] = 'C';
-    out[3] = tz < 0 ? '-' : '+';
-    out[4] = '0';
-    while (abs_tz >= 10u) { ++out[4]; abs_tz -= 10u; }
-    out[5] = (char)('0' + abs_tz);
-    out[6] = 0;
-}
-
-static void draw_save_row(uint8_t row, uint8_t focused) __z88dk_callee
-{
-    if (S->cfg_dirty) {
-        draw_cfg_row(row, focused, "SAVE", 0, 5);
-        paint_row_attr(row, 2, 2, 4);
-    } else ui_chat_row(row, "");
-}
-
-static void draw_settings(void)
-{
-    static const char *const labels[4] = {"TIMEZONE", "THEME", "STARTUP", "FILTER"};
-    static const char *const themes[4] = {"SPCTNX", "TERMNL", "COMNDR", "ALTOX"};
-    static const char *const startups[4] = {"ONLINE", "AWAY", "BUSY", "OFFLINE"};
-    static const char *const filters[2] = {"ALL", "FAVS ONLY"};
-    char tz_buf[7];
-    uint8_t i;
-    format_tz(tz_buf, S->cfg_tz);
-    for (i = 0; i < 4; ++i) {
-        const char *val = i == 0 ? (const char *)tz_buf :
-            i == 1 ? themes[(S->cfg_theme - 1u) & 3u] :
-            i == 2 ? startups[S->cfg_startup & 3u] :
-            filters[S->cfg_filter & 1u];
-        draw_cfg_row(i, S->saved_index == i, labels[i], val, 15);
-        paint_row_attr(i, 2, 4, 5);
-    }
-    ui_chat_row(4, "");
-    draw_save_row(5, S->saved_index == 4);
-    ui_chat_row(6, "");
-    draw_cfg_row(7, 0, "SERVICE", view_service(), 15);
-    paint_row_attr(7, 2, 4, 5);
-    draw_cfg_row(8, 0, "NAME", view_name(), 15);
-    paint_row_attr(8, 2, 4, 5);
-    ui_chat_row(9, "");
-    draw_help_line(10, MSG(SETTINGS_KEYS));
-    draw_help_line(11, MSG(SETTINGS_TAB));
-}
-
-static void draw_sounds(void)
-{
-    static const char *const labels[5] = {
-        "SOUNDS", "CONNECT / DISCNT", "CHAT REQUESTS", "FAVOURITE ONLINE", "NEW MESSAGES"
-    };
-    uint8_t mask = view_sound_mask(), i, r;
-    for (i = 0; i < 5; ++i) {
-        draw_cfg_row(i, S->saved_index == i, labels[i], mask & (uint8_t)(1u << i) ? "ON" : "OFF", 23);
-        paint_row_attr(i, 2, 8, 5);
-    }
-    ui_chat_row(5, "");
-    draw_save_row(6, S->saved_index == 5);
-    for (r = 7; r < 10; ++r) ui_chat_row(r, "");
-    draw_help_line(10, MSG(SOUNDS_KEYS));
-    draw_help_line(11, MSG(SOUNDS_TAB));
-}
-
-void ui_draw_panel(void)
-{
-    if (S->saved_list == PANEL_SETTINGS) draw_settings();
-    else if (S->saved_list == PANEL_SOUNDS) draw_sounds();
-    else if (S->saved_list >= PANEL_HELP) draw_card(S->saved_list == PANEL_ABOUT);
-    else draw_saved();
+    __asm
+        ld a, (_view_facts+3)
+        cp 5
+        jr z, dp_settings
+        cp 6
+        jr z, dp_sounds
+        cp 3
+        jr nc, dp_card
+        call _draw_saved
+        jr dp_foot
+    dp_settings:
+        call _draw_settings
+        jr dp_foot
+    dp_sounds:
+        call _draw_sounds
+        jr dp_foot
+    dp_card:
+        call _draw_card
+    dp_foot:
+        ld a, 9
+        call clear_chat_row
+        ld a, (_view_facts+3)
+        cp 7
+        jr c, dp_known
+        ld a, 7
+    dp_known:
+        ld hl, _panel_foot
+        call word_at            ; L = row 10, H = row 11
+        push hl
+        ld a, l
+        or a
+        ld a, 10
+        jr nz, dp_keys
+        call clear_chat_row
+        jr dp_tab
+    dp_keys:
+        ld h, 0
+        call help_row
+    dp_tab:
+        pop hl
+        ld l, h
+        ld h, 0
+        ld a, 11
+        jp help_row
+    __endasm;
 }

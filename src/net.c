@@ -40,6 +40,7 @@ typedef struct {
     uint16_t seen, sent;
 } Link;
 static Link links[LINKS], no_link;
+#ifdef OUIJA_HOST
 static Link *link_at(uint8_t slot) __z88dk_fastcall
 {
     Link *link = links;
@@ -47,6 +48,34 @@ static Link *link_at(uint8_t slot) __z88dk_fastcall
     for (++slot, i = LINKS; i; --i, ++link) if (link->owner == slot) return link;
     return &no_link;
 }
+#else
+OUIJA_STATIC_ASSERT(link_layout, sizeof(Link) == 30 && offsetof(Link, stage) == 24 && offsetof(Link, owner) == 25 &&
+    LINKS == 13);
+/* Also returns Z when the slot has a link: link_take relies on it. */
+static Link *link_at(uint8_t slot) __naked __z88dk_fastcall
+{
+    (void)slot;
+    __asm
+        ld a,l
+        inc a
+        ld hl,_links+25
+        ld de,30
+        ld b,13
+    la_link:
+        cp (hl)
+        jr z,la_found
+        add hl,de
+        djnz la_link
+        ld hl,_no_link              ; NZ from the last owner
+        ret
+    la_found:
+        ld de,-25
+        add hl,de                   ; keeps Z
+        ret
+    __endasm;
+}
+#endif
+#ifdef OUIJA_HOST
 static Link *link_take(uint8_t slot) __z88dk_fastcall
 {
     Link *link = link_at(slot);
@@ -56,6 +85,43 @@ static Link *link_take(uint8_t slot) __z88dk_fastcall
         if (!link->stage) { memset(link, 0, sizeof *link); link->owner = slot + 1; return link; }
     return &no_link; /* unreachable: at most MAX_CHATS links carry traffic */
 }
+#else
+static Link *link_take(uint8_t slot) __naked __z88dk_fastcall
+{
+    (void)slot;
+    __asm
+        ld c,l
+        call _link_at
+        ret z
+        ld hl,_links+24
+        ld de,30
+        ld b,13
+    lt_link:
+        ld a,(hl)
+        or a
+        jr z,lt_free
+        add hl,de
+        djnz lt_link
+        ld hl,_no_link              ; unreachable: at most MAX_CHATS links carry traffic
+        ret
+    lt_free:
+        ld de,-24
+        add hl,de
+        push hl
+        ld b,30
+    lt_clear:
+        ld (hl),a
+        inc hl
+        djnz lt_clear
+        ld de,-5
+        add hl,de
+        inc c
+        ld (hl),c                   ; owner
+        pop hl
+        ret
+    __endasm;
+}
+#endif
 static const char hex_digits[] = "0123456789abcdef";
 static struct spxudp_socket udp;
 static struct spxudp_endpoint stun, public_address, source, ntp;
@@ -89,6 +155,7 @@ static void mix_entropy(const uint8_t *bytes) __z88dk_fastcall
     uint8_t i;
     for (i = 0; i < 16; i++) { random_state ^= bytes[i]; random_word(); }
 }
+#ifdef OUIJA_HOST
 static void new_instance(void)
 {
     uint8_t i; uint32_t value = 0;
@@ -98,6 +165,58 @@ static void new_instance(void)
     }
     instance[32] = 0; request_id = 0;
 }
+#else
+/* Four random words, each as its eight hex digits from the lowest one. */
+static void new_instance(void) __naked
+{
+    __asm
+        ld de,_instance
+        ld b,4
+    ni_word:
+        push bc
+        push de
+        call _random_word           ; DEHL
+        ld b,h
+        ld c,l
+        pop hl
+        ld a,c
+        call ni_byte
+        ld a,b
+        call ni_byte
+        ld a,e
+        call ni_byte
+        ld a,d
+        call ni_byte
+        ex de,hl
+        pop bc
+        djnz ni_word
+        xor a
+        ld (de),a
+        ld h,a
+        ld l,a
+        ld (_request_id),hl
+        ret
+    ni_byte:                        ; A = byte, HL = where its two digits go, low one first
+        push af
+        call ni_digit
+        pop af
+        rrca
+        rrca
+        rrca
+        rrca
+    ni_digit:
+        and 15
+        cp 10
+        jr c,ni_decimal
+        add a,39
+    ni_decimal:
+        add a,48
+        ld (hl),a
+        inc hl
+        ret
+    __endasm;
+}
+#endif
 static uint8_t same_endpoint(const struct spxudp_endpoint *a, const struct spxudp_endpoint *b) __z88dk_callee
 {
     return a->port == b->port && !memcmp(a->ip4be, b->ip4be, 4);
@@ -447,6 +566,7 @@ static void issue_request(void)
     ++request_id; discovery_request.state = peer_local_state(); retry = 0;
     start_request();
 }
+#ifdef OUIJA_HOST
 static void peer_name(const char *advertised, const char **out, uint8_t *state) __z88dk_callee
 {
     *state = 0; *out = advertised;
@@ -463,6 +583,102 @@ static void decode_token(const char *uuid, uint8_t *out)
         out[i] = (hex_value(uuid[0]) << 4) | hex_value(uuid[1]); uuid += 2;
     }
 }
+#else
+/* A name advertised as "0|name" to "2|name" carries the state before the bar. */
+static void peer_name(const char *advertised, const char **out, uint8_t *state) __naked __z88dk_callee
+{
+    (void)advertised; (void)out; (void)state;
+    __asm
+        pop bc
+        pop hl                      ; advertised
+        pop de                      ; out
+        ex (sp),hl
+        ld (hl),0                   ; state
+        ex (sp),hl
+        ex de,hl
+        ld (hl),e
+        inc hl
+        ld (hl),d
+        dec hl
+        ld a,(de)
+        sub 48
+        cp 3
+        jr nc,pn_done
+        inc de
+        ld a,(de)
+        cp 124
+        jr nz,pn_done
+        inc de
+        ld (hl),e
+        inc hl
+        ld (hl),d
+        dec de
+        dec de
+        ld a,(de)
+        sub 48
+        pop hl
+        ld (hl),a
+        push bc
+        ret
+    pn_done:
+        pop hl
+        push bc
+        ret
+    __endasm;
+}
+/* MATCH validates the canonical UUID before exposing a PAIR reply. The caller cleans the stack. */
+static void decode_token(const char *uuid, uint8_t *out) __naked
+{
+    (void)uuid; (void)out;
+    __asm
+        ld hl,2
+        add hl,sp
+        ld e,(hl)
+        inc hl
+        ld d,(hl)                   ; DE = uuid
+        inc hl
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a                      ; HL = out
+        ld b,16
+    tk_byte:
+        push bc
+        push hl
+        ld a,(de)
+        cp 45
+        jr nz,tk_high
+        inc de
+    tk_high:
+        ld a,(de)
+        inc de
+        push de
+        ld l,a
+        call _hex_value
+        ld a,l
+        add a,a
+        add a,a
+        add a,a
+        add a,a
+        pop de
+        push af
+        ld a,(de)
+        inc de
+        push de
+        ld l,a
+        call _hex_value
+        pop de
+        pop af
+        or l
+        pop hl
+        ld (hl),a
+        inc hl
+        pop bc
+        djnz tk_byte
+        ret
+    __endasm;
+}
+#endif
 /* The pairing with this contact is over without a link; a new instance releases MATCH. */
 static void connection_end_pair(uint8_t slot) __z88dk_fastcall
 {

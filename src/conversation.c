@@ -177,6 +177,7 @@ void conversation_disconnect(void)
     memset(receiving, 0, sizeof receiving);
 }
 
+#ifdef OUIJA_HOST
 static uint8_t append(uint8_t slot, const char *text) __z88dk_callee
 {
     ConversationState *c = state_at(slot);
@@ -195,8 +196,106 @@ static uint8_t append(uint8_t slot, const char *text) __z88dk_callee
     }
     return at;
 }
+#else
+OUIJA_STATIC_ASSERT(append_layout, offsetof(ConversationState, history_count) == 3 &&
+    offsetof(ConversationState, history_head) == 4 && offsetof(ConversationState, scroll) == 5 &&
+    HISTORY_ROWS == 128 && CHAT_ROWS == 12 && CONVERSATION_SAVE_FAILED == 0);
+static uint8_t append(uint8_t slot, const char *text) __naked __z88dk_callee
+{
+    (void)slot; (void)text;
+    __asm
+        pop hl
+        dec sp
+        pop af                      ; A = slot
+        pop de                      ; DE = text
+        push hl
+        ld c,a
+        push de
+        push bc
+        ld l,c
+        call _state_at
+        pop bc                      ; C = slot
+        inc hl
+        inc hl
+        inc hl                      ; HL = history_count
+        ld a,(hl)
+        inc hl
+        add a,(hl)
+        and 127
+        ld b,a                      ; B = the row written
+        dec hl
+        pop de
+        push hl
+        push bc
+        push de
+        push bc                     ; row_key(slot, row)
+        call _row_key
+        push hl
+        call _conversation_history_write
+        ld a,l
+        pop bc
+        pop hl
+        or a
+        jr nz,ap_stored
+        ld l,a                      ; CONVERSATION_SAVE_FAILED
+        call _conversation_notice
+        ld l,128
+        ret
+    ap_stored:
+        ld a,(hl)
+        cp 128
+        jr z,ap_full
+        inc (hl)
+        jr ap_scroll
+    ap_full:                        ; the oldest row gives its place
+        inc hl
+        ld a,(hl)
+        inc a
+        and 127
+        ld (hl),a
+        dec hl
+        ld de,(_pending_id)
+        ld a,d
+        or e
+        jr z,ap_scroll
+        ld a,(_pending_contact)
+        cp c
+        jr nz,ap_scroll
+        ld a,(_pending_row)
+        cp b
+        jr nz,ap_scroll
+        ld a,128                    ; the pending row itself was overwritten
+        ld (_pending_row),a
+    ap_scroll:
+        ld a,(hl)
+        inc hl
+        inc hl                      ; HL = scroll
+        ld e,(hl)
+        inc e
+        dec e
+        jr z,ap_done
+        sub 12
+        jr c,ap_redraw
+        ld d,a
+        ld a,e
+        cp d
+        jr nc,ap_redraw
+        inc (hl)                    ; the window keeps its rows
+        jr ap_done
+    ap_redraw:
+        push bc
+        ld l,c
+        call _conversation_redraw
+        pop bc
+    ap_done:
+        ld l,b
+        ret
+    __endasm;
+}
+#endif
 
 /* SpecTalkZX rule: break at the last space, hard-cut a long word. */
+#ifdef OUIJA_HOST
 static const char *wrap_row(const char *text, char kind, uint8_t width)
 {
     uint8_t n = 0, space = 0;
@@ -208,7 +307,77 @@ static const char *wrap_row(const char *text, char kind, uint8_t width)
     for (text += n; *text == ' '; ++text) {}
     return text;
 }
+#else
+static const char *wrap_row(const char *text, char kind, uint8_t width) __naked
+{
+    (void)text; (void)kind; (void)width;
+    __asm
+        ld hl,2
+        add hl,sp
+        ld e,(hl)
+        inc hl
+        ld d,(hl)                   ; DE = text
+        inc hl
+        ld a,(hl)                   ; kind
+        inc hl
+        ld c,(hl)                   ; C = width
+        ex de,hl
+        push hl
+        ld e,a                      ; E = kind
+        ld b,0                      ; B = characters taken, D = the last space among them
+        ld d,b
+    wr_cell:
+        ld a,b
+        cp c
+        jr nc,wr_cut
+        ld a,(hl)
+        or a
+        jr z,wr_cut
+        cp 0x20
+        jr nz,wr_step
+        ld d,b
+    wr_step:
+        inc hl
+        inc b
+        jr wr_cell
+    wr_cut:
+        ld a,(hl)
+        or a
+        jr z,wr_copy
+        cp 0x20
+        jr z,wr_copy
+        ld a,d
+        or a
+        jr z,wr_copy                ; a long word is cut
+        ld b,d
+    wr_copy:
+        ld hl,_row
+        ld (hl),e
+        inc hl
+        ld (hl),0x20
+        inc hl
+        ex de,hl                    ; DE = the text of the row
+        pop hl
+        ld c,b
+        ld b,0
+        ld a,c
+        or a
+        jr z,wr_end
+        ldir
+    wr_end:
+        xor a
+        ld (de),a
+    wr_spaces:
+        ld a,(hl)
+        cp 0x20
+        ret nz
+        inc hl
+        jr wr_spaces
+    __endasm;
+}
+#endif
 
+#ifdef OUIJA_HOST
 static uint8_t store_message(uint8_t slot, const char *text, uint8_t *offset, char marker) __z88dk_callee
 {
     const char *p = text + *offset, *next;
@@ -235,6 +404,173 @@ static uint8_t store_message(uint8_t slot, const char *text, uint8_t *offset, ch
     }
     return 1;
 }
+#else
+OUIJA_STATIC_ASSERT(store_rows, ROW_IN_FIRST == 62 && ROW_IN_NEXT == 105 && ROW_OUT_NEXT == 111 && ROW_FIRST_CELLS == 38u &&
+    ROW_LABEL_MAX == 12u && ROW_SELF_CELLS == 35u && CHAT_WIDTH == 40 && HISTORY_ROWS == 128);
+/* The message a call is storing: it never runs inside itself. */
+static const char *sm_text, *sm_p;
+static uint8_t *sm_offset;
+static uint8_t sm_slot, sm_marker, sm_next, sm_first, sm_showing, sm_screen;
+/* Rows from *offset on; *offset advances with each row kept, so a failed save resumes there. */
+static uint8_t store_message(uint8_t slot, const char *text, uint8_t *offset, char marker) __naked __z88dk_callee
+{
+    (void)slot; (void)text; (void)offset; (void)marker;
+    __asm
+        pop hl
+        dec sp
+        pop af
+        ld (_sm_slot),a
+        pop de
+        ld (_sm_text),de
+        pop bc
+        ld (_sm_offset),bc
+        dec sp
+        pop af
+        push hl
+        ld (_sm_marker),a
+        ld a,(bc)
+        ld l,a
+        ld h,0
+        add hl,de
+        ld (_sm_p),hl
+        ld a,(_sm_slot)
+        ld l,a
+        call _conversation_visible
+        ld a,l
+        ld (_sm_showing),a
+        ld a,(_sm_slot)
+        ld l,a
+        call _conversation_peer_name
+        ld b,0
+    sm_name:
+        ld a,(hl)
+        or a
+        jr z,sm_named
+        inc hl
+        inc b
+        jr sm_name
+    sm_named:
+        ld a,(_sm_marker)
+        cp 62
+        ld hl,0x236f                ; own message: 35 cells, then o rows
+        jr nz,sm_widths
+        ld a,b
+        cp 13
+        jr c,sm_label
+        ld a,12
+    sm_label:
+        neg
+        add a,38
+        ld h,a
+        ld l,105                    ; received: what the name leaves of 38 cells, then i rows
+    sm_widths:
+        ld a,h
+        ld (_sm_first),a
+        ld a,l
+        ld (_sm_next),a
+        ld a,(_sm_showing)
+        or a
+        jr z,sm_store
+        ld hl,(_sm_p)               ; count only the uncommitted tail: screen room once
+        ld c,0
+    sm_count:
+        ld a,(hl)
+        or a
+        jr z,sm_room
+        push bc
+        ld de,(_sm_text)
+        ld b,40
+        ld a,l
+        cp e
+        jr nz,sm_wide
+        ld a,h
+        cp d
+        jr nz,sm_wide
+        ld a,(_sm_first)
+        ld b,a
+    sm_wide:
+        ld c,0
+        push bc
+        push hl
+        call _wrap_row
+        pop bc
+        pop bc
+        pop bc
+        inc c
+        jr sm_count
+    sm_room:
+        ld l,c
+        call _conversation_room
+        ld a,l
+        ld (_sm_screen),a
+    sm_store:
+        ld hl,(_sm_p)
+        ld a,(hl)
+        or a
+        jr z,sm_done
+        ld de,(_sm_offset)
+        ld a,(de)
+        or a
+        ld a,(_sm_marker)
+        ld c,a
+        ld a,(_sm_first)
+        ld b,a
+        jr z,sm_row
+        ld a,(_sm_next)
+        ld c,a
+        ld b,40
+    sm_row:
+        push bc
+        push hl
+        call _wrap_row
+        pop bc
+        pop bc
+        push hl                     ; the rest of the message
+        ld hl,_row
+        push hl
+        ld a,(_sm_slot)
+        push af
+        inc sp
+        call _append
+        ld a,l
+        cp 128
+        jr nz,sm_kept
+        pop hl
+        ld a,(_sm_showing)
+        or a
+        ld a,(_sm_slot)
+        ld l,a
+        call nz,_conversation_redraw
+        ld l,0
+        ret
+    sm_kept:
+        ld a,(_sm_showing)
+        or a
+        jr z,sm_next_row
+        ld hl,_row
+        push hl
+        ld hl,_sm_screen
+        ld a,(hl)
+        inc (hl)
+        push af
+        inc sp
+        call _conversation_row
+    sm_next_row:
+        pop hl
+        ld (_sm_p),hl
+        ld de,(_sm_text)
+        or a
+        sbc hl,de
+        ld a,l
+        ld hl,(_sm_offset)
+        ld (hl),a
+        jr sm_store
+    sm_done:
+        ld l,1
+        ret
+    __endasm;
+}
+#endif
 
 void conversation_reset_receive(uint8_t slot) __z88dk_fastcall
 {

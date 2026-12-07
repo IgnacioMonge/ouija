@@ -19,12 +19,81 @@ uint8_t *saved_ready_flags(void) { return lists_ready; }
 SavedConfig *saved_config_data(void) { return &cfg; }
 const SavedConfig *saved_config(void) { return &cfg; }
 
+#ifdef OUIJA_HOST
 static uint8_t list_has(uint8_t l, const char *id) __z88dk_callee
 {
     uint8_t key[8];
     return lists_ready[l] && serial_pack(id, key) && memcmp(key, no_serial, 8) &&
            memory_find_key(l, key) < SAVED_LIMIT;
 }
+#else
+/* A ready list has the serial when it packs, is not the free entry and is among its entries. */
+static uint8_t list_has(uint8_t l, const char *id) __naked __z88dk_callee
+{
+    (void)l; (void)id;
+    __asm
+        pop bc
+        dec sp
+        pop af                      ; A = list
+        pop de                      ; DE = serial text
+        push bc
+        ld c,a
+        ld b,0
+        ld hl,_lists_ready
+        add hl,bc
+        ld a,(hl)
+        or a
+        ld l,a
+        ret z
+        ld hl,-8
+        add hl,sp
+        ld sp,hl                    ; the packed serial
+        push bc
+        push hl
+        push hl
+        push de
+        call _serial_pack
+        ld a,l
+        or a
+        pop hl
+        jr z,lh_no
+        push hl
+        ld de,_no_serial
+        ld b,8
+    lh_free:
+        ld a,(de)
+        cp (hl)
+        jr nz,lh_find
+        inc de
+        inc hl
+        djnz lh_free
+        pop hl
+        jr lh_no
+    lh_find:
+        pop hl
+        pop bc
+        push bc
+        push hl
+        ld a,c
+        push af
+        inc sp
+        call _memory_find_key
+        ld a,l
+        cp 32
+        ld a,0
+        adc a,a
+        jr lh_out
+    lh_no:
+        xor a
+    lh_out:
+        ld hl,10
+        add hl,sp
+        ld sp,hl
+        ld l,a
+        ret
+    __endasm;
+}
+#endif
 
 uint8_t saved_ready(uint8_t l) __z88dk_fastcall { return l < 2 && lists_ready[l]; }
 const char *saved_entry(uint8_t l, uint8_t index) __z88dk_callee
