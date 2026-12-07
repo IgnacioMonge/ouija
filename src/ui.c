@@ -149,11 +149,6 @@ char ui_menu_labels[] = "STATUSONLINE AWAY  BUSY "
 static const Palette *palette;
 #define S VIEW_APP /* the session facts, read-only */
 
-static uint8_t inverse_attr(uint8_t attr) __z88dk_fastcall
-{
-    return (attr & 0xC0u) | ((attr & 7) << 3) | ((attr >> 3) & 7);
-}
-
 /* td_put, for the ASM callers: HL = out, A = value. HL ends after the two characters; BC and
    DE are kept. Above 99 it writes two dashes. */
 static void two_digits(void) __naked
@@ -539,40 +534,149 @@ static void notice_text(void) __naked
     __endasm;
 }
 
-void ui_ask(uint8_t on) __z88dk_fastcall
+/* on is 0 or 1: bit 0 of ask_on. Asking closes the menu. */
+void ui_ask(uint8_t on) __naked __z88dk_fastcall
 {
-    if (on) taboption_hide();
-    if ((ask_on & 1) != on) { ask_on = (ask_on & 2) | on; notice_text(); }
+    (void)on;
+    __asm
+        ld a,l
+        or a
+        push hl
+        call nz,_taboption_hide
+        pop hl
+        ld a,(_ask_on)
+        ld h,a
+        and 1
+        cp l
+        ret z
+        ld a,h
+        and 2
+        or l
+        ld (_ask_on),a
+        jp _notice_text
+    __endasm;
 }
 
-void spectrum_render_menu(void)
+OUIJA_STATIC_ASSERT(menu_rail_inks, offsetof(Palette, ink) == 0 && offsetof(Palette, chat_bar) == 8);
+/* The 32 attributes of the rail are composed on the stack. The focus ink is the bar's paper: its
+   top and bottom lines keep the bar continuous (user decision 2026-12-07), so the focused label
+   shares that colour. Hide before restoring the labels; reveal only the completed rail. */
+void spectrum_render_menu(void) __naked
 {
-    uint8_t attrs[32];
-    uint8_t first = ui_menu_focus * 5;
-    uint8_t normal = palette->chat_bar;
-    uint8_t focus = inverse_attr(normal);
-    uint8_t *rail = (uint8_t *)0x5AE0;
-
-    /* The focus ink is the bar's paper: its top and bottom lines keep the bar continuous
-       (user decision 2026-12-07), so the focused label shares that colour. */
-    /* Hide before restoring the labels. Reveal only the completed rail. */
-    if (!ui_menu_visible) memset(rail, palette->ink[0], 32);
-    view_menu(ui_menu_visible && current_theme == 1 ? attrs : 0);
-    memset((void *)0x50E1, 0, 30); /* the old focus box lines: scans 0 and 7 of row 23 */
-    memset((void *)0x57E1, 0, 30);
-    if (!ui_menu_visible) return;
-    if (current_theme == 1) {
-        /* The reference has STATUS selected. Remove its focus in RAM. */
-        if (first) memset(attrs + 1, normal, 5);
-    } else {
-        attrs[0] = attrs[31] = palette->ink[5];
-        memset(attrs + 1, normal, 30);
-    }
-    memset(attrs + 1 + first, focus, 5);
-    v40_menu_action();
-    memcpy(rail, attrs, 32);
-    memset((void *)(0x50E1 + first), 255, 5);
-    memset((void *)(0x57E1 + first), 255, 5);
+    __asm
+        ld hl,-32
+        add hl,sp
+        ld sp,hl                    ; attrs
+        ld a,(_ui_menu_visible)
+        or a
+        jr nz,sm_which
+        ld hl,(_palette)
+        ld a,(hl)                   ; ink 0 hides the rail
+        ld hl,0x5AE0
+        ld b,32
+        call rt_fill
+        jr sm_none
+    sm_which:                       ; the reference attributes are theme 1 alone
+        ld a,(_current_theme)
+        dec a
+        jr nz,sm_none
+        ld h,a
+        ld l,a
+        add hl,sp
+        jr sm_view
+    sm_none:
+        ld hl,0
+    sm_view:
+        call _view_menu
+        xor a                       ; the old focus box lines: scans 0 and 7 of row 23
+        ld hl,0x50E1
+        ld b,30
+        call rt_fill
+        ld hl,0x57E1
+        ld b,30
+        call rt_fill
+        ld a,(_ui_menu_visible)
+        or a
+        jr z,sm_out
+        ld a,8
+        call rt_ink
+        ld e,a                      ; E = the bar
+        ld a,(_ui_menu_focus)
+        ld c,a
+        add a,a
+        add a,a
+        add a,c
+        ld c,a                      ; C = first cell of the focused label, less one
+        ld hl,1
+        add hl,sp
+        ld a,(_current_theme)
+        dec a
+        jr nz,sm_plain
+        or c                        ; the reference has STATUS selected: remove its focus
+        jr z,sm_focus
+        ld a,e
+        ld b,5
+        call rt_fill
+        jr sm_focus
+    sm_plain:
+        push hl
+        ld a,5
+        call rt_ink
+        pop hl
+        dec hl
+        ld (hl),a                   ; both ends take ink 5
+        inc hl
+        ld d,a
+        ld a,e
+        ld b,30
+        call rt_fill
+        ld (hl),d
+    sm_focus:
+        ld hl,1
+        add hl,sp
+        ld b,0
+        add hl,bc
+        ld a,e                      ; the bar with ink and paper exchanged
+        and 0xC0
+        ld d,a
+        ld a,e
+        and 7
+        rlca
+        rlca
+        rlca
+        or d
+        ld d,a
+        ld a,e
+        rrca
+        rrca
+        rrca
+        and 7
+        or d
+        ld b,5
+        call rt_fill
+        push bc
+        call _v40_menu_action
+        ld hl,2
+        add hl,sp
+        ld de,0x5AE0
+        ld bc,32
+        ldir
+        pop bc
+        ld hl,0x50E1
+        add hl,bc                   ; B is 0 after rt_fill
+        ld a,255
+        ld b,5
+        call rt_fill
+        ld de,0x06FB                ; the same five cells of scan 7
+        add hl,de
+        ld b,5
+        call rt_fill
+    sm_out:
+        ld hl,32
+        add hl,sp
+        ld sp,hl
+        ret
+    __endasm;
 }
 
 /* taboption_key numbers options in tab order: STATUS 1..3, USER 4..7, VIEW 8..9, THEME 10..13,
@@ -583,37 +687,135 @@ OUIJA_STATIC_ASSERT(menu_status, UI_ACTION_STATE_ONLINE == 1 && UI_ACTION_STATE_
 OUIJA_STATIC_ASSERT(menu_user, UI_ACTION_FAVORITE == 4 && UI_ACTION_VIEW_FAVS == TAB_THEME_FIRST - 1u);
 OUIJA_STATIC_ASSERT(menu_direct, UI_ACTION_CONFIG == TAB_THEME_FIRST && UI_ACTION_ABOUT == 12);
 
-uint8_t ui_menu_shown(void) { return ui_menu_visible; }
+uint8_t ui_menu_shown(void) __naked
+{
+    __asm
+        ld hl,(_ui_menu_visible)    ; L is the answer
+        ret
+    __endasm;
+}
 void ui_menu_hide(void) { taboption_hide(); }
 
-uint8_t ui_menu_key(uint8_t key) __z88dk_fastcall
+/* The cursor keys and their digits, each with the code taboption_key takes: up, down, left, right. */
+static const uint8_t menu_keys[] = {11, 0x81, '7', 0x81, 10, 0x82, '6', 0x82, 8, 0x83, '5', 0x83, 9, 0x84, '8', 0x84};
+OUIJA_STATIC_ASSERT(menu_key_answers, UI_MENU_NONE == 0 && UI_MENU_CONSUMED == 255 && TAB_THEME_FIRST == 10 &&
+    TAB_THEMES == 4 && sizeof menu_keys == 16);
+uint8_t ui_menu_key(uint8_t key) __naked __z88dk_fastcall
 {
-    uint8_t act;
-    if (key == 7) {
-        taboption_key(0x90); return UI_MENU_CONSUMED;
-    }
-    if (!ui_menu_visible) return UI_MENU_NONE;
-    if (key == ' ') ui_consume_confirmation(key);
-    if (key == 3 || key == 27) { taboption_hide(); return UI_MENU_CONSUMED; }
-    if (key == 11 || key == '7') key = 0x81;
-    else if (key == 10 || key == '6') key = 0x82;
-    else if (key == 8 || key == '5') key = 0x83;
-    else if (key == 9 || key == '8') key = 0x84;
-    act = taboption_key(key);
-    if (act >= TAB_THEME_FIRST && act < TAB_THEME_FIRST + TAB_THEMES) {
-        ui_key((uint8_t)('1' + act - TAB_THEME_FIRST)); return UI_MENU_CONSUMED;
-    }
-    if (act >= TAB_THEME_FIRST + TAB_THEMES) act -= TAB_THEMES;
-    return act ? act : UI_MENU_CONSUMED;
+    (void)key;
+    __asm
+        ld a,l
+        cp 7
+        jr nz,mk_other
+        ld l,0x90
+        call _taboption_key
+    mk_used:
+        ld l,255
+        ret
+    mk_other:
+        ld a,(_ui_menu_visible)
+        or a
+        jr nz,mk_open
+        ld l,a
+        ret
+    mk_open:
+        ld a,l
+        cp 0x20
+        push hl
+        call z,_ui_consume_confirmation
+        pop hl
+        ld a,l
+        cp 3
+        jr z,mk_hide
+        cp 27
+        jr z,mk_hide
+        ld hl,_menu_keys
+        ld b,8
+    mk_scan:
+        cp (hl)
+        inc hl
+        jr z,mk_found
+        inc hl
+        djnz mk_scan
+        jr mk_send
+    mk_found:
+        ld a,(hl)
+    mk_send:
+        ld l,a
+        call _taboption_key
+        ld a,l
+        cp 10
+        jr c,mk_act
+        cp 14
+        jr c,mk_theme
+        sub 4                       ; the actions after the themes
+    mk_act:
+        or a
+        jr z,mk_used
+        ld l,a
+        ret
+    mk_theme:
+        add a,0x27                  ; 10..13 are the keys 1..4
+        ld l,a
+        call _ui_key
+        jr mk_used
+    mk_hide:
+        call _taboption_hide
+        jr mk_used
+    __endasm;
 }
 
-static void draw_context(void)
+static const char context_titles[6][9] = {"FRIENDS", "BLOCKED", "HELP", "ABOUT", "SETTINGS", "SOUNDS"};
+OUIJA_STATIC_ASSERT(context_refs, PANEL_SOUNDS == 6 && sizeof context_titles == 54 && MAX_CONTACTS == 128 &&
+    offsetof(AppView, open) == 2 && offsetof(AppView, saved_list) == 3 && offsetof(ContactProfile, name) == 2 &&
+    offsetof(UiCache, context) == 166 && sizeof(((UiCache *)0)->context) == 12);
+/* A panel's title, the open contact's name or nothing. view_peer never returns 0. */
+static void draw_context(void) __naked
 {
-    static const char *const titles[] = {"FRIENDS", "BLOCKED", "HELP", "ABOUT", "SETTINGS", "SOUNDS"};
-    const ContactProfile *c = !S->saved_list && S->open < MAX_CONTACTS ? view_peer(S->open) : 0;
-    copy_upper12(S->saved_list && S->saved_list <= PANEL_SOUNDS ? titles[S->saved_list - 1] :
-                 c ? (const char *)c->name : "");
-    changed_text(3, 2, chat_text, 12, palette->chat_bar, context_cache);
+    __asm
+        ld a,(_view_facts+3)
+        or a
+        jr z,dx_peer
+        cp 7
+        jr nc,dx_empty
+        dec a
+        ld l,a
+        add a,a
+        add a,a
+        add a,a
+        add a,l                     ; nine bytes a title
+        ld l,a
+        ld h,0
+        ld de,_context_titles
+        add hl,de
+        jr dx_draw
+    dx_peer:
+        ld a,(_view_facts+2)
+        cp 128
+        jr nc,dx_empty
+        ld l,a
+        call _view_peer
+        inc hl
+        inc hl
+        jr dx_draw
+    dx_empty:
+        ld hl,_dirty_mark+1
+    dx_draw:
+        call _copy_upper12
+        ld hl,_ui_c+166
+        push hl
+        ld a,8
+        call rt_ink
+        ld h,a
+        ld l,12
+        push hl
+        ld hl,_chat_text
+        push hl
+        ld hl,0x0203                ; row 3, column 2
+        push hl
+        call _changed_text
+        ret
+    __endasm;
 }
 
 OUIJA_STATIC_ASSERT(status_refs, MESSAGE_HEADER_PRESENCE + 1u == 0x59 && MESSAGE_HEADER_PROGRESS + 1u == 0x5a &&
@@ -739,21 +941,92 @@ static void draw_status(void) __naked
     __endasm;
 }
 
-static void draw_heading(uint8_t row, uint8_t group) __z88dk_callee
+static const char heading_labels[5][10] = {"CONNECTED", "FAVORITES", "LOBBY", "BLOCKED", "REQUESTS"};
+/* Rule width in 4 px halves: it starts 4 px after the label, so even lengths end mid-cell. */
+static const uint8_t heading_halves[] = {4, 4, 8, 6, 5};
+OUIJA_STATIC_ASSERT(heading_tables, sizeof heading_labels == 50 && sizeof heading_halves == LOBBY_GROUPS);
+static void draw_heading(uint8_t row, uint8_t group) __naked __z88dk_callee
 {
-    static const char *const labels[] = {"CONNECTED", "FAVORITES", "LOBBY", "BLOCKED", "REQUESTS"};
-    /* Rule width in 4 px halves: it starts 4 px after the label, so even lengths end mid-cell. */
-    static const uint8_t rule_halves[] = {4, 4, 8, 6, 5};
-    uint8_t attr = palette->ink[5];
-    lobby_heading_rule(row, rule_halves[group], attr);
-    ikkle_draw(row, 48, labels[group], attr);
+    (void)row; (void)group;
+    __asm
+        pop hl
+        pop bc                      ; C = row, B = group
+        push hl
+        push bc
+        ld e,b
+        ld d,0
+        ld hl,_heading_halves
+        add hl,de
+        ld b,(hl)
+        ld a,5
+        call rt_ink
+        push af                     ; the ink, for the label
+        push af
+        inc sp
+        push bc                     ; row, halves
+        call _lobby_heading_rule
+        pop af
+        pop de                      ; E = row, D = group
+        push af
+        inc sp
+        ld a,d
+        add a,a
+        ld l,a
+        add a,a
+        add a,a
+        add a,l                     ; ten bytes a label
+        ld l,a
+        ld h,0
+        ld bc,_heading_labels
+        add hl,bc
+        push hl
+        ld d,48
+        push de
+        call _ikkle_draw
+        ret
+    __endasm;
 }
 
+OUIJA_STATIC_ASSERT(lobby_name_refs, offsetof(LobbyRow, name) == 0 && offsetof(LobbyRow, attr) == 13 &&
+    offsetof(LobbyRow, slot) == 14 && offsetof(LobbyRow, bits) == 16);
 /* The name is consumed synchronously, like chat lines and notices. */
-static void draw_lobby_name(uint8_t row, LobbyRow *cache) __z88dk_callee
+static void draw_lobby_name(uint8_t row, LobbyRow *cache) __naked __z88dk_callee
 {
-    copy_upper12(cache->bits ? view_peer(cache->slot)->name : "");
-    changed_text(row, 50, chat_text, sizeof cache->name, cache->attr, cache->name);
+    (void)row; (void)cache;
+    __asm
+        pop hl
+        dec sp
+        pop af                      ; A = row
+        pop de                      ; DE = cache: its name comes first
+        push hl
+        push de
+        ld c,a
+        ld hl,13
+        add hl,de
+        ld d,(hl)
+        ld e,12
+        push de                     ; twelve cells in the row ink
+        inc hl
+        ld e,(hl)                   ; slot
+        inc hl
+        inc hl
+        ld a,(hl)                   ; a row without bits has no name
+        ld hl,_chat_text
+        push hl
+        ld b,50
+        push bc
+        or a
+        ld hl,_dirty_mark+1
+        jr z,ln_copy
+        ld l,e
+        call _view_peer
+        inc hl
+        inc hl
+    ln_copy:
+        call _copy_upper12
+        call _changed_text
+        ret
+    __endasm;
 }
 
 /* Marker byte: presence 0..2, 3 offline, 4 empty, 5 blocked, 6 request; +8 unread, +16 favourite. */
@@ -945,11 +1218,30 @@ OUIJA_STATIC_ASSERT(row_cache_layout, sizeof(LobbyRow) == 18 && offsetof(LobbyRo
 OUIJA_STATIC_ASSERT(row_selection_ink, offsetof(Palette, selection) == 10 && offsetof(Palette, ink) == 0);
 OUIJA_STATIC_ASSERT(row_headings, LOBBY_CONNECTED == 128 && LOBBY_GROUPS == 5 && LOBBY_REQUESTS == 132);
 
-static uint8_t lobby_activity(uint8_t slot) __z88dk_fastcall
+OUIJA_STATIC_ASSERT(activity_unread, offsetof(ConversationState, unread) == 0);
+/* 12 unread, 8 asking, plus the blink phase; 0 for neither. */
+static uint8_t lobby_activity(uint8_t slot) __naked __z88dk_fastcall
 {
-    if (view_chat(slot)->unread) return 12 + blink_on;
-    if (view_asking(slot)) return 8 + blink_on;
-    return 0;
+    (void)slot;
+    __asm
+        push hl
+        call _view_chat
+        ld a,(hl)
+        pop hl
+        or a
+        ld a,12
+        jr nz,la_blink
+        call _view_asking
+        ld a,l
+        or a
+        ret z
+        ld a,8
+    la_blink:
+        ld hl,_blink_on
+        add a,(hl)
+        ld l,a
+        ret
+    __endasm;
 }
 
 /* Callee arguments pack index and slot into one word. Return one when the name
@@ -1188,11 +1480,6 @@ static void paint_arrows(uint8_t col_up, uint8_t col_dn, uint8_t bits, uint8_t a
         call _icon
         ret
     __endasm;
-}
-
-static uint8_t is_heading(uint8_t code) __z88dk_fastcall
-{
-    return (uint8_t)(code - LOBBY_CONNECTED) < LOBBY_GROUPS;
 }
 
 /* A heading at the top of the window moves into the panel's empty row 4, so the twelve rows
@@ -1980,17 +2267,39 @@ void ui_chat_row(uint8_t index, const char *row_text) __naked __z88dk_callee
     __endasm;
 }
 
-static const char *welcome_line(uint8_t row) __z88dk_fastcall
+OUIJA_STATIC_ASSERT(welcome_refs, MESSAGE_WELCOME_CHECK + 1u - LOBBY_CHECKING == 0x4e &&
+    MESSAGE_WELCOME_TITLE + 1u == 0x4c && offsetof(AppView, connected) == 0 && offsetof(AppView, lobby_phase) == 9);
+/* The text of a welcome row while the lobby connects: rows 2..4 the title, row 7 the step. */
+static const char *welcome_line(uint8_t row) __naked __z88dk_fastcall
 {
-    uint8_t ref;
-    if (S->connected || !S->lobby_phase) return "";
-    if (row == 7) ref = MESSAGE_WELCOME_CHECK + 1u - LOBBY_CHECKING + S->lobby_phase;
-    else {
-        row -= 2;
-        if (row >= 3) return "";
-        ref = MESSAGE_WELCOME_TITLE + 1u + row;
-    }
-    return (const char *)(uintptr_t)ref;
+    (void)row;
+    __asm
+        ld a,(_view_facts)
+        or a
+        jr nz,wl_none
+        ld a,(_view_facts+9)
+        or a
+        jr z,wl_none
+        ld e,a
+        ld a,l
+        cp 7
+        jr nz,wl_title
+        ld a,e
+        add a,0x4e
+        jr wl_ref
+    wl_title:
+        sub 2
+        cp 3
+        jr nc,wl_none
+        add a,0x4c
+    wl_ref:
+        ld l,a
+        ld h,0
+        ret
+    wl_none:
+        ld hl,_dirty_mark+1
+        ret
+    __endasm;
 }
 
 OUIJA_STATIC_ASSERT(chat_window_refs, HISTORY_ROWS == 128 && MESSAGE_HISTORY_MISSING + 1u == 0x36 &&
@@ -2086,19 +2395,44 @@ static void draw_chat(uint8_t first, uint8_t end) __naked __z88dk_callee
     __endasm;
 }
 
-void ui_input_dirty(uint8_t spec) __z88dk_fastcall
+/* Bits 0..6: the first cell to draw again; bit 7: only the two cells from there. */
+void ui_input_dirty(uint8_t spec) __naked __z88dk_fastcall
 {
-    input_from = spec & 0x7Fu;
-    input_to = (spec & 0x80u) ? (uint8_t)(input_from + 2u) : 0u;
-    caret_ticks = 0;
+    (void)spec;
+    __asm
+        ld a,l
+        and 0x7F
+        ld (_input_from),a
+        add a,2
+        bit 7,l
+        jr nz,id_to
+        xor a
+    id_to:
+        ld (_input_to),a
+        xor a
+        ld (_caret_ticks),a
+        ret
+    __endasm;
 }
 
-void ui_chat_mark(uint8_t row, char marker) __z88dk_callee
+void ui_chat_mark(uint8_t row, char marker) __naked __z88dk_callee
 {
-    dirty_row = row;
-    dirty_mark[0] = marker;
-    draw_chat(0, CHAT_ROWS);
-    dirty_row = 255;
+    (void)row; (void)marker;
+    __asm
+        pop hl
+        pop bc                      ; C = row, B = marker
+        push hl
+        ld a,c
+        ld (_dirty_row),a
+        ld a,b
+        ld (_dirty_mark),a
+        ld hl,0x0c00                ; rows 0..12
+        push hl
+        call _draw_chat
+        ld a,255
+        ld (_dirty_row),a
+        ret
+    __endasm;
 }
 
 /* Restore only the frame's attribute plane; text and the input cursor keep their pixels. */
@@ -2458,13 +2792,50 @@ static void paint_input(const char *draft, uint8_t length, uint8_t cursor) __nak
     __endasm;
 }
 
-static void draw_input(void)
+OUIJA_STATIC_ASSERT(input_refs, offsetof(ConversationState, draft_len) == 1 && offsetof(ConversationState, cursor) == 2 &&
+    offsetof(AppView, roster_focus) == 10 && MAX_CONTACTS == 128);
+/* The open chat's draft; bit 7 of the cursor hides the caret: in the list, in the dark half of
+   its blink, and with no chat to write in. */
+static void draw_input(void) __naked
 {
-    const ConversationState *c;
-    g_ps64_attr = palette->ink[7];
-    if (S->saved_list || S->open >= MAX_CONTACTS) { paint_input("", 0, 128); return; }
-    c = view_chat(S->open);
-    paint_input(view_draft(S->open), c->draft_len, c->cursor | ((S->roster_focus || caret_ticks >= 25) ? 128u : 0u));
+    __asm
+        ld a,7
+        call rt_ink
+        ld (_g_ps64_attr),a
+        ld hl,_dirty_mark+1
+        ld bc,0x8000                ; no draft, no caret
+        ld a,(_view_facts+3)
+        or a
+        jr nz,di_paint
+        ld a,(_view_facts+2)
+        cp 128
+        jr nc,di_paint
+        ld l,a
+        call _view_chat
+        inc hl
+        ld c,(hl)                   ; length
+        inc hl
+        ld b,(hl)                   ; cursor
+        ld a,(_view_facts+10)
+        or a
+        jr nz,di_off
+        ld a,(_caret_ticks)
+        cp 25
+        jr c,di_on
+    di_off:
+        set 7,b
+    di_on:
+        push bc
+        ld a,(_view_facts+2)
+        ld l,a
+        call _view_draft
+        pop bc
+    di_paint:
+        push bc
+        push hl
+        call _paint_input
+        ret
+    __endasm;
 }
 
 OUIJA_STATIC_ASSERT(render_flags, UI_LOBBY == 1 && UI_STATUS == 2 && UI_CHAT == 4 && UI_INPUT == 8 && UI_ALL == 16 &&
@@ -2599,31 +2970,128 @@ void ui_boot_error(const char *reason) __z88dk_fastcall
     ikkle_draw(22, 0, reason, 71);
 }
 
-void ui_init(void)
+void ui_init(void) __naked
 {
-    palette = v40_palettes; current_theme = 1; blink_ticks = caret_ticks = input_window = input_break = lobby_top = 0; blink_on = 1;
-    dirty_row = 255; input_from = input_to = 0;
-    notif_timeout = notif_slide_len = notif_slide_pos = ask_on = idle_hint = notice_glyph = 0; notif_buf[0] = 0;
-    taboption_init(); ui_reset_cache(); zx_border(0);
+    __asm
+        ld hl,_v40_palettes
+        ld (_palette),hl
+        xor a
+        ld (_blink_ticks),a
+        ld (_caret_ticks),a
+        ld (_input_window),a
+        ld (_input_break),a
+        ld (_lobby_top),a
+        ld (_input_from),a
+        ld (_input_to),a
+        ld (_notif_timeout),a
+        ld (_notif_slide_len),a
+        ld (_notif_slide_pos),a
+        ld (_ask_on),a
+        ld (_idle_hint),a
+        ld (_notice_glyph),a
+        ld (_notif_buf),a
+        inc a
+        ld (_current_theme),a
+        ld (_blink_on),a
+        ld a,255
+        ld (_dirty_row),a
+        call _taboption_init
+        call _ui_reset_cache
+        ld l,0
+        jp _zx_border_fastcall
+    __endasm;
 }
 
-/* Bit 1 marks a request, bit 0 makes a synchronous notice immediately readable. */
-static void notify(const char *message, uint8_t flags) __z88dk_callee
-{
-    uint8_t request = flags & 2;
-    message = view_text(message);
-    if ((ask_on & 2) != request || strcmp(notif_buf, message)) {
-        ask_on = (ask_on & 1) | request;
-        strncpy(notif_buf, message, NOTICE_COLS); notif_buf[NOTICE_COLS] = 0;
-        notif_slide_len = strlen(notif_buf); notif_slide_pos = 0; notif_timeout = 250;
-    } else if (!(flags & 1)) return;
-    if (flags & 1) notif_slide_pos = notif_slide_len;
-    if (!(ask_on & 1)) notice_text();
-}
-void ui_notify(const char *message) __z88dk_fastcall { notify(message, 0); }
+OUIJA_STATIC_ASSERT(notice_buffer, NOTICE_COLS == 40 && sizeof notif_buf == 41);
+/* The three notices share one body, entered with HL = message and A = flags: bit 1 marks a
+   request, bit 0 makes a synchronous notice immediately readable. */
 /* A synchronous cartridge operation can take several frames without a ui_tick. */
-void ui_notify_now(const char *message) __z88dk_fastcall { notify(message, 1); }
-void ui_request(const char *name) __z88dk_fastcall { notify(name, 2); }
+void ui_notify_now(const char *message) __naked __z88dk_fastcall
+{
+    (void)message;
+    __asm
+        ld a,1
+        jr nf_enter
+    __endasm;
+}
+void ui_request(const char *name) __naked __z88dk_fastcall
+{
+    (void)name;
+    __asm
+        ld a,2
+        jr nf_enter
+    __endasm;
+}
+void ui_notify(const char *message) __naked __z88dk_fastcall
+{
+    (void)message;
+    __asm
+        xor a
+    nf_enter:
+        push af
+        call _view_text
+        pop bc                      ; B = flags
+        ld a,(_ask_on)
+        xor b
+        and 2
+        jr nz,nf_new                ; a request replaces a notice, and a notice a request
+        push hl
+        ld de,_notif_buf
+    nf_same:
+        ld a,(de)
+        cp (hl)
+        jr nz,nf_other
+        inc hl
+        inc de
+        or a
+        jr nz,nf_same
+        pop hl
+        bit 0,b                     ; the text on show: only a synchronous notice goes on
+        ret z
+        jr nf_now
+    nf_other:
+        pop hl
+    nf_new:
+        ld a,(_ask_on)
+        and 1
+        ld c,a
+        ld a,b
+        and 2
+        or c
+        ld (_ask_on),a
+        push bc
+        ld de,_notif_buf
+        ld bc,0x2800                ; forty cells; C counts the text
+    nf_copy:
+        ld a,(hl)
+        ld (de),a
+        inc de
+        or a
+        jr z,nf_pad                 ; the end stays under HL and fills the rest
+        inc hl
+        inc c
+    nf_pad:
+        djnz nf_copy
+        xor a
+        ld (de),a
+        ld (_notif_slide_pos),a
+        ld a,c
+        ld (_notif_slide_len),a
+        ld a,250
+        ld (_notif_timeout),a
+        pop bc
+    nf_now:
+        bit 0,b
+        jr z,nf_show
+        ld a,(_notif_slide_len)
+        ld (_notif_slide_pos),a
+    nf_show:
+        ld a,(_ask_on)
+        rrca
+        ret c
+        jp _notice_text
+    __endasm;
+}
 
 void ui_tick(void) __naked
 {
@@ -2745,10 +3213,36 @@ void ui_tick(void) __naked
     __endasm;
 }
 
-void ui_key(uint8_t key) __z88dk_fastcall
+OUIJA_STATIC_ASSERT(theme_palettes, sizeof(Palette) == 11 && UI_THEME == 32);
+/* Keys 1..4 choose a theme; the border takes the paper of its ink 0. */
+void ui_key(uint8_t key) __naked __z88dk_fastcall
 {
-    if (key >= '1' && key <= '4' && current_theme != key - '0') {
-        current_theme = key - '0'; palette = &v40_palettes[current_theme - 1];
-        zx_border((palette->ink[0] >> 3) & 7); ui_render(UI_THEME);
-    }
+    (void)key;
+    __asm
+        ld a,l
+        sub 0x31
+        cp 4
+        ret nc
+        inc a
+        ld hl,_current_theme
+        cp (hl)
+        ret z
+        ld (hl),a
+        ld b,a
+        ld hl,_v40_palettes-11
+        ld de,11
+    uk_step:
+        add hl,de
+        djnz uk_step
+        ld (_palette),hl
+        ld a,(hl)
+        rrca
+        rrca
+        rrca
+        and 7
+        ld l,a
+        call _zx_border_fastcall
+        ld l,32
+        jp _ui_render
+    __endasm;
 }
