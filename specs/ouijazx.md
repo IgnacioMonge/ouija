@@ -1398,7 +1398,7 @@ Cuatro saltos reales escapaban a los primeros recorridos y se detectan desde que
 
 #### Segundo lote: analizador MATCH y resto de `ui.c`
 
-Rama `claude/ecstatic-hypatia-f56b1f` (2026-12-07). Se hizo sobre `f27f6ce` y, por decisión del usuario («Scroll primero»), se rebasó sobre `0b80456` cuando el render de §32.9 ya estaba en `main`; el rebase solo dio conflictos en la documentación. Sin integrar en `main` ni subir: el usuario la integrará. Las tablas de §32.3, §32.4 y §32.6 y el TAP LAN versionado ya incluyen el cambio. Aquí se compara con `0b80456`, y todo lo que sigue se midió y verificó de nuevo tras el rebase.
+Rama `claude/ecstatic-hypatia-f56b1f` (2026-12-07). Se hizo sobre `f27f6ce` y, por decisión del usuario («Scroll primero»), se rebasó sobre `0b80456` cuando el render de §32.9 ya estaba en `main`; el rebase solo dio conflictos en la documentación. Integrada en `main` con fast-forward el 2026-12-07, hasta `c26864e`, por decisión del usuario («Sí, integra»); sin subir a `origin`. Las tablas de §32.3, §32.4 y §32.6 y el TAP LAN versionado ya incluyen el cambio. Aquí se compara con `0b80456`, y todo lo que sigue se midió y verificó de nuevo tras el rebase.
 
 **Funciones.** Son 50 más, con las mismas reglas del primer lote: 115 en total.
 
