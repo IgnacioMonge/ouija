@@ -1398,7 +1398,7 @@ Cuatro saltos reales escapaban a los primeros recorridos y se detectan desde que
 
 ### 32.9 Render de texto y scroll frente a SpecTalkZX
 
-El usuario pidió el 2026-12-07 que el render de texto y el scroll fueran iguales a los de SpecTalkZX («Son las mejores y las quiero para Ouija»), y encargó una revisión con un agente por rutina. Eligió primero el conjunto máximo («El máximo, quiero lo mejor») y, al ver su coste (+383 B), retiró dos piezas: «quites los bucles y dejes S2. Es un precio muy alto por tan poco beneficio». Implementado sobre `main` `f27f6ce`. La revisión comparó con SpecTalkZX `75ad09a` (árbol con cambios sin confirmar, no compilado: sus cifras son recuentos estáticos).
+El usuario pidió el 2026-12-07 que el render de texto y el scroll fueran iguales a los de SpecTalkZX («Son las mejores y las quiero para Ouija»), y encargó una revisión con un agente por rutina. Eligió primero el conjunto máximo («El máximo, quiero lo mejor») y, al ver su coste (+383 B), retiró dos piezas: «quites los bucles y dejes S2. Es un precio muy alto por tan poco beneficio». Implementado sobre `main` `f27f6ce` en el commit `4ce80bf`; el usuario pidió «Commit y a main» y después «Sí, push»: integrado en `main` y subido a `origin` el 2026-12-07. La revisión comparó con SpecTalkZX `75ad09a` (árbol con cambios sin confirmar, no compilado: sus cifras son recuentos estáticos).
 
 | Rutina | SpecTalkZX | OuijaZX `f27f6ce` | Ahora |
 |---|---|---|---|
