@@ -84,7 +84,7 @@
     X(SOUNDS_KEYS, ARR_UP ARR_DN " SELECT   ENTER TOGGLE") \
     X(SOUNDS_TAB, ARR_LT " SETTINGS " ARR_RT " FRIENDS  BREAK: CHAT") \
     X(SAVING_SETTINGS, "Saving settings...") \
-    X(UNSAVED_SETTINGS, "      Unsaved changes. SAVE or BREAK") \
+    X(UNSAVED_SETTINGS, "Changes active. SAVE to keep them") \
     X(SETTINGS_SAVED, "Settings saved") \
     X(SETTINGS_UNSAVED, "Settings not saved") \
     X(PANEL_TAB_ABOUT, ARR_LT ARR_RT " ABOUT   BREAK: RETURN TO CHAT") \

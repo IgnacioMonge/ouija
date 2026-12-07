@@ -25,7 +25,10 @@
 #define LOBBY_PEERS 2u /* MATCH rows processed per frame */
 #define POLL 50u      /* frames between lobby replies and the next request */
 #define STUN_EVERY 1000u /* 20 s: the public address is reused, and the NAT mapping kept */
-#define RING 8 /* advertise replies a request rings if its initiator never cancels */
+/* A chat request waits 60 s for an answer (user decision 2026-12-07). The ringing side gives up a little
+   earlier, counted from its first advertise, so a late Y never meets an initiator that left. */
+#define ASK_DEADLINE 3000u
+#define RING_TIME (ASK_DEADLINE - 250u)
 
 /* A link belongs to a directory slot (owner = slot + 1) and needs a chat, so MAX_CHATS of them
    carry traffic; the spare one holds the PAIR of a ringing request. An entry at stage 0 is free
@@ -66,7 +69,7 @@ static uint16_t ticks, request_id, due, started;
 static uint8_t active, phase, action, retry, stun_attempts, pair_slot = NO_PEER;
 static uint8_t wanted = NO_PEER; /* ENTER asked for a link: its SELECT has not been answered yet */
 static uint8_t select_slot = NO_PEER, notified, failures, ring_slot = NO_PEER;
-static uint8_t ring;
+static uint16_t ring_at;
 static uint8_t clock_cookie[8];
 static uint8_t ntp_available;
 static int8_t utc_hours = (int8_t)(OUIJA_UTC_OFFSET / 60);
@@ -547,9 +550,9 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
         link->endpoint = reply->u.pair.address;
         /* Two crossed ENTERs: this PAIR is the one this client asked for, whoever opened it. */
         if ((action != SELECT || slot != select_slot) && wanted != slot && !(peer_presence(slot) & PEER_ACCEPTED)) {
-            /* Hold the request: ACEPT or a reply within RING completes this same PAIR. */
-            if (strcmp(pair_id, reply->u.pair.connection)) { strcpy(pair_id, reply->u.pair.connection); ring = 0; app_request(slot); }
-            else if (++ring >= RING) { new_instance(); return; }
+            /* Hold the request: ACEPT or a reply within RING_TIME completes this same PAIR. */
+            if (strcmp(pair_id, reply->u.pair.connection)) { strcpy(pair_id, reply->u.pair.connection); ring_at = ticks; app_request(slot); }
+            else if (elapsed(ring_at) >= RING_TIME) { new_instance(); return; }
             ring_slot = slot; return;
         }
         if (wanted == slot) wanted = NO_PEER;
@@ -735,7 +738,7 @@ void net_poll(void)
         Link *link = links + j;
         i = link->owner - 1;
         if (link->stage) {
-            if (elapsed(link->seen) >= DEADLINE) {
+            if (elapsed(link->seen) >= (link->stage == 1 ? ASK_DEADLINE : DEADLINE)) {
                 if (link->stage == 1) app_link_event(i, NET_EVENT_PEER_TIMEOUT);
                 connection_end_pair(i); app_peer_state(i, peer_state(i), 0);
             } else if (elapsed(link->sent) >= (link->stage == 1 ? COMM_RETRY : 250)) {

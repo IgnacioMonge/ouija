@@ -380,7 +380,7 @@ static void listed_peers(void)
 static void consent_and_block(void)
 {
     char old[33];
-    uint8_t state = 1, i;
+    uint8_t state = 1;
     /* An unaccepted initiator rings: MATCH repeats its PAIR and nothing links meanwhile. */
     reset(); answer_stun(); default_trust = TRUST_NONE; strcpy(old, instance);
     pair_answer(id_a, uuid_a, &peer_a);
@@ -388,8 +388,10 @@ static void consent_and_block(void)
     assert(!LINK(0).stage && pair_slot == NO_PEER && ring_slot == 0 && !strcmp(instance, old));
     next_api(); pair_answer(id_a, uuid_a, &peer_a);
     assert(requests == 1 && ring_slot == 0 && !LINK(0).stage && !strcmp(instance, old));
-    /* Unanswered after RING replies, a new instance releases MATCH; a new attempt rings again. */
-    for (i = 2; i < RING; ++i) { next_api(); pair_answer(id_a, uuid_a, &peer_a); assert(ring_slot == 0); }
+    /* Unanswered for RING_TIME, a new instance releases MATCH; a new attempt rings again. */
+    ring_at = (uint16_t)(ticks - RING_TIME + 400u);
+    next_api(); pair_answer(id_a, uuid_a, &peer_a); assert(ring_slot == 0);
+    ring_at = (uint16_t)(ticks - RING_TIME);
     next_api(); pair_answer(id_a, uuid_a, &peer_a);
     assert(requests == 1 && ring_slot == NO_PEER && strcmp(instance, old) && !request_id && gones == 1);
     next_api(); pair_answer(id_a, uuid_b, &peer_a);
@@ -632,10 +634,12 @@ static void chat_request(void)
     assert(!net_hold(0));
     net_close();
 
-    /* Nobody answers: the wait ends at the deadline. */
+    /* Nobody answers: the wait ends at ASK_DEADLINE, not at the live link's DEADLINE. */
     reset(); answer_stun(); peers_answer(id_a); assert(net_request(0)); next_api();
     pair_answer(id_a, uuid_a, &peer_a);
     ticks = (uint16_t)(LINK(0).seen + DEADLINE - 1u); net_poll();
+    assert(LINK(0).stage == 1 && !answers);
+    ticks = (uint16_t)(LINK(0).seen + ASK_DEADLINE - 1u); net_poll();
     assert(!LINK(0).stage && answers == 1 && !strcmp(answer_text, " did not answer") && pair_slot == NO_PEER);
     net_close();
 

@@ -16,7 +16,11 @@ void sound_beep(uint8_t event) __z88dk_fastcall;
 #endif
 
 uint8_t sound_mask(void) { return mask; }
-void sound_set_mask(uint8_t value) __z88dk_fastcall { mask = value & SOUND_MASK_ALL; }
+/* The master bit is on exactly when a category is; either one off silences all. */
+void sound_set_mask(uint8_t value) __z88dk_fastcall
+{
+    mask = (value & SOUND_BIT_MASTER) && (value & (SOUND_MASK_ALL & ~SOUND_BIT_MASTER)) ? value & SOUND_MASK_ALL : 0;
+}
 
 void sound_play(uint8_t event) __z88dk_fastcall
 {

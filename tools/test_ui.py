@@ -1469,7 +1469,7 @@ def sound_settings_test():
     assert fe_writes and all((v & 7) == 7 for v in fe_writes) and (fe_writes[-1] & 0x10) == 0
     call(m, "_ui_key", ord("1"))
 
-    # SETTINGS tab: TIMEZONE, THEME, STARTUP, FILTER, SERVICE, NAME + conditional SAVE + BREAK revert
+    # SETTINGS tab: TIMEZONE, THEME, STARTUP, FILTER, SERVICE, NAME + conditional SAVE; changes stay live
     menu_choose(m, 4, 0)
     assert m.memory[TABLE["_saved_list"]] == 5 and m.memory[TABLE["_saved_index"]] == 0
     expect_pixels(m, text_reference("> TIMEZONE  UTC+01", 16, 40))
@@ -1480,11 +1480,14 @@ def sound_settings_test():
     assert not save_calls
     key(m, 10); key(m, 13)  # THEME -> TERMNL live preview
     assert m.memory[TABLE["_current_theme"]] == 2
-    key(m, 3)  # BREAK reverts back to SPCTNX and UTC+01 with zero saves
-    assert m.memory[TABLE["_current_theme"]] == 1 and not save_calls
+    key(m, 3)  # BREAK keeps TERMNL and UTC+02 for the session, unsaved (user decision 2026-12-07)
+    assert m.memory[TABLE["_current_theme"]] == 2 and not save_calls
+    menu_choose(m, 4, 0)
+    expect_pixels(m, text_reference("> TIMEZONE  UTC+02", 16, 40))
+    expect_pixels(m, text_reference("  SAVE", 16, 80))
 
-    # SOUNDS tab: toggle cues without XFS write until SAVE
-    menu_choose(m, 4, 0); key(m, 6)
+    # SOUNDS tab: toggle cues without XFS write until SAVE; SOUNDS is on exactly when a category is
+    key(m, 6)
     assert m.memory[TABLE["_saved_list"]] == 6 and m.memory[TABLE["_saved_index"]] == 0
     expect_pixels(m, text_reference("> SOUNDS            ON", 16, 40))
     key(m, 10)
@@ -1495,25 +1498,29 @@ def sound_settings_test():
     call(m, "_sound_play", 0); assert not fe_writes
     call(m, "_sound_play", 4); assert fe_writes
 
-    key(m, 11); fe_writes.clear(); key(m, 13)  # master off -> silence all cues
+    key(m, 11); fe_writes.clear(); key(m, 13)  # SOUNDS off switches every category off
     assert not fe_writes
     expect_pixels(m, text_reference("> SOUNDS            OFF", 16, 40))
-    expect_pixels(m, text_reference("  CONNECT / DISCNT  (OFF)", 16, 48))
+    expect_pixels(m, text_reference("  NEW MESSAGES      OFF", 16, 72))
     for event in range(5):
         call(m, "_sound_play", event)
     assert not fe_writes
 
-    key(m, 13)  # master back on while CONNECT / DISCNT is still disabled
-    assert not fe_writes
+    key(m, 10); key(m, 10); key(m, 13)  # CHAT REQUESTS on switches SOUNDS on and previews
+    assert fe_writes and (fe_writes[-1] & 0x10) == 0
+    expect_pixels(m, text_reference("  SOUNDS            ON", 16, 40))
+    expect_pixels(m, text_reference("> CHAT REQUESTS     ON", 16, 56))
+    expect_pixels(m, text_reference("  NEW MESSAGES      OFF", 16, 72))
+    key(m, 13)  # the last category off switches SOUNDS off
+    expect_pixels(m, text_reference("  SOUNDS            OFF", 16, 40))
+    fe_writes.clear(); key(m, 11); key(m, 11); key(m, 13)  # SOUNDS on restores every category and previews
+    assert fe_writes and (fe_writes[-1] & 0x10) == 0 and not save_calls
     call(m, "_ui_render", 16)
     expect_pixels(m, text_reference("  NEW MESSAGES      ON", 16, 72))
-    call(m, "_sound_play", 4); assert fe_writes and (fe_writes[-1] & 0x10) == 0
-    fe_writes.clear(); key(m, 10); key(m, 13)  # re-enable CONNECT / DISCNT -> live preview fires
-    assert fe_writes and (fe_writes[-1] & 0x10) == 0 and not save_calls
 
-    # Persist edits via explicit SAVE row in SETTINGS (THEME -> TERMNL, SAVE -> 1 XFS call)
-    key(m, 8); key(m, 10); key(m, 13); key(m, 10); key(m, 10); key(m, 10); key(m, 13)
-    assert len(save_calls) == 1 and save_calls[0] == b"\x1f\x01\x02\x00\x00"
+    # Persist the session values via the SAVE row in SETTINGS (UTC+02, TERMNL; one XFS call)
+    key(m, 8); key(m, 10); key(m, 10); key(m, 10); key(m, 10); key(m, 13)
+    assert len(save_calls) == 1 and save_calls[0] == bytes([0x1F, 2, 2, 0, 0])
     key(m, 3)
     call(m, "_ui_key", ord("1"))
 

@@ -188,7 +188,7 @@ uint8_t app_prepare_storage(void)
     if (!saved_load_all()) {
         app_disconnect(MSG(LISTS_UNREADABLE)); return 0;
     }
-    if (saved_load_config()) {
+    if (saved_load_config() && !app_facts.cfg_dirty) { /* a reconnection keeps unsaved settings */
         const SavedConfig *cfg = saved_config();
         sound_set_mask(cfg->sound_mask);
         net_set_utc_hours(cfg->utc_hours);
@@ -496,20 +496,6 @@ static void cfg_sync_dirty(void)
         app_facts.cfg_filter != saved->filter;
 }
 
-static void cfg_revert(void)
-{
-    const SavedConfig *cfg = saved_config();
-    cfg_apply_tz(app_facts.cfg_tz, cfg->utc_hours);
-    sound_set_mask(cfg->sound_mask);
-    ui_key((uint8_t)('0' + cfg->theme));
-    cfg_apply_filter(cfg->filter);
-    app_facts.cfg_tz = cfg->utc_hours;
-    app_facts.cfg_theme = cfg->theme;
-    app_facts.cfg_startup = cfg->startup;
-    app_facts.cfg_filter = cfg->filter;
-    app_facts.cfg_dirty = 0;
-}
-
 static void cfg_save(void)
 {
     SavedConfig next;
@@ -527,9 +513,9 @@ static void cfg_save(void)
     } else ui_notify_now(MSG(SETTINGS_UNSAVED));
 }
 
+/* CONFIG changes stay active for the session; only SAVE writes them (user decision 2026-12-07). */
 static void saved_close(void)
 {
-    if (app_facts.cfg_dirty) cfg_revert();
     app_facts.saved_list = 0;
     if (app_facts.open < MAX_CONTACTS && !conversation_state(app_facts.open)->scroll) mark_read(app_facts.open);
     ui_render(UI_CHAT | UI_INPUT | UI_STATUS | UI_LOBBY);
@@ -586,9 +572,11 @@ static void saved_key(uint8_t key) __z88dk_fastcall
                     SOUND_CONNECT, SOUND_CONNECT, SOUND_REQUEST, SOUND_FAVORITE, SOUND_MESSAGE
                 };
                 uint8_t bit = (uint8_t)(1u << app_facts.saved_index);
-                uint8_t next = sound_mask() ^ bit;
-                sound_set_mask(next);
-                if ((next & bit) && (next & SOUND_BIT_MASTER)) sound_play(preview[app_facts.saved_index]);
+                /* SOUNDS switches every category; a category switches SOUNDS on, and sound_set_mask
+                   turns it off with the last one (user decision 2026-12-07). */
+                sound_set_mask(bit == SOUND_BIT_MASTER ? (sound_mask() ? 0 : SOUND_MASK_ALL)
+                                                       : (sound_mask() ^ bit) | SOUND_BIT_MASTER);
+                if (sound_mask() & bit) sound_play(preview[app_facts.saved_index]);
                 cfg_sync_dirty();
             } else {
                 cfg_save();
@@ -864,12 +852,13 @@ static void open_panel(uint8_t mode) __z88dk_fastcall
     app_facts.saved_list = mode;
     if (mode <= PANEL_BLOCKED) saved_first();
     else if (mode == PANEL_SETTINGS) {
-        const SavedConfig *cfg = saved_config();
-        app_facts.cfg_tz = cfg->utc_hours;
-        app_facts.cfg_theme = cfg->theme;
-        app_facts.cfg_startup = cfg->startup;
-        app_facts.cfg_filter = cfg->filter;
-        app_facts.cfg_dirty = 0;
+        if (!app_facts.cfg_dirty) { /* unsaved session values stay as they are */
+            const SavedConfig *cfg = saved_config();
+            app_facts.cfg_tz = cfg->utc_hours;
+            app_facts.cfg_theme = cfg->theme;
+            app_facts.cfg_startup = cfg->startup;
+            app_facts.cfg_filter = cfg->filter;
+        }
         app_facts.saved_index = 0;
     }
     ui_render(UI_CHAT | UI_INPUT | UI_STATUS);

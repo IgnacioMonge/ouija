@@ -404,11 +404,9 @@ static void draw_sounds(void)
     static const char *const labels[5] = {
         "SOUNDS", "CONNECT / DISCNT", "CHAT REQUESTS", "FAVOURITE ONLINE", "NEW MESSAGES"
     };
-    uint8_t mask = view_sound_mask(), master = mask & 1u, i, r;
+    uint8_t mask = view_sound_mask(), i, r;
     for (i = 0; i < 5; ++i) {
-        uint8_t on = (mask & (uint8_t)(1u << i)) != 0;
-        draw_cfg_row(i, S->saved_index == i, labels[i],
-                     !i || master ? (on ? "ON" : "OFF") : (on ? "(ON)" : "(OFF)"), 23);
+        draw_cfg_row(i, S->saved_index == i, labels[i], mask & (uint8_t)(1u << i) ? "ON" : "OFF", 23);
         paint_row_attr(i, 2, 8, 5);
     }
     ui_chat_row(5, "");

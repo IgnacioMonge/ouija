@@ -982,7 +982,7 @@ int main(void) {
     history_init_fails = 0;
     assert(app_prepare_storage());
 
-    /* Sound triggers, anti-spam initial sync, 4-tab CONFIG (live preview, BREAK revert, SAVE), and startup modes. */
+    /* Sound triggers, anti-spam initial sync, 4-tab CONFIG (live for the session, SAVE persists), and startup modes. */
     saved_cfg = (SavedConfig){SOUND_MASK_ALL, 1, 1, 0, 0};
     config_fail = config_save_fail = 0; config_saves = 0; last_utc_hours = 1; last_ui_key = 0;
     sound_set_mask(SOUND_MASK_ALL); sound_test_reset();
@@ -1007,7 +1007,7 @@ int main(void) {
     assert(app_receive(1, 1, "hi there") && sound_test_count() == 4 && sound_test_last() == SOUND_MESSAGE);
     app_action(UI_ACTION_CONFIG);
     assert(saved_list == PANEL_SETTINGS && saved_index == 0 && !view_app()->cfg_dirty);
-    /* Edit SETTINGS and SOUNDS with zero XFS writes; BREAK reverts live preview cleanly. */
+    /* Edit SETTINGS and SOUNDS with zero XFS writes; every change is live at once. */
     app_time(14, 15, 0);
     app_key(13); assert(view_app()->cfg_tz == 2 && last_utc_hours == 2 && clock_hour == 15 && view_app()->cfg_dirty);
     app_key(10); app_key(13); assert(view_app()->cfg_theme == 2 && last_ui_key == '2');
@@ -1016,36 +1016,47 @@ int main(void) {
     app_key(6); assert(saved_list == PANEL_SOUNDS && saved_index == 0 && view_app()->cfg_dirty);
     app_key(10); app_key(13); /* CONNECT/DISCNT off in RAM without saving to XFS yet */
     assert(sound_mask() == (SOUND_MASK_ALL & ~SOUND_BIT_LINK) && !config_saves);
-    app_key(3); /* BREAK reverts all unsaved SETTINGS + SOUNDS changes */
-    assert(!saved_list && !view_app()->cfg_dirty && last_utc_hours == 1 && clock_hour == 14 &&
-           last_ui_key == '1' && !favorites_only && sound_mask() == SOUND_MASK_ALL && !config_saves);
+    app_key(3); /* BREAK keeps every change active for this session, still unsaved */
+    assert(!saved_list && view_app()->cfg_dirty && last_utc_hours == 2 && clock_hour == 15 && last_ui_key == '2' &&
+           favorites_only && sound_mask() == (SOUND_MASK_ALL & ~SOUND_BIT_LINK) && !config_saves);
+    app_connect(); /* so does a reconnection */
+    assert(last_utc_hours == 2 && sound_mask() == (SOUND_MASK_ALL & ~SOUND_BIT_LINK) && view_app()->cfg_dirty);
 
-    /* Explicit SAVE from SETTINGS and SOUNDS persists OZC2 without transient freezes on toggles. */
+    /* CONFIG reopens on the session values; SAVE persists them in OZC2. */
     app_action(UI_ACTION_CONFIG);
-    app_key(13); app_key(10); app_key(10); app_key(13); /* tz=2, startup=1 */
-    app_key(10); app_key(10); app_key(13); /* MOVE down past FILTER -> row 4 SAVE */
-    assert(config_saves == 1 && saved_cfg.utc_hours == 2 && saved_cfg.startup == 1 &&
+    assert(view_app()->cfg_tz == 2 && view_app()->cfg_theme == 2 && view_app()->cfg_startup == 1 &&
+           view_app()->cfg_filter == 1 && view_app()->cfg_dirty);
+    app_key(10); app_key(10); app_key(10); app_key(10); app_key(13); /* row 4 SAVE */
+    assert(config_saves == 1 && saved_cfg.utc_hours == 2 && saved_cfg.theme == 2 && saved_cfg.startup == 1 &&
+           saved_cfg.filter == 1 && saved_cfg.sound_mask == (SOUND_MASK_ALL & ~SOUND_BIT_LINK) &&
            !view_app()->cfg_dirty && !strcmp(last_notice, "Settings saved"));
     app_key(6); assert(saved_list == PANEL_SOUNDS);
-    app_key(10); app_key(13); /* CONNECT/DISCNT off: silent & still unsaved */
-    assert(sound_mask() == (SOUND_MASK_ALL & ~SOUND_BIT_LINK) && config_saves == 1 && view_app()->cfg_dirty);
+    app_key(10); app_key(10); app_key(13); /* CHAT REQUESTS off: silent & still unsaved */
+    assert(sound_mask() == (SOUND_MASK_ALL & ~(SOUND_BIT_LINK | SOUND_BIT_REQUEST)) && config_saves == 1 && view_app()->cfg_dirty);
     app_disconnect("Bye");
     assert(sound_test_count() == 4); /* suppressed by link bit */
     config_save_fail = 1;
-    app_key(10); app_key(10); app_key(10); app_key(10); app_key(13); /* SAVE at row 5 fails -> stays dirty */
+    app_key(10); app_key(10); app_key(10); app_key(13); /* SAVE at row 5 fails -> stays dirty */
     assert(config_saves == 1 && view_app()->cfg_dirty && !strcmp(last_notice, "Settings not saved"));
     config_save_fail = 0; app_key(13); /* retry SAVE succeeds */
-    assert(config_saves == 2 && !view_app()->cfg_dirty && saved_cfg.sound_mask == (SOUND_MASK_ALL & ~SOUND_BIT_LINK));
+    assert(config_saves == 2 && !view_app()->cfg_dirty &&
+           saved_cfg.sound_mask == (SOUND_MASK_ALL & ~(SOUND_BIT_LINK | SOUND_BIT_REQUEST)));
     app_key(11); app_key(11); app_key(11); app_key(11); app_key(11); /* back to row 0 (SOUNDS) */
-    app_key(13); /* master off -> silent */
-    assert(sound_mask() == (SOUND_MASK_ALL & ~(SOUND_BIT_MASTER | SOUND_BIT_LINK)));
+    app_key(13); /* SOUNDS off silences every category */
+    assert(!sound_mask());
     app_ready("Ignacio"); app_request(1);
     assert(sound_test_count() == 4);
-    app_key(13); /* master back on (link bit still off -> stays silent) */
-    assert(sound_test_count() == 4);
-    app_key(10); app_key(13); /* CONNECT/DISCNT back on -> live preview plays */
-    assert(sound_mask() == SOUND_MASK_ALL && sound_test_count() == 5 && sound_test_last() == SOUND_CONNECT);
-    app_key(3); /* revert back to saved (link bit off) */
+    app_key(10); app_key(10); app_key(13); /* CHAT REQUESTS on switches SOUNDS on and previews */
+    assert(sound_mask() == (SOUND_BIT_MASTER | SOUND_BIT_REQUEST) && sound_test_count() == 5 && sound_test_last() == SOUND_REQUEST);
+    app_key(13); /* the last category off switches SOUNDS off */
+    assert(!sound_mask() && sound_test_count() == 5);
+    app_key(11); app_key(11); app_key(13); /* SOUNDS on restores every category and previews */
+    assert(sound_mask() == SOUND_MASK_ALL && sound_test_count() == 6 && sound_test_last() == SOUND_CONNECT);
+    sound_set_mask(SOUND_BIT_REQUEST); assert(!sound_mask()); /* a category without SOUNDS is silent */
+    sound_set_mask(SOUND_BIT_MASTER); assert(!sound_mask()); /* SOUNDS without a category too */
+    sound_set_mask(SOUND_MASK_ALL);
+    app_key(10); app_key(10); app_key(10); app_key(10); app_key(10); app_key(13); app_key(3); /* SAVE, close */
+    assert(!view_app()->cfg_dirty && saved_cfg.sound_mask == SOUND_MASK_ALL);
 
     /* Saved STARTUP=OFFLINE applies theme/filter while remaining disconnected; BUSY starts in BUSY. */
     {

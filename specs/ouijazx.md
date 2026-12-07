@@ -1140,6 +1140,25 @@ Decisiones del usuario del 2026-12-07. Sobre el cursor: «la idea es que fuera a
 
 El TAP LAN ocupa 42.971 B, SHA256 `3c78548667ba3e034cc6e3c05d80f84dd05215327ad2cb0b10d2fe8ec512b1c6`. Residente de 31.878 B, 157 B más que en §31.7. El overlay panels pasa de 2.024 B a 2.166 B. La BSS termina en $FCF0 y deja 104 B hasta el suelo de pila. Pasan las 9 suites; la suite de interfaz ejercitó 143 B de pila. **HW PENDING**.
 
+### 31.9 CONFIG activo en la sesión y SOUNDS coherente
+
+Decisiones del usuario del 2026-12-07: «si modifico la configuración, esta quedaría activada para la sesión actual. SAVE sería de forma permanente». Y sobre los sonidos: «si activo sonidos de forma global, pero los desactivo en todas las subopciones, no tiene sentido que la opción global siga marcada como ON (y viceversa)».
+
+- **Sesión y SAVE.** Cada cambio de SETTINGS o SOUNDS se aplica al momento y sigue activo al salir con BREAK o EDIT, y también tras reconectar. CONFIG vuelve a abrirse con esos valores, la fila SAVE visible y el aviso «Changes active. SAVE to keep them». Solo SAVE escribe `/OUIJAZX.CFG`. Al reiniciar el Spectrum se cargan los valores guardados.
+- **SOUNDS.** SOUNDS está en ON solo si alguna categoría lo está. Apagar SOUNDS apaga todas las categorías y encenderlo las enciende todas. Encender una categoría enciende SOUNDS y apagar la última lo apaga. Ya no hay valores entre paréntesis. Un archivo guardado con SOUNDS apagado, o sin categorías, carga todo en silencio.
+
+El TAP LAN ocupa 42.892 B. Residente de 31.811 B, 67 B menos que en §31.8, al desaparecer la reversión. El overlay panels baja a 2.107 B. La BSS termina en $FCAD y deja 171 B hasta el suelo de pila. Pasan las 9 suites. **HW PENDING**.
+
+### 31.10 Peticiones de chat de 60 s
+
+Decisión del usuario del 2026-12-07: «Sube el plazo a 60 segundos en ambos lados». Antes, quien pedía desistía a los 15 s, porque el enlace en espera usaba el `DEADLINE` de un enlace mudo, rebajado en T-53. Quien recibía retiraba la petición tras 8 respuestas del lobby, unos 10 s con la consulta cada segundo.
+
+- **Quien pide.** Un enlace en la etapa 1 espera `ASK_DEADLINE` (3.000 frames, 60 s) y luego avisa «… did not answer». Un enlace establecido sigue cayendo a los 15 s sin keepalives.
+- **Quien recibe.** La petición se retira `RING_TIME` (2.750 frames, 55 s) después de la primera respuesta que la trajo. Se comprueba con cada respuesta del lobby, así que caduca hacia los 55–59 s, siempre antes que en el lado de quien pide. Así, un Y tardío nunca encuentra a alguien que ya desistió.
+- **Riesgo pendiente de probar.** Mientras espera, quien pide no consulta MATCH, y quien recibe no ve el lobby, porque MATCH devuelve la petición en lugar de la lista. Ahora esas pausas duran hasta 60 s. No está medido si MATCH retira del lobby a un cliente que pasa 60 s sin consultarlo.
+
+El TAP LAN ocupa 42.920 B. Residente de 31.842 B, 31 B más que en §31.9. La BSS termina en $FCCD y deja 139 B hasta el suelo de pila. Pasan las 9 suites. **HW PENDING**.
+
 ## 32. Capas actuales del cliente
 
 Este es el mapa vigente del cliente del cartucho, comprobado el 2026-12-05 contra las fuentes de `main` `23a1bdd`. Sustituye a las tablas de §19 y §23 como referencia. Las medidas proceden del TAP LAN de §31.6 (SHA256 `2954a089…`), que la recompilación de `23a1bdd` reproduce byte a byte.
