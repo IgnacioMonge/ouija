@@ -4,8 +4,9 @@ record <dir>: write every differential's output as its reference; run it in a ch
 build to compare with (main, or the C twin forced). check <dir>: run them here and compare.
 mutate <dir> <label>...: invert the first conditional jump after each label of the linked client
 (--overlay match|panels|saved: of that overlay) and report which differential notices; with --all,
-every byte up to the next symbol that reads as a conditional jump, which also flips some operands. entry <dir> <function>...:
-the same with a RET at the entry of each function, for the ones that have no conditional jump.
+every byte up to the next symbol that reads as a conditional jump, which also flips some operands; with --more, also the bytes
+that read as a conditional RET or CALL. entry <dir> <function>...: the same with a RET at the entry of each function, for the ones
+that have no conditional jump. A mutated run stops at its first line that departs from the reference.
 The references are not versioned: record them in a checkout of 54f81e3, the last commit before the ASM leaves, built the same way.
 Run from the repository root, after the LAN build that tools/test_ui.py needs."""
 import pathlib, re, subprocess, sys
@@ -13,10 +14,12 @@ from concurrent.futures import ThreadPoolExecutor
 
 HERE = pathlib.Path(__file__).resolve().parent
 RUNS = (("diff_lobby", "400"), ("diff_chat", "600"), ("diff_boot", ""), ("diff_cursor", "150"), ("diff_scroll", "300"),
-        ("diff_ring", "700"), ("diff_direct", "4000"), ("diff_contacts", "6000"), ("diff_match", "20000"),
-        ("diff_panels", "3000"), ("diff_window", "400"), ("diff_saved", "6000"), ("diff_net", "3000"))
+        ("diff_ring", "700"), ("diff_direct", "4000"), ("diff_contacts", "6000"), ("diff_match", "30000"),
+        ("diff_panels", "3000"), ("diff_window", "400"), ("diff_saved", "6000"), ("diff_net", "3000"),
+        ("diff_menu", "12000"))
 OVERLAY = {"match": "diff_match", "panels": "diff_panels", "saved": "diff_saved"}  # the differential that loads each overlay
 JUMPS = {0x28, 0x20, 0x38, 0x30, 0xCA, 0xC2, 0xDA, 0xD2}
+MORE = {0xC0, 0xC8, 0xD0, 0xD8, 0xC4, 0xCC, 0xD4, 0xDC}  # ret and call on z, nz, c, nc: XOR 8 inverts them too
 
 
 def output(name, steps, *specs):
@@ -25,7 +28,22 @@ def output(name, steps, *specs):
     return got.stdout + got.stderr
 
 
-def mutate(out, labels, overlay, entry=False, every=False):
+def departs(name, steps, spec, ref):
+    """Run a differential with a mutation; true, and the run ends, at the first output that is not the reference's."""
+    run = subprocess.Popen([sys.executable, "-u", str(HERE / f"{name}.py"), *(steps.split() or ["0"]), spec],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    at = 0
+    for line in run.stdout:
+        if ref[at:at + len(line)] != line:
+            run.kill(); run.wait()
+            return True
+        at += len(line)
+    rest = run.stderr.read()
+    run.wait()
+    return ref[at:] != rest
+
+
+def mutate(out, labels, overlay, entry=False, every=False, more=False):
     sys.path.insert(0, "tools")
     from test_ui import TABLE, stubbed_client
     memory, table = stubbed_client().memory, TABLE
@@ -41,13 +59,15 @@ def mutate(out, labels, overlay, entry=False, every=False):
             continue
         at = table[label]
         span = min((v for v in table.values() if v > at), default=at + 24) - at if every else 24
-        offsets = [o for o in range(span) if memory[at + o] in JUMPS][:None if every else 1]
+        offsets = [o for o in range(span) if memory[at + o] in JUMPS or more and memory[at + o] in MORE][:None if every else 1]
         if not offsets: print(label, "no jump")
         specs += [f"{label},{o},{memory[at + o] ^ 8}" for o in offsets]
     runs = [r for r in RUNS if (r[0] == OVERLAY[overlay] if overlay else r[0] not in ("diff_match", "diff_panels"))]
 
+    refs = {name: (out / f"ref-{name}.txt").read_text() for name, steps in runs}
+
     def one(spec):
-        return spec, [name for name, steps in runs if output(name, steps, spec) != (out / f"ref-{name}.txt").read_text()]
+        return spec, [name for name, steps in runs if departs(name, steps, spec, refs[name])]
 
     with ThreadPoolExecutor(8) as pool:
         for spec, seen in pool.map(one, specs):
@@ -58,7 +78,7 @@ mode, out = sys.argv[1], pathlib.Path(sys.argv[2])
 if mode in ("mutate", "entry"):
     args = sys.argv[3:]
     overlay = args.pop(args.index("--overlay") + 1) if "--overlay" in args else ""
-    mutate(out, [a for a in args if a[:2] != "--"], overlay, mode == "entry", "--all" in args)
+    mutate(out, [a for a in args if a[:2] != "--"], overlay, mode == "entry", "--all" in args, "--more" in args)
     sys.exit(0)
 out.mkdir(parents=True, exist_ok=True)
 bad = 0

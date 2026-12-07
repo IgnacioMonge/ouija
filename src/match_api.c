@@ -59,11 +59,53 @@ static void value(void);
 static void object(void);
 static void array(void);
 
+#ifndef OUIJA_HOST
+/* The cartridge twins of the client reach every field of x and of its reply by offset, and
+   use the states, the keys, their masks and the SDK bits as literals. */
+OUIJA_STATIC_ASSERT(reply_fields, offsetof(MatchReply, status) == 0 && offsetof(MatchReply, type) == 2 &&
+    offsetof(MatchReply, count) == 3 && offsetof(MatchReply, u) == 4 &&
+    sizeof(((MatchReply *)0)->u.pair.connection) == 37 && offsetof(struct spxudp_endpoint, ip4be) == 0 &&
+    offsetof(struct spxudp_endpoint, port) == 4 && offsetof(MatchReply, device) == 49 &&
+    offsetof(MatchReply, name) == 66 && sizeof(((MatchReply *)0)->name) == 24 && sizeof(MatchReply) == 90);
+OUIJA_STATIC_ASSERT(state_fields, offsetof(struct MatchState, reply) == 0 && offsetof(struct MatchState, control) == 90 &&
+    offsetof(struct MatchState, idle) == 92 && offsetof(struct MatchState, failed) == 98 &&
+    offsetof(struct MatchState, framing) == 99 && offsetof(struct MatchState, cr) == 100 &&
+    offsetof(struct MatchState, later) == 105 && offsetof(struct MatchState, flags) == 106 &&
+    offsetof(struct MatchState, rx_at) == 107 && offsetof(struct MatchState, rx_left) == 108);
+OUIJA_STATIC_ASSERT(parser_states, ST_CLOSED == 0 && ST_READY == 1 && ST_STATUS == 2 && ST_HEADER == 3 &&
+    ST_CHUNK_SIZE == 4 && ST_CHUNK_END == 5 && ST_RAW == 6 && ST_DONE == 7);
+OUIJA_STATIC_ASSERT(parser_keys, K_PEERS == 0 && K_CONNECTION == 1 && K_ERROR == 2 && K_INITIATOR == 3 && K_PEER == 4 &&
+    K_LENGTH == 5 && K_ENCODING == 6 && K_DEVICE == 8 && K_NAME == 9 && K_ADDRESS == 10 && K_IP == 11 && K_PORT == 12 &&
+    KEYS(K_PEERS, 5) == 0x0500u && KEYS(K_DEVICE, 2) == 0x0208u && KEYS(K_DEVICE, 3) == 0x0308u &&
+    KEYS(K_IP, 2) == 0x020Bu && PAIR_KEYS == 0x1Au && ADDRESS_KEYS == 0x18u);
+OUIJA_STATIC_ASSERT(parser_values, MATCH_REPLY_PEERS == 1 && MATCH_REPLY_PAIR == 2 && MATCH_REPLY_EMPTY == 3 &&
+    MATCH_REPLY_ERROR == 4 && MATCH_API_PEER == 2 && SPXN_POLLHUP == 2 && SPXN_POLLIN == 4 && SPXN_POLLNVAL == 128 &&
+    MATCH_API_WINDOW == 384u && sizeof line == 128u && sizeof host == 22u);
+#endif
+/* The words the walk and the header lines compare with. */
+static const char word_true[] = "true", word_false[] = "false", word_null[] = "null", word_chunked[] = "chunked",
+    word_keep[] = "keep-alive", word_http[] = "HTTP/1.1 ", word_peers[] = "\"peers\"";
+
+#ifdef OUIJA_HOST
 static void bad(void)
 {
     x.failed = 1;
     p = "";
 }
+#else
+/* p parks on the NUL that ends host. Keeps BC and DE and changes no flag: the twins below
+   rely on it. */
+static void bad(void) __naked
+{
+    __asm
+        ld a,1
+        ld (_x+98),a
+        ld hl,_host+21
+        ld (_p),hl
+        ret
+    __endasm;
+}
+#endif
 
 void match_api_close(void)
 {
@@ -87,6 +129,7 @@ const MatchReply *match_api_reply(void)
     return &x.reply;
 }
 
+#ifdef OUIJA_HOST
 static void ws(void)
 {
     const char *s = p;
@@ -132,6 +175,111 @@ static void word(const char *s) SPXN_FASTCALL
 {
     while (*s) must((uint8_t)*s++);
 }
+#else
+/* Beyond their C contract, the cartridge twins of these eight keep BC and DE. ws leaves p in
+   HL and its character in A; skip, must, eat and expect return Z when the character was there. */
+static void ws(void) __naked
+{
+    __asm
+        ld hl,(_p)
+        call _skip_ws
+        ld (_p),hl
+        ret
+    __endasm;
+}
+
+static uint8_t skip(uint8_t c) __naked SPXN_FASTCALL
+{
+    (void)c;
+    __asm
+        ld a,l
+        ld hl,(_p)
+        cp (hl)
+        jr nz,sk_no
+        inc hl
+        ld (_p),hl
+        ld l,1
+        ret
+    sk_no:
+        ld l,0
+        ret
+    __endasm;
+}
+
+static void check(uint8_t ok) __naked SPXN_FASTCALL
+{
+    (void)ok;
+    __asm
+        ld a,l
+        or a
+        ret nz
+        jp _bad
+    __endasm;
+}
+
+static void must(uint8_t c) __naked SPXN_FASTCALL
+{
+    (void)c;
+    __asm
+        call _skip
+        ret z
+        jp _bad
+    __endasm;
+}
+
+static uint8_t eat(uint8_t c) __naked SPXN_FASTCALL
+{
+    (void)c;
+    __asm
+        push hl
+        call _ws
+        pop hl
+        jp _skip
+    __endasm;
+}
+
+static void expect(uint8_t c) __naked SPXN_FASTCALL
+{
+    (void)c;
+    __asm
+        call _eat
+        ret z
+        jp _bad
+    __endasm;
+}
+
+static void end_or(uint8_t c) __naked SPXN_FASTCALL
+{
+    (void)c;
+    __asm
+        ld a,l
+        ld hl,(_p)
+        cp (hl)
+        ret z
+        ld a,(hl)
+        or a
+        ret z
+        jp _bad
+    __endasm;
+}
+
+static void word(const char *s) __naked SPXN_FASTCALL
+{
+    (void)s;
+    __asm
+    wd_char:
+        ld a,(hl)
+        or a
+        ret z
+        inc hl
+        push hl
+        ld l,a
+        call _must
+        pop hl
+        jr wd_char
+    __endasm;
+}
+#endif
 
 /* Decimal run at p into num; over records a value above 65535. */
 #ifdef OUIJA_HOST
@@ -192,6 +340,7 @@ static void digits(void) __naked
 #endif
 
 /* JSON integer rule: no leading zeros. */
+#ifdef OUIJA_HOST
 static void integer(void)
 {
     num = 0;
@@ -226,8 +375,104 @@ static uint8_t hex_digit(void)
     num = (num << 4) | h;
     return 1;
 }
+#else
+static void integer(void) __naked
+{
+    __asm
+        call in_zero
+        ld l,0x30
+        call _skip
+        ret z
+        jp _digits
+    in_zero:                        ; num = 0 and over = 0
+        xor a
+        ld (_over),a
+    nm_zero:                        ; num = 0
+        ld hl,0
+        ld (_num),hl
+        ret
+    __endasm;
+}
+
+static uint16_t bounded(uint16_t max) __naked SPXN_FASTCALL
+{
+    (void)max;
+    __asm
+        push hl
+        call _integer
+        pop de                      ; DE = max
+        ld hl,(_num)
+        ld a,(_over)
+        or a
+        jr nz,bd_bad
+        ex de,hl
+        sbc hl,de                   ; max - num
+        ex de,hl
+        ret nc
+    bd_bad:
+        ex de,hl                    ; DE = num, which bad keeps
+        call _bad
+        ex de,hl
+        ret
+    __endasm;
+}
+
+static void number(void) __naked
+{
+    __asm
+        ld l,0x2d
+        call _skip
+        call _integer
+        ld l,0x2e
+        call _skip
+        call z,_digits
+        ld hl,(_p)
+        ld a,(hl)
+        or 32
+        cp 0x65
+        ret nz
+        inc hl
+        ld (_p),hl
+        ld l,0x2b
+        call _skip
+        ld l,0x2d
+        call nz,_skip
+        jp _digits
+    __endasm;
+}
+
+static uint8_t hex_digit(void) __naked
+{
+    __asm
+        ld hl,(_p)
+        push hl
+        ld l,(hl)
+        call _hex_value
+        ld a,l
+        pop hl
+        cp 16
+        jr nc,hg_no
+        inc hl
+        ld (_p),hl
+        ld hl,(_num)
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        or l
+        ld l,a
+        ld (_num),hl
+        ld l,1
+        ret
+    hg_no:
+        ld l,0
+        ret
+    __endasm;
+}
+#endif
 
 /* Four hex digits; anything above 0xFF becomes 0, which is out of range as well. */
+#ifdef OUIJA_HOST
 static uint8_t unicode(void)
 {
     uint8_t i;
@@ -235,6 +480,27 @@ static uint8_t unicode(void)
     for (i = 4; i; --i) check(hex_digit());
     return (uint8_t)(num >> 8) ? 0 : (uint8_t)num;
 }
+#else
+static uint8_t unicode(void) __naked
+{
+    __asm
+        call nm_zero
+        ld b,4
+    un_digit:
+        push bc
+        call _hex_digit
+        call _check
+        pop bc
+        djnz un_digit
+        ld hl,(_num)
+        ld a,h
+        or a
+        ret z
+        ld l,0
+        ret
+    __endasm;
+}
+#endif
 
 /* Decodes one JSON string into line. A character outside 32..126 poisons line[0] and
    fills the length, so the value matches no key or identifier and fails the name limit. */
@@ -357,6 +623,7 @@ static void string(void) __naked
 }
 #endif
 
+#ifdef OUIJA_HOST
 static uint8_t lookup(void)
 {
     const char *k = names;
@@ -368,6 +635,42 @@ static uint8_t lookup(void)
     } while (*k);
     return id;
 }
+#else
+static uint8_t lookup(void) __naked
+{
+    __asm
+        ld hl,_names
+        ld c,0                      ; C = id
+    lk_key:
+        push hl
+        ld de,_line
+        call sq_same
+        pop hl
+        jr z,lk_done
+    lk_skip:
+        ld a,(hl)
+        inc hl
+        or a
+        jr nz,lk_skip
+        inc c
+        ld a,(hl)
+        or a
+        jr nz,lk_key
+    lk_done:
+        ld l,c
+        ret
+    sq_same:                        ; Z when the strings at DE and HL are equal; keeps BC
+        ld a,(de)
+        cp (hl)
+        ret nz
+        inc hl
+        inc de
+        or a
+        jr nz,sq_same
+        ret
+    __endasm;
+}
+#endif
 
 /* True when line is runs of lowercase hex, joined by dashes, of exactly these lengths. */
 #ifdef OUIJA_HOST
@@ -427,13 +730,14 @@ static uint8_t hexid(const uint8_t *r) __naked SPXN_FASTCALL
 }
 #endif
 
+/* One peer object into reply.device/name; returns zero when it is not usable.
+   A rejected name leaves the marker 1 in name[0]: no accepted character is below 32. */
+#ifdef OUIJA_HOST
 static void keep_line(char *dst) SPXN_FASTCALL
 {
     strcpy(dst, line);
 }
 
-/* One peer object into reply.device/name; returns zero when it is not usable.
-   A rejected name leaves the marker 1 in name[0]: no accepted character is below 32. */
 static char row(void)
 {
     seen &= 0x00FFu;
@@ -444,6 +748,53 @@ static char row(void)
     else if (!x.reply.name[0]) strcpy(x.reply.name, x.reply.device);
     return x.reply.device[0];
 }
+#else
+static void keep_line(char *dst) __naked SPXN_FASTCALL
+{
+    (void)dst;
+    __asm
+        ex de,hl
+        ld hl,_line
+    kl_copy:                        ; the string at HL to DE
+        ld a,(hl)
+        ld (de),a
+        inc hl
+        inc de
+        or a
+        jr nz,kl_copy
+        ret
+    __endasm;
+}
+
+static char row(void) __naked
+{
+    __asm
+        xor a
+        ld (_seen+1),a
+        ld (_x+49),a
+        ld (_x+66),a
+        call _object
+        ld a,(_seen+1)
+        rra
+        call nc,_bad                ; no device key
+        ld hl,_x+49
+        ld a,(_x+66)
+        dec a
+        jr nz,rw_named
+        ld (hl),a                   ; a rejected name: the row is not usable
+    rw_named:
+        inc a
+        jr nz,rw_done
+        push hl
+        ld de,_x+66
+        call kl_copy                ; no name: the device stands in
+        pop hl
+    rw_done:
+        ld l,(hl)
+        ret
+    __endasm;
+}
+#endif
 
 #ifdef OUIJA_HOST
 static void ip(void)
@@ -459,7 +810,6 @@ static void ip(void)
     p = json;
 }
 #else
-static uint8_t *ip_bytes(void) { return x.reply.u.pair.address.ip4be; }
 /* The address text is in line; x.length counts its four parts. */
 static void ip(void) __naked
 {
@@ -479,11 +829,8 @@ static void ip(void) __naked
         ld a,(_x+101)
         ld e,a
         ld d,0
-        push de
-        push hl
-        call _ip_bytes
-        pop bc                      ; C = the part
-        pop de
+        ld c,l                      ; C = the part
+        ld hl,_x+41
         add hl,de
         ld (hl),c
         ld a,e
@@ -500,6 +847,8 @@ static void ip(void) __naked
 }
 #endif
 
+/* The walk and the HTTP line machine. Their cartridge twins follow the same order below. */
+#ifdef OUIJA_HOST
 static void known(uint8_t id) SPXN_FASTCALL
 {
     uint16_t bit = 1u << id;
@@ -610,9 +959,9 @@ static void value(void)
         string();
         return;
     }
-    if (c == 't') s = "true";
-    else if (c == 'f') s = "false";
-    else if (c == 'n') s = "null";
+    if (c == 't') s = word_true;
+    else if (c == 'f') s = word_false;
+    else if (c == 'n') s = word_null;
     else {
         number();
         return;
@@ -654,7 +1003,7 @@ static void header(void)
     ws();
     id = lookup();
     if (id == K_CONNECTION) {
-        if (strcmp(p, "keep-alive")) keep = 0;
+        if (strcmp(p, word_keep)) keep = 0;
         return;
     }
     if (id == K_LENGTH) {
@@ -666,7 +1015,7 @@ static void header(void)
         if (!num) x.framing = ST_DONE;
     } else if (id == K_ENCODING) {
         frame(ST_CHUNK_SIZE);
-        word("chunked");
+        word(word_chunked);
     } else {
         return;
     }
@@ -684,7 +1033,7 @@ static void line_done(void)
     case ST_STATUS:
         keep = line[7] & 1;
         line[7] |= 1;
-        word("HTTP/1.1 ");
+        word(word_http);
         x.reply.status = bounded(599u);
         if (num < 200u) bad();
         end_or(' ');
@@ -753,23 +1102,589 @@ static void feed(uint8_t c) SPXN_FASTCALL
 failed:
     bad();
 }
+#else
+/* member only passes the keys its object allows: 0 to 4 and 8 to 12. */
+static void known(uint8_t id) __naked SPXN_FASTCALL
+{
+    (void)id;
+    __asm
+        ld c,l                      ; C = id
+        ld hl,_seen
+        bit 3,c
+        jr z,kn_mask
+        inc hl                      ; the peer keys are in the high byte
+    kn_mask:
+        ld a,c
+        and 7
+        ld b,a
+        inc b
+        ld a,0x80
+    kn_bit:
+        rlca
+        djnz kn_bit
+        ld b,a                      ; B = the bit of the key
+        and (hl)
+        jp nz,_bad                  ; the same key twice
+        ld a,b
+        or (hl)
+        ld (hl),a
+        ld a,c
+        or a
+        jr z,kn_peers
+        cp 3
+        jp z,_value                 ; initiator
+        cp 4
+        jr z,kn_peer
+        cp 10
+        jr z,kn_address
+        cp 12
+        jr z,kn_port
+        push bc
+        call _string                ; the other five take a string
+        pop bc
+        ld a,c
+        dec a
+        jr z,kn_connection
+        dec a
+        ret z                       ; error
+        sub 6
+        jr z,kn_device
+        dec a
+        jp nz,_ip
+        ld a,(_x+101)               ; name
+        cp 24
+        ld hl,_x+66
+        jp c,_keep_line
+        ld (hl),1                   ; too long: the marker rejects the row
+        ret
+    kn_connection:
+        ld hl,_uuid_runs
+        call _hexid
+        dec l
+        jp nz,_bad
+        ld hl,_x+4
+        jp _keep_line
+    kn_device:
+        ld hl,_device_runs
+        call _hexid
+        dec l
+        ret nz
+        ld hl,_x+49
+        jp _keep_line
+    kn_peers:
+        ld hl,0x0208
+        ld (_allowed),hl
+        jp _array
+    kn_peer:
+        ld hl,0x0308
+        ld (_allowed),hl
+        call _row
+        jp _check
+    kn_address:
+        ld hl,0x020b
+        ld (_allowed),hl
+        jp _object
+    kn_port:
+        call _ws
+        ld hl,65535
+        call _bounded
+        ld (_x+45),hl
+        ld a,h
+        or l
+        ret nz
+        jp _bad
+    __endasm;
+}
 
+static void member(void) __naked
+{
+    __asm
+        call _string
+        ld a,(_nest)
+        or a
+        jr nz,mb_colon
+        ld a,(_line)
+        dec a
+        call z,_bad                 ; a key outside 32..126 at the root
+    mb_colon:
+        ld l,0x3a
+        call _expect
+        ld a,(_nest)
+        or a
+        jp nz,_value
+        call _lookup
+        ld a,l
+        ld hl,(_allowed)            ; L = the first key allowed, H = how many
+        sub l
+        cp h
+        jp nc,_value
+        add a,l
+        push hl
+        ld l,a
+        call _known
+        pop hl
+        ld (_allowed),hl
+        ret
+    __endasm;
+}
+
+static void object(void) __naked
+{
+    __asm
+        ld l,0x7b
+        call _expect
+        ld l,0x7d
+        call _eat
+        ret z
+    ob_member:
+        call _member
+        ld l,0x2c
+        call _eat
+        jr z,ob_member
+        ld l,0x7d
+        jp _expect
+    __endasm;
+}
+
+static void array(void) __naked
+{
+    __asm
+        ld l,0x5b
+        call _expect
+        ld l,0x5d
+        call _eat
+        ret z
+        ld a,(_nest)
+        or a
+        call z,_bad                 ; an element of the lobby that was not streamed
+    ar_value:
+        call _value
+        ld l,0x2c
+        call _eat
+        jr z,ar_value
+        ld l,0x5d
+        jp _expect
+    __endasm;
+}
+
+static void value(void) __naked
+{
+    __asm
+        call _ws                    ; A = the character at p
+        ld c,a
+        ld hl,_nest
+        ld a,(hl)
+        cp 8
+        jp z,_bad
+        ld a,c
+        cp 0x7b
+        jr z,vl_object
+        cp 0x5b
+        jr z,vl_array
+        cp 0x22
+        jp z,_string
+        ld hl,_word_true
+        cp 0x74
+        jr z,vl_word
+        ld hl,_word_false
+        cp 0x66
+        jr z,vl_word
+        ld hl,_word_null
+        cp 0x6e
+        jp nz,_number
+    vl_word:
+        jp _word
+    vl_object:
+        inc (hl)
+        call _object
+        jr vl_out
+    vl_array:
+        inc (hl)
+        call _array
+    vl_out:
+        ld hl,_nest
+        dec (hl)
+        ret
+    __endasm;
+}
+
+static void parse(void) __naked
+{
+    __asm
+        ld hl,(_w)
+        ld (hl),0
+        ld hl,_body
+        ld (_p),hl
+        ld hl,0
+        ld (_seen),hl
+        ld h,5
+        ld (_allowed),hl
+        call _object
+        call _ws                    ; HL = p
+        ld de,(_w)
+        or a
+        sbc hl,de
+        call nz,_bad
+        ld hl,(_seen)               ; L = the root keys, H = the peer keys
+        ld a,l
+        ld c,3
+        or a
+        jr z,ps_type                ; no key: EMPTY
+        ld c,0
+        cp 0x1a
+        jr nz,ps_single
+        ld a,h
+        and 0x18
+        cp 0x18
+        jr nz,ps_type
+        ld c,2                      ; PAIR, with its address
+        jr ps_type
+    ps_single:
+        cp 1
+        jr z,ps_same
+        cp 4
+        jr nz,ps_type
+    ps_same:
+        ld c,a                      ; PEERS or ERROR alone
+    ps_type:
+        ld a,c
+        ld (_x+2),a
+        ld l,a
+        jp _check
+    __endasm;
+}
+
+static void frame(uint8_t f) __naked SPXN_FASTCALL
+{
+    (void)f;
+    __asm
+        ld c,l
+        ld a,(_x+99)
+        or a
+        call nz,_bad                ; a second framing header
+        ld a,c
+        ld (_x+99),a
+        ret
+    __endasm;
+}
+
+static void header(void) __naked
+{
+    __asm
+        ld hl,_line
+        ld a,(hl)
+        cp 0x20
+        jr z,hd_bad
+        cp 9
+        jr z,hd_bad
+        cp 0x3a
+        jr z,hd_bad                 ; no name
+    hd_colon:
+        ld a,(hl)
+        or a
+        jr z,hd_bad
+        cp 0x3a
+        jr z,hd_name
+        inc hl
+        jr hd_colon
+    hd_bad:
+        jp _bad
+    hd_name:
+        ld (hl),0
+        inc hl
+        ld (_p),hl
+        call _ws
+        call _lookup
+        ld a,l
+        dec a
+        jr z,hd_connection
+        sub 4
+        jr z,hd_length
+        dec a
+        ret nz
+        ld l,4                      ; Transfer-Encoding: chunk sizes follow the headers
+        call _frame
+        ld hl,_word_chunked
+        call _word
+        jr hd_end
+    hd_length:
+        ld l,6                      ; Content-Length: raw bytes follow
+        call _frame
+        call in_zero
+        call _digits
+        ld a,(_over)
+        or a
+        call nz,_bad
+        ld hl,(_num)
+        ld a,h
+        or l
+        jr nz,hd_end
+        ld a,7                      ; no body at all
+        ld (_x+99),a
+    hd_end:
+        call _ws
+        ld l,0
+        jp _end_or
+    hd_connection:
+        ld de,(_p)
+        ld hl,_word_keep
+        call sq_same
+        ret z
+        xor a
+        ld (_keep),a
+        ret
+    __endasm;
+}
+
+static void line_done(void) __naked
+{
+    __asm
+        ld hl,_line
+        ld (_p),hl
+        ld a,(_state)
+        sub 2
+        jr z,ld_status
+        dec a
+        jr z,ld_header
+        dec a
+        jr z,ld_chunk
+        ld a,(hl)                   ; the line after a chunk is empty
+        or a
+        call nz,_bad
+        ld a,4
+        jp ld_state
+    ld_status:
+        ld hl,_line+7
+        ld a,(hl)
+        and 1
+        ld (_keep),a                ; HTTP/1.1 keeps the stream, HTTP/1.0 does not
+        set 0,(hl)
+        ld hl,_word_http
+        call _word
+        ld hl,599
+        call _bounded
+        ld (_x),hl
+        ld de,200
+        or a
+        sbc hl,de
+        call c,_bad
+        ld l,0x20
+        call _end_or
+        ld a,(_line+9)
+        cp 0x32
+        jr z,ld_ok
+        ld a,4
+        ld (_x+2),a                 ; an HTTP error
+    ld_ok:
+        ld a,3
+        jr ld_state
+    ld_header:
+        ld a,(hl)
+        or a
+        jr z,ld_blank
+        call _header
+        jr ld_end
+    ld_blank:
+        ld hl,(_x)
+        ld de,204
+        sbc hl,de
+        ld hl,_x+99
+        jr nz,ld_framing
+        ld a,(hl)                   ; 204 has no body
+        or a
+        jr z,ld_empty
+        cp 7
+        call nz,_bad
+    ld_empty:
+        ld a,3
+        ld (_x+2),a
+        ld hl,_x+99
+        ld (hl),7
+    ld_framing:
+        ld a,(hl)
+        or a
+        jr nz,ld_state
+        call nm_zero                ; raw until close: num wraps and drain_rx ignores its zero
+        ld a,6
+        jr ld_state
+    ld_chunk:
+        call nm_zero
+        call _hex_digit
+        call _check
+    ld_hex:
+        call _hex_digit
+        dec l
+        jr nz,ld_size
+        ld a,(_num+1)
+        rla
+        call c,_bad                 ; above 0x7FFF
+        jr ld_hex
+    ld_size:
+        ld l,0x3b
+        call _end_or
+        ld hl,(_num)
+        ld a,h
+        or l
+        ld a,6
+        jr nz,ld_state
+        ld a,7                      ; the last chunk: trailers are header lines
+        ld (_x+99),a
+        ld a,3
+    ld_state:
+        ld (_state),a
+    ld_end:
+        xor a
+        ld (_x+101),a
+        ret
+    __endasm;
+}
+
+static void feed(uint8_t c) __naked SPXN_FASTCALL
+{
+    (void)c;
+    __asm
+        ld e,l                      ; E = c
+        ld a,(_state)
+        cp 7
+        jr z,fd_bad
+        ld c,a                      ; C = state
+        ld hl,_x+100
+        ld a,(hl)
+        or a
+        jr z,fd_char
+        ld (hl),0                   ; after CR
+        ld a,e
+        cp 10
+        call nz,_bad
+        call _line_done
+        jr fd_count
+    fd_char:
+        ld a,e
+        cp 13
+        jr nz,fd_plain
+        inc (hl)
+        xor a
+        jr fd_store
+    fd_plain:
+        inc hl
+        ld a,(hl)                   ; x.length
+        cp 127
+        jr z,fd_bad
+        ld a,e
+        cp 9
+        jr z,fd_case
+        sub 32
+        cp 95
+        jr nc,fd_bad
+    fd_case:
+        ld a,c
+        cp 2
+        ld a,e
+        jr z,fd_store               ; the status line keeps its case
+        sub 0x41
+        cp 26
+        ld a,e
+        jr nc,fd_store
+        or 32
+    fd_store:
+        ld hl,_x+101
+        ld e,(hl)
+        inc (hl)
+        ld d,0
+        ld hl,_line
+        add hl,de
+        ld (hl),a
+    fd_count:
+        ld hl,(_x+90)               ; from 65536: the high byte drops below 0xE0 on byte 8193
+        dec hl
+        ld (_x+90),hl
+        ld a,h
+        cp 0xe0
+        ret nc
+    fd_bad:
+        jp _bad
+    __endasm;
+}
+#endif
+
+/* peers_prefix: true when the window up to open, the '[' that reached depth 2, reads {"peers":[. */
+#ifdef OUIJA_HOST
 static const char *skip_ws(const char *s) SPXN_FASTCALL
 {
     while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r') ++s;
     return s;
 }
 
-/* True when the window up to open, the '[' that reached depth 2, reads {"peers":[. */
 static uint8_t peers_prefix(const char *open) SPXN_FASTCALL
 {
     const char *s = skip_ws(body);
     if (*s != '{') return 0;
     s = skip_ws(s + 1);
-    if (memcmp(s, "\"peers\"", 7)) return 0;
+    if (memcmp(s, word_peers, 7)) return 0;
     s = skip_ws(s + 7);
     return *s == ':' && skip_ws(s + 1) == open;
 }
+#else
+/* Also leaves the character it stops on in A, and keeps BC and DE. */
+static const char *skip_ws(const char *s) __naked SPXN_FASTCALL
+{
+    (void)s;
+    __asm
+    sw_next:
+        ld a,(hl)
+        cp 32
+        jr z,sw_skip
+        cp 9
+        jr z,sw_skip
+        cp 10
+        jr z,sw_skip
+        cp 13
+        ret nz
+    sw_skip:
+        inc hl
+        jr sw_next
+    __endasm;
+}
+
+static uint8_t peers_prefix(const char *open) __naked SPXN_FASTCALL
+{
+    (void)open;
+    __asm
+        push hl
+        ld hl,_body
+        call _skip_ws
+        cp 0x7b
+        jr nz,pp_no
+        inc hl
+        call _skip_ws
+        ld de,_word_peers
+        ld b,7
+    pp_char:
+        ld a,(de)
+        cp (hl)
+        jr nz,pp_no
+        inc de
+        inc hl
+        djnz pp_char
+        call _skip_ws
+        cp 0x3a
+        jr nz,pp_no
+        inc hl
+        call _skip_ws
+        pop de
+        or a
+        sbc hl,de
+        ld l,1
+        ret z
+        dec l
+        ret
+    pp_no:
+        pop de
+        ld l,0
+        ret
+    __endasm;
+}
+#endif
 
 #ifdef OUIJA_HOST
 static void scan(char *s, uint8_t n) SPXN_CALLEE
@@ -899,6 +1814,7 @@ static void scan(char *s, uint8_t n) __naked SPXN_CALLEE
 
 /* The walk borrows line, num and over: an element waits while a header or chunk line is
    half read (x.length counts its bytes). */
+#ifdef OUIJA_HOST
 static uint8_t pending(void)
 {
     return x.cut > x.start && !x.length;
@@ -1003,6 +1919,339 @@ int8_t match_api_poll(void)
     if (!x.failed) return 0;
     return fail();
 }
+#else
+/* Also returns carry when an element waits. */
+static uint8_t pending(void) __naked
+{
+    __asm
+        ld hl,(_x+94)
+        ld de,(_x+96)
+        or a
+        sbc hl,de                   ; carry when cut is past start
+        ld l,0
+        ret nc
+        ld a,(_x+101)
+        or a
+        ret nz
+        inc l
+        scf
+        ret
+    __endasm;
+}
+
+/* first is x.start and end is x.cut all along; the raw count and the byte under the NUL wait
+   on the stack. */
+static int8_t next_peer(void) __naked
+{
+    __asm
+        ld hl,(_num)
+        push hl                     ; the raw bytes still to come
+    np_element:
+        ld hl,(_x+96)
+        ld a,(hl)
+        push af                     ; the byte after the last complete element
+        ld (hl),0                   ; the walk cannot run past it
+        ld hl,(_x+94)
+        ld (_p),hl
+        xor a
+        ld (_nest),a
+        ld hl,0x0208
+        ld (_allowed),hl
+        ld hl,_x+105
+        ld a,(hl)
+        ld (hl),1
+        or a
+        ld l,0x2c
+        call nz,_expect
+        call _row
+        pop af
+        ld c,l                      ; C = usable
+        ld hl,(_x+96)
+        ld (hl),a
+        pop hl
+        push hl
+        ld (_num),hl
+        xor a
+        ld (_x+101),a
+        ld a,(_x+98)
+        or a
+        jr nz,np_fail
+        push bc
+        ld hl,(_w)
+        ld de,(_p)
+        sbc hl,de
+        ld b,h
+        ld c,l                      ; BC = bytes after the element
+        ex de,hl                    ; HL = p
+        ld de,(_x+94)
+        push hl
+        sbc hl,de                   ; the length of the element
+        ex (sp),hl
+        ld a,b
+        or c
+        jr z,np_moved
+        ldir                        ; the rest of the window down over it
+    np_moved:
+        ld (_w),de
+        pop de
+        ld hl,(_x+96)
+        sbc hl,de
+        ld (_x+96),hl
+        pop bc
+        ld a,c
+        or a
+        jr z,np_more
+        ld a,(_x+2)
+        or a
+        jr nz,np_more               ; an HTTP error publishes no provisional contact
+        ld hl,_x+3
+        inc (hl)
+        jr nz,np_peer
+        dec (hl)                    ; the count stays at 255
+    np_peer:
+        pop hl
+        ld l,2
+        ret
+    np_more:
+        ld hl,(_x+94)
+        ld de,(_x+96)
+        or a
+        sbc hl,de
+        jp c,np_element             ; another complete element
+        pop hl
+        ld l,0
+        ret
+    np_fail:
+        pop hl
+        jp _fail
+    __endasm;
+}
+
+/* Received bytes not yet consumed stay in rx: a full window waits for next_peer. */
+static uint8_t drain_rx(void) __naked
+{
+    __asm
+        call _spxn_poll
+        push hl                     ; L = flags, for the return
+        bit 7,l                     ; POLLNVAL, also set in every negative SPXN_* code
+        jr nz,dr_bad
+        ld a,(_x+108)
+        or a
+        jr nz,dr_have               ; what the window could not take last time goes first
+        bit 2,l
+        jr z,dr_hup
+        ld hl,64
+        push hl
+        ld hl,_body+384
+        push hl
+        call _spxn_recv
+        bit 7,h
+        jr nz,dr_bad
+        ld h,l
+        ld l,0
+        ld (_x+107),hl              ; rx_at = 0, rx_left = the bytes received
+        jr dr_have
+    dr_hup:
+        bit 1,l
+        jr z,dr_have
+        ld a,(_state)
+        cp 6
+        jr nz,dr_bad
+        ld a,(_x+99)
+        or a
+        jr nz,dr_bad
+        ld a,7                      ; raw until close: the response is complete
+        ld (_state),a
+        jr dr_have
+    dr_bad:
+        call _bad
+    dr_have:
+        ld a,(_x+108)
+        or a
+        jp z,dr_out
+        ld hl,0
+        ld (_x+92),hl
+    dr_loop:
+        ld a,(_x+108)
+        or a
+        jp z,dr_out
+        ld a,(_state)
+        cp 6
+        jr z,dr_raw
+        ld hl,_x+108
+        dec (hl)
+        dec hl
+        ld e,(hl)
+        inc (hl)
+        ld d,0
+        ld hl,_body+384
+        add hl,de
+        ld l,(hl)
+        call _feed
+        jr dr_loop
+    dr_raw:
+        ld a,(_x+108)
+        ld c,a                      ; C = step: what is left in rx,
+        ld hl,(_num)
+        dec hl
+        ld a,h
+        or a
+        jr nz,dr_window
+        ld a,l
+        cp c
+        jr nc,dr_window
+        inc a
+        ld c,a                      ; what the body or its chunk still expects
+    dr_window:
+        ld hl,_body+384
+        ld de,(_w)
+        or a
+        sbc hl,de
+        ld a,h
+        or a
+        jr nz,dr_step
+        ld a,l
+        cp c
+        jr nc,dr_step
+        ld c,a                      ; and what fits in the window
+    dr_step:
+        ld a,c
+        or a
+        jr nz,dr_copy
+        ld hl,(_x+94)               ; full: only a complete element can make room
+        ld de,(_x+96)
+        sbc hl,de
+        call nc,_bad
+        jr dr_out
+    dr_copy:
+        ld hl,_x+108
+        ld a,(hl)
+        sub c
+        ld (hl),a
+        dec hl
+        ld a,(hl)
+        ld e,a
+        add a,c
+        ld (hl),a
+        ld d,0
+        ld hl,_body+384
+        add hl,de                   ; HL = the next byte in rx
+        ld de,(_w)
+        ld b,0
+        push de
+        push bc
+        ldir
+        ld (_w),de
+        pop bc
+        pop hl
+        push bc
+        ld a,c
+        push af
+        inc sp
+        push hl
+        call _scan
+        pop bc
+        ld hl,(_num)
+        or a
+        sbc hl,bc
+        ld (_num),hl
+        jp nz,dr_loop
+        ld a,(_x+99)
+        or a
+        jp z,dr_loop
+        inc a                       ; the body or the chunk ended
+        ld (_state),a
+        jp dr_loop
+    dr_out:
+        pop hl
+        ret
+    __endasm;
+}
+
+int8_t match_api_poll(void) __naked
+{
+    __asm
+        ld a,(_state)
+        cp 2
+        jr nc,mp_live
+        add a,a
+        dec a
+        ld l,a
+        ret
+    mp_live:
+        call mp_busy
+        jr nz,mp_ready
+        ld hl,(_x+92)
+        inc hl
+        ld (_x+92),hl
+        call _drain_rx
+        ld a,l
+        ld (_x+106),a
+        ld hl,(_x+92)
+        ld a,h
+        or l
+        jr nz,mp_idle
+        ld a,(_x+98)
+        or a
+        jr nz,mp_idle
+        call mp_busy                ; stop for a streamed row; otherwise read another 64 bytes
+        jr nz,mp_idle
+        call _drain_rx
+        ld a,(_x+106)
+        or l
+        ld (_x+106),a
+    mp_idle:
+        ld hl,(_x+92)
+        ld de,1501
+        or a
+        sbc hl,de
+        call nc,_bad
+    mp_ready:
+        ld a,(_x+98)
+        or a
+        jr nz,mp_whole
+        call _pending
+        jp c,_next_peer
+    mp_whole:
+        ld a,(_state)
+        cp 7
+        jr nz,mp_result
+        ld a,(_x+2)
+        or a
+        call z,_parse
+        ld a,(_x+98)
+        or a
+        jr nz,mp_result
+        ld a,(_keep)
+        or a
+        jr z,mp_close
+        ld a,(_x+106)
+        and 2
+        jr z,mp_kept
+    mp_close:
+        call _match_api_close
+    mp_kept:
+        ld a,1
+        ld (_state),a
+        ld l,a
+        ret
+    mp_result:
+        ld a,(_x+98)
+        or a
+        ld l,a
+        ret z
+        jp _fail
+    mp_busy:                        ; Z when no element waits and the response is not complete
+        call _pending
+        ld a,(_state)
+        sub 7
+        cp 1
+        sbc a,a
+        or l
+        ret
+    __endasm;
+}
+#endif
 
 static void put(const char *s) SPXN_FASTCALL
 {

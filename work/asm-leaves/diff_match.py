@@ -1,19 +1,37 @@
-"""Fuzz the linked MATCH parser on the Z80: one hash per reply (rows, result, MatchReply)."""
+"""Fuzz the linked MATCH client on the Z80: requests, HTTP framing, JSON and transport faults.
+One line per case: rows delivered, result, two polls after it, a hash of every MatchReply seen, and the
+calls that reached the SDK (t: TLS connect, s: bytes sent and their hash, c: close)."""
 import hashlib, random, struct, sys
 sys.path.insert(0, "tools")
 import z80
 from test_ui import STACK_TOP, TABLE, call, load_client, stage_client
 m = z80.Z80Machine(); load_client(m); m.set_breakpoint(0x1003); stage_client(m); call(m, "_memory_boot")
-m.set_memory_block(0x2000, b"{}\0safe\0")
-wire = {"data": b"", "at": 0, "hup": 0}
+JSON, INSTANCE = 0x4000, 0x4800  # request text outside the client: the display file, which MATCH never touches
+wire = {"data": b"", "at": 0, "hup": 0, "step": 64, "boot": None, "fault": "", "where": 0, "code": 128,
+        "connect": 0, "sendfail": 0, "log": []}
 def word(at): return m.memory[at] | m.memory[at + 1] << 8
-def poll(): m.hl = 4 if wire["at"] < len(wire["data"]) else wire["hup"]
+def poll():
+    at, left = wire["at"], wire["at"] < len(wire["data"])
+    if wire["boot"] is not None: m.hl = wire["boot"]  # the poll that start() makes on a kept stream
+    elif wire["fault"] == "nval" and at >= wire["where"]: m.hl = wire["code"]
+    elif wire["fault"] == "cut" and at >= wire["where"]: m.hl = 2
+    elif left: m.hl = 6 if wire["fault"] == "both" and at >= wire["where"] else 4
+    else: m.hl = wire["hup"]
 def recv():
+    if wire["fault"] in ("neg", "zero") and wire["at"] >= wire["where"]:
+        m.hl = 0xFFFB if wire["fault"] == "neg" else 0; wire["fault"] = ""; return
     chunk = wire["data"][wire["at"]:wire["at"] + min(wire["step"], word(m.sp + 4))]
     m.set_memory_block(word(m.sp + 2), chunk); wire["at"] += len(chunk); m.hl = len(chunk)
-def ok(): m.hl = 0
-stubs = {TABLE["_spxn_poll"]: (poll, 2), TABLE["_spxn_recv"]: (recv, 6), TABLE["_spxn_close"]: (ok, 2),
-         TABLE["_spxtls_connect"]: (ok, 2), TABLE["_spxn_send_all"]: (ok, 8)}
+def close(): wire["log"].append("c"); m.hl = 0
+def connect():
+    name = bytes(m.memory[m.hl:m.hl + 40]).split(b"\0")[0].decode("latin-1")
+    wire["log"].append("t" + name[:5]); m.hl = wire["connect"]
+def send():
+    data = bytes(m.memory[a & 0xFFFF] for a in range(word(m.sp + 2), word(m.sp + 2) + word(m.sp + 4)))
+    wire["log"].append("s%d:%s:%d" % (len(data), hashlib.sha256(data).hexdigest()[:8], word(m.sp + 6)))
+    wire["sendfail"] -= 1; m.hl = 0xFFFF if wire["sendfail"] == 0 else 0
+stubs = {TABLE["_spxn_poll"]: (poll, 2), TABLE["_spxn_recv"]: (recv, 6), TABLE["_spxn_close"]: (close, 2),
+         TABLE["_spxtls_connect"]: (connect, 2), TABLE["_spxn_send_all"]: (send, 8)}
 for address in stubs: m.set_breakpoint(address)
 def run(name, stack_args=b""):
     m.set_memory_block(0x1000, b"\xcd" + TABLE[name].to_bytes(2, "little"))
@@ -103,9 +121,21 @@ def mutate(text):
         elif act == 1 and at < len(data): del data[at]
         else: data.insert(at, rng.choice(ALPHA))
     return "".join(data)
+def header_line():
+    kind = rng.randrange(17) if rng.random() < 0.3 else pick(0, 1, 6, 17, 17)
+    if kind < 4: return b"Connection: %s\r\n" % pick(b"keep-alive", b"keep-alive", b"Keep-Alive", b"close", b"keep-alive ", b"", b"keep-aliv")
+    if kind < 6: return b"connection:%s\r\n" % pick(b"keep-alive", b"close", b"\tkeep-alive")
+    if kind < 9: return b"X-Long: " + b"a" * pick(60, 117, 118, 119, 120, 130) + b"\r\n"
+    if kind < 11: return pick(b"NoColon\r\n", b": empty\r\n", b" lead: x\r\n", b"\tlead: x\r\n", b"X\x01: y\r\n", b"X: \xe9\r\n")
+    if kind < 13: return pick(b"X:\ty\r\n", b"X: y\rZ\r\n", b"X: y\n", b"x:\r\n", b"A:B:C\r\n", b"X-Upper: ABCxyz[]@`\r\n")
+    if kind < 15: return b"Content-Length: %s\r\n" % pick(b"5", b"0", b"12 ", b"12;", b" 12", b"1e1", b"65535", b"65536", b"00")
+    if kind < 17: return b"Transfer-Encoding: %s\r\n" % pick(b"chunked", b"gzip", b"chunked ", b"chunked, x", b"CHUNKED", b"chunke")
+    return b"X-Any: Thing\r\n"
 def message(text):
     payload = text.encode("latin-1")
-    status = mostly(b"200 OK", b"201 Created", b"409 Conflict", b"500 Oops", b"99 X", b"2000 OK")
+    status = mostly(b"200 OK", b"201 Created", b"409 Conflict", b"500 Oops", b"99 X", b"2000 OK", b"204 No Content", b"204",
+                    b"200", b"199 X", b"599 X", b"600 X", b"2x0 OK", b"200OK", b" 200 OK")
+    version = mostly(b"HTTP/1.1 ", b"HTTP/1.0 ", b"HTTP/1.0 ", b"HTTP/1.2 ", b"http/1.1 ", b"HTTP/1.1", b"HTTP/2 ", p=0.9)
     kind = mostly(0, 5, 6, 6, 7, 7, p=0.6)
     wire["hup"] = 0
     if kind < 5: head, data = b"Content-Length: %d\r\n" % len(payload), payload
@@ -114,28 +144,61 @@ def message(text):
         head, data, at = b"Transfer-Encoding: chunked\r\n", b"", 0
         while at < len(payload):
             n = rng.randrange(1, 200); part = payload[at:at + n]; at += n
-            data += b"%x\r\n%s\r\n" % (len(part), part)
-        data += pick(b"0\r\n\r\n", b"0\r\n\r\n", b"0\r\n", b"g\r\n\r\n")
+            size = mostly(b"%x" % len(part), b"%X" % len(part), b"%x;ext=1" % len(part), b"%x ; e" % len(part), b"0%x" % len(part),
+                          b"%x " % len(part), b"8000", b"7fff", b"ffff", b"1%04x" % len(part), b"", b";", p=0.985)
+            data += b"%s\r\n%s%s\r\n" % (size, part, mostly(b"", b"X", b" ", p=0.995))
+        data += mostly(b"0\r\n\r\n", b"0\r\n", b"g\r\n\r\n", b"0\r\nX-Trailer: 1\r\n\r\n", b"0;x\r\n\r\n", b"00\r\n\r\n",
+                     b"0\r\nBad Trailer\r\n\r\n", p=0.75)
     else: head, data, wire["hup"] = b"", payload, 2
-    return b"HTTP/1.1 %s\r\n%sX-Any: Thing\r\n\r\n%s" % (status, head, data)
+    extra = b"".join(header_line() for _ in range(mostly(0, 1, 1, 2, 4, p=0.6)))
+    if rng.random() < 0.004: extra += (b"X-Fill: " + b"b" * 100 + b"\r\n") * pick(72, 73, 74, 75)
+    if rng.random() < 0.3: head, extra = extra, head
+    tail = mostly(b"", b"X", b"\r\n", b"HTTP/1.1 200 OK\r\n", p=0.97)
+    if rng.random() < 0.03: wire["hup"] = 2
+    return b"%s%s\r\n%s%sX-Any: Thing\r\n\r\n%s%s" % (version, status, head, extra, data, tail)
+def request():
+    """The three arguments of match_api_start and where its JSON lives."""
+    kind = rng.randrange(20)
+    if kind < 13:  # the client's own way: built in the request buffer, at the end of the HTTP buffer
+        run("_match_api_request_buffer"); json = m.hl
+        text = b"{" + bytes(rng.randrange(32, 127) for _ in range(pick(0, 1, 40, 150, 189))) + b"}"
+    else:
+        json, text = JSON, bytes(rng.randrange(32, 127) for _ in range(mostly(pick(0, 2, 100, 230, 260, 300, 1536), 1537, 1600, p=0.9)))
+    m.set_memory_block(json, text + b"\0")
+    if kind == 19 and rng.random() < 0.3: json = 0
+    name = mostly(pick("safe", "safe", "a" * 64, "A-z_09", "-"), "a" * 65, "", "a b", "x.y", "\xe9", "ok!", "Z" * 63 + "~", p=0.97)
+    m.set_memory_block(INSTANCE, name.encode("latin-1") + b"\0")
+    return struct.pack("<HHH", json, INSTANCE, pick(0, 1, 42, 9999, 10000, 65535, rng.randrange(65536)))
 print("start", flush=True)
+def reply(seen, got):
+    run("_match_api_reply"); seen.update(bytes([got]) + bytes(m.memory[m.hl:m.hl + 90]))
 for case in range(int(sys.argv[1])):
     text = mutate(body())
-    run("_match_api_close")
-    wire["data"], wire["at"], wire["step"] = message(text), 0, pick(64, 64, 1, 7, 33)
+    if rng.random() < 0.5: run("_match_api_close")  # otherwise the stream and the state of the last case stay
+    args = request()
+    data = message(text)
+    fault = mostly("", "nval", "nval", "cut", "cut", "both", "neg", "zero", p=0.88)
+    wire.update(data=data, at=0, step=pick(64, 64, 1, 7, 33), log=[], fault=fault, where=rng.randrange(len(data) + 1),
+                code=pick(128, 0xFFFE, 0x84, 0x86), boot=pick(0, 0, 0, 2, 4, 128), connect=mostly(0, 0xFFFF, 0xFFFA, p=0.99),
+                sendfail=mostly(0, 1, 2, p=0.985))
     seen = hashlib.sha256()
     try:
-        assert run("_match_api_start", struct.pack("<HHH", 0x2000, 0x2003, 42)) == 0
-        rows = idle = 0; result = "stall"
-        while idle < 40:
+        got = run("_match_api_start", args)
+        wire["boot"] = None
+        rows = idle = 0; result = "stall"; patience = 1600 if rng.random() < 0.02 else 40
+        if got: result = "start %d" % got; reply(seen, got)
+        while not got and idle < patience:
             idle = idle + 1 if wire["at"] >= len(wire["data"]) else 0
             got = run("_match_api_poll")
             if got:
-                run("_match_api_reply"); seen.update(bytes([got]) + bytes(m.memory[m.hl:m.hl + 90]))
-                if got == 2: rows += 1; idle = 0
-                else: result = got; break
+                reply(seen, got)
+                if got == 2: rows += 1; idle = got = 0
+                else: result = got
+        after = [run("_match_api_poll") for _ in range(2)]
+        reply(seen, after[1])
+        result = "%s %d %d" % (result, after[0], after[1])
     except AssertionError as error:
         result = "assert " + str(error)[:40]
-    print(case, len(text), rows, result, seen.hexdigest()[:16], flush=True)
+    print(case, len(text), rows, result, seen.hexdigest()[:16], " ".join(wire["log"]), flush=True)
     if "--show" in sys.argv: print(repr(wire["data"][:300]))
 for at, val in patched: assert m.memory[at] == val, "the overlay was reloaded over the mutation"
