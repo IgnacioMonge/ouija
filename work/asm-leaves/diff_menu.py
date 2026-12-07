@@ -57,6 +57,9 @@ STATICS = (
     ("_ui_c", 194),
     ("consumed_row_df", 2),  # the confirmation keys the menu took from the keyboard reader
 )
+RESET = ("_blink_ticks", "_caret_ticks", "_input_window", "_input_break", "_lobby_top", "_input_from", "_input_to",
+         "_notif_timeout", "_notif_slide_len", "_notif_slide_pos", "_ask_on", "_idle_hint", "_notice_glyph", "_notif_buf",
+         "_current_theme", "_blink_on", "_dirty_row", "_palette")
 NOTICES = (
     "",
     "A",
@@ -212,7 +215,10 @@ for step in range(int(sys.argv[1])):
             receive(m, slot, rng.randrange(2, 60000), rng.choice(NOTICES[2:9]))
         elif act == 18:
             if rng.random() < 0.15:
+                for symbol in RESET:  # whatever they held, ui_init leaves each as at power-on
+                    m.memory[TABLE[symbol]] = rng.randrange(256)
                 call(m, "_ui_init")
+                shot(f"{step}:init")
                 call(m, "_ui_render", 16)
             else:
                 clock(m, rng.randrange(24), rng.randrange(60), rng.randrange(60))

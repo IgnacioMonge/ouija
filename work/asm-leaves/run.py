@@ -7,7 +7,9 @@ mutate <dir> <label>...: invert the first conditional jump after each label of t
 every byte up to the next symbol that reads as a conditional jump, which also flips some operands; with --more, also the bytes
 that read as a conditional RET or CALL. entry <dir> <function>...: the same with a RET at the entry of each function, for the ones
 that have no conditional jump. A mutated run stops at its first line that departs from the reference, or when it stalls.
-The references are not versioned: record them in a checkout of 54f81e3, the last commit before the ASM leaves, built the same way.
+A stall is marked (stalls) after the differential's name.
+The references are not versioned: record them in a checkout of the commit to compare with, built the same way: 54f81e3 for the
+first batch of ASM leaves, f27f6ce for the second.
 Run from the repository root, after the LAN build that tools/test_ui.py needs."""
 import pathlib, re, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
@@ -30,8 +32,8 @@ def output(name, steps, *specs):
 
 
 def departs(name, steps, spec, ref):
-    """Run a differential with a mutation; true, and the run ends, at the first output that is not the reference's.
-    A run that prints nothing for STALL seconds has departed too: the mutation left it in a loop."""
+    """Run a differential with a mutation; "", or how it departs: "differs", and the run ends, at the first output that is
+    not the reference's; "stalls" when it prints nothing for STALL seconds, because the mutation left it in a loop."""
     run = subprocess.Popen([sys.executable, "-u", str(HERE / f"{name}.py"), *(steps.split() or ["0"]), spec],
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     seen, stalled = [time.monotonic()], []
@@ -48,11 +50,11 @@ def departs(name, steps, spec, ref):
         seen[0] = time.monotonic()
         if ref[at:at + len(line)] != line:
             run.kill(); run.wait()
-            return True
+            return "differs"
         at += len(line)
     rest = run.stderr.read()
     run.wait()
-    return bool(stalled) or ref[at:] != rest
+    return "stalls" if stalled else "differs" if ref[at:] != rest else ""
 
 
 def mutate(out, labels, overlay, entry=False, every=False, more=False):
@@ -79,7 +81,8 @@ def mutate(out, labels, overlay, entry=False, every=False, more=False):
     refs = {name: (out / f"ref-{name}.txt").read_text() for name, steps in runs}
 
     def one(spec):
-        return spec, [name for name, steps in runs if departs(name, steps, spec, refs[name])]
+        how = ((name, departs(name, steps, spec, refs[name])) for name, steps in runs)
+        return spec, [name + "(stalls)" * (departed == "stalls") for name, departed in how if departed]
 
     with ThreadPoolExecutor(8) as pool:
         for spec, seen in pool.map(one, specs):
