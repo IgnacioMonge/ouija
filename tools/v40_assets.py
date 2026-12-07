@@ -17,6 +17,48 @@ PALETTES = (
 )
 
 
+# Bottom rail tabs, each label at Ikkle column 4 + 10 * tab (taboption_find_tab). The approved
+# mockup reads STATUS USER THEME CONFIG HELP ABOUT; VIEW joins and INFO groups HELP and ABOUT
+# (user decision 2026-12-07), so tabs 2..5 are drawn here with the client's Ikkle font.
+MENU_TABS = ("STATUS", " USER ", " VIEW ", "THEME ", "CONFIG", " INFO ")  # as the root labels
+
+
+def ikkle_font(root=Path(__file__).resolve().parent.parent):
+    lines = (root / "src/ui_render.asm").read_text().split("ikkle_packed:\n", 2)[2].splitlines()
+    data = []
+    for line in lines:
+        line = line.split(";")[0].strip()
+        if not line.upper().startswith("DEFB"):
+            break
+        data += [int(v, 16) for v in line[4:].split(",")]
+    return bytes(data)
+
+
+def relabel_menu(screen, font=None):
+    """Draw tabs 2..5 of row 23 (scans 2..5) in place; tabs 0 and 1 keep the mockup's pixels."""
+    font = font or ikkle_font()
+    def nibble(col, scan, value):
+        pos = offset(23, scan, col // 2)
+        shift = 0 if col & 1 else 4
+        screen[pos] = (screen[pos] & ~(15 << shift) & 255) | (value << shift)
+    for tab in range(6):
+        start = 4 + 10 * tab
+        if tab >= 2:
+            for col in range(start - 2, start + 8):
+                for scan in range(2, 6):
+                    nibble(col, scan, 0)
+        for n, char in enumerate(MENU_TABS[tab]):
+            at = (ord(char) - 32) * 2
+            rows = (font[at] >> 4, font[at] & 15, font[at + 1] >> 4, font[at + 1] & 15)
+            for scan, bits in enumerate(rows, start=2):
+                if tab < 2:
+                    assert screen[offset(23, scan, (start + n) // 2)] >> (0 if (start + n) & 1 else 4) & 15 == bits, \
+                        ("mockup tab position", tab, char)
+                else:
+                    nibble(start + n, scan, bits)
+    return screen
+
+
 def frame_colour(source, palette):
     ink, paper = source & 7, (source >> 3) & 7
     if not paper:
@@ -76,6 +118,7 @@ def prepare(reference: Path, build: Path):
     blank(20, 2, 31, 0x47)
     blank(21, 1, 31, 0x47)
 
+    relabel_menu(frame)
     menu = b"".join(frame[offset(23, s, 1) : offset(23, s, 31)] for s in range(2, 6))
     (build / "v40-menu.bin").write_bytes(menu + frame[-32:])
     # Keep the rounded edge pixels in place; EDIT reveals the row by its attributes.

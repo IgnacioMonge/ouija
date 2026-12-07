@@ -462,7 +462,7 @@ def menu_open(machine, tab):
 
 def menu_choose(machine, tab, item):
     menu_open(machine, tab)
-    if tab < 3:
+    if tab != 4:  # CONFIG is the only direct tab.
         key(machine, 13)  # Reveal the first action of the selected group.
     for _ in range(item):
         key(machine, "6")
@@ -684,7 +684,7 @@ def navigation_saved_test():
         m.set_memory_block(TABLE["_net_send_message"], b"\x21\x02\x21\x34\xC1" + b"\x33" * 5 + b"\xC5\x2E\x01\xC9")
         return m
 
-    m = setup(); menu_open(m, 2); key(m, "6")
+    m = setup(); menu_open(m, 3); key(m, "6")
     for _ in range(30): physical(m, (6, 0))
     assert not m.memory[0x2102] and cstring(contact(m, 0, 19, 121)) == b"draft", "held menu Enter sent a draft"
     m = setup(); key(m, 10); key(m, 13); key(m, "b"); key(m, 11); key(m, 13); key(m, 10)
@@ -716,7 +716,7 @@ def navigation_saved_test():
     atomic_status = [0]
     m.sdk_stubs = {atomic: (lambda: setattr(m, "hl", atomic_status[0]), 10)}
     m.set_breakpoint(atomic)
-    menu_choose(m, 3, 0)
+    menu_choose(m, 4, 0)
     assert m.memory[TABLE["_saved_list"]] == 5 and m.memory[TABLE["_saved_index"]] == 0
     key(m, 6)
     assert m.memory[TABLE["_saved_list"]] == 6 and m.memory[TABLE["_saved_index"]] == 0
@@ -910,7 +910,7 @@ def full_roster_test():
         writes.clear()
         peer(machine, slot, f"Peer_{slot:02d}")
         # The first contact replaces the empty-lobby hint; later arrivals only change the roster.
-        changed = allowed | cells(18, 18, 1, 20) if slot == 0 else allowed
+        changed = allowed | cells(18, 18, 1, 22) if slot == 0 else allowed  # footer runs over the arrow cells
         assert set(writes) <= changed, ("roster arrival outside panel", slot, set(writes) - changed)
         counts[f"roster arrival {slot + 1}"] = len(writes)
     assert bytes(machine.memory[TABLE["_count_cache"]:TABLE["_count_cache"] + 8]) == b"(12/%d)" % CONTACTS
@@ -958,7 +958,7 @@ def full_roster_test():
     for slot in range(CHATS - 1):
         call(machine, "_app_link_allowed", slot); assert machine.hl & 255 == 1
     receive(machine, CONTACTS - 1, 1, "High row 1")
-    assert set(writes) <= cells(18, 18, 1, 20), "background message wrote outside the notice"
+    assert set(writes) <= cells(18, 18, 1, 22), "background message wrote outside the notice"
     assert cstring(bytes(machine.memory[TABLE["_notif_buf"]:TABLE["_notif_buf"] + 37])) == b"New message from Peer_127"
     writes.clear()
     for seq in range(2, ROWS + 1): receive(machine, CONTACTS - 1, seq, f"High row {seq}")
@@ -1415,7 +1415,7 @@ def overlay_switch_test():
         m.set_breakpoint(stub_addr)
     call(m, "_app_init"); ready(m)
     assert m.memory[TABLE["_overlay_current"]] == 0xFF
-    menu_choose(m, 4, 0)
+    menu_choose(m, 5, 0)
     assert m.memory[TABLE["_overlay_current"]] == 2
     expect_pixels(m, text_reference("EDIT         OPEN OR CLOSE MENU", 12, 56))
 
@@ -1470,7 +1470,7 @@ def sound_settings_test():
     call(m, "_ui_key", ord("1"))
 
     # SETTINGS tab: TIMEZONE, THEME, STARTUP, FILTER, SERVICE, NAME + conditional SAVE + BREAK revert
-    menu_choose(m, 3, 0)
+    menu_choose(m, 4, 0)
     assert m.memory[TABLE["_saved_list"]] == 5 and m.memory[TABLE["_saved_index"]] == 0
     expect_pixels(m, text_reference("> TIMEZONE  UTC+01", 16, 40))
     expect_pixels(m, text_reference("  SERVICE   OUIJAZX.DEV", 16, 96))
@@ -1484,7 +1484,7 @@ def sound_settings_test():
     assert m.memory[TABLE["_current_theme"]] == 1 and not save_calls
 
     # SOUNDS tab: toggle cues without XFS write until SAVE
-    menu_choose(m, 3, 0); key(m, 6)
+    menu_choose(m, 4, 0); key(m, 6)
     assert m.memory[TABLE["_saved_list"]] == 6 and m.memory[TABLE["_saved_index"]] == 0
     expect_pixels(m, text_reference("> SOUNDS            ON", 16, 40))
     key(m, 10)
@@ -1525,7 +1525,7 @@ def sound_settings_test():
     expect_pixels(m, {k: v for k, v in text_reference("    BUSY", 52 * 4, 7).items() if k[1] >= 8})
 
     # Overlay reentrancy guard: incoming UDP message during spxn_send_idle with CONFIG open keeps OVL_MATCH active
-    menu_choose(m, 3, 0)
+    menu_choose(m, 4, 0)
     assert m.memory[TABLE["_saved_list"]] == 5 and m.memory[TABLE["_overlay_current"]] == 2
     m.set_memory_block(TABLE["_spxtls_connect"], bytes.fromhex("210000c9"))
     m.set_breakpoint(TABLE["_spxn_send_all"])
@@ -1631,7 +1631,8 @@ def menu_pixels_test():
     key(machine, "6")
     expect_ikkle(machine, "DISCNT", 4, 23, scan=2)
     key(machine, "8")
-    assert bytes(machine.memory[0x5AE6:0x5AEB]) == bytes([0x4F]) * 5, (
+    # Focus ink is the bar's paper, so the cursor lines read as cyan (user decision 2026-12-07).
+    assert bytes(machine.memory[0x5AE6:0x5AEB]) == bytes([0x4D]) * 5, (
         "USER is not highlighted"
     )
     call(machine, "_app_key", 13)
@@ -1661,7 +1662,7 @@ def menu_pixels_test():
 def connection_card_test():
     m = stubbed_client()
     call(m, "_app_init")
-    expect_ikkle(m, "OFFLINE. STATUS > ONLINE RETRIES".rjust(36), 3, 18)
+    expect_ikkle(m, "OFFLINE. STATUS > ONLINE RETRIES".rjust(40), 3, 18)
     # The first frame must already be readable when the cartridge identity call begins.
     def identify():
         expect_pixels(m, text_reference(f"OUI-JA! V{cold.version().upper()}", 16, 56))
@@ -1679,31 +1680,31 @@ def connection_card_test():
         expect_pixels(m, text_reference("SPECTRANEXT MESSENGER", 20, 64))
         expect_pixels(m, text_reference("(C) 2026 M. IGNACIO MONGE GARCIA", 20, 72))
         expect_pixels(m, text_reference(text.ljust(32), 20, 96))
-        expect_ikkle(m, "CONNECTING. EDIT OPENS MENU".rjust(36), 3, 18)
+        expect_ikkle(m, "CONNECTING. EDIT OPENS MENU".rjust(40), 3, 18)
         if phase == 3:
             snapshot(m, "ui-lobby-joining")
     m.set_memory_block(0x2400, b"No MATCH reply; retrying" + bytes(1))
     call(m, "_app_disconnect", 0x2400)
     for _ in range(8):
         call(m, "_ui_tick")
-    expect_ikkle(m, "NO MATCH REPLY; RETRYING".rjust(36), 3, 18)
+    expect_ikkle(m, "NO MATCH REPLY; RETRYING".rjust(40), 3, 18)
     call(m, "_app_connect")
     ready(m)
     for _ in range(250):
         call(m, "_ui_tick")
-    expect_ikkle(m, "LOBBY READY. EDIT OPENS MENU".rjust(36), 3, 18)
+    expect_ikkle(m, "LOBBY READY. EDIT OPENS MENU".rjust(40), 3, 18)
     call(m, "_app_lobby_phase", 4)  # MATCH can drop after accepting an empty lobby.
-    expect_ikkle(m, "CONNECTING. EDIT OPENS MENU".rjust(36), 3, 18)
+    expect_ikkle(m, "CONNECTING. EDIT OPENS MENU".rjust(40), 3, 18)
     ready(m)
-    expect_ikkle(m, "LOBBY READY. EDIT OPENS MENU".rjust(36), 3, 18)
+    expect_ikkle(m, "LOBBY READY. EDIT OPENS MENU".rjust(40), 3, 18)
     for row in (7, 8, 9, 12):
         expect_pixels(m, text_reference(" " * 34, 20, row * 8))
     peer(m, 0, "Ada", favorite=1)
-    expect_ikkle(m, "\x80\x81 SELECT. EDIT OPENS MENU".rjust(36), 3, 18)
+    expect_ikkle(m, "\x80\x81 SELECT. EDIT OPENS MENU".rjust(40), 3, 18)
     key(m, 13)
     for char in "private draft":
         key(m, char)
-    expect_ikkle(m, "ENTER SENDS. BREAK CONTACTS".rjust(36), 3, 18)
+    expect_ikkle(m, "ENTER SENDS. BREAK CONTACTS".rjust(40), 3, 18)
     panel = rows(m, 5, 16)
     draft = rows(m, 20, 21)
     reads = m.history_reads
@@ -1717,9 +1718,9 @@ def footer_glyph(m, cell):
 
 
 def expect_footer(m, text, request=True):
-    """Text ends in column 38; a request glyph fills the cell of its first reserved half-cell."""
+    """Text ends in column 42; a request glyph fills the cell of its first reserved half-cell."""
     from test_v40 import REQUEST_MARKER as question
-    start = 39 - len(text)
+    start = 43 - len(text)
     cell = (start - 2) >> 1 if request else 0
     expect_ikkle(m, text, start, 18)
     expect_pixels(m, {(x, y): 0 for x in range(12, start * 4) for y in range(144, 152) if x >> 3 != cell})
@@ -1758,9 +1759,9 @@ def request_notice_test():
     assert tuple(m.memory[TABLE["_ui_menu_" + part]] for part in ("visible", "focus", "item")) == menu
     key(m, 7)
     assert cstring(bytes(m.memory[TABLE["_notif_buf"]:TABLE["_notif_buf"] + 37])) == b"Bob wants to chat"
-    assert expect_footer(m, "BOB WANTS TO CHAT") == 10
+    assert expect_footer(m, "BOB WANTS TO CHAT") == 12
     for _ in range(2):
-        toggle(); expect_footer(m, "BOB WANTS TO CHAT"); in_step(10); same_redraw()
+        toggle(); expect_footer(m, "BOB WANTS TO CHAT"); in_step(12); same_redraw()
     m.set_memory_block(0x2200, b"Bob wants to chat\0")
     before = bytes(m.memory[0x4000:0x5B00])
     timer = m.memory[TABLE["_notif_timeout"]]
@@ -1768,30 +1769,30 @@ def request_notice_test():
     assert bytes(m.memory[0x4000:0x5B00]) == before, "repeated request repainted"
     assert m.memory[TABLE["_notif_timeout"]] == timer
     key(m, 11)  # REQUESTS leads: Bob is above Alice
-    assert expect_footer(m, "ACCEPT CHAT REQUEST? Y/N") == 6
+    assert expect_footer(m, "ACCEPT CHAT REQUEST? Y/N") == 8
     ticks(250)
     for _ in range(2):
-        toggle(); expect_footer(m, "ACCEPT CHAT REQUEST? Y/N"); in_step(6); same_redraw()
+        toggle(); expect_footer(m, "ACCEPT CHAT REQUEST? Y/N"); in_step(8); same_redraw()
     key(m, "n"); ticks(8)
     expect_footer(m, "REQUEST REJECTED", False)
     key(m, 11); call(m, "_app_request", 1); ticks(8)
     expect_footer(m, "BOB WANTS TO CHAT")
     ticks(250)
-    assert not m.memory[TABLE["_notice_glyph"]] and not any(footer_glyph(m, 10)[y] for y in (0, 1, 6, 7)), \
+    assert not m.memory[TABLE["_notice_glyph"]] and not any(footer_glyph(m, 12)[y] for y in (0, 1, 6, 7)), \
         "unselected request glyph did not expire"
-    expect_ikkle(m, "\x80\x81 SELECT. EDIT OPENS MENU".rjust(36), 3, 18)
+    expect_ikkle(m, "\x80\x81 SELECT. EDIT OPENS MENU".rjust(40), 3, 18)
     same_redraw()
     call(m, "_ui_request", 0x2200); ticks(8)
     # The same alias used as an ordinary notice must release the icon cell too.
     call(m, "_ui_notify", 0x2200); ticks(8)
     expect_footer(m, "BOB WANTS TO CHAT", False)
-    # From one character to the 34 that fit: the glyph always sits just left of the text.
-    for alias, cell in (("X", 18), ("Al", 17), ("Bob wants to chat", 10), ("A" * 33, 2),
-                        ("A long request alias for scrolling", 1), ("A long request alias for scrolling!!", 1)):
+    # From one character to the 38 that fit: the glyph always sits just left of the text.
+    for alias, cell in (("X", 20), ("Al", 19), ("Bob wants to chat", 12), ("A" * 33, 4),
+                        ("A long request alias for scrolling", 3), ("A long request alias for scrolling!!!!!", 1)):
         m.set_memory_block(0x2240, alias.encode() + b"\0")
         call(m, "_ui_request", 0x2240); ticks(8)
-        assert expect_footer(m, alias[:34]) == cell, alias
-        toggle(); expect_footer(m, alias[:34])
+        assert expect_footer(m, alias[:38]) == cell, alias
+        toggle(); expect_footer(m, alias[:38])
     # The slide grows a prefix from the right edge; the glyph walks left ahead of it.
     message = "Enters from the right edge"
     m.set_memory_block(0x2280, message.encode() + b"\0")
@@ -1800,7 +1801,7 @@ def request_notice_test():
         for shown in (0, 6, 12, 18, 24, 26):
             expect_footer(m, message[:shown], request); ticks(1)
     call(m, "_ui_notify_now", 0x2240)
-    expect_footer(m, "A long request alias for scrolling!!", False)
+    expect_footer(m, "A long request alias for scrolling!!!!!", False)
     for theme in (2, 3, 4, 1):
         call(m, "_ui_request", 0x2200); ticks(8)
         call(m, "_ui_key", ord(str(theme)))
@@ -1809,7 +1810,7 @@ def request_notice_test():
         m.set_memory_block(0x2220, b"Other notice\0"); call(m, "_ui_notify", 0x2220); ticks(8)
         expect_footer(m, "OTHER NOTICE", False); same_redraw()
     assert not m.memory[TABLE["_ui_menu_visible"]]
-    return ["request footer: right-aligned alias/Y/N with the glyph just left of 1..34 characters, blink in step with the list, "
+    return ["request footer: right-aligned alias/Y/N with the glyph just left of 1..38 characters, blink in step with the list, "
             "right-edge slide, repeat preservation, expiry/rejection/ordinary-notice cleanup and four-theme redraw equivalence"]
 
 
@@ -1851,7 +1852,7 @@ def request_notice_cache_test():
                 call(m, "_ui_tick")
                 # A blink rewrites the glyph cell (8 scanlines and its attribute), nothing else.
                 blink = m.memory[TABLE["_blink_on"]] != phase
-                allowed = cells(18, 18, 6, 7) if blink else set()
+                allowed = cells(18, 18, 8, 9) if blink else set()
                 assert set(writes) <= allowed and len(writes) == 9 * blink, (
                     "Y/N repainted more than its blinking glyph",
                     theme,
@@ -1871,7 +1872,7 @@ def request_notice_cache_test():
         for shown in (6, 12, 18, 24, 30, 34):
             writes.clear()
             call(m, "_ui_tick")
-            assert set(writes) <= cells(18, 18, 1, 20), "request slide wrote outside the notice"
+            assert set(writes) <= cells(18, 18, 1, 22), "request slide wrote outside the notice"
             expect_footer(m, "A long request alias for scrolling"[:shown])
             redraw()
         writes.clear()
@@ -1883,7 +1884,7 @@ def request_notice_cache_test():
             "expired unselected request flag survived"
         )
         assert not any(footer_glyph(m, 1)) and not m.memory[TABLE["_notice_glyph"]]
-        expect_ikkle(m, "LOBBY READY. EDIT OPENS MENU".rjust(36), 3, 18)
+        expect_ikkle(m, "LOBBY READY. EDIT OPENS MENU".rjust(40), 3, 18)
         writes.clear()
         for _ in range(50):
             call(m, "_ui_tick")
@@ -1899,16 +1900,17 @@ def request_notice_cache_test():
 def request_notice_length_test():
     m = stubbed_client()
     m.memory[TABLE["_ask_on"]] = 1  # Compose the selected request, which reserves two half-cells.
+    m.memory[TABLE["_notice_width"]] = 40  # arrows hidden while a request is shown
     for text in (b"", b"Y", b"Y/N", b"YES/NO", b"X" * 40):
         m.set_memory_block(0x2200, text + b"\0" + b"POISON" * 7)
         m.set_memory_block(TABLE["_chat_text"], b"!" * 42)
         call(m, "_compose_notice", 0x2200)
-        shown = b"  " + text[:34]
-        assert m.hl & 255 == (39 - len(shown)) >> 1, ("glyph cell", text, m.hl & 255)
+        shown = b"  " + text[:38]
+        assert m.hl & 255 == (43 - len(shown)) >> 1, ("glyph cell", text, m.hl & 255)
         actual = cstring(
             bytes(m.memory[TABLE["_chat_text"] : TABLE["_chat_text"] + 42])
         )
-        assert actual == shown.rjust(36), (
+        assert actual == shown.rjust(40), (
             "request keys ignored NUL, footer width or right alignment",
             text,
             actual,
@@ -1918,7 +1920,7 @@ def request_notice_length_test():
             41 - len(actual)
         ), "request keys copied beyond NUL"
     return [
-        "request key text: empty, short, current, longer and overlong strings respect NUL, 34-cell limit and right alignment"
+        "request key text: empty, short, current, longer and overlong strings respect NUL, 38-key limit and right alignment"
     ]
 
 
@@ -2041,7 +2043,7 @@ def main():
 
     for theme in range(1, 5):
         reads = machine.history_reads
-        menu_choose(machine, 2, theme - 1)
+        menu_choose(machine, 3, theme - 1)
         assert machine.memory[TABLE["_current_theme"]] == theme
         assert machine.history_reads == reads, "theme change must not read history"
         same_as_redraw(f"theme {theme}")
@@ -2077,7 +2079,7 @@ def main():
     key(machine, 9); key(machine, 9)
     assert cstring(contact(machine, 0, 19, 121)) == b"Hi Ada"
     measured("point at peer", lambda: key(machine, 10), lobby | notice)
-    expect_ikkle(machine, "\x80\x81 SELECT. EDIT OPENS MENU".rjust(36), 3, 18)
+    expect_ikkle(machine, "\x80\x81 SELECT. EDIT OPENS MENU".rjust(40), 3, 18)
     assert machine.memory[TABLE["_view"]] == 0 and machine.memory[TABLE["_selected"]] == 1
     measured("request", lambda: key(machine, 13), notice)
     assert cstring(bytes(machine.memory[TABLE["_notif_buf"]:TABLE["_notif_buf"] + 37])) == b"Chat request sent"
@@ -2099,10 +2101,10 @@ def main():
     before_chat = {a: machine.memory[a] for a in sorted(cells(5, 16, 1, 22))}
     icol = lambda text: 3 + (41 - len(text)) // 2
     cx = lambda text: icol(text) * 4
-    for tab in (3, 4, 5):
-        menu_choose(machine, tab, 0)
+    for tab, item in ((4, 0), (5, 0), (5, 1)):
+        menu_choose(machine, tab, item)
         assert machine.memory[TABLE["_ui_menu_focus"]] == tab, "closed menu lost focus"
-        if tab == 3:
+        if tab == 4:
             assert machine.memory[TABLE["_saved_list"]] == 5
             expect_pixels(machine, text_reference("SETTINGS".ljust(12), 8, 24))
             expect_pixels(machine, text_reference("> TIMEZONE  UTC+01", 16, 40))
@@ -2113,7 +2115,7 @@ def main():
             key(machine, 8); assert machine.memory[TABLE["_saved_list"]] == 6
             key(machine, 8); assert machine.memory[TABLE["_saved_list"]] == 5
             key(machine, 3); assert machine.memory[TABLE["_saved_list"]] == 0
-        elif tab == 4:
+        elif not item:
             assert machine.memory[TABLE["_saved_list"]] == 3
             expect_pixels(machine, text_reference("HELP".ljust(12), 8, 24))
             expect_pixels(machine, text_reference("EDIT         OPEN OR CLOSE MENU", 12, 56))
@@ -2154,10 +2156,10 @@ def main():
         tick(250)
     menu_choose(machine, 1, 0)
     assert contact(machine, 0, 17) == b"\x01"
-    menu_choose(machine, 1, 4)
+    menu_choose(machine, 2, 1)
     assert machine.memory[TABLE["_favorites_only"]] == 1 and machine.memory[TABLE["_view"]] == 0
     assert all(contact(machine, slot, 17)[0] for slot in lobby_rows(machine) if slot < CONTACTS)
-    menu_choose(machine, 1, 4)
+    menu_choose(machine, 2, 0)
     assert not machine.memory[TABLE["_favorites_only"]]
     menu_choose(machine, 1, 0)
     point_at(1); key(machine, 13)
@@ -2166,20 +2168,20 @@ def main():
     # Both menu actions must finish painting the notice before synchronous storage begins.
     footer = TABLE["_footer_cache"]
     def save_block():
-        assert bytes(machine.memory[footer:footer + 36]) == b"SAVING BLOCK LIST...".rjust(36)
+        assert bytes(machine.memory[footer:footer + 40]) == b"SAVING BLOCK LIST...".rjust(40)
         machine.hl = 1
     save = TABLE["_saved_set_blocked"]
     machine.sdk_stubs = {save: (save_block, 5)}  # return address, serial pointer and flag
     machine.set_breakpoint(save)
     menu_choose(machine, 1, 1)
-    assert bytes(machine.memory[footer:footer + 36]) == b"BLOCKED (USER > UNBLCK)".rjust(36)
+    assert bytes(machine.memory[footer:footer + 40]) == b"BLOCKED (USER > UNBLCK)".rjust(40)
     assert machine.memory[TABLE["_view"]] == 255 and trust(machine, 1) == 3
     assert chat_index(machine, 1) == ben_chat
     assert cstring(contact(machine, 1, 19, 121)) == b"Draft to Ben"
     call(machine, "_app_link_allowed", 1)
     assert not (machine.hl & 255)
     menu_choose(machine, 1, 1)
-    assert bytes(machine.memory[footer:footer + 36]) == b"CONTACT UNBLOCKED".rjust(36)
+    assert bytes(machine.memory[footer:footer + 40]) == b"CONTACT UNBLOCKED".rjust(40)
     assert machine.memory[TABLE["_view"]] == 255 and trust(machine, 1) == 0
     assert chat_index(machine, 1) == ben_chat and cstring(contact(machine, 1, 19, 121)) == b"Draft to Ben"
     point_at(0); key(machine, 13); tick(258)
@@ -2300,7 +2302,7 @@ def main():
     protected = {a: machine.memory[a] for a in cells(0, 23) - notice}
     machine.set_memory_block(0x2400, b"X" * 300 + b"\0"); call(machine, "_ui_notify", 0x2400)
     start = TABLE["_notif_buf"]
-    assert bytes(machine.memory[start:start + 37]) == b"X" * 36 + b"\0"
+    assert bytes(machine.memory[start:start + 41]) == b"X" * 40 + b"\0"
     tick(12)
     assert all(machine.memory[a] == b for a, b in protected.items()), "notice overwrote another owner"
     tick(250)

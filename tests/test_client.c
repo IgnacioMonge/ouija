@@ -511,22 +511,22 @@ static void favorites_filter(void) {
     before = favorites; app_action(UI_ACTION_FAVORITE);
     assert(favorites == before + 1 && contacts_profile(1)->favorite && contacts_profile(1)->trust == TRUST_ACCEPTED);
     app_key(11); assert(selected == 0); /* Ada's confirmed link leads the favourite */
-    app_action(UI_ACTION_FILTER); /* Ada is hidden: her chat closes and the cursor takes the only listed row */
+    app_action(UI_ACTION_VIEW_FAVS); /* Ada is hidden: her chat closes and the cursor takes the only listed row */
     assert(favorites_only && view == VIEW_LOBBY && selected == 1 && !contact_listed(0) && !contact_listed(2));
     app_key(10); app_key(11); assert(selected == 1);
     app_action(UI_ACTION_FAVORITE); /* the last favourite leaves: no selection and no open chat */
     assert(!contacts_profile(1)->favorite && view == VIEW_LOBBY && selected == VIEW_LOBBY && !asked);
     app_key(10); app_key(11); assert(view == VIEW_LOBBY && selected == VIEW_LOBBY);
     assert(app_peer("dddddddddddddddd", "Dora", 1) == 3 && selected == VIEW_LOBBY); /* a hidden newcomer gets no cursor */
-    app_action(UI_ACTION_FILTER); assert(!favorites_only && view == VIEW_LOBBY && selected == 0);
+    app_action(UI_ACTION_VIEW_ALL); assert(!favorites_only && view == VIEW_LOBBY && selected == 0);
     /* FAVS lists a non-favourite requester until it is answered or expires: Y/N need its row. */
-    app_action(UI_ACTION_FILTER); assert(favorites_only && selected == VIEW_LOBBY);
+    app_action(UI_ACTION_VIEW_FAVS); assert(favorites_only && selected == VIEW_LOBBY);
     app_request(2); assert(contact_listed(2));
     app_key(10); assert(selected == 2 && asked);
     app_key('n'); assert(!contact_listed(2) && selected == VIEW_LOBBY && view == VIEW_LOBBY && !asked);
     app_request(3); app_key(10); assert(selected == 3 && asked);
     app_request_gone(3); assert(!contact_listed(3) && selected == VIEW_LOBBY && !asked);
-    app_action(UI_ACTION_FILTER); assert(!favorites_only);
+    app_action(UI_ACTION_VIEW_ALL); assert(!favorites_only);
 }
 
 static void saved_management(void)

@@ -619,7 +619,7 @@ static void saved_key(uint8_t key) __z88dk_fastcall
 
 static uint8_t menu_toggle_flags(void)
 {
-    uint8_t s = app_facts.selected, on = (app_facts.connected && !contacts_local()) | (contacts_filtered() ? 8u : 0u);
+    uint8_t s = app_facts.selected, on = app_facts.connected && !contacts_local();
     if (s < MAX_CONTACTS) {
         if (contacts_profile(s)->favorite) on |= 2;
         if (trust_of(s) == TRUST_BLOCKED) on |= 4;
@@ -628,12 +628,12 @@ static uint8_t menu_toggle_flags(void)
 }
 
 static void app_menu_favorite(void), app_menu_block(void), app_menu_forget(void), app_menu_close(void);
-static void app_menu_filter(void), app_menu_state_online(void), app_menu_state_away(void);
+static void app_menu_view_all(void), app_menu_view_favs(void), app_menu_state_online(void), app_menu_state_away(void);
 static void app_menu_state_busy(void), app_menu_config(void), app_menu_about(void), app_menu_help(void);
 static void app_menu_open(void);
 static void (*const menu_actions[])(void) = {
     app_menu_state_online, app_menu_state_away, app_menu_state_busy,
-    app_menu_favorite, app_menu_block, app_menu_forget, app_menu_close, app_menu_filter,
+    app_menu_favorite, app_menu_block, app_menu_forget, app_menu_close, app_menu_view_all, app_menu_view_favs,
     app_menu_config, app_menu_help, app_menu_about
 };
 
@@ -850,12 +850,15 @@ static void app_menu_favorite(void)
     if (!saved_ok(roster_save_favorite(slot, on), MSG(FAVOURITES_UNSAVED))) return;
     settle(); /* it may leave the list while only favourites show */
 }
-static void app_menu_filter(void)
+/* VIEW > ALL / FAVS. */
+static void view_mode(uint8_t favs) __z88dk_fastcall
 {
-    contacts_toggle_favorites();
-    ui_notify(MSG_IF(contacts_filtered(), FAVOURITES_ONLY, ALL_CONTACTS));
+    if (contacts_filtered() != favs) contacts_toggle_favorites();
+    ui_notify(MSG_IF(favs, FAVOURITES_ONLY, ALL_CONTACTS));
     settle();
 }
+static void app_menu_view_all(void) { view_mode(0); }
+static void app_menu_view_favs(void) { view_mode(1); }
 static void open_panel(uint8_t mode) __z88dk_fastcall
 {
     app_facts.saved_list = mode;

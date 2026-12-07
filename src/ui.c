@@ -105,7 +105,7 @@ static void changed_ikkle(uint8_t row, uint8_t col, char *s, uint8_t width,
 }
 
 /* The accepted v40 screen uses the same geometry for all four palettes. */
-#define NOTICE_COLS 36
+#define NOTICE_COLS 40 /* footer columns 3..42: 4 px before the chat border */
 #define INPUT_VIEW 118
 OUIJA_STATIC_ASSERT(v40_chat_limits, CHAT_WIDTH == 40u && CHAT_ROWS == 12u);
 OUIJA_STATIC_ASSERT(lobby_count_digits, MAX_CONTACTS < 200);
@@ -131,8 +131,8 @@ static UiCache ui_c;
 #define status_cache (ui_c.status)
 #define count_cache (ui_c.count)
 OUIJA_STATIC_ASSERT(ui_cache_layout, offsetof(UiCache, input) == 0 && offsetof(UiCache, footer) == 118 &&
-    offsetof(UiCache, clock) == 154 && offsetof(UiCache, context) == 162 && offsetof(UiCache, status) == 174 &&
-    offsetof(UiCache, count) == 182 && sizeof(UiCache) == 190u);
+    offsetof(UiCache, clock) == 158 && offsetof(UiCache, context) == 166 && offsetof(UiCache, status) == 178 &&
+    offsetof(UiCache, count) == 186 && sizeof(UiCache) == 194u);
 OUIJA_STATIC_ASSERT(lobby_name_len, sizeof(((LobbyRow *)0)->name) == 12u);
 static uint8_t input_window, input_break, blink_ticks, blink_on, caret_ticks, ask_on, status_led;
 static char notif_buf[NOTICE_COLS + 1];
@@ -141,8 +141,10 @@ static uint8_t lobby_top, lobby_last_top, lobby_arrows, lobby_pending, lobby_fro
 static uint8_t lobby_lead = 255; /* heading drawn in row 4 above the window; 0 = blank, 255 = unknown */
 #define LOBBY_NAMES 1u /* lobby names drawn per frame: one is about 30k T */
 char ui_menu_labels[] = "STATUSONLINE AWAY  BUSY "
-                        "USER  ADDFAVBLOCK FORGETCLOSE  FAVS "
-                        "THEME SPCTNXTERMNLCOMNDRALTOX ";
+                        "USER  ADDFAVBLOCK FORGETCLOSE "
+                        " VIEW  ALL   FAVS "
+                        "THEME SPCTNXTERMNLCOMNDRALTOX "
+                        " INFO  HELP ABOUT ";
 
 static const Palette *palette;
 #define S VIEW_APP /* the session facts, read-only */
@@ -217,24 +219,35 @@ static void icon(uint8_t row, uint8_t cell, const uint8_t *shape, uint8_t attr) 
 static char chat_text[42];
 static const uint8_t bang[] = {0x60, 0x60, 0x60, 0x00, 0x60, 0};
 static uint8_t notice_glyph; /* footer cell holding the request glyph; 0 = none */
+/* 40 columns end 4 px before the chat border (user decision 2026-12-07). A contextual hint
+   ends in column 38 while the history arrows show in the last two cells; a notice or Y/N
+   covers them. */
+static uint8_t notice_width, arrow_bits;
 
-/* Prepare the visible prefix or the answer keys, right-aligned to 36 columns so the
-   last character sits in column 38, beside the arrows. A request reserves two
-   half-cells for the glyph and its gap; return the whole cell holding the first
-   of them, so only spaces share the glyph's cell (0: no glyph). */
+/* Prepare the visible prefix or the answer keys, right-aligned to notice_width columns.
+   A request reserves two half-cells for the glyph and its gap; return the whole cell
+   holding the first of them, so only spaces share the glyph's cell (0: no glyph). */
 static uint8_t compose_notice(const char *keys) __naked __z88dk_fastcall
 {
     (void)keys;
     __asm
         call notice_select          ; DE = the NUL, C = request flag
-        ld hl,_chat_text + 36
+        ld hl,_chat_text
+        ld a,(_notice_width)
+        add a,l
+        ld l,a
+        adc a,h
+        sub l
+        ld h,a                      ; HL = the right end
+        push hl
         or a
         sbc hl,de
         ld b,l                      ; B = leading spaces
-        ld a,37
+        ld a,(_notice_width)
+        inc a
         sub l                       ; A = text and NUL
         ex de,hl
-        ld de,_chat_text + 36
+        pop de
         push bc
         ld c,a
         ld b,0
@@ -262,12 +275,12 @@ static uint8_t compose_notice(const char *keys) __naked __z88dk_fastcall
         ld de,_chat_text
         ld a,(_ask_on)
         rrca
-        ld bc,0x2201                ; at most 34 answer keys, with request glyph
+        ld bc,0x2601                ; at most 38 answer keys, with request glyph
         jr c,notice_prefix
         ld a,(_notif_timeout)
         or a
         jr nz,notice_message
-        ld bc,0x2400                ; persistent contextual hint, without a glyph
+        ld bc,0x2800                ; persistent contextual hint, without a glyph
         jr notice_count
     notice_message:
         ld a,(_notif_slide_pos)
@@ -284,9 +297,9 @@ static uint8_t compose_notice(const char *keys) __naked __z88dk_fastcall
         ld (de),a
         inc de
         ld a,b
-        cp 35
+        cp 39
         jr c,notice_count
-        ld b,34
+        ld b,38
     notice_count:
         ld a,b
         or a
@@ -317,16 +330,18 @@ static void copy_upper12(const char *src) __naked __z88dk_fastcall
         jr notice_copy
         defc _input_cache = _ui_c + 0
         defc _footer_cache = _ui_c + 118
-        defc _clock_cache = _ui_c + 154
-        defc _context_cache = _ui_c + 162
-        defc _status_cache = _ui_c + 174
-        defc _count_cache = _ui_c + 182
+        defc _clock_cache = _ui_c + 158
+        defc _context_cache = _ui_c + 166
+        defc _status_cache = _ui_c + 178
+        defc _count_cache = _ui_c + 186
     __endasm;
 }
 
+static void paint_arrows(uint8_t col_up, uint8_t col_dn, uint8_t bits, uint8_t attr) __z88dk_callee;
+
 static void notice_text(void)
 {
-    uint8_t ref, cell;
+    uint8_t ref, cell, width;
     if (ask_on & 1) ref = MESSAGE_ASK + 1;
     else if (notif_timeout) ref = 0;
     else {
@@ -340,11 +355,20 @@ static void notice_text(void)
         if (idle_hint == ref) return;
     }
     idle_hint = ref;
+    width = arrow_bits && !notif_timeout && !(ask_on & 1) ? NOTICE_COLS - 4 : NOTICE_COLS;
+    if (width != notice_width) {
+        /* Clear the arrows' cells; the text there is drawn again. */
+        notice_width = width;
+        icon(18, 20, 0, palette->chat_bar); icon(18, 21, 0, palette->chat_bar);
+        memset(footer_cache + NOTICE_COLS - 4, 255, 4);
+    }
     cell = compose_notice(view_text((const char *)(uintptr_t)ref));
+    memset(chat_text + width, ' ', NOTICE_COLS - width); chat_text[NOTICE_COLS] = 0;
     /* Ikkle spaces leave the glyph's top scanline: clear the old cell and force a repaint. */
     if (notice_glyph && notice_glyph != cell) { icon(18, notice_glyph, 0, palette->chat_bar); footer_cache[0] = 255; }
     changed_ikkle(18, 3, chat_text, NOTICE_COLS, palette->chat_bar, footer_cache);
     if ((notice_glyph = cell) && blink_on) icon(18, cell, bang, palette->chat_bar);
+    if (width < NOTICE_COLS) paint_arrows(20, 21, arrow_bits, palette->chat_bar);
 }
 
 void ui_ask(uint8_t on) __z88dk_fastcall
@@ -361,7 +385,8 @@ void spectrum_render_menu(void)
     uint8_t focus = inverse_attr(normal);
     uint8_t *rail = (uint8_t *)0x5AE0;
 
-    if ((focus & 7) == 5) focus = (focus & 0xF8u) | 7u;
+    /* The focus ink is the bar's paper: its top and bottom lines keep the bar continuous
+       (user decision 2026-12-07), so the focused label shares that colour. */
     /* Hide before restoring the labels. Reveal only the completed rail. */
     if (!ui_menu_visible) memset(rail, palette->ink[0], 32);
     view_menu(ui_menu_visible && current_theme == 1 ? attrs : 0);
@@ -378,20 +403,17 @@ void spectrum_render_menu(void)
     memset(attrs + 1 + first, focus, 5);
     v40_menu_action();
     memcpy(rail, attrs, 32);
-    /* Mono themes: lines in the focus ink, which is the bar's paper, keep the bar continuous. */
-    if (current_theme == 2 || current_theme == 4) {
-        memset((void *)(0x50E1 + first), 255, 5);
-        memset((void *)(0x57E1 + first), 255, 5);
-    }
+    memset((void *)(0x50E1 + first), 255, 5);
+    memset((void *)(0x57E1 + first), 255, 5);
 }
 
-/* taboption_key numbers options in tab order: STATUS 1..3, USER 4..8, THEME 9..12, then the
-   direct CONFIG, HELP and ABOUT tabs. Only the four themes are resolved here. */
-#define TAB_THEME_FIRST 9u
+/* taboption_key numbers options in tab order: STATUS 1..3, USER 4..7, VIEW 8..9, THEME 10..13,
+   the direct CONFIG tab and INFO's HELP and ABOUT. Only the four themes are resolved here. */
+#define TAB_THEME_FIRST 10u
 #define TAB_THEMES 4u
 OUIJA_STATIC_ASSERT(menu_status, UI_ACTION_STATE_ONLINE == 1 && UI_ACTION_STATE_BUSY == 3);
-OUIJA_STATIC_ASSERT(menu_user, UI_ACTION_FAVORITE == 4 && UI_ACTION_FILTER == TAB_THEME_FIRST - 1u);
-OUIJA_STATIC_ASSERT(menu_direct, UI_ACTION_CONFIG == TAB_THEME_FIRST && UI_ACTION_ABOUT == 11);
+OUIJA_STATIC_ASSERT(menu_user, UI_ACTION_FAVORITE == 4 && UI_ACTION_VIEW_FAVS == TAB_THEME_FIRST - 1u);
+OUIJA_STATIC_ASSERT(menu_direct, UI_ACTION_CONFIG == TAB_THEME_FIRST && UI_ACTION_ABOUT == 12);
 
 uint8_t ui_menu_shown(void) { return ui_menu_visible; }
 void ui_menu_hide(void) { taboption_hide(); }
@@ -889,13 +911,12 @@ whole:
 
 static void chat_arrows(void)
 {
-    static uint8_t arrows;
     const ConversationState *c = !S->saved_list && S->open < MAX_CONTACTS ? view_chat(S->open) : 0;
     uint8_t bits = c ? (c->history_count > CHAT_ROWS + c->scroll) | ((c->scroll != 0) << 1) : 0;
-    /* The frame clears them; ui_render invalidates this cache on a full draw. */
-    if (bits != arrows || context_cache[11] == (char)255) {
-        paint_arrows(20, 21, bits, palette->chat_bar);
-        arrows = bits;
+    /* The footer paints them beside a hint; ui_render invalidates this cache on a full draw. */
+    if (bits != arrow_bits || context_cache[11] == (char)255) {
+        arrow_bits = bits; idle_hint = 0;
+        if (!notif_timeout && !(ask_on & 1)) notice_text();
     }
 }
 

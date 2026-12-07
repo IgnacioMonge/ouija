@@ -1156,10 +1156,10 @@ tr_blank_row:
     ret
 
 _ui_menu_counts:                    ; options per tab; 0 = direct tab
-    defb 3, 5, 4, 0, 0, 0
+    defb 3, 4, 2, 4, 0, 2
 ; Label ids: STATUS 0, ONLINE 1, AWAY 2, BUSY 3; USERS 4, ADDFAV 5, BLOCK 6, FORGET 7,
-; CLOSE 8, FAVS 9; THEME 10..14. Flag bits: 0 ONLINE|DISCNT, 1 ADDFAV|REMFAV,
-; 2 BLOCK|UNBLCK, 3 FAVS|ALL. Short labels are centred with spaces.
+; CLOSE 8; VIEW 9, ALL 10, FAVS 11; THEME 12..16; INFO 17, HELP 18, ABOUT 19.
+; Flag bits: 0 ONLINE|DISCNT, 1 ADDFAV|REMFAV, 2 BLOCK|UNBLCK. Short labels are centred.
 ui_menu_toggles:
     defb 1 * TABOPTION_WIDTH
     defm "ONLINEDISCNT"
@@ -1167,8 +1167,6 @@ ui_menu_toggles:
     defm "ADDFAVREMFAV"
     defb 6 * TABOPTION_WIDTH
     defm "BLOCK UNBLCK"
-    defb 9 * TABOPTION_WIDTH
-    defm " FAVS  ALL  "
     defb 0
 
 ; SpecTalkZX e569156: original raw keyboard map and debounced/repeating input.

@@ -18,9 +18,12 @@ def pixels(screen):
 
 
 def open_menu_pixels(reference):
-    """The selected STATUS tab uses white ink on blue paper (0x4F) instead of cyan (0x4D)."""
-    screen = bytearray(reference)
-    screen[6144 + 23 * 32 + 1 : 6144 + 23 * 32 + 6] = bytes([0x4F]) * 5
+    """The mockup's rail with VIEW and INFO, and the selected STATUS tab's top and bottom lines in
+    its cyan ink, the bar's paper (user decision 2026-12-07)."""
+    from v40_assets import offset, relabel_menu
+    screen = relabel_menu(bytearray(reference))
+    for scan in (0, 7):
+        screen[offset(23, scan, 1) : offset(23, scan, 6)] = b"\xff" * 5
     return pixels(screen)[184 * 256:]
 
 
@@ -265,9 +268,9 @@ def check_roster():
     assert m.memory[TABLE["_view"]] == 14
     key(m, "z"); key(m, 11); key(m, "!"); window(14)
     assert cstring(contact(m, 0, 19, 121)) == b"a" and cstring(contact(m, 14, 19, 121)) == b"z!"
-    call(m, "_app_menu_filter"); window(0)
+    call(m, "_app_menu_view_favs"); window(0)
     assert m.memory[TABLE["_view"]] == 255
-    call(m, "_app_menu_filter"); window(0)
+    call(m, "_app_menu_view_all"); window(0)
     before = bytes(m.memory[0x4000:0x5B00]); call(m, "_ui_render", 16)
     assert bytes(m.memory[0x4000:0x5B00]) == before, "full redraw lost roster position"
     call(m, "_app_menu_forget"); window(5)
@@ -292,10 +295,10 @@ def check_roster():
     key(m, 11); key(m, "n"); window(2)
     assert lobby_rows(m) == [128, 0, 129, 1, 130, 2, 131, 3], "an ended request returns to its group"
     # Under FAVS a non-favourite requester stays listed so that Y/N can reach its row.
-    call(m, "_app_menu_filter"); call(m, "_app_request", 2); settle_lobby(m)
+    call(m, "_app_menu_view_favs"); call(m, "_app_request", 2); settle_lobby(m)
     assert lobby_rows(m) == [132, 2, 129, 1]
     key(m, 11); window(2)
-    call(m, "_app_menu_filter")
+    call(m, "_app_menu_view_all")
     # The cartridge order_build matches that contract on random facts under both filters,
     # including requesters that are also linked or favourite, and unknown slots with trust bits.
     import random
@@ -585,11 +588,11 @@ def check_v40():
     # The client moved the design's original chat-side count into the roster footer.
     for y in range(144, 152):
         expected[y * 256 + 160:y * 256 + 176] = bytes([13]) * 16
-    # Footer notices end in column 38 (user decision 2026-12-06): move the design's text right.
-    shift = (36 - len("NEW MESSAGE FROM ADA")) * 4
+    # Footer notices end in column 42, over the hidden history arrows (user decision 2026-12-07).
+    shift = (40 - len("NEW MESSAGE FROM ADA")) * 4
     for y in range(144, 152):
         at = y * 256 + 12
-        expected[at:at + 144] = bytes([13]) * shift + expected[at:at + 144 - shift]
+        expected[at:at + 160] = bytes([13]) * shift + expected[at:at + 160 - shift]
     expected_cur = expected_lobby(m, apply_caret(expected, m.memory[TABLE["_caret_ticks"]] < 25))
     raw = bytes(m.memory[0x4000:0x5B00])
     actual = pixels(raw)
@@ -658,12 +661,17 @@ def check_v40():
     for j in range(4):
         receive(m, 0, seq + j + 1, "One more line")
     key(m, 128)
+    # A notice hides the arrows (user decision 2026-12-07); they return when it expires.
+    queued = bytes(m.memory)
+    while m.memory[TABLE["_notif_timeout"]]:
+        call(m, "_ui_tick")
     active = pixels(bytes(m.memory[0x4000:0x5B00]))
     for y in range(144, 152):
         start = 256 * y + 160
         assert active[start : start + 16] == design[start : start + 16], (
             "v40 scroll arrows"
         )
+    m.memory[:] = queued
 
     # Recolouring must preserve the whole caption, including the question mark
     # which spans the boundary between opposite bitmap polarities.

@@ -456,7 +456,7 @@ Revisión independiente de integración S2/N3 sin bloqueos. Llegada de solicitud
 | Chat/editor | Letras/números escriben en `view` y devuelven allí el cursor; CS+5/8 mueve el cursor de texto. ENTER envía. TAB busca no leído o chat anterior; scroll y LIVE conservan los límites. |
 | Taboption | EDIT abre; 5/8 cambia pestaña, 6/7 opción, ENTER ejecuta y cierra, BREAK sale. USERS actúa sobre `selected`; la llegada de una solicitud bajo el cursor cierra el menú, incluso durante su roll. |
 | Solicitud | Y acepta en RAM; N rechaza y conserva la fila; BREAK aparta el cursor. Ninguna equivale a añadir favorito. |
-| Favorito/bloqueado | ADDFAV/REMFAV y BLOCK/UNBLCK modifican listas distintas; bloqueo prevalece. BLOCK conserva historial/borrador y cierra el enlace/chat; UNBLCK no abre conversación. FAVS filtra contactos presentes. |
+| Favorito/bloqueado | ADDFAV/REMFAV y BLOCK/UNBLCK modifican listas distintas; bloqueo prevalece. BLOCK conserva historial/borrador y cierra el enlace/chat; UNBLCK no abre conversación. VIEW > FAVS filtra contactos presentes y VIEW > ALL vuelve a la lista completa. |
 | CONFIG | Gestiona favoritos y bloqueados guardados aunque estén ausentes; no consume ranuras, mantiene recepción y conserva el borrador al salir. |
 | FORGET/CLEAR | FORGET libera la ranura, conversación y borrador; conserva la preferencia persistente y un anuncio puede reincorporarlo. CLEAR borra el historial de la sesión. No son «eliminar amigo». |
 
@@ -503,7 +503,7 @@ El usuario aprobó la maqueta v40 para el cartucho Spectranext en Spectrum 48K y
 | Contactos | Panel derecho con CONTACTS centrado, una marca por contacto y selección sobre azul. Forma y color comunican la relación y la presencia. El contador Ikkle4 amarillo sobre azul muestra visibles/total. A partir de T-42 el cliente tiene 16 ranuras y muestra hasta 12 filas. El contador queda centrado en todas las posiciones. |
 | Avisos | Fuente Ikkle4 en azul sobre cian. Dos píxeles libres arriba y abajo. Los triángulos se encienden en los sentidos en que hay historial al que desplazarse. |
 | Entrada | Dos líneas BOWL con salto por palabras, marco magenta `BRIGHT 1`, bandas horizontales de dos píxeles y laterales de uno. El borrador admite 120 caracteres. La ventana se desplaza para que siga viéndose el cursor. La presentación en mayúsculas conserva el texto original para envío y edición. |
-| Menú | STATUS, USER, THEME, CONFIG, HELP y ABOUT en Ikkle4. El foco invierte tinta y papel. EDIT y las teclas de navegación operan sobre el cliente en vivo. El menú puede interrumpirse para contestar una solicitud. |
+| Menú | STATUS, USER, VIEW, THEME, CONFIG e INFO en Ikkle4; INFO agrupa HELP y ABOUT (§31.8). El foco usa como tinta el papel de la barra. EDIT y las teclas de navegación operan sobre el cliente en vivo. El menú puede interrumpirse para contestar una solicitud. |
 
 El build extrae los elementos fijos del SCREEN$ y comprime el marco limpio a 495 bytes con ZX0. Al dibujar la pantalla completa el Z80 lo descomprime directamente en `$4000`. Durante el uso corriente se actualizan las celdas que cambian. Las cuatro paletas siguen disponibles. SPCTNX es la paleta inicial y la que se contrasta con la v40.
 
@@ -515,7 +515,7 @@ Verificación del 2026-11-29. Compilación sin avisos, 30 comprobaciones CPU, ce
 
 El cliente admite 16 contactos y dibuja hasta 12 en el panel derecho. Caps Shift+6 baja y Caps Shift+7 sube. Cuando el cursor cruza el borde se desplaza una sola fila. La conversación abierta sigue recibiendo mensajes y conserva su borrador durante la navegación. ENTER activa el contacto seleccionado.
 
-El contador Ikkle4 indica visibles/total. Sus siete caracteres ocupan 28 píxeles centrados en los 56 píxeles útiles del panel. La flecha ascendente aparece a la izquierda si hay filas anteriores y la descendente a la derecha si hay filas posteriores. Con FAVS, las flechas recorren las filas filtradas y el denominador conserva el total del lobby. El logo, las barras, los atributos y las doce filas de la escena proceden de la misma referencia v40.
+El contador Ikkle4 indica visibles/total. Sus siete caracteres ocupan 28 píxeles centrados en los 56 píxeles útiles del panel. La flecha ascendente aparece a la izquierda si hay filas anteriores y la descendente a la derecha si hay filas posteriores. Con VIEW > FAVS, las flechas recorren las filas filtradas y el denominador conserva el total del lobby. El logo, las barras, los atributos y las doce filas de la escena proceden de la misma referencia v40.
 
 MATCH puede incorporar hasta 16 entradas de una respuesta. Cada contacto conserva su borrador de 120 caracteres y 32 filas de historial. XFS dispone de 512 registros de 64 bytes y la caché de lectura mantiene ocho registros. Los archivos OZF1/OZB1 siguen admitiendo ocho favoritos y ocho bloqueados. Se conservan su formato de 141 bytes y las entradas guardadas por clientes anteriores.
 
@@ -533,7 +533,7 @@ Demo verificada en CPU Z80. TAP de 18.347 B, residente de 18.267 B, BSS de 3.930
 
 ## 15. Menú inferior con EDIT T-43
 
-Al arrancar, la última fila muestra el fondo del tema. EDIT (Caps Shift+1) revela los seis rótulos de la v40 con STATUS seleccionado en vídeo inverso. Cada apertura comienza en STATUS. Las teclas 5/8 o izquierda/derecha recorren los grupos, con vuelta entre STATUS y ABOUT. En STATUS, USER y THEME, ENTER o abajo revela la primera acción y arriba revela la última. Arriba/abajo recorre las acciones y ENTER ejecuta la visible. CONFIG, HELP y ABOUT se ejecutan directamente. EDIT o BREAK cierra el menú y devuelve las flechas a la zona activa.
+Al arrancar, la última fila muestra el fondo del tema. EDIT (Caps Shift+1) revela los seis rótulos de la v40 con STATUS seleccionado en vídeo inverso. Cada apertura comienza en STATUS. Las teclas 5/8 o izquierda/derecha recorren los grupos, con vuelta entre STATUS e INFO. En STATUS, USER, VIEW, THEME e INFO, ENTER o abajo revela la primera acción y arriba revela la última. Arriba/abajo recorre las acciones y ENTER ejecuta la visible. CONFIG se ejecuta directamente. EDIT o BREAK cierra el menú y devuelve las flechas a la zona activa.
 
 La demo de 16 contactos usa el mismo menú y el mismo lector de teclado. El atajo F alterna los favoritos al recorrer los contactos. Las solicitudes de conversación del cliente nativo conservan prioridad, incluso durante la animación de una acción.
 
@@ -1094,7 +1094,7 @@ Pasaron las 42 comprobaciones Z80 de interfaz, las pruebas host del cliente, la 
 
 El panel libre del chat presenta OUI-JA!, «Spectranext Messenger» y «(C) 2026 M. Ignacio Monge Garcia» al comenzar la conexión. Sigue la disposición de SpecTalkZX. El paso 1/3 ya es visible cuando se llama al cartucho para leer la identidad. El paso 2/3 abarca la obtención de la dirección pública con STUN y el 3/3 el alta en MATCH. Un reintento tiene su propio rótulo. Al confirmarse el alta se retira la bienvenida. Una recuperación de MATCH con un chat abierto conserva su historial y borrador.
 
-El pie del chat alinea a la derecha la ayuda correspondiente a la conexión, el lobby vacío, la selección o el editor. Los avisos temporales también terminan en la columna 38 (§31.7). Una solicitud seleccionada mantiene la interrogación y Y/N hasta que se responde o expira. Al terminar el aviso vuelve la ayuda que corresponde al estado actual. La barra inferior del menú y las flechas de historial conservan sus posiciones.
+El pie del chat alinea a la derecha la ayuda correspondiente a la conexión, el lobby vacío, la selección o el editor. Los avisos temporales terminan en la columna 42 y ocultan mientras tanto las flechas de historial (§31.8). Una solicitud seleccionada mantiene la interrogación y Y/N hasta que se responde o expira. Al terminar el aviso vuelve la ayuda que corresponde al estado actual, que termina en la columna 38 si hay flechas. La barra inferior del menú conserva su posición.
 
 Cada icono del directorio ocupa hasta cinco píxeles de ancho y deja libres las tres columnas anteriores al nombre. El favorito se reconoce por una estrella. El mensaje sin leer alterna entre la figura de presencia y un sobre de contorno, con el mismo papel que el nombre durante ambas fases. El aspa de bloqueo conserva prioridad y la interrogación de solicitud se repite en el pie. En SPCTNX, con Ada ausente y favorita, la estrella ocupa 7 píxeles de tinta y el sobre 11. Se verificaron ambas fases y ambas posiciones del cursor en el binario.
 
@@ -1128,6 +1128,17 @@ La sesión de estética del mismo día acordó tres ajustes más, aprobados sobr
 - **Cursor de la barra inferior.** En Terminal y Alto, la caja del foco pinta su primera y última línea de barrido con su tinta, que es el papel de la barra. Así la barra no se interrumpe. Los temas de color no cambian.
 
 El TAP LAN ocupa 42.710 B, SHA256 `c9ddfd40a25fdefa04a6afd32af5d73dd4bcd3ad02cf8bc9ee075253effe1c9f`. Residente de 31.721 B. La BSS termina en $FC4A y deja 270 B hasta el suelo de pila. Respecto a las correcciones de memoria y HTTP, REQUESTS y el pie suman 137 B de residente, y los ajustes estéticos 153 B. Overlays: match 3.720 B, saved 3.095 B y panels 2.024 B. La suite de interfaz ejercitó 143 B de pila. Pasan las 9 suites, con la ordenación del cartucho contrastada contra el modelo en hechos aleatorios con y sin FAVS, y la comparación de los 49.152 píxeles con el rótulo en la fila 4 y las líneas del foco. `tools/test_contacts_demo.py` sigue sin ejecutarse porque importa `cold.block`, que ya no existe. **HW PENDING**.
+
+### 31.8 Cursor en todos los temas, pie hasta la columna 42 y grupo VIEW
+
+Decisiones del usuario del 2026-12-07. Sobre el cursor: «la idea es que fuera a todos» los temas, y «La linea inferior y superior deben ser del color del fondo (CYAN)». Sobre el pie: los avisos deben quedar alineados a la derecha, «No digo que lo dejes pegado "justo" al borde de la ventana de chat, pero si más cerca»; eligió «Texto encima de flechas». Sobre el menú: «Debería haber una nueva opción en el menú llamada "VIEW" y que tuviera ALL / FAV»; para HELP y ABOUT eligió «HELP+ABOUT en INFO». También pidió que mover el cursor de CONFIG no repinte todo el texto del chat.
+
+- **Cursor de la barra inferior.** En los cuatro temas, la caja del foco pinta su primera y última línea de barrido con su tinta, y esa tinta es el papel de la barra. En Spectranext la barra es cian y el foco azul, así que el rótulo enfocado también se lee en cian sobre azul, como el atributo `0x4D` de la maqueta: una celda solo admite una tinta. Sustituye al punto «Cursor de la barra inferior» de §31.7.
+- **Pie del chat.** Avisos, Y/N y ayudas terminan en la columna 42, a 4 píxeles del borde del chat. Mientras se ve un aviso o una pregunta Y/N, las flechas de historial se ocultan y el texto ocupa sus dos celdas. Sin aviso, si hay historial que recorrer, la ayuda termina en la columna 38 y las flechas vuelven. Una solicitud admite hasta 38 caracteres antes de Y/N y un aviso hasta 40. Sustituye al punto «Pie del chat» de §31.7 en la columna final.
+- **Menú.** Las pestañas son STATUS, USER, VIEW, THEME, CONFIG e INFO. USER pierde FAVS|ALL. VIEW ofrece ALL y FAVS, con los avisos «All contacts» y «Favourites only». INFO agrupa HELP y ABOUT. CONFIG sigue siendo directa. Los rótulos VIEW e INFO se dibujan con la fuente Ikkle4 del cliente sobre la banda del menú extraída de la v40; STATUS y USER conservan los píxeles de la maqueta.
+- **CONFIG.** Las dos líneas de ayuda del panel guardan su texto y su tinta. Al mover el cursor solo se repintan las dos filas que cambian.
+
+El TAP LAN ocupa 42.971 B, SHA256 `3c78548667ba3e034cc6e3c05d80f84dd05215327ad2cb0b10d2fe8ec512b1c6`. Residente de 31.878 B, 157 B más que en §31.7. El overlay panels pasa de 2.024 B a 2.166 B. La BSS termina en $FCF0 y deja 104 B hasta el suelo de pila. Pasan las 9 suites; la suite de interfaz ejercitó 143 B de pila. **HW PENDING**.
 
 ## 32. Capas actuales del cliente
 

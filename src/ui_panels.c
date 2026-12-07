@@ -145,6 +145,19 @@ static void draw_help_line(uint8_t row, const char *text) __naked __z88dk_callee
     __endasm;
 }
 
+/* draw_help_line clears the row first: redraw it only when its text or theme ink changed.
+   It marks the row cache with kind 111; bytes 39..40 keep the text reference. */
+static void help_line(uint8_t row, const char *text)
+{
+    char *cache = chat_cache[row];
+    uint8_t ink = v40_palettes[(current_theme - 1u) & 3u].ink[6];
+    if (cache[42] == 111 && *(const char **)(cache + 39) == text &&
+        *(uint8_t *)(uintptr_t)(0x58A1u + (uint16_t)row * 32u) == ink) return;
+    draw_help_line(row, text);
+    *(const char **)(cache + 39) = text;
+}
+#define draw_help_line help_line
+
 static void draw_card_rule(uint8_t row) __naked __z88dk_fastcall
 {
     (void)row;

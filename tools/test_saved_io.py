@@ -147,7 +147,7 @@ def menu_changes():
         assert len(fs.calls) == 15 and (ui.trust(m, 0) == 3) == blocked
         assert bool(any(fs.files[TARGET][4:-1])) == blocked
 
-    ui.menu_choose(m, 3, 0)
+    ui.menu_choose(m, 4, 0)
     ui.key(m, 8)  # CONFIG opens SETTINGS; left goes to BLOCKED list
     fs.calls.clear()
     ui.key(m, 13)
@@ -274,7 +274,7 @@ def config_persistence():
 
     # Zero XFS calls on toggles in SETTINGS/SOUNDS until explicit SAVE.
     m, fs = saved_client()
-    ui.menu_choose(m, 3, 0)
+    ui.menu_choose(m, 4, 0)
     ui.key(m, 6)  # SETTINGS -> SOUNDS
     fs.calls.clear(); fs.committed.clear()
     ui.key(m, 10)
