@@ -647,11 +647,20 @@ static void disconnect_answer(uint8_t key) __z88dk_fastcall
     }
 }
 
+/* The open chat's editor has the keys: no menu, panel or Y/N question over it. */
+static uint8_t in_editor(void)
+{
+    return app_facts.open < MAX_CONTACTS && app_facts.roster_focus == FOCUS_EDITOR && app_facts.selected == app_facts.open &&
+           !ui_menu_shown() && !app_facts.saved_list && !confirm_disconnect;
+}
+
 void app_key(uint8_t key) __z88dk_fastcall
 {
     const ContactProfile *p;
     const ConversationState *c;
     uint8_t cur, old;
+    /* CS+ENTER is LIVE in the editor and ENTER elsewhere, so a Caps Shift held from navigation still selects. */
+    if (key == 134) key = in_editor() ? 130 : 13;
     if (confirm_disconnect) { disconnect_answer(key); return; }
     if (asking() && !ui_menu_shown() && !app_facts.saved_list) {
         /* Y also asks for the link: if the PAIR went before the next reply, our SELECT takes over. */
@@ -699,7 +708,12 @@ void app_key(uint8_t key) __z88dk_fastcall
         }
         return;
     }
-    if (key == 11 || key == 10) { move_contact(key); return; }
+    /* In the open chat's editor, up/down read its history; elsewhere they move the selection (user decision 2026-12-07). */
+    if (key == 11 || key == 10) {
+        if (in_editor()) scroll_chat(key == 10);
+        else move_contact(key);
+        return;
+    }
     /* Left/right page the list while the cursor is off the open chat; on it they edit the draft. */
     if ((key == 8 || key == 9) && (app_facts.roster_focus || app_facts.selected != app_facts.open)) { move_contact(key); return; }
     if (key == 6) { fast_reply(); return; }

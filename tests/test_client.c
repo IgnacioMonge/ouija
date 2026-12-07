@@ -138,12 +138,18 @@ uint8_t saved_remove(uint8_t list, uint8_t index) {
     saved_entries[list][index][0] = 0;
     return 1;
 }
+/* Up/down as a user moves the list: from the open chat's editor, where they scroll, BREAK comes first. */
+static void nav(uint8_t key) {
+    if (!saved_list && !ui_menu_visible && view < MAX_CONTACTS && selected == view && !view_app()->roster_focus) app_key(3);
+    app_key(key);
+}
 /* What opening a chat takes: the cursor, ENTER, and the peer's link when it had to be asked. */
 /* The cursor walks the display order, not slots: up to the first row, then down to the slot. */
 static void seek(uint8_t slot) {
     unsigned i;
-    for (i = 0; i < MAX_CONTACTS && selected != slot; ++i) app_key(11);
-    for (i = 0; i < MAX_CONTACTS && selected != slot; ++i) app_key(10);
+    /* In the open chat's editor up/down scroll its history: BREAK hands them to the list first. */
+    for (i = 0; i < MAX_CONTACTS && selected != slot; ++i) nav(11);
+    for (i = 0; i < MAX_CONTACTS && selected != slot; ++i) nav(10);
     assert(selected == slot);
 }
 /* What Comunicación does when a pairing completes: the link takes a chat, then accepts. */
@@ -227,14 +233,14 @@ static void consent(void) {
     type("hola"); app_key(13);
     app_action(UI_ACTION_BLOCK); assert(!blocks && contacts_profile(0)->id); /* its ACK is still pending */
     app_receipt(0, sent_seq);
-    app_key(11); assert(view == 0 && selected == 1 && asked); /* REQUESTS leads; its chat stays closed */
-    app_key(10); assert(view == 0 && selected == 0 && !asked && contacts_profile(1)->trust == TRUST_REQUEST);
-    app_key(11); app_key(3); assert(view == 0 && selected == 0 && !asked && contacts_profile(1)->trust == TRUST_REQUEST); /* BREAK leaves it */
-    app_key(11); app_key('Y');
+    nav(11); assert(view == 0 && selected == 1 && asked); /* REQUESTS leads; its chat stays closed */
+    nav(10); assert(view == 0 && selected == 0 && !asked && contacts_profile(1)->trust == TRUST_REQUEST);
+    nav(11); app_key(3); assert(view == 0 && selected == 0 && !asked && contacts_profile(1)->trust == TRUST_REQUEST); /* BREAK leaves it */
+    nav(11); app_key('Y');
     assert(contacts_profile(1)->trust == TRUST_ACCEPTED && view == 1 && selected == 1 && !asked && !conversation_state(1)->draft_len);
     app_action(UI_ACTION_FORGET); assert(!contacts_profile(1)->id && !contacts_profile(1)->trust);
     assert(view == VIEW_LOBBY && selected == 0 && app_peer(bruno, "Bruno_lab", 1) == 1 && contacts_profile(1)->trust == TRUST_NONE);
-    app_key(10); assert(selected == 1 && view == VIEW_LOBBY);
+    nav(10); assert(selected == 1 && view == VIEW_LOBBY);
     app_action(UI_ACTION_FAVORITE); assert(contacts_profile(1)->favorite && contacts_profile(1)->trust == TRUST_ACCEPTED);
     app_action(UI_ACTION_FAVORITE); assert(!contacts_profile(1)->favorite && contacts_profile(1)->trust == TRUST_ACCEPTED);
     app_key(13); assert(view == 1); /* accepted: ENTER opens at once */
@@ -245,15 +251,15 @@ static void consent(void) {
     assert(view == VIEW_LOBBY && selected == 1 && contact_listed(1) && !asked);
     assert(conversation_has(1) && !strcmp(conversation_draft(1), "kept"));
     type("x"); app_key(13); assert(!strcmp(conversation_draft(1), "kept")); /* keys never reach it */
-    app_key(11); app_key(13); assert(view == 0);
-    app_key(10); app_key(13); assert(view == 0 && selected == 1); /* ENTER on a blocked row opens nothing */
+    nav(11); app_key(13); assert(view == 0);
+    nav(10); app_key(13); assert(view == 0 && selected == 1); /* ENTER on a blocked row opens nothing */
     app_action(UI_ACTION_FAVORITE); assert(contacts_profile(1)->favorite && contacts_profile(1)->trust == TRUST_BLOCKED); /* never unblocks */
     app_action(UI_ACTION_FORGET); assert(!contacts_profile(1)->id && view == 0); /* FORGET reaches the blocked row */
     view = selected = VIEW_LOBBY; /* the block persists and a blocked newcomer never opens */
     assert(app_peer(bruno, "Bruno_lab", 1) == 1 && contacts_profile(1)->trust == TRUST_BLOCKED && view == VIEW_LOBBY);
     selected = VIEW_LOBBY; ui_menu_visible = 1; /* an open menu keeps its target: a newcomer waits */
     assert(app_peer("cccccccccccccccc", "Carla", 1) == 2 && selected == VIEW_LOBBY); ui_menu_visible = 0;
-    app_key(10); assert(view == VIEW_LOBBY && selected == 0); /* direct link first */
+    nav(10); assert(view == VIEW_LOBBY && selected == 0); /* direct link first */
     seek(1); /* blocking takes precedence over the saved star */
     app_action(UI_ACTION_BLOCK); /* UNBLCK opens nothing; the favourite is accepted again */
     assert(!strcmp(last_notice, "Contact unblocked"));
@@ -275,7 +281,7 @@ static void consent(void) {
     assert(view == 0 && selected == 1 && !asked && !strcmp(last_notice, "Request rejected"));
     /* A request never closes an open chat or blocks moving away/typing; Y still accepts on its row. */
     app_request(0); assert(view == 0 && selected == 1);
-    app_key(11); assert(view == 0 && selected == 0 && asked);
+    nav(11); assert(view == 0 && selected == 0 && asked);
     before = net_requests; app_key('y');
     assert(view == 0 && contacts_profile(0)->trust == TRUST_ACCEPTED && !asked && net_requests == before + 1 && request_slot == 0);
 }
@@ -287,7 +293,7 @@ static void chat_requests(void) {
     assert(view == VIEW_LOBBY && selected == VIEW_LOBBY);
     assert(app_peer(ada, "Ada", 1) == 0 && app_peer(bruno, "Bruno", 1) == 1);
     assert(view == VIEW_LOBBY && selected == 0); /* the cursor waits on the first row */
-    n = net_requests; app_key(10); app_key(11); app_key(10);
+    n = net_requests; nav(10); nav(11); nav(10);
     assert(view == VIEW_LOBBY && selected == 1 && net_requests == n);
     type("x"); assert(!conversation_state(1)->draft_len && !conversation_state(1)->cursor); /* no chat, no input */
     before = sends; app_key(13);
@@ -298,28 +304,28 @@ static void chat_requests(void) {
     link_up(1); /* accepted, and the cursor is still there */
     assert(contacts_profile(1)->trust == TRUST_ACCEPTED && view == 1 && selected == 1 && !strcmp(last_notice, "Bruno accepted your request"));
     n = notices; link_up(1); assert(notices == n && view == 1); /* a relink says nothing */
-    /* Typing belongs to the open chat, and the cursor returns to it. */
-    app_key(10); assert(selected == 0 && view == 1);
+    /* Typing belongs to the open chat; down in its editor scrolls and leaves the cursor there. */
+    app_key(10); assert(selected == 1 && view == 1);
     type("y"); assert(selected == 1 && !strcmp(conversation_draft(1), "y") && !conversation_state(0)->draft_len);
     app_key(12);
     /* Accepted with the cursor elsewhere: the chat waits, and ENTER opens it at once. */
     seek(0); app_key(13); seek(1); link_up(0);
     assert(contacts_profile(0)->trust == TRUST_ACCEPTED && view == 1 && selected == 1);
-    app_key(11); n = net_requests; app_key(13);
+    nav(11); n = net_requests; app_key(13);
     assert(view == 0 && selected == 0 && net_requests == n + 1);
     app_answer(1, " rejected your request"); assert(!strcmp(last_notice, "Bruno rejected your request"));
     /* Incoming request while chatting never locks navigation or drafts. */
     app_init(); ready(); open_chat(0); type("keep");
     app_request(1); assert(view == 0 && selected == 0 && !asked && !strcmp(last_notice, "Bruno_lab wants to chat"));
-    app_key(11); assert(selected == 1 && asked && contacts_profile(1)->trust == TRUST_REQUEST); /* above the open chat */
-    app_key(10); assert(selected == 0 && !asked && view == 0);
-    type("!"); assert(!strcmp(conversation_draft(0), "keep!"));
+    nav(11); assert(selected == 1 && asked && contacts_profile(1)->trust == TRUST_REQUEST); /* above the open chat */
+    nav(10); assert(selected == 0 && !asked && view == 0);
+    app_key(13); type("!"); assert(!strcmp(conversation_draft(0), "keep!")); /* ENTER returns to the editor */
     seek(1); app_key('n'); assert(contacts_profile(1)->trust == TRUST_NONE && view == 0);
     /* BREAK also leaves a request with no chat open, and it asks again on return. */
     app_init(); app_connect(); app_ready("Ignacio"); assert(app_peer(ada, "Ada", 1) == 0);
     app_request(0); assert(asked && selected == 0 && view == VIEW_LOBBY);
     app_key(3); assert(!asked && selected == VIEW_LOBBY && contacts_profile(0)->trust == TRUST_REQUEST);
-    app_key(10); assert(asked && selected == 0);
+    nav(10); assert(asked && selected == 0);
     app_key('n'); assert(!asked && selected == 0 && contacts_profile(0)->id && contacts_profile(0)->trust == TRUST_NONE);
     /* The requester gave up: its row stops asking. No ring, or an answered one, changes nothing. */
     app_request(0); assert(asked);
@@ -507,24 +513,24 @@ static void favorites_filter(void) {
     unsigned before;
     favorite_serial[0] = blocked_serial[0] = 0; app_init(); ready();
     assert(app_peer("cccccccccccccccc", "Carla", 1) == 2);
-    app_key(10); assert(selected == 1 && view == 0);
+    nav(10); assert(selected == 1 && view == 0);
     before = favorites; app_action(UI_ACTION_FAVORITE);
     assert(favorites == before + 1 && contacts_profile(1)->favorite && contacts_profile(1)->trust == TRUST_ACCEPTED);
-    app_key(11); assert(selected == 0); /* Ada's confirmed link leads the favourite */
+    nav(11); assert(selected == 0); /* Ada's confirmed link leads the favourite */
     app_action(UI_ACTION_VIEW_FAVS); /* Ada is hidden: her chat closes and the cursor takes the only listed row */
     assert(favorites_only && view == VIEW_LOBBY && selected == 1 && !contact_listed(0) && !contact_listed(2));
-    app_key(10); app_key(11); assert(selected == 1);
+    nav(10); nav(11); assert(selected == 1);
     app_action(UI_ACTION_FAVORITE); /* the last favourite leaves: no selection and no open chat */
     assert(!contacts_profile(1)->favorite && view == VIEW_LOBBY && selected == VIEW_LOBBY && !asked);
-    app_key(10); app_key(11); assert(view == VIEW_LOBBY && selected == VIEW_LOBBY);
+    nav(10); nav(11); assert(view == VIEW_LOBBY && selected == VIEW_LOBBY);
     assert(app_peer("dddddddddddddddd", "Dora", 1) == 3 && selected == VIEW_LOBBY); /* a hidden newcomer gets no cursor */
     app_action(UI_ACTION_VIEW_ALL); assert(!favorites_only && view == VIEW_LOBBY && selected == 0);
     /* FAVS lists a non-favourite requester until it is answered or expires: Y/N need its row. */
     app_action(UI_ACTION_VIEW_FAVS); assert(favorites_only && selected == VIEW_LOBBY);
     app_request(2); assert(contact_listed(2));
-    app_key(10); assert(selected == 2 && asked);
+    nav(10); assert(selected == 2 && asked);
     app_key('n'); assert(!contact_listed(2) && selected == VIEW_LOBBY && view == VIEW_LOBBY && !asked);
-    app_request(3); app_key(10); assert(selected == 3 && asked);
+    app_request(3); nav(10); assert(selected == 3 && asked);
     app_request_gone(3); assert(!contact_listed(3) && selected == VIEW_LOBBY && !asked);
     app_action(UI_ACTION_VIEW_ALL); assert(!favorites_only);
 }
@@ -542,7 +548,7 @@ static void saved_management(void)
     app_key(6); assert(saved_list == PANEL_SOUNDS && saved_index == 0);
     app_key(6); assert(saved_list == PANEL_FRIENDS && saved_index == 0);
     before = sends; app_key('x'); assert(sends == before && !strcmp(conversation_draft(0), "draft stays"));
-    app_key(10); assert(saved_index == 7); app_key(10); assert(saved_index == 7);
+    nav(10); assert(saved_index == 7); nav(10); assert(saved_index == 7);
     favorite_failure = 1; app_key(13); assert(saved_entries[0][7][0] && saved_index == 7);
     favorite_failure = 0; app_key(13); assert(!saved_entries[0][7][0] && saved_index == 0);
     assert(app_receive(0, 44, "behind manager") && conversation_state(0)->unread);
@@ -660,7 +666,7 @@ static void full_directory(void)
     strcpy(saved_entries[0][SAVED_LIMIT - 1], peer_serial(63));
     strcpy(favorite_serial, peer_serial(63)); contacts_favorite(63, 1);
     app_action(UI_ACTION_CONFIG); app_key(6); app_key(6); assert(saved_index == SAVED_LIMIT - 1);
-    app_key(10); assert(saved_index == SAVED_LIMIT - 1);
+    nav(10); assert(saved_index == SAVED_LIMIT - 1);
     app_key(13); assert(!contacts_profile(63)->favorite && saved_index == VIEW_LOBBY);
     app_key(3); assert(view == 63 && !strcmp(conversation_draft(63), "tail draft"));
     app_action(UI_ACTION_FORGET);
@@ -746,9 +752,10 @@ static void explicit_roster_focus(void)
     app_key(3); assert(!saved_list && view_app()->roster_focus && view == 0);
     type("ignored"); assert(!strcmp(conversation_draft(0), "draft"));
     app_key(13); assert(!view_app()->roster_focus && sends == old_sends);
-    app_key(10); type("x"); /* ordinary cursor browsing keeps its legacy editor shortcut */
-    assert(selected == 0 && !strcmp(conversation_draft(0), "drafxt"));
+    app_key(10); type("x"); /* down in the editor scrolls; typing stays in the draft */
+    assert(selected == 0 && !strcmp(conversation_draft(0), "drafxt") && conversation_state(0)->scroll == kept.scroll - 1);
     app_key(12); assert(!strcmp(conversation_draft(0), "draft"));
+    app_key(11); assert(conversation_state(0)->scroll == kept.scroll); /* up scrolls back */
 
     open_chat(1); type("other draft");
     seek(0); app_key(13); /* prev_view is Bruno */
@@ -759,7 +766,7 @@ static void explicit_roster_focus(void)
     app_key(13); assert(!view_app()->roster_focus && net_requests == old_requests && sends == old_sends);
     app_key(6); assert(view == 1 && !view_app()->roster_focus); /* same-chat link kept prev_view */
     app_key(3); app_key(6); assert(view == 0 && !view_app()->roster_focus);
-    app_key(3); app_key(10); assert(selected == 1);
+    app_key(3); nav(10); assert(selected == 1);
     app_reset_receive(1); app_linked(1);
     assert(view == 0 && selected == 1 && view_app()->roster_focus); /* unsolicited link cannot open Bruno */
     app_key(13); assert(view == 1 && !view_app()->roster_focus && sends == old_sends);
@@ -830,7 +837,7 @@ int main(void) {
     n = clock_updates; app_time(24, 0, 0); app_time(0, 60, 0); app_time(0, 0, 60);
     assert(clock_updates == n && connected);
     assert(view == 0 && selected == 0);
-    app_key(11); app_key(8); app_key(9);
+    app_key(11); app_key(8); app_key(9); /* up in the editor: no older rows to scroll */
     assert(view == 0 && selected == 0);
     type("borrador de Ada"); open_chat(1);
     assert(!strcmp(conversation_draft(0), "borrador de Ada"));
@@ -903,12 +910,12 @@ int main(void) {
     assert(app_peer(ada, "Ada_lab", 1) == 0);
     previous = draws;
     assert(app_peer(ada, "Ada_lab", 1) == 0 && draws == previous);
-    for (i = 1; i < MAX_CONTACTS; ++i) app_key(10);
+    for (i = 1; i < MAX_CONTACTS; ++i) nav(10);
     assert(selected == MAX_CONTACTS - 1);
-    app_key(10); assert(selected == MAX_CONTACTS - 1);
-    for (i = 1; i < MAX_CONTACTS; ++i) app_key(11);
+    nav(10); assert(selected == MAX_CONTACTS - 1);
+    for (i = 1; i < MAX_CONTACTS; ++i) nav(11);
     assert(selected == 1 && view == 1); /* Bruno, an online favourite, leads the list */
-    app_key(10);
+    nav(10);
     assert(selected == 0 && view == 1 && conversation_state(0)->unread); /* pointing opens nothing */
     app_key(13); assert(view == 0 && conversation_state(0)->unread == 0);
     type("1568csf");
@@ -931,7 +938,7 @@ int main(void) {
     assert(view == 2 && selected == 2 && conversation_state(2)->unread == 0);
     app_key(6);
     assert(view == 0 && selected == 0);
-    app_key(11); app_key(13); assert(view == 1); /* Bruno, the favourite, sits above Ada */
+    nav(11); app_key(13); assert(view == 1); /* Bruno, the favourite, sits above Ada */
     n = chat_renders; previous = chat_scrolls;
     app_key(128); assert(conversation_state(1)->scroll == 1);
     app_key(131); assert(conversation_state(1)->scroll == 2);
@@ -943,7 +950,11 @@ int main(void) {
     app_key(130); assert(conversation_state(1)->scroll == 0 && chat_renders == n + 1);
     app_key(128); assert(conversation_state(1)->scroll == 1);
     app_key(133); assert(conversation_state(1)->scroll == 0);
-    app_key(10); app_key(13); assert(view == 0);
+    /* In the editor up/down scroll too; CS+ENTER (134) is LIVE there and ENTER elsewhere. */
+    app_key(11); app_key(11); assert(conversation_state(1)->scroll == 2 && selected == 1);
+    app_key(10); assert(conversation_state(1)->scroll == 1 && selected == 1);
+    n = sends; app_key(134); assert(conversation_state(1)->scroll == 0 && view == 1 && sends == n);
+    app_key(3); nav(10); app_key(134); assert(view == 0); /* in the list CS+ENTER opens like ENTER */
     n = conversation_state(0)->history_count;
     memset(text, 'a', TEXT_MAX); text[TEXT_MAX] = 0;
     assert(app_receive(0, 1, text) && conversation_state(0)->history_count == n + 4);
@@ -1003,18 +1014,18 @@ int main(void) {
     assert(sound_test_count() == 2 && sound_test_last() == SOUND_FAVORITE);
     app_request(1);
     assert(sound_test_count() == 3 && sound_test_last() == SOUND_REQUEST);
-    app_key(10); app_key('y'); link_up(1);
+    nav(10); app_key('y'); link_up(1);
     assert(app_receive(1, 1, "hi there") && sound_test_count() == 4 && sound_test_last() == SOUND_MESSAGE);
     app_action(UI_ACTION_CONFIG);
     assert(saved_list == PANEL_SETTINGS && saved_index == 0 && !view_app()->cfg_dirty);
     /* Edit SETTINGS and SOUNDS with zero XFS writes; every change is live at once. */
     app_time(14, 15, 0);
     app_key(13); assert(view_app()->cfg_tz == 2 && last_utc_hours == 2 && clock_hour == 15 && view_app()->cfg_dirty);
-    app_key(10); app_key(13); assert(view_app()->cfg_theme == 2 && last_ui_key == '2');
-    app_key(10); app_key(13); assert(view_app()->cfg_startup == 1);
-    app_key(10); app_key(13); assert(view_app()->cfg_filter == 1 && favorites_only);
+    nav(10); app_key(13); assert(view_app()->cfg_theme == 2 && last_ui_key == '2');
+    nav(10); app_key(13); assert(view_app()->cfg_startup == 1);
+    nav(10); app_key(13); assert(view_app()->cfg_filter == 1 && favorites_only);
     app_key(6); assert(saved_list == PANEL_SOUNDS && saved_index == 0 && view_app()->cfg_dirty);
-    app_key(10); app_key(13); /* CONNECT/DISCNT off in RAM without saving to XFS yet */
+    nav(10); app_key(13); /* CONNECT/DISCNT off in RAM without saving to XFS yet */
     assert(sound_mask() == (SOUND_MASK_ALL & ~SOUND_BIT_LINK) && !config_saves);
     app_key(3); /* BREAK keeps every change active for this session, still unsaved */
     assert(!saved_list && view_app()->cfg_dirty && last_utc_hours == 2 && clock_hour == 15 && last_ui_key == '2' &&
@@ -1026,36 +1037,36 @@ int main(void) {
     app_action(UI_ACTION_CONFIG);
     assert(view_app()->cfg_tz == 2 && view_app()->cfg_theme == 2 && view_app()->cfg_startup == 1 &&
            view_app()->cfg_filter == 1 && view_app()->cfg_dirty);
-    app_key(10); app_key(10); app_key(10); app_key(10); app_key(13); /* row 4 SAVE */
+    nav(10); nav(10); nav(10); nav(10); app_key(13); /* row 4 SAVE */
     assert(config_saves == 1 && saved_cfg.utc_hours == 2 && saved_cfg.theme == 2 && saved_cfg.startup == 1 &&
            saved_cfg.filter == 1 && saved_cfg.sound_mask == (SOUND_MASK_ALL & ~SOUND_BIT_LINK) &&
            !view_app()->cfg_dirty && !strcmp(last_notice, "Settings saved"));
     app_key(6); assert(saved_list == PANEL_SOUNDS);
-    app_key(10); app_key(10); app_key(13); /* CHAT REQUESTS off: silent & still unsaved */
+    nav(10); nav(10); app_key(13); /* CHAT REQUESTS off: silent & still unsaved */
     assert(sound_mask() == (SOUND_MASK_ALL & ~(SOUND_BIT_LINK | SOUND_BIT_REQUEST)) && config_saves == 1 && view_app()->cfg_dirty);
     app_disconnect("Bye");
     assert(sound_test_count() == 4); /* suppressed by link bit */
     config_save_fail = 1;
-    app_key(10); app_key(10); app_key(10); app_key(13); /* SAVE at row 5 fails -> stays dirty */
+    nav(10); nav(10); nav(10); app_key(13); /* SAVE at row 5 fails -> stays dirty */
     assert(config_saves == 1 && view_app()->cfg_dirty && !strcmp(last_notice, "Settings not saved"));
     config_save_fail = 0; app_key(13); /* retry SAVE succeeds */
     assert(config_saves == 2 && !view_app()->cfg_dirty &&
            saved_cfg.sound_mask == (SOUND_MASK_ALL & ~(SOUND_BIT_LINK | SOUND_BIT_REQUEST)));
-    app_key(11); app_key(11); app_key(11); app_key(11); app_key(11); /* back to row 0 (SOUNDS) */
+    nav(11); nav(11); nav(11); nav(11); nav(11); /* back to row 0 (SOUNDS) */
     app_key(13); /* SOUNDS off silences every category */
     assert(!sound_mask());
     app_ready("Ignacio"); app_request(1);
     assert(sound_test_count() == 4);
-    app_key(10); app_key(10); app_key(13); /* CHAT REQUESTS on switches SOUNDS on and previews */
+    nav(10); nav(10); app_key(13); /* CHAT REQUESTS on switches SOUNDS on and previews */
     assert(sound_mask() == (SOUND_BIT_MASTER | SOUND_BIT_REQUEST) && sound_test_count() == 5 && sound_test_last() == SOUND_REQUEST);
     app_key(13); /* the last category off switches SOUNDS off */
     assert(!sound_mask() && sound_test_count() == 5);
-    app_key(11); app_key(11); app_key(13); /* SOUNDS on restores every category and previews */
+    nav(11); nav(11); app_key(13); /* SOUNDS on restores every category and previews */
     assert(sound_mask() == SOUND_MASK_ALL && sound_test_count() == 6 && sound_test_last() == SOUND_CONNECT);
     sound_set_mask(SOUND_BIT_REQUEST); assert(!sound_mask()); /* a category without SOUNDS is silent */
     sound_set_mask(SOUND_BIT_MASTER); assert(!sound_mask()); /* SOUNDS without a category too */
     sound_set_mask(SOUND_MASK_ALL);
-    app_key(10); app_key(10); app_key(10); app_key(10); app_key(10); app_key(13); app_key(3); /* SAVE, close */
+    nav(10); nav(10); nav(10); nav(10); nav(10); app_key(13); app_key(3); /* SAVE, close */
     assert(!view_app()->cfg_dirty && saved_cfg.sound_mask == SOUND_MASK_ALL);
 
     /* Saved STARTUP=OFFLINE applies theme/filter while remaining disconnected; BUSY starts in BUSY. */

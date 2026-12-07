@@ -52,11 +52,11 @@
     X(ABOUT_LICENSE, "  License: GPL-2.0-only") \
     X(ABOUT_URL, "  GitHub: " OUIJA_URL) \
     X(HELP_1, "  EDIT         Open or close menu") \
-    X(HELP_2, "  CS+6 / CS+7  Select peer") \
+    X(HELP_2, "  CS+6 / CS+7  Select or scroll") \
     X(HELP_3, "  ENTER        Open chat or send") \
     X(HELP_4, "  BREAK        Return to contacts") \
     X(HELP_5, "  CS+5 / CS+8  Cursor    CS+0 Del") \
-    X(HELP_6, "  CS+3 / CS+4  Scroll   SS+E Live") \
+    X(HELP_6, "  CS+ENTER     Latest message") \
     X(MATCH_DOWN, "MATCH unavailable; retrying") \
     X(MATCH_SELF, "MATCH returned this device") \
     X(LIST_FULL, "Contact list full") \

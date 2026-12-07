@@ -1336,7 +1336,7 @@ ik_keytable:
     defb   7,  6,128,129,  8       ; row 3 (EDIT,CAPSLOCK,TRUEVID,INVVID,LEFT)
     defb  12,  8,  9, 11, 10       ; row 4 (DELETE,RIGHT,TAB,UP,DOWN)
     defb 'P','O','I','U','Y'       ; row 5
-    defb  13, 'L','K','J','H'      ; row 6
+    defb 134, 'L','K','J','H'      ; row 6 (134=CS+ENTER: LIVE in the chat editor, else ENTER)
     defb   3,0xFF,'M','N','B'      ; row 7 (3=BREAK=CS+SPACE)
 
     ; SYM shifted (offset 80-119)
@@ -1496,6 +1496,8 @@ rk_repeat:
     cp 130              ; LIVE (SS+I / SS+E)
     ret z
     cp 133
+    ret z
+    cp 134              ; CS+ENTER
     ret z
 
     ; if (k == KEY_BACKSPACE) debounce_zero = 8

@@ -354,8 +354,11 @@ def rolling(machine):
     return machine.memory[TABLE["taboption_roll"] + 1]
 
 
-def key(machine, value, *, frame="_taboption_tick"):
+def key(machine, value, *, frame="_taboption_tick", raw=False):
     """One key, then the frames a label roll needs: the main loop ticks it once a frame."""
+    mem = machine.memory
+    if not raw and value in (10, 11) and not mem[TABLE["_ui_menu_visible"]] and not mem[TABLE["_saved_list"]]             and mem[TABLE["_view"]] < 128 and mem[TABLE["_selected"]] == mem[TABLE["_view"]]             and not mem[TABLE["_roster_focus"]]:
+        call(machine, "_app_key", 3)  # up/down scroll the open chat's editor: the list needs BREAK first
     call(machine, "_app_key", ord(value) if isinstance(value, str) else value)
     for _ in range(8):
         if not rolling(machine):
@@ -379,7 +382,7 @@ def physical(machine, *pressed):
     call(machine, "_read_key")
     value = machine.l
     if value:
-        key(machine, value)
+        key(machine, value, raw=True)  # the real keys: up/down in the editor scroll
     return value
 
 
@@ -692,7 +695,7 @@ def navigation_saved_test():
     assert m.memory[TABLE["_view"]] == 1 and not m.memory[0x2102] and cstring(contact(m, 1, 19, 121)) == b"b"
     m = setup(); physical(m, (0, 0), (4, 4))
     for _ in range(30): physical(m, (4, 4))
-    assert m.memory[TABLE["_selected"]] == 1 and cstring(contact(m, 0, 19, 121)) == b"draft"
+    assert m.memory[TABLE["_selected"]] == 0 and cstring(contact(m, 0, 19, 121)) == b"draft"  # held CS+6 scrolls the editor
     physical(m); physical(m, (4, 4))
     assert cstring(contact(m, 0, 19, 121)) == b"draft6"
     m = setup(); menu_open(m, 0); assert cstring(bytes(m.memory[TABLE["_ui_menu_labels"] + 6:TABLE["_ui_menu_labels"] + 12])) == b"DISCNT"
@@ -809,6 +812,17 @@ def navigation_saved_test():
             "CONFIG manages all saved entries offline with full live slots, atomic rollback and background unread"]
 
 
+def back_to_chat(machine, slot):
+    """After answering from the list, the cursor returns to the open chat and ENTER resumes its editor."""
+    for k in (11,) * 4 + (10,) * 8:
+        if machine.memory[TABLE["_selected"]] == slot:
+            break
+        key(machine, k)
+    assert machine.memory[TABLE["_selected"]] == slot
+    key(machine, 13)
+    assert not machine.memory[TABLE["_roster_focus"]]
+
+
 def confirmation_key_test():
     """A held printable confirmation belongs only to the context it confirmed."""
     for action, base, char in (
@@ -865,6 +879,8 @@ def confirmation_key_test():
                 modifiers,
             )
         physical(m)
+        if action != "menu":
+            back_to_chat(m, 0)  # Y/N was answered from the list; the draft waits in the chat's editor
         assert physical(m, base) == char[0], (action, "repress stayed suppressed")
         assert cstring(contact(m, 0, 19, 121)) == before + char
         for _ in range(30):
@@ -2074,7 +2090,7 @@ def main():
     assert not contact(machine, 0, 17)[0]
     measured("state", lambda: call(machine, "_app_menu_state_away"), top)
     call(machine, "_app_menu_state_busy"); call(machine, "_app_menu_state_online")
-    measured("editor bounds", lambda: [key(machine, k) for k in (11, 8, 9)], set(), 0)
+    measured("editor bounds", lambda: [key(machine, k, raw=True) for k in (11, 8, 9)], set(), 0)  # up: no older rows
     measured("break contacts", lambda: key(machine, 3), editor | notice)
     measured("break already focused", lambda: key(machine, 27), set(), 0)
     measured("restore editor", lambda: key(machine, 13), editor | notice)
@@ -2085,8 +2101,8 @@ def main():
     for char in "i A": key(machine, char)
     key(machine, 9); key(machine, 9)
     assert cstring(contact(machine, 0, 19, 121)) == b"Hi Ada"
-    measured("point at peer", lambda: key(machine, 10), lobby | notice)
-    expect_ikkle(machine, "\x80\x81 SELECT. EDIT OPENS MENU".rjust(40), 3, 18)
+    measured("point at peer", lambda: key(machine, 10), lobby | notice | editor)  # BREAK first leaves the editor
+    expect_ikkle(machine, "\x80\x81 SELECT. ENTER OPENS CHAT".rjust(40), 3, 18)
     assert machine.memory[TABLE["_view"]] == 0 and machine.memory[TABLE["_selected"]] == 1
     measured("request", lambda: key(machine, 13), notice)
     assert cstring(bytes(machine.memory[TABLE["_notif_buf"]:TABLE["_notif_buf"] + 37])) == b"Chat request sent"
@@ -2094,7 +2110,7 @@ def main():
     link(machine, 1)
     assert machine.memory[TABLE["_view"]] == 1 and trust(machine, 1) == 2
     for char in "Draft to Ben": key(machine, char)
-    point_at(0); key(machine, "!")
+    key(machine, "!")  # arrows in the editor scroll, so typing never meets a list cursor elsewhere
     assert machine.memory[TABLE["_selected"]] == 1 and cstring(contact(machine, 1, 19, 121)) == b"Draft to Ben!"
     key(machine, 12); point_at(0); key(machine, 13)
     assert cstring(contact(machine, 0, 19, 121)) == b"Hi Ada" and cstring(contact(machine, 1, 19, 121)) == b"Draft to Ben"

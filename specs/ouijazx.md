@@ -1104,7 +1104,7 @@ Pasaron 44 comprobaciones Z80 de interfaz en el cliente, con cero escrituras de 
 
 ### 31.6 Foco y restauración de conversaciones
 
-BREAK (Caps Shift+Espacio) sale del editor y deja el chat a la vista. En el directorio desaparece el cursor de escritura. Caps Shift+6/7 recorre los contactos y ENTER abre la fila señalada. ENTER sobre el mismo chat recupera el editor con su borrador intacto. Los menús, CONFIG y las solicitudes Y/N conservan sus propios controles.
+BREAK (Caps Shift+Espacio) sale del editor y deja el chat a la vista. En el directorio desaparece el cursor de escritura. Caps Shift+6/7 recorre los contactos y ENTER abre la fila señalada; en el editor recorren el historial del chat (§31.11). ENTER sobre el mismo chat recupera el editor con su borrador intacto. Los menús, CONFIG y las solicitudes Y/N conservan sus propios controles.
 
 Cada uno de los 16 chats abiertos conserva por separado hasta 64 filas de historial, su posición de lectura y un borrador de hasta 120 caracteres con su cursor. Al volver al chat se reconstruyen las dos líneas del editor y el panel de mensajes. Si llegan mensajes en segundo plano, la lectura permanece anclada mientras la fila siga en el historial circular. El directorio, la presencia, el reloj y los avisos siguen mostrando los datos actuales.
 
@@ -1158,6 +1158,15 @@ Decisión del usuario del 2026-12-07: «Sube el plazo a 60 segundos en ambos lad
 - **Riesgo pendiente de probar.** Mientras espera, quien pide no consulta MATCH, y quien recibe no ve el lobby, porque MATCH devuelve la petición en lugar de la lista. Ahora esas pausas duran hasta 60 s. No está medido si MATCH retira del lobby a un cliente que pasa 60 s sin consultarlo.
 
 El TAP LAN ocupa 42.920 B. Residente de 31.842 B, 31 B más que en §31.9. La BSS termina en $FCCD y deja 139 B hasta el suelo de pila. Pasan las 9 suites. **HW PENDING**.
+
+### 31.11 Flechas del editor para el historial
+
+Decisión del usuario del 2026-12-07: Caps Shift+3/4 «es algo difícil», así que pidió recorrer el chat con las flechas. Para volver al último mensaje: «+E está bien, o CAP SHIFT + ENTER como opción también estaría bien». En el Spectrum, ↑/↓ ya son Caps Shift+7/6, y las flechas del Spectrum+ envían lo mismo. Ante eso eligió «↑/↓ al escribir».
+
+- **Editor.** Con el editor del chat abierto activo, sin menú, panel ni pregunta Y/N, ↑/↓ recorren su historial. En la lista de contactos siguen moviendo la selección. Para cambiar de chat desde el editor, primero BREAK. Siguen valiendo Caps Shift+3/4 y Symbol Shift+Q/W.
+- **Volver al final.** Caps Shift+ENTER (código 134 del lector) es LIVE en el editor, como Symbol Shift+I/E, y ENTER en cualquier otro sitio. Así, quien mantiene Caps Shift desde la navegación sigue eligiendo con ENTER. No se repite al mantenerla.
+- **HELP.** Las filas pasan a «CS+6 / CS+7  Select or scroll» y «CS+ENTER  Latest message».
+- **Medidas.** TAP 43.011 B, residente 31.935 B (+93 B frente a `2b728e5`), final de BSS `$FD2A` y 46 B de margen hasta la pila. Las nueve suites pasan. HW PENDING.
 
 ## 32. Capas actuales del cliente
 

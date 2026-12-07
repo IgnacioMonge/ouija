@@ -266,7 +266,7 @@ def check_roster():
     receive(m, 14, 1, "Message from the last contact")
     key(m, 6); window(14)
     assert m.memory[TABLE["_view"]] == 14
-    key(m, "z"); key(m, 11); key(m, "!"); window(14)
+    key(m, "z"); call(m, "_app_key", 11); key(m, "!"); window(14)  # up in the editor scrolls; the cursor stays
     assert cstring(contact(m, 0, 19, 121)) == b"a" and cstring(contact(m, 14, 19, 121)) == b"z!"
     call(m, "_app_menu_view_favs"); window(0)
     assert m.memory[TABLE["_view"]] == 255
