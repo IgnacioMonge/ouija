@@ -92,6 +92,7 @@ void app_disconnect(const char *reason) __z88dk_fastcall
     conversation_disconnect();
     contacts_offline();
     if (reason) ui_notify(reason);
+    ui_ask(0);
     render_connection(UI_LOBBY);
     if (was_connected) sound_play(SOUND_DISCONNECT);
 }
@@ -603,11 +604,28 @@ void app_lobby_complete(void) __naked
 /* A requester's chat never opens: its row is selected and Y/N answer on the notice line. */
 static uint8_t asking(void) { return contacts_asking(app_facts.selected); }
 
+/* Network updates can move the selection while DISCNT owns the answer keys. */
+static void show_question(uint8_t request) __z88dk_fastcall
+{
+    ui_ask(confirm_disconnect ? UI_ASK_DISCONNECT : request);
+}
+
 /* At the newest row with nothing unread: the envelope goes. */
 static void mark_read(uint8_t slot) __z88dk_fastcall
 {
     conversation_read(slot);
     if (last_unread == slot) last_unread = VIEW_LOBBY;
+}
+
+void conversation_sent(uint8_t slot) __z88dk_fastcall
+{
+    uint8_t flags = UI_INPUT;
+    if (app_facts.open != slot) return;
+    if (!app_facts.saved_list && conversation_state(slot)->scroll) {
+        mark_read(slot);
+        flags |= UI_CHAT | UI_LOBBY;
+    }
+    ui_render(flags);
 }
 
 static void close_chat(void)
@@ -683,7 +701,7 @@ static void point(uint8_t slot, uint8_t redraw) __z88dk_callee
         app_facts.roster_focus = FOCUS_CONTACTS;
     app_facts.selected = slot;
     ui_render(redraw);
-    ui_ask(asking());
+    show_question(asking());
 }
 
 static void select_contact(uint8_t slot) __z88dk_fastcall
@@ -694,7 +712,7 @@ static void select_contact(uint8_t slot) __z88dk_fastcall
     app_facts.roster_focus = 0;
     if (!c->scroll) mark_read(slot);
     else if (last_unread == slot && !c->unread) last_unread = VIEW_LOBBY;
-    ui_render(UI_LOBBY | UI_STATUS | UI_CHAT | UI_INPUT); ui_ask(0);
+    ui_render(UI_LOBBY | UI_STATUS | UI_CHAT | UI_INPUT); show_question(0);
 }
 
 /* ENTER on a row. A request carries no message: an accepted contact's chat opens at once and
@@ -1396,6 +1414,13 @@ void app_action(uint8_t action) __z88dk_fastcall
     if (action && action <= UI_ACTION_ABOUT) menu_actions[action - 1]();
 }
 
+static void cancel_disconnect(void)
+{
+    confirm_disconnect = 0;
+    ui_notify(MSG(DISCONNECT_CANCELLED));
+    ui_ask(asking());
+}
+
 #ifdef OUIJA_HOST
 static void disconnect_answer(uint8_t key) __z88dk_fastcall
 {
@@ -1409,8 +1434,7 @@ static void disconnect_answer(uint8_t key) __z88dk_fastcall
         if (was_connected) sound_play(SOUND_DISCONNECT);
     } else if ((key | 32) == 'n' || key == 3 || key == 27) {
         ui_consume_confirmation(key);
-        confirm_disconnect = 0;
-        ui_notify(MSG(DISCONNECT_CANCELLED));
+        cancel_disconnect();
     }
 }
 
@@ -1545,10 +1569,7 @@ void app_key(uint8_t key) __naked __z88dk_fastcall
     ak_stay:
         ld l,c
         call _ui_consume_confirmation
-        xor a
-        ld (_confirm_disconnect),a
-        ld hl,28                    ; DISCONNECT_CANCELLED
-        jp _ui_notify
+        jp _cancel_disconnect
     ak_disconnect:
         ld a,(_app_facts)           ; connected
         push af
@@ -1998,8 +2019,7 @@ static void app_menu_state_online(void)
 {
     if (app_facts.connected && !contacts_local()) {
         confirm_disconnect = 1;
-        ui_ask(0);
-        ui_notify_now(MSG(CONFIRM_DISCONNECT));
+        ui_ask(UI_ASK_DISCONNECT);
         return;
     }
     set_local_state(0);

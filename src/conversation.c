@@ -815,7 +815,7 @@ void conversation_send(uint8_t slot) __z88dk_fastcall
         return;
     }
     c->draft_len = c->cursor = 0;
-    conversation_input(slot);
+    conversation_sent(slot);
 }
 #else
 OUIJA_STATIC_ASSERT(send_values, ROW_OUT_PENDING == 63 && ROW_OUT_FAILED == 33 && CONVERSATION_WAIT_ACK == 2 &&
@@ -944,7 +944,7 @@ void conversation_send(uint8_t slot) __naked __z88dk_fastcall
         inc hl
         ld (hl),a                   ; cursor
         ld l,c
-        jp _conversation_input
+        jp _conversation_sent
     __endasm;
 }
 #endif

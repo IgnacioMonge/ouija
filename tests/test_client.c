@@ -266,9 +266,9 @@ static void consent(void) {
     assert(unblocks == 1 && contacts_profile(1)->trust == TRUST_ACCEPTED && view == VIEW_LOBBY && selected == 1);
     /* STATUS owns the connection: DISCNT asks Y/N; N cancels keeping contacts/chat, Y resets session. */
     before = closes; app_action(UI_ACTION_STATE_ONLINE);
-    assert(connected && closes == before && !strcmp(last_notice, "Disconnect from lobby? Y/N"));
+    assert(connected && closes == before && asked == UI_ASK_DISCONNECT);
     app_key('n');
-    assert(connected && closes == before && contacts_count() && !strcmp(last_notice, "Disconnect cancelled"));
+    assert(connected && closes == before && contacts_count() && !asked && !strcmp(last_notice, "Disconnect cancelled"));
     old_resets = resets; app_action(UI_ACTION_STATE_ONLINE); app_key('y');
     assert(!connected && closes == before + 1 && !contacts_count() && view == VIEW_LOBBY && selected == VIEW_LOBBY &&
            !strcmp(last_notice, "Session closed")); /* DISCNT */
@@ -894,6 +894,7 @@ int main(void) {
     app_key(128); assert(conversation_state(1)->scroll == 1);
     n = draws; previous = chat_renders; assert(app_receive(1, 30, "Llega mientras lees"));
     assert(conversation_state(1)->scroll == 2 && conversation_state(1)->unread == 1 && draws > n && chat_renders == previous);
+    assert(!strncmp(last_notice, "New message from ", 17) && !strcmp(last_notice + 17, contacts_profile(1)->name));
     while (conversation_state(1)->scroll < HISTORY_ROWS - CHAT_ROWS) app_key(128);
     assert(conversation_state(1)->scroll == HISTORY_ROWS - CHAT_ROWS);
     previous = chat_renders; assert(app_receive(1, 31, "Tope de anillo lleno"));
@@ -909,11 +910,14 @@ int main(void) {
     state_failure = 1; app_action(UI_ACTION_STATE_BUSY); assert(sent_state == 2 && local_state == 1); state_failure = 0;
     app_action(UI_ACTION_STATE_ONLINE); assert(sent_state == 0 && local_state == 0);
     app_action(UI_ACTION_STATE_AWAY); assert(sent_state == 1 && local_state == 1);
-    app_key(130); type("conservar"); send_failure = 1; app_key(13);
+    assert(conversation_state(1)->scroll);
+    type("conservar"); send_failure = 1; app_key(13);
     assert(connected && !strcmp(conversation_draft(1), "conservar"));
+    assert(conversation_state(1)->scroll && conversation_state(1)->unread);
     n = (conversation_state(1)->history_head + conversation_state(1)->history_count - 1) % HISTORY_ROWS;
     assert(history_rows[HISTORY_ROWS + n][0] == '!');
     send_failure = 0; app_key(13);
+    assert(!conversation_state(1)->scroll && !conversation_state(1)->unread);
     assert(!conversation_state(1)->draft_len && !strcmp(sent, "conservar"));
     for (i = 0; i < 1499; i++) app_tick();
     assert(!cancels); app_tick(); assert(cancels == 1);

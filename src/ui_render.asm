@@ -215,7 +215,7 @@ _print_str64_char:
     ld a, l
     cp 33
     jr c, p64_space_path
-    cp 130                  ; 128..129: chat-mark triangles after the font
+    cp 131                  ; 128..130: chat markers after the font
     jr nc, p64_space_path
 
 p64_not_space:
@@ -377,8 +377,8 @@ cl_have_left:
     inc hl
     inc de
     exx                         ; A = right character, HL = the byte's scan 0
-    sub 33                      ; 33..129 have glyphs; anything else draws blank
-    cp 97
+    sub 33                      ; 33..130 have glyphs; anything else draws blank
+    cp 98
     jr nc, cl_right_blank
     push hl
     ld l, a
@@ -393,7 +393,7 @@ cl_have_left:
     ld c, l                     ; BC = right glyph
     ex af, af'
     sub 33
-    cp 97
+    cp 98
     jr c, cl_left_glyph
     ld de, font64_packed        ; the space glyph: three zero bytes
     pop hl
@@ -401,7 +401,7 @@ cl_have_left:
 cl_right_blank:
     ex af, af'
     sub 33
-    cp 97
+    cp 98
     jr nc, cl_blank_byte
     push hl
     ld bc, font64_packed
@@ -1831,6 +1831,7 @@ font64_packed:
     BINARY "../assets/font64.bin"
     ; 128, 129: solid triangles for the chat marks (received, sent); never in message text.
     defb 0x08, 0xCE, 0xC8, 0x02, 0x6E, 0x62
+    defb 0x00, 0x4A, 0x00       ; 130: pending, an upward chevron without a stem
 
 SECTION bss_user
 cache_scr_base: defs 2

@@ -233,6 +233,7 @@ static void icon(uint8_t row, uint8_t cell, const uint8_t *shape, uint8_t attr) 
 static char chat_text[42];
 static const uint8_t bang[] = {0x60, 0x60, 0x60, 0x00, 0x60, 0};
 static uint8_t notice_glyph; /* footer cell holding the request glyph; 0 = none */
+static uint8_t question_ticks; /* 0..24 shows the letters, 25..49 hides them */
 /* 40 columns end 4 px before the chat border (user decision 2026-12-07). A contextual hint
    ends in column 38 while the history arrows show in the last two cells; a notice or Y/N
    covers them. */
@@ -289,14 +290,16 @@ static uint8_t compose_notice(const char *keys) __naked __z88dk_fastcall
         ld de,_chat_text
         ld a,(_ask_on)
         rrca
-        ld bc,0x2601                ; at most 38 answer keys, with request glyph
-        jr c,notice_prefix
+        ld bc,0x2800                ; questions and hints use all 40 columns
+        jr nc,notice_background
+        ld a,(_question_ticks)
+        cp 25
+        jr nc,notice_done
+        jr notice_count
+    notice_background:
         ld a,(_notif_timeout)
         or a
-        jr nz,notice_message
-        ld bc,0x2800                ; persistent contextual hint, without a glyph
-        jr notice_count
-    notice_message:
+        jr z,notice_count
         ld a,(_notif_slide_pos)
         ld b,a                      ; the slide grows the prefix shown
         ld hl,_notif_buf
@@ -304,7 +307,6 @@ static uint8_t compose_notice(const char *keys) __naked __z88dk_fastcall
         and 2
         ld c,a
         jr z,notice_count
-    notice_prefix:
         ld a,32
         ld (de),a
         inc de
@@ -353,7 +355,8 @@ static void copy_upper12(const char *src) __naked __z88dk_fastcall
 
 static void paint_arrows(uint8_t col_up, uint8_t col_dn, uint8_t bits, uint8_t attr) __z88dk_callee;
 
-OUIJA_STATIC_ASSERT(notice_refs, MESSAGE_ASK + 1u == 0x35 && MESSAGE_UNSAVED_SETTINGS + 1u == 0x44 &&
+OUIJA_STATIC_ASSERT(notice_refs, UI_ASK_DISCONNECT == 5 && MESSAGE_CONFIRM_DISCONNECT + 1u == 27 &&
+    MESSAGE_ASK + 1u == 0x35 && MESSAGE_UNSAVED_SETTINGS + 1u == 0x44 &&
     MESSAGE_IDLE_OFFLINE + 1u == 0x53 && MESSAGE_IDLE_WAIT + 1u == 0x54 && MESSAGE_IDLE_EMPTY + 1u == 0x55 &&
     MESSAGE_IDLE_LOBBY + 1u == 0x56 && MESSAGE_IDLE_CHAT + 1u == 0x57 && MESSAGE_IDLE_SELECT + 1u == 0x58 &&
     PANEL_SETTINGS == 5 && LOBBY_RETRYING == 4 && offsetof(AppView, roster_focus) == 10 &&
@@ -364,6 +367,9 @@ static void notice_text(void) __naked
 {
     __asm
         ld a,(_ask_on)
+        bit 2,a
+        ld c,27                     ; the disconnect question
+        jr nz,nt_show
         rrca
         ld c,0x35                   ; the request question
         jr c,nt_show
@@ -534,10 +540,10 @@ static void notice_text(void) __naked
     __endasm;
 }
 
-/* on is 0 or 1: bit 0 of ask_on. Asking closes the menu. */
-void ui_ask(uint8_t on) __naked __z88dk_fastcall
+/* Bit 0 pins a question, bit 2 selects DISCNT. Bit 1 belongs to the notice behind it. */
+void ui_ask(uint8_t question) __naked __z88dk_fastcall
 {
-    (void)on;
+    (void)question;
     __asm
         ld a,l
         or a
@@ -546,13 +552,15 @@ void ui_ask(uint8_t on) __naked __z88dk_fastcall
         pop hl
         ld a,(_ask_on)
         ld h,a
-        and 1
+        and 5
         cp l
         ret z
         ld a,h
         and 2
         or l
         ld (_ask_on),a
+        xor a                       ; each new question starts visibly
+        ld (_question_ticks),a
         jp _notice_text
     __endasm;
 }
@@ -2001,9 +2009,10 @@ static uint8_t format_chat(const char *line, const char *name, const char *cache
         ld b,12
         jr cf_prefix
     cf_outgoing:
-        ld c,a
-        cp 63                       ; pending '?'
+        ld c,130                    ; upward chevron while waiting for the receipt
+        cp 63                       ; ROW_OUT_PENDING in stored history
         jr z,cf_prefix
+        ld c,a
         cp 33                       ; failed '!'
         jr z,cf_prefix
         ld c,62                     ; acknowledged '>'
@@ -3102,7 +3111,7 @@ void ui_notify(const char *message) __naked __z88dk_fastcall
         pop hl
     nf_new:
         ld a,(_ask_on)
-        and 1
+        and 5
         ld c,a
         ld a,b
         and 2
@@ -3228,6 +3237,20 @@ void ui_tick(void) __naked
         cp 128
         call c,_draw_input
     ut_notice:
+        ld a,(_ask_on)
+        rrca
+        jr nc,ut_timeout
+        ld hl,_question_ticks
+        inc (hl)
+        ld a,(hl)
+        cp 25
+        jr z,ut_question
+        cp 50
+        jr nz,ut_timeout
+        ld (hl),0
+    ut_question:
+        call _notice_text
+    ut_timeout:
         ld hl,_notif_timeout
         ld a,(hl)
         or a
@@ -3237,9 +3260,7 @@ void ui_tick(void) __naked
         xor a
         ld (_notif_buf),a
         ld hl,_ask_on
-        ld a,(hl)
-        and 1
-        ld (hl),a
+        res 1,(hl)                  ; expire the notice, keep the question
         jr ut_show
     ut_slide:
         ld hl,_notif_slide_pos

@@ -42,7 +42,7 @@
     X(OFFLINE_DRAFT, "Contact offline; draft kept") \
     X(ACK_FIRST, "Wait for the ACK first") \
     X(SESSION_CLOSED, "Session closed") \
-    X(CONFIRM_DISCONNECT, "Disconnect from lobby? Y/N") \
+    X(CONFIRM_DISCONNECT, "Disconnect? Y=leave  N/BREAK=stay") \
     X(DISCONNECT_CANCELLED, "Disconnect cancelled") \
     X(FAVOURITES_UNSAVED, "Favourites not saved") \
     X(FAVOURITES_ONLY, "Favourites only") \

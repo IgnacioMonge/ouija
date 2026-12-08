@@ -23,6 +23,8 @@ void conversation_redraw(uint8_t slot) __z88dk_fastcall;
 /* row is the display index of the re-marked row, as conversation_line counts it. */
 void conversation_marked(uint8_t slot, uint8_t row, char marker) __z88dk_callee;
 void conversation_input(uint8_t slot) __z88dk_fastcall;
+/* The transport accepted the local send and the draft is now empty. */
+void conversation_sent(uint8_t slot) __z88dk_fastcall;
 /* An unseen message was committed and counted as unread. */
 void conversation_arrived(uint8_t slot) __z88dk_fastcall;
 #endif

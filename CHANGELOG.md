@@ -12,7 +12,7 @@ Estado: `HW PENDING`. Las compilaciones anteriores funcionaron en el cartucho; l
   - Lobby de hasta 128 contactos sobre el servicio público MATCH de Spectranext, sin servidor OuijaZX. La lista se renueva cada segundo.
   - Grupos `REQUESTS`, `CONNECTED`, `FAVORITES`, `LOBBY` y `BLOCKED` dentro de la lista, con un contador de los contactos conectados: los que se ven sobre el total. Los favoritos y los bloqueados guardados aparecen aunque estén desconectados.
   - Presencia `ONLINE`, `AWAY`, `BUSY` y `OFFLINE`, con un icono de forma distinta para cada una en los cuatro temas. Cambiar de estado no detiene la interfaz.
-  - `STATUS > DISCNT` pide confirmación y avisa a los contactos enlazados y a MATCH, que retiran al usuario al momento. Un enlace sin respuesta cae a los 15 s.
+  - `STATUS > DISCNT` mantiene la pregunta pendiente aunque llegue un mensaje. Y cierra la sesión y avisa a los contactos enlazados y a MATCH. N o BREAK cancelan y permiten seguir escribiendo o recorriendo los contactos. Un enlace sin respuesta cae a los 15 s.
   - Al conectar, el área del chat muestra el progreso real: identidad, almacenamiento, dirección pública, alta en MATCH y reintentos. La cabecera muestra solo el estado. Un fallo temporal del lobby conserva los enlaces ya abiertos.
 - **Solicitudes de chat**
   - ENTER sobre un contacto envía una solicitud, sin mensaje. Sobre un contacto desconectado no abre nada y avisa con «NOMBRE is offline»; un chat ya abierto con él se sigue pudiendo leer. Quien la pide ve si se aceptó, se rechazó, el contacto no está disponible o, a los 60 s, no hubo respuesta.
@@ -20,9 +20,9 @@ Estado: `HW PENDING`. Las compilaciones anteriores funcionaron en el cartucho; l
 - **Chats e historial**
   - 12 chats abiertos a la vez, con 128 filas de historial cada uno. El historial vive en la SRAM del cartucho y se pierde al apagar o reiniciar.
   - Mensajes de hasta 120 caracteres, mostrados en mayúsculas. Cada chat conserva su historial, su posición de lectura, su borrador y su cursor.
-  - Cada mensaje enviado indica si está entregado, pendiente o fallido. Si no llega el acuse, el texto vuelve al editor salvo que ya haya otro borrador. Un reintento no duplica el mensaje en el destino.
+  - Un envío muestra `∧` mientras espera el acuse, `>` cuando se confirma y `!` si falla. Si no llega el acuse, el texto vuelve al editor salvo que ya haya otro borrador. Un reintento no duplica el mensaje en el destino.
   - Editor con cursor desplazable, inserción y borrado en mitad del texto, y respuesta rápida con CAPS SHIFT+2 al último contacto con mensajes sin leer.
-  - El historial se recorre con ↑/↓ desde el editor, con CAPS SHIFT+3/4 o con SYMBOL SHIFT+Q/W. CAPS SHIFT+ENTER y SYMBOL SHIFT+I/E vuelven al último mensaje.
+  - El historial se recorre con ↑/↓ desde el editor, con CAPS SHIFT+3/4 o con SYMBOL SHIFT+Q/W. Enviar devuelve el chat al último mensaje, igual que CAPS SHIFT+ENTER o SYMBOL SHIFT+I/E. Si llega un mensaje mientras lees más arriba, conservas la posición y el pie muestra el nombre del remitente.
   - Marca de scroll: cuatro puntos en la línea derecha del marco del chat señalan la posición mientras el historial se mueve.
   - `USER > CLOSE` libera un chat y `USER > FORGET` quita además el contacto de la lista.
 - **Amigos y bloqueados**
@@ -38,7 +38,7 @@ Estado: `HW PENDING`. Las compilaciones anteriores funcionaron en el cartucho; l
   - Cuatro temas (`SPCTNX`, `TERMNL`, `COMNDR` y `ALTOX`) que se cambian en vivo y conservan el contenido de la pantalla.
   - Menú inferior con EDIT: `STATUS`, `USER`, `VIEW`, `THEME`, `CONFIG` e `INFO`. `INFO` ofrece `HELP`, con los atajos, y `ABOUT`.
   - Texto de 64 columnas y scroll de los paneles en ensamblador, derivados de SpecTalkZX: una fila de chat solo redibuja los bytes que cambian y los paneles se desplazan sin mover el marco ([§32.9 del dossier](specs/ouijazx.md#329-render-de-texto-y-scroll-frente-a-spectalkzx)).
-  - El pie del chat muestra la acción disponible y da prioridad a las solicitudes, los errores y los avisos. La interfaz está en inglés.
+  - El pie del chat muestra la acción disponible. Mientras una pregunta espera respuesta, solo su texto aparece y desaparece sobre el fondo fijo. Se puede responder en cualquier fase. La interfaz está en inglés.
 - **Red y arranque**
   - Descubrimiento por HTTPS en MATCH, dirección pública por STUN y mensajes directos por UDP entre los dos Spectrum, cada uno con su acuse. No hay relay, cifrado entre pares ni identidades verificadas.
   - Las consultas del lobby reutilizan la conexión HTTPS y reconectan ante un cierre, un error o datos inesperados.

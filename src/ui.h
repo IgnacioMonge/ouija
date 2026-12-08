@@ -48,5 +48,8 @@ void ui_tick(void);
 void ui_notify(const char *message) __z88dk_fastcall;
 void ui_notify_now(const char *message) __z88dk_fastcall;
 void ui_request(const char *name) __z88dk_fastcall;
-void ui_ask(uint8_t on) __z88dk_fastcall;
+/* Use ui_ask for every question taking an answer: its text stays pinned and flashes.
+   0 clears the question, 1 asks about a chat request. */
+enum { UI_ASK_DISCONNECT = 5 };
+void ui_ask(uint8_t question) __z88dk_fastcall;
 #endif

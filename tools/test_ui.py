@@ -1428,6 +1428,91 @@ def offline_rows_test():
     assert count() == b"(00/00) ", count()
 
 
+DISCONNECT_QUESTION = "DISCONNECT? Y=LEAVE  N/BREAK=STAY"
+
+
+def send_while_scrolled_test():
+    m = stubbed_client()
+    call(m, "_app_init"); ready(m)
+    peer(m, 0, "Ada", favorite=1); key(m, 13); link(m, 0)
+    for seq in range(1, CHAT_ROWS + 5):
+        receive(m, 0, seq, f"Line {seq}")
+    key(m, 11, raw=True)
+    chat_area = sorted(cells(5, 16, 1, 22))
+    reading = bytes(m.memory[a] for a in chat_area)
+    receive(m, 0, 40, "Two rows: " + "x" * 40)
+    for _ in range(8):
+        call(m, "_ui_tick")
+    expect_footer(m, "NEW MESSAGE FROM ADA", False)
+    assert bytes(m.memory[a] for a in chat_area) == reading
+
+    for ch in "here":
+        key(m, ch)
+    physical(m, (6, 0)); physical(m)  # ENTER
+    assert not m.memory[chat_at(m, 0, SCROLL)] and not m.memory[chat_at(m, 0, UNREAD)]
+    bottom = 16 * 8
+    expect_pixels(m, text_reference("YOU ", 12, bottom))
+    expect_pixels(m, text_reference(" HERE", 32, bottom))
+    # Three ink pixels form an upward chevron in column 7. Check the actual bitmap.
+    chevron = (0, 0, 0, 4, 10, 0, 0, 0)
+    expect_pixels(m, {(28 + x, bottom + y): (bits >> (3 - x)) & 1
+                      for y, bits in enumerate(chevron) for x in range(4)})
+    key(m, 11, raw=True)  # reading again before the ACK arrives
+    reading = bytes(m.memory[a] for a in chat_area)
+    receipt(m, 0, 1)
+    assert m.memory[chat_at(m, 0, SCROLL)] and bytes(m.memory[a] for a in chat_area) == reading
+    key(m, 10, raw=True)
+    expect_pixels(m, text_reference("YOU > HERE", 12, bottom))
+    return ["ENTER returns a scrolled chat to the new outgoing row with an upward chevron; incoming text and late ACK keep the reading position, and the footer names the sender"]
+
+
+def disconnect_prompt_test():
+    m = stubbed_client()
+    call(m, "_app_init"); ready(m)
+    peer(m, 0, "Ada", favorite=1); peer(m, 1, "Bob")
+    key(m, 13); key(m, "a")
+    menu_choose(m, 0, 0)
+    expect_footer(m, DISCONNECT_QUESTION, pinned=True)
+    receive(m, 1, 1, "Hello")
+    assert history(m, 1), "incoming chat was lost during confirmation"
+    call(m, "_ui_render", 16)
+    expect_footer(m, DISCONNECT_QUESTION, pinned=True)
+    for _ in range(275):
+        call(m, "_app_pump")
+    assert m.memory[TABLE["_question_ticks"]] >= 25
+    expect_footer(m, DISCONNECT_QUESTION, pinned=True)
+    physical(m, (0, 0), (7, 0)); physical(m)  # BREAK cancels
+    assert m.memory[TABLE["_connected"]] and m.memory[TABLE["_view"]] == 0
+    physical(m, (1, 0)); physical(m)
+    assert cstring(contact(m, 0, 19, 121)) == b"aa"
+    key(m, 3); key(m, 10, raw=True)
+    assert m.memory[TABLE["_selected"]] == 1
+    menu_choose(m, 0, 0)
+    call(m, "_app_request", 1)
+    expect_footer(m, DISCONNECT_QUESTION, pinned=True)
+    physical(m, (7, 3)); physical(m)  # N cancels DISCNT; Bob still needs his own answer
+    expect_footer(m, "ACCEPT CHAT REQUEST? Y/N", pinned=True)
+    call(m, "_app_request_gone", 1)
+    menu_choose(m, 0, 0)
+    call(m, "_app_disconnect", 0)  # transport loss cancels the pending answer
+    assert not m.memory[TABLE["_notice_glyph"]]
+    menu_choose(m, 0, 0)
+    assert m.memory[0x2101] == 1
+    ready(m)
+    menu_choose(m, 0, 0)
+    for _ in range(25):
+        call(m, "_ui_tick")
+    expect_footer(m, "", False)
+    physical(m, (5, 4)); physical(m)  # Y closes this session
+    assert not m.memory[TABLE["_connected"]] and m.memory[TABLE["_view"]] == 255
+    menu_choose(m, 0, 0)
+    assert m.memory[0x2101] == 2
+    ready(m); peer(m, 0, "Ada", favorite=1); key(m, 13)
+    physical(m, (1, 0))
+    assert cstring(contact(m, 0, 19, 121)) == b"a"
+    return ["DISCNT keeps its question through incoming chat, redraw and notice expiry; BREAK restores editing and navigation, N restores a pending chat question, loss permits reconnect"]
+
+
 def match_api_test():
     """The parser as linked: SDCC's code, recursion and stack, over a stubbed driver."""
     machine = z80.Z80Machine()
@@ -1975,23 +2060,26 @@ def footer_glyph(m, cell):
     return bytes(m.memory[screen_address(cell * 8, 144 + y)] for y in range(8))
 
 
-def expect_footer(m, text, request=True):
-    """Text ends in column 42; a request glyph fills the cell of its first reserved half-cell."""
+def expect_footer(m, text, request=True, *, pinned=False):
+    """Only a background request notice has a marker. A pending question blinks as text."""
     from test_v40 import REQUEST_MARKER as question
+    if pinned and m.memory[TABLE["_question_ticks"]] >= 25:
+        text = ""
     start = 43 - len(text)
-    cell = (start - 2) >> 1 if request else 0
+    cell = (start - 2) >> 1 if request and not pinned else 0
     expect_ikkle(m, text, start, 18)
     expect_pixels(m, {(x, y): 0 for x in range(12, start * 4) for y in range(144, 152) if x >> 3 != cell})
     assert m.memory[TABLE["_notice_glyph"]] == cell, ("glyph cell", text, cell)
+    assert not any(attr & 128 for attr in m.memory[0x5A40:0x5A60]), ("footer FLASH", text)
     if cell:
-        # Drawn only in the list's blink phase, with the bar's own attribute.
+        # The glyph follows the list's blink phase and keeps the bar's base colours.
         assert footer_glyph(m, cell) == (question if m.memory[TABLE["_blink_on"]] else bytes(8)), ("glyph phase", text)
-        assert m.memory[0x5A40 + cell] == m.memory[0x5A40 + 19], ("glyph attribute", text)
+        assert m.memory[0x5A40 + cell] == (m.memory[0x5A40 + 19] & 127), ("glyph attribute", text)
     return cell
 
 
 def request_notice_test():
-    """The request glyph blinks in the cell left of the right-aligned alias or Y/N, with no legend."""
+    """A background request marks its alias, and selecting it replaces the marker with the question."""
     m = stubbed_client(); call(m, "_app_init"); ready(m)
     peer(m, 0, "Alice", favorite=1); peer(m, 1, "Bob")
     from test_v40 import row_slot
@@ -2027,10 +2115,10 @@ def request_notice_test():
     assert bytes(m.memory[0x4000:0x5B00]) == before, "repeated request repainted"
     assert m.memory[TABLE["_notif_timeout"]] == timer
     key(m, 11)  # REQUESTS leads: Bob is above Alice
-    assert expect_footer(m, "ACCEPT CHAT REQUEST? Y/N") == 8
+    assert expect_footer(m, "ACCEPT CHAT REQUEST? Y/N", pinned=True) == 0
     ticks(250)
     for _ in range(2):
-        toggle(); expect_footer(m, "ACCEPT CHAT REQUEST? Y/N"); in_step(8); same_redraw()
+        toggle(); expect_footer(m, "ACCEPT CHAT REQUEST? Y/N", pinned=True); same_redraw()
     key(m, "n"); ticks(8)
     expect_footer(m, "REQUEST REJECTED", False)
     key(m, 11); call(m, "_app_request", 1); ticks(8)
@@ -2068,12 +2156,41 @@ def request_notice_test():
         m.set_memory_block(0x2220, b"Other notice\0"); call(m, "_ui_notify", 0x2220); ticks(8)
         expect_footer(m, "OTHER NOTICE", False); same_redraw()
     assert not m.memory[TABLE["_ui_menu_visible"]]
-    return ["request footer: right-aligned alias/Y/N with the glyph just left of 1..38 characters, blink in step with the list, "
+    return ["request footer: right-aligned alias with the glyph just left of 1..38 characters, blink in step with the list, "
             "right-edge slide, repeat preservation, expiry/rejection/ordinary-notice cleanup and four-theme redraw equivalence"]
 
 
+def question_blink_test():
+    m = stubbed_client()
+    call(m, "_app_init"); ready(m)
+    for theme in (2, 3, 4, 1):
+        for mode, text in ((5, DISCONNECT_QUESTION), (1, "ACCEPT CHAT REQUEST? Y/N")):
+            call(m, "_ui_ask", mode)
+            for tick in range(51):
+                if tick:
+                    call(m, "_ui_tick")
+                if tick == 24:
+                    call(m, "_ui_ask", mode)  # a refresh must not restart the blink
+                if tick == 25:
+                    call(m, "_ui_key", ord(str(theme)))  # change colours while the letters are hidden
+                    call(m, "_ui_render", 16)
+                visible = tick < 25 or tick == 50
+                expect_footer(m, text if visible else "", False)
+                if tick == 25:
+                    attrs = bytes(m.memory[0x5A40:0x5A60])
+                if tick >= 25:
+                    assert bytes(m.memory[0x5A40:0x5A60]) == attrs, "blink changed the footer colours"
+        m.set_memory_block(0x2200, b"Accept chat request? Y/N\0")
+        call(m, "_ui_notify_now", 0x2200)
+        call(m, "_ui_ask", 0)
+        for _ in range(50):
+            call(m, "_ui_tick")
+            expect_footer(m, "ACCEPT CHAT REQUEST? Y/N", False)
+    return ["pending questions show only letters for 25 ticks, then only the same paper for 25, in all four themes"]
+
+
 def request_notice_cache_test():
-    """Count actual ULA writes: under Y/N only the glyph cell blinks."""
+    """A pending question only repaints at phase changes, including while a notice expires."""
     m = stubbed_client()
     call(m, "_app_init")
     ready(m)
@@ -2098,7 +2215,7 @@ def request_notice_cache_test():
     for theme in (1, 2, 3, 4):
         call(m, "_ui_key", ord(str(theme)))
         call(m, "_ui_ask", 1)
-        expect_footer(m, "ACCEPT CHAT REQUEST? Y/N")
+        expect_footer(m, "ACCEPT CHAT REQUEST? Y/N", pinned=True)
         for request in (False, True):
             m.set_memory_block(0x2200, b"Long notification under the prompt\0")
             writes.clear()
@@ -2106,23 +2223,16 @@ def request_notice_cache_test():
             assert not writes, "hidden notice repainted the selected request"
             for tick in range(250):
                 writes.clear()
-                phase = m.memory[TABLE["_blink_on"]]
                 call(m, "_ui_tick")
-                # A blink rewrites the glyph cell (8 scanlines and its attribute), nothing else.
-                blink = m.memory[TABLE["_blink_on"]] != phase
-                allowed = cells(18, 18, 8, 9) if blink else set()
-                assert set(writes) <= allowed and len(writes) == 9 * blink, (
-                    "Y/N repainted more than its blinking glyph",
-                    theme,
-                    request,
-                    tick,
-                    writes,
+                blink = (tick + 1) % 25 == 0
+                assert bool(writes) == blink and set(writes) <= cells(18, 18, 1, 22), (
+                    "unexpected question redraw", theme, request, tick, writes
                 )
                 blinks += blink
             assert m.memory[TABLE["_ask_on"]] == 1, (
                 "expired request flag survived under Y/N"
             )
-            expect_footer(m, "ACCEPT CHAT REQUEST? Y/N")
+            expect_footer(m, "ACCEPT CHAT REQUEST? Y/N", pinned=True)
             redraw()
         call(m, "_ui_ask", 0)
         m.set_memory_block(0x2200, b"A long request alias for scrolling\0")
@@ -2148,23 +2258,23 @@ def request_notice_cache_test():
             call(m, "_ui_tick")
         assert not writes, "idle footer without a glyph wrote ULA"
         redraw()
-    assert blinks >= 4 * 2 * 9, ("Y/N glyph did not blink", blinks)
+    assert blinks == 4 * 2 * 10, ("missing question blinks", blinks)
     return [
-        "request cache: Y/N writes only its blinking glyph cell through slides/expiry, request slide stays in the notice, "
+        "request cache: question text only repaints on phase changes through slides/expiry, "
         "cleared request state, idle zero writes and full redraw in four themes"
     ]
 
 
 def request_notice_length_test():
     m = stubbed_client()
-    m.memory[TABLE["_ask_on"]] = 1  # Compose the selected request, which reserves two half-cells.
+    m.memory[TABLE["_ask_on"]] = 1  # The selected question uses the full footer.
     m.memory[TABLE["_notice_width"]] = 40  # arrows hidden while a request is shown
-    for text in (b"", b"Y", b"Y/N", b"YES/NO", b"X" * 40):
+    for text in (b"", b"Y", b"Y/N", b"YES/NO", b"X" * 39, b"X" * 40, b"X" * 41):
         m.set_memory_block(0x2200, text + b"\0" + b"POISON" * 7)
         m.set_memory_block(TABLE["_chat_text"], b"!" * 42)
         call(m, "_compose_notice", 0x2200)
-        shown = b"  " + text[:38]
-        assert m.hl & 255 == (43 - len(shown)) >> 1, ("glyph cell", text, m.hl & 255)
+        shown = text[:40]
+        assert m.hl & 255 == 0, ("unexpected question marker", text)
         actual = cstring(
             bytes(m.memory[TABLE["_chat_text"] : TABLE["_chat_text"] + 42])
         )
@@ -2178,7 +2288,7 @@ def request_notice_length_test():
             41 - len(actual)
         ), "request keys copied beyond NUL"
     return [
-        "request key text: empty, short, current, longer and overlong strings respect NUL, 38-key limit and right alignment"
+        "request key text: empty, short, current, longer and overlong strings respect NUL, 40-column limit and right alignment"
     ]
 
 
@@ -2215,7 +2325,7 @@ def main():
     boot(); overlay_switch_test(); scroll_test(); lobby_scroll_test(); scroll_mark_test(); draft_cursor_test(); long_draft_test(); draft_wrap_cursor_test(); history_wrap_test(); folded_arrival_test(); covered_chat_test(); session_settings_test(); offline_rows_test(); codec_test(); renamed_history_test(); menu_focus_test(); menu_pixels_test()
     roster_counts = full_roster_test()
     parser_stack, match_timing = match_api_test()
-    checks = connection_card_test() + chat_focus_restore_test() + check_v40() + sound_settings_test() + request_notice_test() + request_notice_cache_test() + request_notice_length_test()
+    checks = send_while_scrolled_test() + question_blink_test() + disconnect_prompt_test() + connection_card_test() + chat_focus_restore_test() + check_v40() + sound_settings_test() + request_notice_test() + request_notice_cache_test() + request_notice_length_test()
     rows(); short(PAGES + CHATS - 1); short(PAGES)
     checks += [f"{CHATS} chats of {ROWS} packed rows in their own SRAM pages with no XFS call, delivery/recycle and reconnect; a cartridge short of its {PAGES + CHATS} pages refuses to start and keeps what it holds for the retry"]
     machine = stubbed_client()
@@ -2585,7 +2695,7 @@ def main():
     # DISCNT asks Y/N; N cancels keeping contacts and open chat; involuntary disconnect preserves them across STATUS reconnect.
     menu_choose(machine, 0, 0)
     assert machine.memory[TABLE["_connected"]] == 1
-    assert cstring(bytes(machine.memory[start:start + 37])) == b"Disconnect from lobby? Y/N"
+    expect_footer(machine, DISCONNECT_QUESTION, pinned=True)
     key(machine, "n")
     assert machine.memory[TABLE["_connected"]] == 1 and machine.memory[TABLE["_view"]] == 0
     assert cstring(bytes(machine.memory[start:start + 37])) == b"Disconnect cancelled"
@@ -2661,7 +2771,7 @@ def main():
     machine.memory[0x2101] = 0
     menu_choose(machine, 0, 0)
     assert machine.memory[TABLE["_connected"]] == 1
-    assert cstring(bytes(machine.memory[start:start + 37])) == b"Disconnect from lobby? Y/N"
+    expect_footer(machine, DISCONNECT_QUESTION, pinned=True)
     key(machine, "y")
     assert machine.memory[TABLE["_connected"]] == 0 and machine.memory[TABLE["_view"]] == 255 and machine.memory[TABLE["_selected"]] == 255
     assert all(byte == 0 for byte in machine.memory[TABLE["_facts"]:TABLE["_facts"] + CONTACTS])

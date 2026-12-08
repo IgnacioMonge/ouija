@@ -42,6 +42,7 @@ void conversation_marked(uint8_t slot, uint8_t at, char marker)
     assert(rows[base(slot) + ((conversation_state(slot)->history_head + at) & (HISTORY_ROWS - 1))][0] == marker); ++marks;
 }
 void conversation_input(uint8_t slot) { (void)slot; }
+void conversation_sent(uint8_t slot) { assert(!conversation_state(slot)->draft_len); }
 void conversation_arrived(uint8_t slot) { assert(conversation_state(slot)->history_count); ++arrivals; }
 
 #define B HISTORY_ROWS
