@@ -243,8 +243,9 @@ for step in range(int(sys.argv[1])):
                 rng.randrange(7),
                 rng.randrange(6),
                 rng.randrange(3),
+                rng.randrange(3),
             )
-            m.set_memory_block(0x2400, struct.pack("<BbBBB", *cfg))
+            m.set_memory_block(0x2400, struct.pack("<BbBBBB", *cfg))
             name = f"save_config {cfg}"
             ui.call(m, "_saved_save_config", 0x2400)
         result = m.l
@@ -262,7 +263,7 @@ for step in range(int(sys.argv[1])):
         result,
         has,
         bytes(m.memory[READY : READY + 2]).hex(),
-        bytes(m.memory[m.hl : m.hl + 5]).hex(),
+        bytes(m.memory[m.hl : m.hl + 6]).hex(),
         ",".join(fs.calls),
         hashlib.sha256(
             b"|".join(k.encode() + fs.files[k] for k in sorted(fs.files))

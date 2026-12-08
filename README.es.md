@@ -14,7 +14,7 @@ De Spectrum a Spectrum. Sin cuentas. Sin servidor propio que mantener.
 
 [English](README.md) · **Español**
 
-<sub>`1.0-dev` &nbsp;·&nbsp; ZX Spectrum 48K + Spectranext &nbsp;·&nbsp; GPL-2.0</sub>
+<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum 48K + Spectranext &nbsp;·&nbsp; GPL-2.0</sub>
 
 <br>
 
@@ -63,7 +63,7 @@ El cartucho [Spectranext](https://docs.spectranext.net) pone el Wi-Fi y el TLS. 
 
 <table>
 <tr>
-<td valign="middle"><b>Un lobby que no se detiene</b><br><br>La gente aparece, cambia de estado y se va mientras lees o escribes. Los favoritos siguen en la lista cuando se desconectan, así los ves volver.<br><br>El verde es disponible, el medio disco ausente, el disco con barra ocupado y el aro hueco desconectado. Un punto en la esquina señala un favorito, un sobre un mensaje sin leer y un aspa un contacto bloqueado.</td>
+<td valign="middle"><b>Un lobby que no se detiene</b><br><br>La gente aparece, cambia de estado y se va mientras lees o escribes. Los favoritos desconectados conservan su último nombre conocido, incluso después de apagar y volver a cargar Ouija.<br><br>El verde es disponible, el medio disco ausente, el disco con barra ocupado y el aro hueco desconectado. Un punto en la esquina señala un favorito, un sobre un mensaje sin leer y un aspa un contacto bloqueado.</td>
 <td width="528"><img src="docs/img/lobby.png" alt="Lista de contactos desplazada hasta los grupos del lobby y de bloqueados" width="512"></td>
 </tr>
 </table>
@@ -99,7 +99,7 @@ El cartucho [Spectranext](https://docs.spectranext.net) pone el Wi-Fi y el TLS. 
 <table>
 <tr>
 <td width="528"><img src="docs/img/config-settings.png" alt="CONFIG, pestaña de ajustes" width="512"></td>
-<td valign="middle"><b>Ajustes</b><br><br>Zona horaria, tema, el estado con el que arrancas y el filtro de contactos. Los cambios se aplican al momento durante la sesión. <code>SAVE</code> los guarda en el cartucho.</td>
+<td valign="middle"><b>Ajustes</b><br><br>La zona horaria, el tema, la presencia inicial y el filtro de contactos se aplican durante la sesión. Para saltar la animación de entrada, pon <code>LOGO</code> en <code>OFF</code> y elige <code>SAVE</code>.</td>
 </tr>
 </table>
 
@@ -165,11 +165,15 @@ También puedes cargarlo desde una carpeta de tu ordenador. Para eso hace falta 
 LOAD ""
 ```
 
+**Elige tu nombre en el lobby**
+
+Abre `CONFIG > SETTINGS > NAME` y pulsa <kbd>ENTER</kbd>. Edita el nombre (hasta 12 caracteres) y pulsa <kbd>ENTER</kbd> para guardarlo o <kbd>BREAK</kbd> para cancelar. El cambio se anuncia al lobby de Ouija mientras sigues conectado. Para volver al nombre del cartucho, borra todos los caracteres y confirma con <kbd>ENTER</kbd>.
+
 **Saluda**
 
-1. Espera a los tres pasos de conexión. La cabecera pasa a `ONLINE` y el lobby se llena.
+1. Espera a los tres pasos de conexión. La cabecera pasa a `ONLINE` y tu nombre aparece bajo el logo.
 2. Ve hasta un contacto con <kbd>CAPS SHIFT</kbd>+<kbd>6</kbd> / <kbd>7</kbd> y pulsa <kbd>ENTER</kbd>. La primera vez, eso envía una solicitud de chat.
-3. Cuando acepte, escribe y pulsa <kbd>ENTER</kbd>.
+3. Al abrir el chat, el título muestra los dos nombres, por ejemplo `IGNACIO & FELISSA`. Escribe y pulsa <kbd>ENTER</kbd>.
 
 **Si no arranca**
 
@@ -217,7 +221,7 @@ El historial también se recorre con <kbd>CS</kbd>+<kbd>3</kbd> / <kbd>4</kbd> o
 
 Cada versión tendrá aquí su apartado. La lista completa, en formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/), está en el [changelog](CHANGELOG.md).
 
-### 1.0-dev · sin publicar
+### 1.0.0dev · sin publicar
 
 La primera versión, todavía en desarrollo.
 
@@ -225,7 +229,7 @@ La primera versión, todavía en desarrollo.
 - **Solicitudes de chat.** Un chat solo empieza cuando ambos lados quieren. Las solicitudes esperan hasta un minuto y siempre reciben respuesta.
 - **12 chats de 128 líneas.** El historial vive en la memoria del cartucho y cada chat recupera su borrador y su posición de lectura.
 - **Amigos y bloqueados** guardados en el cartucho, 32 de cada.
-- **CONFIG.** Zona horaria, estado inicial, filtro, tema y sonidos, aplicados al momento y guardados cuando tú quieras.
+- **CONFIG.** Zona horaria, estado inicial, filtro, tema, sonidos y logo de arranque opcional. Guarda los ajustes para la siguiente carga.
 - **Sonidos.** Avisos por el altavoz para conexión, solicitudes, favoritos y mensajes.
 - **Cuatro temas**, que se cambian en vivo.
 - **Marca de scroll.** Cuatro puntos en el marco del chat indican tu posición mientras se mueve el historial.
@@ -251,7 +255,7 @@ No existe un servidor OuijaZX. Eso lo mantiene sencillo, y marca los límites:
 - **Hace falta una ruta UDP directa.** No hay relay. Dos máquinas detrás del mismo router solo se enlazan si el router admite UDP hairpin.
 - **El historial dura lo que la sesión.** Vive en la RAM del cartucho y se pierde al apagar o reiniciar. Amigos, bloqueos y ajustes sí se guardan.
 - **Sin buzón offline.** Los dos lados deben estar conectados.
-- **Los mensajes admiten hasta 120 caracteres** y se muestran en mayúsculas. La interfaz está en inglés.
+- **Puedes escribir 118 caracteres** entre las dos líneas del editor. Cuando se llenan, borra un carácter para hacer sitio. Los mensajes recibidos admiten hasta 120 caracteres. Los mensajes se muestran en mayúsculas y la interfaz está en inglés.
 
 ## Compilar desde el código
 

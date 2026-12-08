@@ -14,7 +14,7 @@ Peer to peer. No account. No server of your own to run.
 
 **English** · [Español](README.es.md)
 
-<sub>`1.0-dev` &nbsp;·&nbsp; ZX Spectrum 48K + Spectranext &nbsp;·&nbsp; GPL-2.0</sub>
+<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum 48K + Spectranext &nbsp;·&nbsp; GPL-2.0</sub>
 
 <br>
 
@@ -63,7 +63,7 @@ The [Spectranext](https://docs.spectranext.net) cartridge brings the Wi-Fi and t
 
 <table>
 <tr>
-<td valign="middle"><b>A lobby that keeps moving</b><br><br>People appear, change presence and leave while you read or type. Favourites stay listed when they are offline, so you see them come back.<br><br>Green is online, a half disc is away, a barred disc is busy, a hollow ring is offline. A dot on the corner marks a favourite, an envelope an unread message and a cross a blocked contact.</td>
+<td valign="middle"><b>A lobby that keeps moving</b><br><br>People appear, change presence and leave while you read or type. Offline favourites keep their last known display name, even after you turn the Spectrum off and load Ouija again.<br><br>Green is online, a half disc is away, a barred disc is busy, a hollow ring is offline. A dot on the corner marks a favourite, an envelope an unread message and a cross a blocked contact.</td>
 <td width="528"><img src="docs/img/lobby.png" alt="Contact list scrolled to the lobby and blocked groups" width="512"></td>
 </tr>
 </table>
@@ -99,7 +99,7 @@ The [Spectranext](https://docs.spectranext.net) cartridge brings the Wi-Fi and t
 <table>
 <tr>
 <td width="528"><img src="docs/img/config-settings.png" alt="CONFIG, settings tab" width="512"></td>
-<td valign="middle"><b>Settings</b><br><br>Time zone, theme, the presence you start with and the contact filter. Changes apply at once for the session. <code>SAVE</code> keeps them on the cartridge.</td>
+<td valign="middle"><b>Settings</b><br><br>Time zone, theme, startup presence and contact filter apply during the session. To skip the opening animation, set <code>LOGO</code> to <code>OFF</code> and choose <code>SAVE</code>.</td>
 </tr>
 </table>
 
@@ -165,11 +165,15 @@ You can also load it from a folder on your computer. That needs a TNFS server ru
 LOAD ""
 ```
 
+**Set your lobby name**
+
+Open `CONFIG > SETTINGS > NAME` and press <kbd>ENTER</kbd>. Edit the name (up to 12 characters) and press <kbd>ENTER</kbd> to save or <kbd>BREAK</kbd> to cancel. Ouija announces the change in the lobby while you stay connected. To use the cartridge name again, clear the field and press <kbd>ENTER</kbd>.
+
 **Say hello**
 
-1. Wait for the three connection steps. The header turns to `ONLINE` and the lobby fills in.
+1. Wait for the three connection steps. The header turns to `ONLINE` and your name appears below the logo.
 2. Move to a contact with <kbd>CAPS SHIFT</kbd>+<kbd>6</kbd> / <kbd>7</kbd> and press <kbd>ENTER</kbd>. The first time, that sends a chat request.
-3. When they accept, type and press <kbd>ENTER</kbd>.
+3. When the chat opens, the title shows both names, such as `IGNACIO & FELISSA`. Type and press <kbd>ENTER</kbd>.
 
 **If it does not start**
 
@@ -217,7 +221,7 @@ The history also scrolls with <kbd>CS</kbd>+<kbd>3</kbd> / <kbd>4</kbd> or <kbd>
 
 Each release gets its own entry here. The full list, in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format, is in the [changelog](CHANGELOG.md) (in Spanish).
 
-### 1.0-dev · unreleased
+### 1.0.0dev · unreleased
 
 The first version, still in development.
 
@@ -225,7 +229,7 @@ The first version, still in development.
 - **Chat requests.** A chat starts only when both sides agree. Requests wait up to a minute and always get an answer.
 - **12 chats, 128 lines each.** History lives in the cartridge's memory and each chat restores its draft and reading position.
 - **Friends and blocks** saved on the cartridge, 32 of each.
-- **CONFIG.** Time zone, startup presence, filter, theme and sounds, applied at once and saved on demand.
+- **CONFIG.** Time zone, startup presence, filter, theme, sounds and optional startup logo. Save settings to reuse them on the next launch.
 - **Sounds.** Beeper cues for connection, requests, favourites and messages.
 - **Four themes**, switched live.
 - **Scroll mark.** Four dots on the chat frame show your position while the history moves.
@@ -251,7 +255,7 @@ There is no OuijaZX server. That keeps it simple, and it sets the limits:
 - **A direct UDP path is required.** There is no relay. Two machines behind the same router only connect if the router supports UDP hairpinning.
 - **History lasts for the session.** It lives in the cartridge's RAM and is gone after a power-off or reset. Friends, blocks and settings are saved.
 - **No offline mailbox.** Both sides must be online.
-- **Messages are up to 120 characters** and shown in capitals. The interface is in English.
+- **You can type 118 characters** across the two input lines. Once they are full, delete a character to make room. Incoming messages can contain up to 120 characters. Messages appear in capitals and the interface is in English.
 
 ## Build from source
 

@@ -30,6 +30,23 @@ def open_menu_pixels(reference):
 def design_with_subtitle(reference, font):
     """Draw the approved caption independently of the build's bitmap overlay."""
     design = pixels(reference)
+    from cold import version
+    label = version()
+    assert label.endswith("dev")
+    lowercase = {"d": (1, 3, 5, 7), "e": (0, 3, 6, 3), "v": (0, 5, 5, 2)}
+    for index, ch in enumerate(label):
+        at = 2 * (ord(ch) - 32)
+        rows = lowercase.get(ch)
+        if rows is None:
+            word = int.from_bytes(font[at:at + 2], "big")
+            rows = [(word >> shift) & 15 for shift in (12, 8, 4, 0)]
+        x = 120 - 4 * (len(label) - index)
+        for y, row in enumerate(rows, 18):
+            for bit in range(4):
+                if row & (8 >> bit):
+                    pos = y * 256 + x + bit
+                    assert design[pos] == 0, "version overlaps the logo"
+                    design[pos] = 15
     x = 6
     for ch in "IS ANYONE THERE?":
         if ch == " ":
@@ -473,14 +490,15 @@ def check_v40():
     assert sha256(reference) == REFERENCE_SHA256, (
         "the approved mockup must stay immutable"
     )
+    from test_ui import title_reference
     m = stubbed_client()
     at = TABLE["_ikkle_packed"]
     design = design_with_subtitle(reference.read_bytes(), m.memory[at : at + 128])
     expected = design.copy()
-    # H1 shifts CHAT title left 4 px (col 2) and CONTACTS title left 11 px (col 48).
+    for (x, y), ink in title_reference("Ignacio", "Felissa").items():
+        expected[y * 256 + x] = 9 if ink else 13
+    # CONTACTS starts at column 48.
     for y in range(25, 31):
-        c_row = y * 256 + 8
-        expected[c_row : c_row + 168] = expected[c_row + 4 : c_row + 168] + bytes([13]) * 4
         r_row = y * 256 + 192
         expected[r_row : r_row + 56] = expected[r_row + 11 : r_row + 56] + bytes([9]) * 11
     expected[184 * 256 :] = bytes(8 * 256)  # The bottom row is revealed by EDIT.

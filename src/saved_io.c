@@ -15,8 +15,10 @@
 static const char *const list_files[] = {"/OUIJAZX.FAV", "/OUIJAZX.FTMP", "/OUIJAZX.BLK", "/OUIJAZX.BTMP"};
 static const char list_magic[2][4] = {{'O','Z','F','2'}, {'O','Z','B','2'}};
 static const char cfg_file[] = "/OUIJAZX.CFG", cfg_temp[] = "/OUIJAZX.CTMP";
+static const char name_file[] = "/OUIJAZX.NAM", name_temp[] = "/OUIJAZX.NTMP";
 static const char cfg_magic[4] = {'O', 'Z', 'C', '2'};
 static const uint8_t no_serial[8];
+static void remove_friend_name(uint8_t index) __z88dk_fastcall;
 OUIJA_STATIC_ASSERT(list_fits_scratch, LIST_BYTES <= STORAGE_SCRATCH_BYTES);
 OUIJA_STATIC_ASSERT(compare_fits_scratch, LIST_BYTES + 8u <= STORAGE_SCRATCH_BYTES);
 OUIJA_STATIC_ASSERT(saved_io_search_slots, SAVED_LIMIT == 32u);
@@ -133,6 +135,7 @@ static uint8_t list_change(uint8_t l, uint8_t at, const uint8_t *key) __z88dk_ca
         memcpy(entry, key, 8);
     }
     memory_write(MEMORY_LISTS, LIST_AT(l), list, LIST_BYTES);
+    if (!l && key == no_serial) remove_friend_name(at);
     return 1;
 unverified:
     return ready[l] = SAVED_LIST_UNVERIFIED;
@@ -174,6 +177,7 @@ static void cfg_defaults(SavedConfig *c) __z88dk_fastcall
     c->theme = 1u;
     c->startup = 0u;
     c->filter = 0u;
+    c->hide_logo = 0u;
 }
 
 uint8_t saved_load_config(void)
@@ -204,11 +208,12 @@ uint8_t saved_load_config(void)
             if (buf[3] == '2') {
                 int8_t tz = (int8_t)buf[5];
                 uint8_t flags = buf[6];
-                if (tz < -12 || tz > 14 || (flags & (uint8_t)~0x1Fu)) return 0;
+                if (tz < -12 || tz > 14 || (flags & (uint8_t)~0x3Fu)) return 0;
                 next.utc_hours = tz;
                 next.theme = (uint8_t)((flags & 3u) + 1u);
                 next.startup = (uint8_t)((flags >> 2) & 3u);
                 next.filter = (uint8_t)((flags >> 4) & 1u);
+                next.hide_logo = (uint8_t)((flags >> 5) & 1u);
             } else if (buf[3] != '1') return 0;
             *saved_config_data() = next;
             return 1;
@@ -231,10 +236,11 @@ uint8_t saved_save_config(const SavedConfig *cfg) __z88dk_fastcall
     next.theme = (cfg->theme >= 1u && cfg->theme <= 4u) ? cfg->theme : 1u;
     next.startup = cfg->startup <= 3u ? cfg->startup : 0u;
     next.filter = cfg->filter ? 1u : 0u;
+    next.hide_logo = cfg->hide_logo ? 1u : 0u;
     memcpy(buf, cfg_magic, 4);
     buf[4] = next.sound_mask;
     buf[5] = (uint8_t)next.utc_hours;
-    buf[6] = (uint8_t)(((next.theme - 1u) & 3u) | ((next.startup & 3u) << 2) | (next.filter << 4));
+    buf[6] = (uint8_t)(((next.theme - 1u) & 3u) | ((next.startup & 3u) << 2) | (next.filter << 4) | (next.hide_logo << 5));
     buf[7] = checksum(buf, CFG_BYTES - 1u);
     if (spxf_select_slot(0) != SPXN_OK) return 0;
     if (spxf_replace_atomic(cfg_file, cfg_temp, buf, CFG_BYTES) != SPXN_OK) return 0;
@@ -246,10 +252,10 @@ uint8_t saved_save_config(const SavedConfig *cfg) __z88dk_fastcall
 OUIJA_STATIC_ASSERT(saved_io_layout, LIST_BYTES == 261u && MEMORY_LISTS == 0 && MEMORY_LISTS_AT == 2688u &&
     OLD_BYTES == 141u && OLD_LIMIT == 8u && CFG_BYTES == 8u && SAVED_LIST_UNVERIFIED == 2);
 OUIJA_STATIC_ASSERT(saved_io_sdk, SPXN_OK == 0 && SPXF_RDONLY == 1 && ROM_ERR_ENOENT == 2);
-OUIJA_STATIC_ASSERT(saved_io_config, sizeof(SavedConfig) == 5u && offsetof(SavedConfig, sound_mask) == 0u &&
+OUIJA_STATIC_ASSERT(saved_io_config, sizeof(SavedConfig) == 6u && offsetof(SavedConfig, sound_mask) == 0u &&
     offsetof(SavedConfig, utc_hours) == 1u && offsetof(SavedConfig, theme) == 2u &&
-    offsetof(SavedConfig, startup) == 3u && offsetof(SavedConfig, filter) == 4u);
-static const SavedConfig cfg_default = {0x1Fu, DEFAULT_UTC_HOURS, 1u, 0u, 0u};
+    offsetof(SavedConfig, startup) == 3u && offsetof(SavedConfig, filter) == 4u && offsetof(SavedConfig, hide_logo) == 5u);
+static const SavedConfig cfg_default = {0x1Fu, DEFAULT_UTC_HOURS, 1u, 0u, 0u, 0u};
 
 /* The pieces the routines below share.
    sum_bytes: HL = data, BC = size: D = their XOR, HL = the byte after them.
@@ -861,6 +867,19 @@ static void saved_change(void) __naked
         ld a, c
         scf
         call list_io
+        pop bc                  ; favourite slot B, list C
+        pop hl                  ; the key written
+        push hl
+        push bc
+        ld a,c
+        or a
+        jr nz,lc_success
+        ld de,_no_serial
+        sbc hl,de
+        jr nz,lc_success
+        ld l,b
+        call _remove_friend_name
+    lc_success:
         ld a, 1
         jr lc_out
     lc_drop3:
@@ -1022,7 +1041,7 @@ uint8_t saved_set_blocked(const char *id, uint8_t value) __naked __z88dk_callee
 }
 
 /* A missing file is the defaults. OZC1 has only the sound mask; OZC2 adds the time zone and
-   one byte with theme, startup state and filter. A bad field refuses the whole file. */
+   one byte with theme, startup state, filter and hide-logo. A bad field refuses the whole file. */
 uint8_t saved_load_config(void) __naked
 {
     __asm
@@ -1031,7 +1050,7 @@ uint8_t saved_load_config(void) __naked
         ld de, 9
         call file_read
         cp 2
-        jr z, lg_default
+        jp z, lg_default
         dec a
         jr nz, lg_no
         ld a, b
@@ -1081,7 +1100,7 @@ uint8_t saved_load_config(void) __naked
         cp 27
         jr nc, lg_no
         ld a, d
-        and 0xE0
+        and 0xC0
         jr nz, lg_no
     lg_store:
         push bc
@@ -1120,13 +1139,20 @@ uint8_t saved_load_config(void) __naked
         rrca
         and 1
         ld (hl), a
+        inc hl
+        ld a, d
+        rlca
+        rlca
+        rlca
+        and 1
+        ld (hl), a
         ld l, 1
         ret
     lg_default:
         call _saved_config_data
         ex de, hl
         ld hl, _cfg_default
-        ld bc, 5
+        ld bc, 6
         ldir
         ld l, 1
         ret
@@ -1172,7 +1198,17 @@ uint8_t saved_save_config(const SavedConfig *cfg) __naked __z88dk_fastcall
         jr z, sc_filter
         ld a, 1
     sc_filter:
-        push af                 ; filter
+        push bc
+        ld c, a                 ; filter and hide-logo flags, before their shift by four
+        inc hl
+        ld a, (hl)
+        or a
+        ld a, c
+        pop bc
+        jr z, sc_logo
+        or 2
+    sc_logo:
+        push af
         push de
         push bc
         call _storage_scratch
@@ -1244,6 +1280,13 @@ uint8_t saved_save_config(const SavedConfig *cfg) __naked __z88dk_fastcall
         ld (hl), e
         inc hl
         pop af
+        ld b, a
+        and 1
+        ld (hl), a
+        inc hl
+        ld a, b
+        rrca
+        and 1
         ld (hl), a
         ld l, 1
         ret
@@ -1258,3 +1301,124 @@ uint8_t saved_save_config(const SavedConfig *cfg) __naked __z88dk_fastcall
     __endasm;
 }
 #endif
+
+/* The NUL is part of the record. An empty record with a NUL selects the cartridge name. */
+static uint8_t name_size(const char *text) __z88dk_fastcall
+{
+    uint8_t i;
+    for (i = 0; i < 13; ++i) {
+        uint8_t ch = text[i];
+        if (!ch) return i + 1;
+        if (ch < 32 || ch > 126 || ch == '"' || ch == '\\') return 0;
+    }
+    return 0;
+}
+
+#ifdef OUIJA_HOST
+static uint8_t read_record(const char *path, uint8_t limit) __z88dk_callee
+{
+    uint8_t *buf = storage_scratch(), used = 0;
+    int16_t fd, got;
+    if (spxf_select_slot(0) != SPXN_OK) return 0;
+    fd = spxf_open(path, SPXF_RDONLY, 0);
+    if (fd < 0) return 0;
+    while (used <= limit) {
+        got = spxf_read((uint8_t)fd, buf + used, limit + 1 - used);
+        if (!got) break;
+        if (got < 0 || got > limit + 1 - used) { used = 0; break; }
+        used += (uint8_t)got;
+    }
+    return spxf_close((uint8_t)fd) == SPXN_OK && used <= limit ? used : 0;
+}
+#else
+static uint8_t read_record(const char *path, uint8_t limit) __naked __z88dk_callee
+{
+    (void)path; (void)limit;
+    __asm
+        pop de
+        pop hl                  ; path
+        dec sp
+        pop bc                  ; B = limit
+        push de
+        ld c,b
+        ld b,0
+        ld d,b
+        ld e,c
+        inc de                  ; clear room for the EOF probe
+
+        call file_read
+        dec a
+        ld l, 0
+        ret nz
+        ld l, c
+        ret
+    __endasm;
+}
+#endif
+
+const char *saved_load_name(void)
+{
+    uint8_t size = read_record(name_file, 13);
+    char *text = (char *)storage_scratch();
+    return size && !text[size - 1] && name_size(text) == size ? text : NULL;
+}
+
+uint8_t saved_store_name(const char *text) __z88dk_fastcall
+{
+    uint8_t size = name_size(text);
+    if (!size || spxf_select_slot(0) != SPXN_OK) return 0;
+    return spxf_replace_atomic(name_file, name_temp, text, size) == SPXN_OK;
+}
+
+/* One short filename per favourite slot. The full binary serial binds the name to its
+   owner even after an interrupted removal or a list edited by an older client. */
+#define FRIEND_BYTES 22u  /* serial[8], display name[13] including NUL, XOR */
+static void friend_path(char *path, uint8_t index) __z88dk_callee
+{
+    strcpy(path, "/OZFR00.NAM");
+    path[5] += index >> 4;
+    path[6] = "0123456789ABCDEF"[index & 15u];
+}
+
+static void remove_friend_name(uint8_t index) __z88dk_fastcall
+{
+    char path[12];
+    friend_path(path, index);
+    if (spxf_select_slot(0) == SPXN_OK) spxf_unlink(path);
+}
+
+static uint8_t friend_sum(const uint8_t *record) __z88dk_fastcall
+{
+    uint8_t i, sum = 0;
+    for (i = 0; i < FRIEND_BYTES - 1; ++i) sum ^= record[i];
+    return sum;
+}
+
+const char *saved_friend_name(uint8_t index) __z88dk_fastcall
+{
+    uint8_t *record = storage_scratch(), key[8], i;
+    char path[12];
+    if (index >= SAVED_LIMIT || !saved_ready(0)) return NULL;
+    friend_path(path, index);
+    if (read_record(path, FRIEND_BYTES) != FRIEND_BYTES || !record[8] || record[20] ||
+        record[21] != friend_sum(record)) return NULL;
+    memory_read(MEMORY_LISTS, ENTRY_AT(0, index), key, 8);
+    if (memcmp(record, key, 8) || !memcmp(key, no_serial, 8)) return NULL;
+    for (i = 8; record[i]; ++i) if (record[i] < 32 || record[i] > 126) return NULL;
+    return (char *)record + 8;
+}
+
+uint8_t saved_store_friend(const char *serial, const char *name) __z88dk_callee
+{
+    uint8_t *record = storage_scratch(), index;
+    char path[12];
+    if (saved_ready(0) != 1 || !serial_pack(serial, record) || !memcmp(record, no_serial, 8) ||
+        !name || !*name) return 0;
+    index = memory_find_key(0, record);
+    if (index >= SAVED_LIMIT || spxf_select_slot(0) != SPXN_OK) return 0;
+    friend_path(path, index);
+    strncpy((char *)record + 8, name, 12);
+    record[20] = 0;
+    record[21] = friend_sum(record);
+    return spxf_replace_atomic(path, "/OZFR.TMP", record, FRIEND_BYTES) == SPXN_OK;
+}

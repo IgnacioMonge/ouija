@@ -20,7 +20,7 @@ enum {
 #define UI_CURSOR 64 /* only the lobby cursor moved: its old and new rows */
 
 uint8_t read_key(void);
-/* Y, N or SPACE confirmed an action. Mask that switch until physical release. */
+/* Mask the physical switch that answered until it is released. */
 void ui_consume_confirmation(uint8_t key) __z88dk_fastcall;
 uint8_t key_down(void); /* non-zero while the last key read is still held */
 /* UI reads view.h; no network or model mutation in render functions. */
@@ -32,6 +32,7 @@ uint8_t ui_chat_room(uint8_t rows) __z88dk_fastcall;
 void ui_chat_row(uint8_t index, const char *line) __z88dk_callee;
 void ui_chat_scroll(uint8_t older) __z88dk_fastcall;
 void ui_init(void);
+void ui_draw_name(void); /* Refresh the editable NAME row in SETTINGS. */
 /* Resident startup message: no SRAM, and preserves the cold loader block for ENTER retry. */
 void ui_boot_error(const char *reason) __z88dk_fastcall;
 void ui_key(uint8_t key) __z88dk_fastcall;
@@ -45,10 +46,12 @@ void ui_menu_hide(void);
 void ui_menu_toggle(uint8_t flags) __z88dk_fastcall;
 /* Once per frame: notices, blinking markers and menu animation advance here. */
 void ui_tick(void);
+/* Advance the reflection at the foreground frame boundary. Nonzero during a visible pass. */
+uint8_t ui_question_frame(void);
 void ui_notify(const char *message) __z88dk_fastcall;
 void ui_notify_now(const char *message) __z88dk_fastcall;
 void ui_request(const char *name) __z88dk_fastcall;
-/* Use ui_ask for every question taking an answer: its text stays pinned and flashes.
+/* Use ui_ask for every question taking an answer: its text stays pinned under a moving highlight.
    0 clears the question, 1 asks about a chat request. */
 enum { UI_ASK_DISCONNECT = 5 };
 void ui_ask(uint8_t question) __z88dk_fastcall;

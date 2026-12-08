@@ -1026,7 +1026,7 @@ uint8_t conversation_edit(uint8_t slot, uint8_t key) __z88dk_callee
         --cur;
         c->draft_len = --len;
         memmove(text + cur, text + cur + 1, len - cur + 1);
-    } else if (key >= 32 && key <= 126 && len < TEXT_MAX) {
+    } else if (key >= 32 && key <= 126 && len < DRAFT_MAX) {
         memmove(text + cur + 1, text + cur, len - cur + 1);
         text[cur++] = key;
         c->draft_len = ++len;
@@ -1035,7 +1035,7 @@ uint8_t conversation_edit(uint8_t slot, uint8_t key) __z88dk_callee
     return 1;
 }
 #else
-OUIJA_STATIC_ASSERT(editor_layout, sizeof(ConversationState) == 6 && TEXT_MAX == 120 && MAX_CHATS == 12 && MAX_CONTACTS == 128);
+OUIJA_STATIC_ASSERT(editor_layout, sizeof(ConversationState) == 6 && DRAFT_MAX == 118 && DRAFT_MAX <= TEXT_MAX && MAX_CHATS == 12 && MAX_CONTACTS == 128);
 /* Draft editing is on every keystroke. Keep its state in IX and shift the suffix,
    including its terminator, directly in the current draft. */
 uint8_t conversation_edit(uint8_t slot, uint8_t key) __naked __z88dk_callee
@@ -1092,7 +1092,7 @@ uint8_t conversation_edit(uint8_t slot, uint8_t key) __naked __z88dk_callee
         cp 127
         jr nc,edit_none
         ld a,e
-        cp 120
+        cp DRAFT_MAX
         jr nc,edit_none
         push bc                     ; C = printable character
         ld c,e

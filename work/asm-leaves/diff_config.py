@@ -37,7 +37,7 @@ for step in range(int(sys.argv[1])):
         step,
         before,
         hashlib.sha256(bytes(m.memory[0x4000:0x5B00])).hexdigest()[:16],
-        bytes(m.memory[TABLE["_app_facts"] : TABLE["_app_facts"] + 16]).hex(),
+        bytes(m.memory[TABLE["_app_facts"] : TABLE["_app_facts"] + 18]).hex(),
         hashlib.sha256(
             bytes(m.memory[TABLE["_notif_buf"] : TABLE["_notif_buf"] + 41])
         ).hexdigest()[:8],

@@ -168,7 +168,7 @@ for spec in sys.argv[2:]:
     m.memory[TABLE[sym] + int(off)] = int(val)
 
 STATICS = (
-    ("_app_facts", 16),
+    ("_app_facts", 18),
     ("_confirm_disconnect", 1),
     ("_menu_contact_lost", 1),
     ("_last_unread", 1),
@@ -183,7 +183,7 @@ STATICS = (
     ("_ui_menu_item", 1),
     ("_current_theme", 1),
     ("_mask", 1),
-    ("consumed_row_df", 2),
+    ("consumed_rows", 8),
     ("_utc_hours", 1),
     ("_notif_slide_pos", 1),
     ("_notif_slide_len", 1),
@@ -254,7 +254,7 @@ def shot(tag):
         flush=True,
     )
     log.clear()
-    m.set_memory_block(TABLE["consumed_row_df"], bytes(2))
+    m.set_memory_block(TABLE["consumed_rows"], bytes(8))
 
 
 def walk():

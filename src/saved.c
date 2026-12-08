@@ -11,7 +11,7 @@
    Persistencia's scratch and reaches SRAM only once the file has it. */
 OUIJA_STATIC_ASSERT(saved_search_slots, SAVED_LIMIT == 32u);
 static uint8_t lists_ready[2];
-static SavedConfig cfg = {0x1Fu, 1, 1, 0, 0};
+static SavedConfig cfg = {0x1Fu, 1, 1, 0, 0, 0};
 static char entry_text[17];
 static const uint8_t no_serial[8];
 

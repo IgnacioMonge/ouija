@@ -46,8 +46,8 @@ OVERLAY_SLOT_BYTES, OVL_MATCH_BSS_BYTES, OVL_REGION_FIRST = 3840, 768, 3
 OVERLAY_STUBS = {
     "_match_api_start", "_match_api_request_buffer", "_match_api_poll", "_match_api_reply", "_match_api_close",
     "_saved_load_all", "_saved_remove", "_saved_set_favorite", "_saved_set_blocked",
-    "_saved_load_config", "_saved_save_config",
-    "_ui_draw_panel",
+    "_saved_load_config", "_saved_save_config", "_saved_load_name", "_saved_store_name", "_saved_friend_name", "_saved_store_friend",
+    "_ui_draw_panel", "_ui_draw_name",
 }
 OVERLAY_SPECS = (
     ("match", "src/match_api.c",
@@ -55,10 +55,10 @@ OVERLAY_SPECS = (
      (), True, OVL_MATCH_BSS_BYTES),
     ("saved", "src/saved_io.c",
      ("_saved_load_all", "_saved_remove", "_saved_set_favorite", "_saved_set_blocked",
-      "_saved_load_config", "_saved_save_config"),
+      "_saved_load_config", "_saved_save_config", "_saved_load_name", "_saved_store_name", "_saved_friend_name", "_saved_store_friend"),
      ("-lsdk/spectranext.lib",), False, 0),
     ("panels", "src/ui_panels.c",
-     ("_ui_draw_panel",),
+     ("_ui_draw_panel", "_ui_draw_name"),
      (), False, 0),
 )
 
@@ -274,6 +274,8 @@ def main():
         )
         overlay_bins.append(ovl_bin)
         overlay_reports.append(ovl_report)
+    if table["__BSS_END_tail"] > cold_page.COLD_LOAD:
+        raise SystemExit("CRT BSS overlaps the cold catalogue")
     cold, assets = cold_page.tap(build, stage_addr, overlay_bins, table["__BSS_head"], STACK_TOP - STACK_BYTES)
     match_code_start = slot_addr
     end = table["__BSS_END_tail"]

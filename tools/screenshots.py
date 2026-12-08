@@ -266,6 +266,8 @@ def lobby_and_menu():
 
 def panels():
     m = session()
+    m.set_memory_block(0x2400, b"Ignacio\0")
+    call(m, "_net_set_alias", 0x2400)
     saved_lists(m)
     rest(m)
     menu_choose(m, 4, 0)

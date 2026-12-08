@@ -3,6 +3,7 @@
 SECTION code_user
 PUBLIC _print_str64_char
 PUBLIC _ikkle_draw
+PUBLIC _ikkle_draw_scan
 PUBLIC _ui_reset_cache
 PUBLIC _scroll_main_zone, _scroll_lobby_pixels, _chat_cache
 
@@ -215,7 +216,7 @@ _print_str64_char:
     ld a, l
     cp 33
     jr c, p64_space_path
-    cp 131                  ; 128..130: chat markers after the font
+    cp 134                  ; 128..130: chat markers, 131..133: chat title separator
     jr nc, p64_space_path
 
 p64_not_space:
@@ -561,6 +562,22 @@ heading_attr:
     djnz heading_attr
     ret
 
+; Same glyph renderer with an explicit starting scanline (H) and ink (L).
+_ikkle_draw_scan:
+    pop hl
+    pop bc
+    pop de
+    ex (sp), hl
+    ld a, l
+    ld (ikkle_color), a
+    push hl
+    ld a, c
+    call _compute_screen_base
+    pop af
+    add a, h
+    ld h, a
+    jr ikkle_row_base
+
 ; void ikkle_draw(uint8_t y, uint8_t start_col, const char *str, uint8_t attr) __z88dk_callee
 ; Stack: [SP+2]=y, [SP+3]=start_col, [SP+4,5]=str, [SP+6]=attr.
 ; Draws Ikkle-4 glyphs at scanlines 2..5 of the chosen 8px text row.
@@ -576,6 +593,7 @@ _ikkle_draw:
     call _compute_screen_base   ; preserves BC, DE
     inc h
     inc h                       ; scanline 2
+ikkle_row_base:
     ld (ikkle_screen), hl
     ld a, c
     push de
@@ -1434,97 +1452,75 @@ PUBLIC _ui_consume_confirmation
 ; no ghost-key detection (unnecessary for single-user IRC client).
 ; Returns: HL = ASCII code (0 if no key), D = physical key index (255 if released).
 ; =============================================================================
-; Only these three printable keys confirm actions. Other keys in either row stay usable.
+; The last decoded switch owns the answer, including a shifted cursor or BREAK.
 _ui_consume_confirmation:
-    ld a,l
-    or 32
-    ld hl,consumed_row_df
-    cp 'y'
-    jr nz,ik_confirm_last_row
-    set 4,(hl)             ; Y
-    ret
-ik_confirm_last_row:
-    inc hl                 ; row $7F
-    cp 'n'
-    jr nz,ik_confirm_space
-    set 3,(hl)             ; N
-    ret
-ik_confirm_space:
-    set 0,(hl)             ; SPACE
-    ret
-
-; A = row selector, HL = consumed switches on that row. Release each independently.
-ik_read_confirm_row:
-    in a,(0xFE)
-    ld d,a
-    cpl
-    and (hl)
+    ld a,(_last_d)
+    or a
+    ret z                       ; no physical event (index zero is Caps Shift)
+    ld hl,consumed_rows
+ik_consume_row:
+    sub 5
+    jr c,ik_consume_bit
+    inc hl
+    jr ik_consume_row
+ik_consume_bit:
+    add a,6                     ; bit index + 1
+    ld b,a
+    ld a,0x80
+ik_consume_mask:
+    rlca
+    djnz ik_consume_mask
+    or (hl)
     ld (hl),a
-    or d                   ; present held confirmations to the decoder as released
     ret
 
 _in_inkey:
 asm_in_inkey:
-    ; Sample both confirmation rows even when another key wins the priority scan.
-    ld hl,consumed_row_df
-    ld a,0xDF
-    call ik_read_confirm_row
-    ld e,a
-    inc hl
-    ld a,0x7F
-    call ik_read_confirm_row
-    ld l,a
-    ld h,e
-    ld bc, 0xFEFE          ; B = row $FE, C = port $FE
-    ld de, 0               ; E = table offset accumulator, D = 0 for table add
-
-    ; --- Row 0: CAPS SHIFT row (port $FEFE) ---
-    in a,(c)
-    or 0xE1                ; mask CS (bit0) + bits 5-7
-    inc a
-    jr nz, ik_found
-
-    ; --- Rows 1-6: main keyboard rows ---
-    ld b, 0xFD
+    ; Keep the first key in matrix order, but sample every consumed switch for release.
+    ld hl,consumed_rows
+    ld bc,0xFEFE
+    ld de,0xff00                ; D = first key, E = row base
 ik_row_loop:
-    ld a, e
-    add a, 5
-    ld e, a                ; E += 5 (next row base)
-    ld a,b
-    cp 0xDF
-    ld a,h
-    jr z,ik_main_row
     in a,(c)
-ik_main_row:
-    or 0xE0                ; mask bits 5-7
-    inc a
-    jr nz, ik_found
-    rlc b
-    jp m, ik_row_loop      ; loop while bit 7 set ($FD..$BF)
-
-    ; --- Row 7: SYM SHIFT row (port $7FFE, B=$7F after loop) ---
-    ld e, 35               ; row 7 base after rows 1-6
-    ld a,l
-    or 0xE2                ; mask SS (bit1) + bits 5-7
-    inc a
-    jr nz, ik_found
-
-    ; No key pressed
-ik_nokey:
-    ld d, 255
-    ld hl, 0
-    ret
-
-ik_found:
-    dec a                  ; restore row byte after compact no-key test
-    ; A = row reading (one of bits 0-4 is 0 = pressed key)
-    ; Bit-scan from bit 0 to find key position
+    cpl
+    push de
+    ld d,a
+    and (hl)
+    ld (hl),a                   ; a released switch is no longer consumed
+    xor d                       ; pressed and unconsumed switches
+    pop de
+    inc hl
+    bit 7,d
+    jr z,ik_next_row            ; an earlier row already won
+    and 31
+    bit 0,b
+    jr nz,ik_test_sym
+    res 0,a                     ; Caps Shift is a modifier
+ik_test_sym:
+    bit 7,b
+    jr nz,ik_test_keys
+    res 1,a                     ; Symbol Shift is a modifier
+ik_test_keys:
+    or a
+    jr z,ik_next_row
+    ld d,e
 ik_bitscan:
-    rra
-    jr nc, ik_gotkey
-    inc e
+    rrca
+    jr c,ik_next_row
+    inc d
     jr ik_bitscan
-
+ik_next_row:
+    ld a,e
+    add a,5
+    ld e,a
+    rlc b
+    jr c,ik_row_loop
+    ld a,d
+    cp 255
+    ld hl,0
+    ret z
+    ld e,d
+    ld d,0
 ik_gotkey:
     ; E = table index (row base + key position), D = 0
     ld b, e                ; keep the physical key across modifier translation
@@ -1832,6 +1828,8 @@ font64_packed:
     ; 128, 129: solid triangles for the chat marks (received, sent); never in message text.
     defb 0x08, 0xCE, 0xC8, 0x02, 0x6E, 0x62
     defb 0x00, 0x4A, 0x00       ; 130: pending, an upward chevron without a stem
+    ; ZX Spectrum 48K ROM "&" ($3D30), six ink rows centered across three 4px cells.
+    defb 0x00, 0x00, 0x10, 0x4A, 0x4A, 0x1E, 0x00, 0x08, 0x08
 
 SECTION bss_user
 cache_scr_base: defs 2
@@ -1860,5 +1858,4 @@ _debounce_zero: defs 1
 _last_d: defs 1           ; the physical key of _last_k, as _in_inkey numbers it; 0 = none
 _under_k: defs 1          ; a key still down under the one that covered it; 0 = none
 _under_c: defs 1          ; the code _under_k had when it was covered
-consumed_row_df: defs 1
-consumed_row_7f: defs 1
+consumed_rows: defs 8

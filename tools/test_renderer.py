@@ -143,11 +143,17 @@ def compare_client(results):
         assert sha256(native.BUILD / name) == digest, ("stale native artifact", name)
     for name, digest in report["source_sha256"].items():
         assert sha256(ROOT / name) == digest, ("stale native source", name)
-    empty = native.stubbed_client()
-    native.call(empty, "_app_init")
+    def fixture_client():
+        m = native.stubbed_client()
+        m.set_memory_block(0x2400, b"Fixture\0")
+        native.call(m, "_net_set_alias", 0x2400)
+        native.call(m, "_app_init")
+        return m
+
+    empty = fixture_client()
     assert screen(empty) == results["empty"], "empty renderer/native SCREEN$ mismatch"
-    model = native.stubbed_client()
-    native.call(model, "_app_init"); native.ready(model)
+    model = fixture_client()
+    native.ready(model)
     for slot, (name, state, favorite) in enumerate((("ALICE", 0, 0), ("BOB", 1, 1), ("CAROL", 2, 0), ("DAVE", 0, 0), ("EVE", 0, 0))):
         native.peer(model, slot, name, state, favorite)
     native.peer_state(model, 3, 0, 0)

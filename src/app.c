@@ -20,6 +20,8 @@
 /* Only this module writes the facts. No header declares app_facts: readers get the const
    alias view_facts (resident_ports.asm) on the cartridge and view_app() on the host. */
 AppView app_facts;
+static char name_edit[14]; /* Up to 12 name characters, the visible cursor and NUL. */
+const char *view_name_edit(void) { return name_edit; }
 enum { FOCUS_EDITOR, FOCUS_CONTACTS, FOCUS_AWAITING_CHAT };
 static uint8_t last_unread, prev_view, lobby_synced, boot_connect;
 static uint8_t menu_contact_lost, confirm_disconnect;
@@ -57,7 +59,13 @@ void app_flush(void)
 {
     if (pending) { ui_render(pending); pending = 0; }
 }
-void app_pump(void) { net_poll(); app_tick(); app_flush(); ui_tick(); }
+void app_pump(void)
+{
+    /* Immediately after frame_wait. Keep slow lobby work in the gap between sweeps. */
+    if (ui_question_frame()) net_poll_peers();
+    else net_poll();
+    app_tick(); app_flush(); ui_tick();
+}
 
 void app_reset_receive(uint8_t slot) __z88dk_fastcall
 {
@@ -138,7 +146,7 @@ static void reset_session(void)
     net_forget_all();
     app_facts.connected = lobby_synced = 0;
     app_facts.lobby_phase = LOBBY_OFFLINE;
-    app_facts.saved_list = app_facts.roster_focus = confirm_disconnect = 0;
+    app_facts.saved_list = app_facts.roster_focus = confirm_disconnect = app_facts.cfg_name_edit = 0;
     app_facts.saved_index = app_facts.open = app_facts.selected = last_unread = prev_view = VIEW_LOBBY;
 }
 
@@ -162,12 +170,11 @@ void app_connect(void)
     prepared = net_identify() && app_prepare_storage();
     if (saved_ready(0) && saved_ready(1)) {
         roster_refresh_saved();
-        /* Saved people are visible even before their first lobby announcement. A
-           known nickname survives reconnect. MATCH will replace the serial on discovery. */
+        /* Restore the last known favourite names before MATCH returns its first rows. */
         for (list = 0; list < 2; ++list)
             for (index = 0; index < SAVED_LIMIT; ++index) {
                 id = saved_entry(list, index);
-                if (id && contacts_find(id) == MAX_CONTACTS) app_peer(id, 0, 0);
+                if (id && contacts_find(id) == MAX_CONTACTS) app_peer(id, list ? 0 : saved_friend_name(index), 0);
             }
         if (app_facts.open < MAX_CONTACTS && trust_of(app_facts.open) == TRUST_BLOCKED) close_chat();
         settle();
@@ -184,8 +191,17 @@ void app_connect(void)
     else if (prepared) net_connect();
 }
 
+uint8_t app_store_name(const char *text) __z88dk_fastcall
+{
+    if (!saved_store_name(text)) return 0;
+    net_set_alias(text);
+    return 1;
+}
+
 uint8_t app_prepare_storage(void)
 {
+    const char *alias = saved_load_name();
+    if (alias) net_set_alias(alias);
     /* Boot has already reserved the four SRAM pages, which persist across connections. */
     if (!saved_load_all()) {
         app_disconnect(MSG(LISTS_UNREADABLE)); return 0;
@@ -202,7 +218,7 @@ uint8_t app_prepare_storage(void)
     return 1;
 }
 
-/* name is the identity MATCH registered; the v40 screen does not show it. */
+/* MATCH registered this identity. The header reads the effective name through view_name. */
 void app_ready(const char *name) __z88dk_fastcall
 {
     (void)name;
@@ -219,6 +235,13 @@ void app_ready(const char *name) __z88dk_fastcall
 
 uint8_t app_link_allowed(uint8_t slot) __z88dk_fastcall { return trust_of(slot) != TRUST_BLOCKED && conversation_open(slot); }
 
+static void remember_friend(uint8_t slot) __z88dk_fastcall
+{
+    if (!contacts_status(slot)->favorite) return;
+    if (!roster_remember_friend(slot)) ui_notify(MSG(FRIEND_NAME_UNSAVED));
+    if (app_facts.saved_list == PANEL_FRIENDS) later(UI_CHAT);
+}
+
 #ifdef OUIJA_HOST
 uint8_t app_peer(const char *serial, const char *name, uint8_t online) __z88dk_callee
 {
@@ -227,6 +250,7 @@ uint8_t app_peer(const char *serial, const char *name, uint8_t online) __z88dk_c
     uint8_t changed, slot = contacts_peer(serial, name, online, &changed);
     if (slot == MAX_CONTACTS || !changed) return slot;
     if (changed == CONTACT_ADDED) roster_restore_slot(slot);
+    if (online && changed != CONTACT_PRESENCE_CHANGED) remember_friend(slot);
     if (lobby_synced && online && !was_online && contacts_profile(slot)->favorite && trust_of(slot) != TRUST_BLOCKED)
         sound_play(SOUND_FAVORITE);
     /* The cursor waits on the first contact; an open menu keeps its target. */
@@ -346,10 +370,20 @@ uint8_t app_peer(const char *serial, const char *name, uint8_t online) __naked _
     pe_sound:
         pop bc
         pop de
-        ld a,(_lobby_synced)
+        ld a,b
         or a
         jr z,pe_cursor
-        ld a,b
+        ld a,e
+        cp 2                        ; only additions and renames write a favourite name
+        jr c,pe_notify
+        push de
+        push bc
+        ld l,d
+        call _remember_friend
+        pop bc
+        pop de
+    pe_notify:
+        ld a,(_lobby_synced)
         or a
         jr z,pe_cursor
         ld a,c
@@ -821,9 +855,10 @@ OUIJA_STATIC_ASSERT(app_view_layout, offsetof(AppView, selected) == 1 && offseto
     offsetof(AppView, saved_list) == 3 && offsetof(AppView, saved_index) == 4 && offsetof(AppView, clock_valid) == 5 &&
     offsetof(AppView, clock_hour) == 6 && offsetof(AppView, roster_focus) == 10 && offsetof(AppView, cfg_tz) == 11 &&
     offsetof(AppView, cfg_theme) == 12 && offsetof(AppView, cfg_startup) == 13 && offsetof(AppView, cfg_filter) == 14 &&
-    offsetof(AppView, cfg_dirty) == 15);
-OUIJA_STATIC_ASSERT(saved_config_layout, sizeof(SavedConfig) == 5 && offsetof(SavedConfig, utc_hours) == 1 &&
-    offsetof(SavedConfig, theme) == 2 && offsetof(SavedConfig, startup) == 3 && offsetof(SavedConfig, filter) == 4);
+    offsetof(AppView, cfg_dirty) == 15 && offsetof(AppView, cfg_hide_logo) == 16 && offsetof(AppView, cfg_name_edit) == 17);
+OUIJA_STATIC_ASSERT(saved_config_layout, sizeof(SavedConfig) == 6 && offsetof(SavedConfig, utc_hours) == 1 &&
+    offsetof(SavedConfig, theme) == 2 && offsetof(SavedConfig, startup) == 3 && offsetof(SavedConfig, filter) == 4 &&
+    offsetof(SavedConfig, hide_logo) == 5);
 OUIJA_STATIC_ASSERT(app_key_values, PANEL_FRIENDS == 1 && PANEL_BLOCKED == 2 && PANEL_HELP == 3 && PANEL_ABOUT == 4 &&
     PANEL_SETTINGS == 5 && PANEL_SOUNDS == 6 && SAVED_LIMIT == 32 && ROSTER_UNVERIFIED == 2 && SOUND_DISCONNECT == 1 &&
     SOUND_BIT_MASTER == 1 && SOUND_MASK_ALL == 0x1F && FOCUS_EDITOR == 0 && FOCUS_CONTACTS == 1 &&
@@ -919,7 +954,8 @@ static void cfg_sync_dirty(void)
         app_facts.cfg_tz != saved->utc_hours ||
         app_facts.cfg_theme != saved->theme ||
         app_facts.cfg_startup != saved->startup ||
-        app_facts.cfg_filter != saved->filter;
+        app_facts.cfg_filter != saved->filter ||
+        app_facts.cfg_hide_logo != saved->hide_logo;
 }
 
 static void cfg_save(void)
@@ -930,10 +966,11 @@ static void cfg_save(void)
     next.theme = app_facts.cfg_theme;
     next.startup = app_facts.cfg_startup;
     next.filter = app_facts.cfg_filter;
+    next.hide_logo = app_facts.cfg_hide_logo;
     ui_notify_now(MSG(SAVING_SETTINGS));
     if (saved_save_config(&next)) {
         app_facts.cfg_dirty = 0;
-        if (app_facts.saved_list == PANEL_SETTINGS && app_facts.saved_index > 3) app_facts.saved_index = 3;
+        if (app_facts.saved_list == PANEL_SETTINGS && app_facts.saved_index > 5) app_facts.saved_index = 5;
         else if (app_facts.saved_list == PANEL_SOUNDS && app_facts.saved_index > 4) app_facts.saved_index = 4;
         ui_notify_now(MSG(SETTINGS_SAVED));
     } else ui_notify_now(MSG(SETTINGS_UNSAVED));
@@ -959,6 +996,10 @@ static void cfg_sync_dirty(void) __naked
         jr nz,cd_dirty
         inc de
         djnz cd_field
+        inc hl                      ; hide_logo follows filter; cfg_dirty stays at its old ABI offset
+        ld a,(_app_facts+16)
+        cp (hl)
+        jr nz,cd_dirty
         xor a
         jr cd_set
     cd_dirty:
@@ -968,10 +1009,13 @@ static void cfg_sync_dirty(void) __naked
         ret
     __endasm;
 }
-/* The settings to save are a SavedConfig built on the stack; A keeps the result while its five bytes go. */
+/* The settings to save are a SavedConfig built on the stack; A keeps the result while its six bytes go. */
 static void cfg_save(void) __naked
 {
     __asm
+        ld a,(_app_facts+16)        ; hide_logo
+        push af
+        inc sp
         ld hl,(_app_facts+13)       ; startup, filter
         push hl
         ld hl,(_app_facts+11)       ; utc_hours, theme
@@ -988,7 +1032,7 @@ static void cfg_save(void) __naked
         ld a,l
         pop hl
         pop hl
-        inc sp
+        pop hl
         or a
         ld hl,70                    ; SETTINGS_UNSAVED
         jp z,_ui_notify_now
@@ -997,10 +1041,10 @@ static void cfg_save(void) __naked
         ld hl,_app_facts+3
         ld a,(hl)                   ; saved_list
         inc hl                      ; saved_index
-        ld b,3
+        ld b,5
         cp 5
         jr z,cs_clamp
-        inc b
+        dec b
         cp 6
         jr nz,cs_saved
     cs_clamp:
@@ -1019,6 +1063,7 @@ static void cfg_save(void) __naked
 static void saved_close(void)
 {
     app_facts.saved_list = 0;
+    app_facts.cfg_name_edit = 0;
     if (app_facts.open < MAX_CONTACTS && !conversation_state(app_facts.open)->scroll) mark_read(app_facts.open);
     ui_render(UI_CHAT | UI_INPUT | UI_STATUS | UI_LOBBY);
 }
@@ -1027,10 +1072,51 @@ static const uint8_t cfg_tabs[4] = {PANEL_SETTINGS, PANEL_SOUNDS, PANEL_FRIENDS,
 static const uint8_t sound_preview[5] = {
     SOUND_CONNECT, SOUND_CONNECT, SOUND_REQUEST, SOUND_FAVORITE, SOUND_MESSAGE
 };
+
+/* Name persistence is independent of the pending SETTINGS/SOUNDS values. */
+static void cfg_name_key(uint8_t key) __z88dk_fastcall
+{
+    uint8_t len = app_facts.cfg_name_edit;
+    uint8_t opening = !len;
+    if (opening) {
+        const char *current = net_name();
+        while (len < 12 && current[len]) { name_edit[len] = current[len]; ++len; }
+    } else {
+        --len;
+        if (key == 3 || key == 27) {
+            app_facts.cfg_name_edit = 0;
+            ui_notify_now(MSG(NAME_CANCELLED));
+            ui_render(UI_CHAT);
+            return;
+        }
+        if (key == 13) {
+            name_edit[len] = 0;
+            if (app_store_name(name_edit)) {
+                app_facts.cfg_name_edit = 0;
+                ui_notify_now(MSG(NAME_SAVED));
+                ui_render(UI_CHAT);
+                return;
+            }
+            ui_notify_now(MSG(NAME_UNSAVED));
+        } else if (key == 12) {
+            if (!len) return;
+            --len;
+        } else {
+            if (key < 32 || key >= 127 || key == '"' || key == '\\' || len == 12) return;
+            name_edit[len++] = key;
+        }
+    }
+    name_edit[len] = '_';
+    name_edit[len + 1] = 0;
+    app_facts.cfg_name_edit = len + 1;
+    if (opening) ui_render(UI_CHAT);
+    else ui_draw_name();
+}
 #ifdef OUIJA_HOST
 static void saved_key(uint8_t key) __z88dk_fastcall
 {
     uint8_t i;
+    if (app_facts.cfg_name_edit) { cfg_name_key(key); return; }
     if (key == 3 || key == 27) { saved_close(); return; }
     if (app_facts.saved_list == PANEL_HELP || app_facts.saved_list == PANEL_ABOUT) {
         if (key == 6 || key == 8 || key == 9) {
@@ -1045,7 +1131,7 @@ static void saved_key(uint8_t key) __z88dk_fastcall
         if (app_facts.saved_list >= PANEL_SETTINGS) app_facts.saved_index = 0;
         else saved_first();
     } else if (app_facts.saved_list == PANEL_SETTINGS) {
-        uint8_t limit = app_facts.cfg_dirty ? 4u : 3u;
+        uint8_t limit = app_facts.cfg_dirty ? 6u : 5u;
         if (key == 10 && app_facts.saved_index < limit) ++app_facts.saved_index;
         else if (key == 11 && app_facts.saved_index) --app_facts.saved_index;
         else if (key == 13) {
@@ -1061,6 +1147,11 @@ static void saved_key(uint8_t key) __z88dk_fastcall
             } else if (app_facts.saved_index == 3) {
                 app_facts.cfg_filter ^= 1u;
                 cfg_apply_filter(app_facts.cfg_filter);
+            } else if (app_facts.saved_index == 4) {
+                app_facts.cfg_hide_logo ^= 1u;
+            } else if (app_facts.saved_index == 5) {
+                cfg_name_key(key);
+                return;
             } else {
                 cfg_save();
                 ui_render(UI_CHAT | UI_STATUS | UI_LOBBY);
@@ -1112,6 +1203,9 @@ static void saved_key(uint8_t key) __naked __z88dk_fastcall
 {
     (void)key;
     __asm
+        ld a,(_app_facts+17)
+        or a
+        jp nz,_cfg_name_key
         ld a,l
         cp 3
         jp z,_saved_close
@@ -1174,10 +1268,10 @@ static void saved_key(uint8_t key) __naked __z88dk_fastcall
     sk_not_tab:
         ld hl,_app_facts+4          ; saved_index
         ld a,b
-        ld e,3
+        ld e,5
         cp 5
         jr z,sk_config
-        inc e
+        dec e
         cp 6
         jp nz,sk_lists
     sk_config:                      ; E = the last row without SAVE
@@ -1210,6 +1304,11 @@ static void saved_key(uint8_t key) __naked __z88dk_fastcall
         cp 6
         jr z,sk_sound
         ld a,d
+        cp 5
+        jr nz,sk_setting
+        ld l,c
+        jp _cfg_name_key
+    sk_setting:
         or a
         jr z,sk_tz
         dec a
@@ -1217,7 +1316,15 @@ static void saved_key(uint8_t key) __naked __z88dk_fastcall
         dec a
         jr z,sk_startup
         dec a
-        jr nz,sk_save
+        jr z,sk_filter
+        dec a
+        jp nz,sk_save
+        ld hl,_app_facts+16         ; cfg_hide_logo
+        ld a,(hl)
+        xor 1
+        ld (hl),a
+        jp sk_dirty
+    sk_filter:
         ld hl,_app_facts+14         ; cfg_filter
         ld a,(hl)
         xor 1
@@ -1432,7 +1539,7 @@ static void disconnect_answer(uint8_t key) __z88dk_fastcall
         ui_menu_hide(); ui_ask(0); ui_notify(MSG(SESSION_CLOSED));
         ui_render(UI_LOBBY | UI_STATUS | UI_CHAT | UI_INPUT);
         if (was_connected) sound_play(SOUND_DISCONNECT);
-    } else if ((key | 32) == 'n' || key == 3 || key == 27) {
+    } else if (key) {
         ui_consume_confirmation(key);
         cancel_disconnect();
     }
@@ -1475,7 +1582,7 @@ void app_key(uint8_t key) __z88dk_fastcall
         }
     }
     if (app_facts.saved_list) {
-        if (key != 7) { saved_key(key); return; }
+        if (key != 7 || app_facts.cfg_name_edit) { saved_key(key); return; }
         saved_close();
     }
     {
@@ -1556,17 +1663,11 @@ void app_key(uint8_t key) __naked __z88dk_fastcall
         or a
         jr z,ak_asking
         ld a,c
+        or a
+        ret z                       ; no key event
         or 32
         cp 121                      ; y
         jr z,ak_disconnect
-        cp 110                      ; n
-        jr z,ak_stay
-        ld a,c
-        cp 3
-        jr z,ak_stay
-        cp 27
-        ret nz
-    ak_stay:
         ld l,c
         call _ui_consume_confirmation
         jp _cancel_disconnect
@@ -1664,6 +1765,10 @@ void app_key(uint8_t key) __naked __z88dk_fastcall
         ld a,(_app_facts+3)
         or a
         jr z,ak_menu
+        ld l,c
+        ld a,(_app_facts+17)
+        or a
+        jp nz,_saved_key
         ld a,c
         cp 7
         ld l,c
@@ -2036,6 +2141,7 @@ static void app_menu_favorite(void)
     c = contacts_profile(slot);
     on = !c->favorite;
     if (!saved_ok(roster_save_favorite(slot, on), MSG(FAVOURITES_UNSAVED))) return;
+    if (on) remember_friend(slot);
     settle(); /* it may leave the list while only favourites show */
 }
 /* VIEW > ALL / FAVS. */
@@ -2049,6 +2155,7 @@ static void app_menu_view_all(void) { view_mode(0); }
 static void app_menu_view_favs(void) { view_mode(1); }
 static void open_panel(uint8_t mode) __z88dk_fastcall
 {
+    app_facts.cfg_name_edit = 0;
     app_facts.saved_list = mode;
     if (mode <= PANEL_BLOCKED) saved_first();
     else if (mode == PANEL_SETTINGS) {
@@ -2056,6 +2163,7 @@ static void open_panel(uint8_t mode) __z88dk_fastcall
             const SavedConfig *cfg = saved_config();
             app_facts.cfg_tz = cfg->utc_hours;
             app_facts.cfg_startup = cfg->startup;
+            app_facts.cfg_hide_logo = cfg->hide_logo;
         }
         /* The theme and the filter in use, which the THEME and VIEW menus change too. */
         app_facts.cfg_theme = ui_theme();

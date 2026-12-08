@@ -19,9 +19,16 @@ typedef struct {
     uint8_t theme;
     uint8_t startup;
     uint8_t filter;
+    uint8_t hide_logo; /* Zero shows the startup logo; OZC2 flag bit 5 hides it. */
 } SavedConfig;
 
 const SavedConfig *saved_config(void);
 uint8_t saved_load_config(void);
+/* The alias is borrowed from the storage scratch until the next storage operation. */
+const char *saved_load_name(void);
+/* Last display name for this favourite slot, borrowed from the same scratch. */
+const char *saved_friend_name(uint8_t index) __z88dk_fastcall;
+uint8_t saved_store_friend(const char *serial, const char *name) __z88dk_callee;
+uint8_t saved_store_name(const char *text) __z88dk_fastcall;
 uint8_t saved_save_config(const SavedConfig *cfg) __z88dk_fastcall;
 #endif

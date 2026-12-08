@@ -35,7 +35,7 @@ _match_api_close:
     defs 3
 
 PUBLIC _saved_load_all, _saved_remove, _saved_set_favorite, _saved_set_blocked
-PUBLIC _saved_load_config, _saved_save_config
+PUBLIC _saved_load_config, _saved_save_config, _saved_load_name, _saved_store_name
 _saved_load_all:
     call _overlay_enter
     defb 1, 0
@@ -61,10 +61,35 @@ _saved_save_config:
     defb 1, 15
     defs 3
 
+_saved_load_name:
+    call _overlay_enter
+    defb 1, 18
+    defs 3
+_saved_store_name:
+    call _overlay_enter
+    defb 1, 21
+    defs 3
+
+PUBLIC _saved_friend_name, _saved_store_friend
+_saved_friend_name:
+    call _overlay_enter
+    defb 1, 24
+    defs 3
+_saved_store_friend:
+    call _overlay_enter
+    defb 1, 27
+    defs 3
+
 PUBLIC _ui_draw_panel
 _ui_draw_panel:
     call _overlay_enter
     defb 2, 0
+    defs 3
+
+PUBLIC _ui_draw_name
+_ui_draw_name:
+    call _overlay_enter
+    defb 2, 3
     defs 3
 
 ; Keep overlay SDK/runtime primitives linked in the resident image.

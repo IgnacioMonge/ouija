@@ -4,9 +4,10 @@ import re
 import subprocess
 from pathlib import Path
 
+
 ROOT = Path(__file__).resolve().parents[1]
 MESSAGE_BYTES = 37
-COLD_LOAD, COLD_LIMIT = 0x4000, 4096
+COLD_LIMIT = 4096
 DEFINE = re.compile(r'^\s*#\s*define\s+(OUIJA_VERSION|OUIJA_URL)\s+"([^"\\]*)"', re.M)
 ARROWS = {"ARR_UP": "\x80", "ARR_DN": "\x81", "ARR_LT": "\x82", "ARR_RT": "\x83"}
 ENTRY = re.compile(r'X\((\w+),\s*((?:"[^"\\]*"|\b(?:OUIJA_(?:VERSION|URL)|ARR_(?:UP|DN|LT|RT))\b|\s)+)\)')
@@ -14,6 +15,7 @@ TOKEN = re.compile(r'"([^"\\]*)"|\b(OUIJA_(?:VERSION|URL)|ARR_(?:UP|DN|LT|RT))\b
 # BASIC tokens
 CLEAR, BORDER, PAPER, INK, CLS, LOAD, CODE, RANDOMIZE, USR, VAL, NOT, PI = (
     0xFD, 0xE7, 0xDA, 0xD9, 0xFB, 0xEF, 0xAF, 0xF9, 0xC0, 0xB0, 0xC3, 0xA7)
+BLACK_SCREEN = b":".join(bytes((token, NOT, PI)) for token in (BORDER, PAPER, INK)) + b":" + bytes((CLS,))
 
 
 def defines(header=ROOT / "src/messages.h"):
@@ -62,6 +64,9 @@ def catalog(header=ROOT / "src/messages.h"):
 
 def _slot(name, header=ROOT / "src/memory_map.h"):
     return int(re.search(rf"#define {name} (0x[0-9A-Fa-f]+|\d+)u?\b", header.read_text(encoding="ascii")).group(1), 0)
+
+
+COLD_LOAD = _slot("MEMORY_COLD_LOAD")
 
 
 def messages_block():
@@ -113,6 +118,32 @@ def _code_tap(name, payload, load=COLD_LOAD):
     return _tap_block(header) + _tap_block(b"\xff" + payload)
 
 
+def neon_block(build, origin, stage_addr):
+    """Use the live banner for the captions and the original wordmark for the first pulses."""
+    from v40_assets import offset
+    screen = (ROOT / "assets/ui-v40.screen").read_bytes()
+    pixels, inks = bytearray(), bytearray()
+    for scan in range(8):
+        for row in range(3):
+            for col in range(1, 17):
+                attr = screen[6144 + row * 32 + col]
+                ink, paper = attr & 7, (attr >> 3) & 7
+                assert not (ink and paper), "wordmark expects one colour on black"
+                bits = screen[offset(row, scan, col)]
+                pixels.append(bits ^ (255 if paper else 0))
+                if scan == 0:
+                    inks.append(0x40 | ink | paper)
+    banner = (build / "v40-frame.bin").read_bytes()
+    caption = bytes(screen[pos] ^ banner[pos] for scan in range(2, 6)
+                    for pos in range(offset(2, scan, 1), offset(2, scan, 9)))
+    (build / "neon-caption.bin").write_bytes(caption)
+    (build / "neon-pixels.bin").write_bytes(pixels)
+    (build / "neon-inks.bin").write_bytes(inks)
+    (build / "neon.asm").write_text(f'org {origin}\ndefc stage_entry = {stage_addr}\nINCLUDE "../src/load_neon.asm"\n', encoding="ascii")
+    subprocess.run(["z88dk-z80asm", "-b", "-o=neon.bin", "neon.asm"], cwd=build, check=True)
+    return _code_tap("OuijaNeon", (build / "neon.bin").read_bytes(), origin)
+
+
 def tap(build, stage_addr, overlay_bins, stage_load, stack_floor, name="OuijaZX"):
     """Rewrite build/<name>.tap in place and return (cold_block, assets_block)."""
     path = Path(build) / f"{name}.tap"
@@ -121,15 +152,20 @@ def tap(build, stage_addr, overlay_bins, stage_load, stack_floor, name="OuijaZX"
     assert len(overlay_bins) == _slot("MEMORY_OVL_COUNT"), "expected three overlay binaries"
     slot_limit = _slot("OVERLAY_SLOT_BYTES")
     origin = int.from_bytes(code_header[14:16], "little")
-    zero = bytes((NOT, PI))
-    load_code = b":" + bytes((LOAD,)) + b'""' + bytes((CODE,))
-    # All CODE blocks must load before USR runs spxn_detect(), which disarms %tapein traps.
-    line = (bytes((CLEAR,)) + _number(origin - 1) + b":" + bytes((BORDER,)) + zero + b":"
-            + bytes((PAPER,)) + zero + b":" + bytes((INK,)) + zero + b":" + bytes((CLS,))
-            + load_code * 3
-            + b":" + bytes((RANDOMIZE, USR)) + _number(stage_addr)
-            + b":" + bytes((RANDOMIZE, USR)) + _number(origin) + b"\r")
-    program = (10).to_bytes(2, "big") + len(line).to_bytes(2, "little") + line
+    build = Path(build)
+    (build / "read-code.asm").write_text('INCLUDE "../src/load_block.asm"\n', encoding="ascii")
+    subprocess.run(["z88dk-z80asm", "-b", "-o=read-code.bin", "read-code.asm"], cwd=build, check=True)
+    rem = b"\xea" + (build / "read-code.bin").read_bytes() + b"\r"
+    # PROG is movable. The first REM holds the reader, five bytes from PROG.
+    peek, let = bytes((0xBE,)), bytes((0xF1,))
+    reader = peek + _number(23635) + b"+" + _number(256) + b"*" + peek + _number(23636) + b"+" + _number(5)
+    load_code = bytes((RANDOMIZE, USR)) + b"l"
+    usr = bytes((USR,)) + _number(origin)
+    line = b":".join((BLACK_SCREEN, bytes((CLEAR,)) + _number(origin - 1), let + b"l=" + reader,
+                      load_code, let + b"s=" + usr, load_code, load_code, load_code,
+                      bytes((RANDOMIZE, USR)) + b"s", bytes((RANDOMIZE,)) + usr)) + b"\r"
+    program = (b"\x00\x01" + len(rem).to_bytes(2, "little") + rem
+               + b"\x00\x0a" + len(line).to_bytes(2, "little") + line)
     assert origin - 1 - (23755 + len(program)) >= 512, (
         f"BASIC loader ({len(program)} B) leaves only {origin - 1 - (23755 + len(program))} B below CLEAR {origin - 1}"
     )
@@ -154,11 +190,12 @@ def tap(build, stage_addr, overlay_bins, stage_load, stack_floor, name="OuijaZX"
         assert 0 < len(zdata) <= slot_limit, f"{zx0_path} ({len(zdata)} B) invalid"
         staged.append(zdata)
     stage_blob = b"".join(len(part).to_bytes(2, "little") for part in staged) + b"".join(staged)
-    assert stage_load + len(stage_blob) <= stack_floor, (
-        f"staged blob ({len(stage_blob)} B at ${stage_load:04X}) overlaps stack floor ${stack_floor:04X}"
+    assert COLD_LOAD + COLD_LIMIT <= stack_floor
+    assert stage_load + len(stage_blob) <= COLD_LOAD, (
+        f"staged blob ({len(stage_blob)} B at ${stage_load:04X}) overlaps the cold catalogue at ${COLD_LOAD:04X}"
     )
     tap_bytes = bytearray(_tap_block(basic) + _tap_block(b"\xff" + program)
-                          + _tap_block(code_header[:-1]) + _tap_block(code[:-1]))
+                          + neon_block(build, origin, stage_addr) + _tap_block(code_header[:-1]) + _tap_block(code[:-1]))
     tap_bytes += _code_tap("OuijaStg", stage_blob, load=stage_load)
     tap_bytes += _code_tap("OuijaCold", cold)
     path.write_bytes(tap_bytes)

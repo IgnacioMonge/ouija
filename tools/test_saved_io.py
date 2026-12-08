@@ -104,7 +104,7 @@ class CartridgeFiles:
                 self.pos = len(data) if m.bc == 2 else 0
                 m.de, m.hl = divmod(self.pos, 65536)
             elif op == "WRITE":
-                assert self.path in (TEMP, "/OUIJAZX.FTMP", "/OUIJAZX.CTMP") and self.pos == len(data)
+                assert self.path in (TEMP, "/OUIJAZX.FTMP", "/OUIJAZX.CTMP", "/OUIJAZX.NTMP", "/OZFR.TMP") and self.pos == len(data)
                 self.files[self.path] += bytes(m.memory[m.hl : m.hl + m.bc])
                 self.pos += m.bc
             elif op == "READ":
@@ -126,6 +126,10 @@ def saved_client():
         ("_saved_set_favorite", 8),
         ("_saved_load_all", 8),
         ("_saved_load_config", 8),
+        ("_saved_load_name", 8),
+        ("_saved_store_name", 8),
+        ("_saved_friend_name", 8),
+        ("_saved_store_friend", 8),
         ("_saved_save_config", 8),
     ):
         addr = ui.TABLE[symbol]
@@ -159,7 +163,8 @@ def menu_changes():
         fs.calls.clear()
         ui.menu_choose(m, 1, 0)
         assert (
-            len(fs.calls) == 15
+            fs.calls.count("RENAME") == (2 if favorite else 1)
+            and ("/OZFR00.NAM" in fs.files) == favorite
             and bool(any(fs.files["/OUIJAZX.FAV"][4:-1])) == favorite
         )
 
@@ -243,18 +248,35 @@ def config_persistence():
     ui.call(m, "_saved_load_config")
     assert m.l == 1
     ui.call(m, "_saved_config")
-    assert bytes(m.memory[m.hl:m.hl + 5]) == b"\x1f\x01\x01\x00\x00"
+    assert bytes(m.memory[m.hl:m.hl + 6]) == b"\x1f\x01\x01\x00\x00\x00"
 
-    m.set_memory_block(0x2400, struct.pack("<BbBBB", 0x0D, -4, 3, 2, 1))
+    m.set_memory_block(0x2400, struct.pack("<BbBBBB", 0x0D, -4, 3, 2, 1, 1))
     ui.call(m, "_saved_save_config", 0x2400)
     assert m.l == 1 and fs.committed == {"/OUIJAZX.CFG"} and fs.path is None
     raw = fs.files["/OUIJAZX.CFG"]
-    assert len(raw) == 8 and raw[:4] == b"OZC2" and raw[4] == 0x0D and raw[5] == 0xFC and raw[6] == (2 | (2 << 2) | 16)
+    assert len(raw) == 8 and raw[:4] == b"OZC2" and raw[4] == 0x0D and raw[5] == 0xFC and raw[6] == (2 | (2 << 2) | 16 | 32)
     fs.files["/OUIJAZX.CFG"] = raw[:-1] + bytes((raw[-1] ^ 1,))
     ui.call(m, "_saved_load_config")
     assert m.l == 0
     ui.call(m, "_saved_config")
-    assert bytes(m.memory[m.hl:m.hl + 5]) == struct.pack("<BbBBB", 0x0D, -4, 3, 2, 1)
+    assert bytes(m.memory[m.hl:m.hl + 6]) == struct.pack("<BbBBBB", 0x0D, -4, 3, 2, 1, 1)
+
+    # Existing OZC2 keeps all preferences, with LOGO ON when its new bit is clear.
+    old = bytearray(raw)
+    old[6] &= ~0x20
+    old[7] ^= 0x20
+    fs.files["/OUIJAZX.CFG"] = bytes(old)
+    ui.call(m, "_saved_load_config")
+    assert m.l == 1
+    ui.call(m, "_saved_config")
+    assert bytes(m.memory[m.hl:m.hl + 6]) == struct.pack("<BbBBBB", 0x0D, -4, 3, 2, 1, 0)
+    for reserved in (0x40, 0x80):
+        invalid = bytearray(old)
+        invalid[6] |= reserved
+        invalid[7] ^= reserved
+        fs.files["/OUIJAZX.CFG"] = bytes(invalid)
+        ui.call(m, "_saved_load_config")
+        assert m.l == 0
 
     # Legacy OZC1 still loads cleanly while restoring defaults for the new SETTINGS fields.
     ozc1 = bytearray(b"OZC1\x15\x00\x00\x00")
@@ -266,7 +288,7 @@ def config_persistence():
     ui.call(m, "_saved_load_config")
     assert m.l == 1
     ui.call(m, "_saved_config")
-    assert bytes(m.memory[m.hl:m.hl + 5]) == b"\x15\x01\x01\x00\x00"
+    assert bytes(m.memory[m.hl:m.hl + 6]) == b"\x15\x01\x01\x00\x00\x00"
     # A stored mask the session reads as silence loads as 0: categories without SOUNDS, or SOUNDS alone.
     for stored, loaded in ((0x1E, 0), (0x01, 0), (0x00, 0), (0x03, 0x03), (0x1F, 0x1F)):
         ozc1[4], ozc1[7] = stored, ozc1[7] ^ ozc1[4] ^ stored
@@ -279,10 +301,17 @@ def config_persistence():
     fs.files["/OUIJAZX.CFG"] = raw
     ui.call(m, "_saved_load_config")
     assert m.l == 1
+    ui.call(m, "_saved_config")
+    assert bytes(m.memory[m.hl:m.hl + 6]) == struct.pack("<BbBBBB", 0x0D, -4, 3, 2, 1, 1)
 
     # Zero XFS calls on toggles in SETTINGS/SOUNDS until explicit SAVE.
     m, fs = saved_client()
     ui.menu_choose(m, 4, 0)
+    fs.calls.clear(); fs.committed.clear()
+    for _ in range(4):
+        ui.key(m, 10)
+    ui.key(m, 13)  # LOGO OFF in RAM
+    assert not fs.calls and not fs.committed
     ui.key(m, 6)  # SETTINGS -> SOUNDS
     fs.calls.clear(); fs.committed.clear()
     ui.key(m, 10)
@@ -292,8 +321,124 @@ def config_persistence():
         ui.key(m, 10)  # move to SAVE row (index 5)
     ui.key(m, 13)  # commit via SAVE
     assert fs.committed == {"/OUIJAZX.CFG"} and fs.files["/OUIJAZX.CFG"][:5] == b"OZC2\x1d"
+    assert fs.files["/OUIJAZX.CFG"][6] & 0x20
     ui.call(m, "_saved_config")
     assert m.memory[m.hl] == 0x1D
+
+
+def offline_favourite_names():
+    serial = b"000000000000000a"
+    path = "/OZFR00.NAM"
+
+    def announce(m, text):
+        m.set_memory_block(0x2200, serial + b"\0")
+        m.set_memory_block(0x2220, text + b"\0")
+        ui.call(m, "_app_peer", stack_args=struct.pack("<HHB", 0x2200, 0x2220, 1))
+        assert m.l == 0
+        ui.call(m, "_app_flush")
+        ui.settle_lobby(m)
+
+    def shown(m):
+        return ui.cstring(bytes(ui.contact(m, 0, 2, 13)))
+
+    def restart(files):
+        m, fs = saved_client()
+        fs.files.update(files)
+        fs.short = 3
+        ui.call(m, "_app_connect")
+        assert ui.facts(m, 0) & 19 == 17
+        return m, fs
+
+    m, fs = saved_client()
+    announce(m, b"Ada")
+    assert not fs.committed
+    ui.menu_choose(m, 1, 0)
+    assert path in fs.committed
+    announce(m, b"Felissa")
+    fs.calls.clear()
+    announce(m, b"")
+    announce(m, b"Felissa")
+    ui.call(m, "_peer_list_begin")
+    ui.call(m, "_app_lobby_complete")
+    assert not fs.calls and shown(m) == b"Felissa" and ui.facts(m, 0) & 19 == 17
+
+    m, fs = restart(fs.files)
+    assert shown(m) == b"Felissa"
+    ui.ready(m); ui.call(m, "_app_flush"); ui.settle_lobby(m)
+    from test_v40 import row_slot
+    row = 5 + next(i for i in range(12) if row_slot(m, i) == 0)
+    ui.expect_pixels(m, ui.text_reference("FELISSA", 200, row * 8))
+    ui.menu_choose(m, 4, 0)
+    ui.key(m, 6); ui.key(m, 6)
+    ui.expect_pixels(m, ui.text_reference("000000000000000A FELISSA", 20, 48))
+    originals = fs.files.copy()
+    fs.fault = ("WRITE", "/OZFR.TMP", 5)
+    announce(m, b"Ada again")
+    ui.expect_pixels(m, ui.text_reference("000000000000000A ADA AGAIN", 20, 48))
+    assert fs.files[path] == originals[path] and ui.facts(m, 0) & 16
+    # Existing lists gain names on their next sighting. Corrupt or mismatched records never relabel another favourite.
+    for record in (None, b"bad", originals[path][:-1] + bytes([originals[path][-1] ^ 1]),
+                   bytes([1, 1]) + originals[path][2:]):
+        files = originals.copy()
+        if record is None: del files[path]
+        else: files[path] = record
+        m, fs = restart(files)
+        assert shown(m) == serial[:12]
+        announce(m, b"Felissa")
+        m, fs = restart(fs.files)
+        assert shown(m) == b"Felissa"
+    print("PASS: favourite add, rename, offline, cold restart, FRIENDS pixels, legacy lists and slot identity")
+
+
+def name_persistence():
+    path = "/OUIJAZX.NAM"
+    m, fs = saved_client()
+    ui.call(m, "_saved_load_name")
+    assert not m.hl
+    fs.short = 2
+
+    def effective():
+        ui.call(m, "_net_name")
+        return ui.cstring(bytes(m.memory[m.hl:m.hl + 13]))
+
+    def store(text):
+        m.set_memory_block(0x2400, text + b"\0")
+        ui.call(m, "_app_store_name", 0x2400)
+        return m.l
+
+    name = b"Luz de Neon!"
+    ui.menu_choose(m, 4, 0)
+    for _ in range(5): ui.key(m, 10)
+    ui.key(m, 13)
+    for _ in effective(): ui.key(m, 12, raw=True)
+    for ch in name: ui.key(m, ch, raw=True)
+    ui.key(m, 13)
+    assert effective() == name
+    ui.key(m, 3)  # return from SETTINGS to the lobby
+    ui.expect_pixels(m, ui.title_reference(name.decode("ascii")))
+    assert fs.files == {path: name + b"\0"} and fs.committed == {path}
+    fs.fault = ("WRITE", "/OUIJAZX.NTMP", 5)
+    assert not store(b"Nuevo") and effective() == name and fs.files[path] == name + b"\0"
+    fs.fault = None
+    for invalid in (b"1234567890123", b"Lu\"z", b"Lu\\z", b"Lu\x01z"):
+        assert not store(invalid) and effective() == name and fs.files[path] == name + b"\0"
+    # Start another client with the same cartridge files and a freshly identified default.
+    previous = fs.files.copy()
+    m, fs = saved_client()
+    fs.files.update(previous)
+    fs.short = 2
+    m.set_memory_block(ui.TABLE["_default_name"], b"Cartucho\0")
+    ui.call(m, "_app_prepare_storage")
+    assert m.l == 1 and effective() == name
+
+    assert store(b"") == 1 and effective() == b"Cartucho" and fs.files[path] == b"\0"
+    ui.call(m, "_saved_load_name")
+    assert m.hl and not m.memory[m.hl]
+    for malformed in (b"", b"Missing NUL", b"A\0B\0", b"1234567890123\0", b'Bad"\0', b"Bad\\\0", b"\x7f\0"):
+        fs.files[path] = malformed
+        ui.call(m, "_saved_load_name")
+        assert not m.hl and fs.path is None, malformed
+    print("PASS: Ouija-only alias saves, survives restart, rejects damaged files and clears to the cartridge name")
 
 
 def main():
@@ -436,6 +581,8 @@ def main():
     )
     menu_changes()
     config_persistence()
+    name_persistence()
+    offline_favourite_names()
     lobby_menu_departure()
     print(
         "PASS: USER/CONFIG edits, persisted reload, short reads, length/byte mismatches and I/O failures"

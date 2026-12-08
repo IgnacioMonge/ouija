@@ -3,7 +3,7 @@
 fusex [TAP]  copies TAP into the FuseX profile prepared by tools/build_fusex.py,
              with boot.zx and autoboot, and opens the emulator. Default TAP:
              build/OuijaZX.tap.
-hw [TAP]     writes build/DEV.zx (%tapein TAP, LOAD "") and serves build/ over
+hw [TAP]     writes build/DEV.zx (opens the TAP and starts its BASIC loader) and serves build/ over
              TNFS. The cart's boot.zx mounts that folder and loads DEV.zx, so a
              rebuild or another TAP needs only a reset of the Spectrum.
 hw --install-loader  also writes build/DEVBOOT.zx, the cart's boot.zx, once.
@@ -16,6 +16,8 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+
+from cold import BLACK_SCREEN, _blocks
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
@@ -45,8 +47,12 @@ def tap_block(payload):
 
 def basic_file(name, statements, autostart):
     program = b"".join(basic_line(10 * (i + 1), s) for i, s in enumerate(statements))
+    return program_file(name, program, 10 if autostart else NO_AUTOSTART)
+
+
+def program_file(name, program, start):
     header = (b"\0\0" + name.encode("ascii").ljust(10, b" ") + len(program).to_bytes(2, "little")
-              + (10 if autostart else NO_AUTOSTART).to_bytes(2, "little")
+              + start.to_bytes(2, "little")
               + len(program).to_bytes(2, "little"))
     return tap_block(header) + tap_block(b"\xff" + program)
 
@@ -57,9 +63,23 @@ def quoted(text):
     return b'"' + text.encode("ascii") + b'"'
 
 
-def dev_loader(tap_name):
+def dev_loader(tap_name, tap_image=None):
     """Stage 2, served from build/: runs on load and starts TAP from the current slot."""
-    return basic_file("DEV", (b"%tapein " + quoted(tap_name), bytes((TOKEN_LOAD,)) + b' ""'),
+    tapein = b"%tapein " + quoted(tap_name)
+    blocks = _blocks(tap_image) if tap_image else []
+    if len(blocks) == 10 and blocks[2][2:12].rstrip() == b"OuijaNeon":
+        program = blocks[1][1:-1]
+        if program.startswith(b"\0\1") and program[4:5] == b"\xea":
+            end = 4 + int.from_bytes(program[2:4], "little")
+            main = program[end + 4:-1]
+            assert main.startswith(BLACK_SCREEN + b":")
+            # Start the same loader from TNFS. Its reader consumes the BASIC pair still on tape.
+            # Keep the executable loader below the app scratch even with a long TNFS path.
+            dev = (program[:end] + basic_line(10, main[len(BLACK_SCREEN) + 1:])
+                   + basic_line(20, BLACK_SCREEN + b":" + tapein)
+                   + basic_line(30, bytes((0xEC,)) + zx_integer(10)))  # GO TO 10
+            return program_file("DEV", dev, 20)
+    return basic_file("DEV", (BLACK_SCREEN, tapein, bytes((TOKEN_LOAD,)) + b' ""'),
                       autostart=True)
 
 
@@ -134,8 +154,8 @@ def run_fusex(args):
 
 def run_hw(args):
     name = served_name(args.tap)
-    write(BUILD / "DEV.zx", dev_loader(name))
-    print(f"build/DEV.zx -> %tapein \"{name}\": LOAD \"\"")
+    write(BUILD / "DEV.zx", dev_loader(name, (BUILD / name).read_bytes()))
+    print(f"build/DEV.zx -> {name}")
     dev = sdk_dev(args.spectranext)
     ip = dev.lan_ip(args.ip)
     if args.install_loader:

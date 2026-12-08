@@ -25,6 +25,9 @@ uint8_t net_set_state(uint8_t state) __z88dk_fastcall;
 void net_set_utc_hours(int8_t hours) __z88dk_fastcall;
 const char *net_service(void);
 const char *net_name(void);
+/* Validated local alias, at most 12 JSON-safe printable ASCII bytes; empty restores
+   the cartridge/build default cached by net_identify. Applied on the next new advert. */
+void net_set_alias(const char *text) __z88dk_fastcall;
 /* Detect the cartridge and identify the session. The caller may borrow its
    packet scratch until net_connect starts DNS and UDP. NULL means detection failed. */
 /* 1 when the Spectranext cartridge answers. */
@@ -33,6 +36,8 @@ char *net_identify(void);
 void net_connect(void);
 void net_close(void);
 void net_poll(void);
+/* One foreground frame during a reflection: service peers and timers, defer MATCH I/O. */
+void net_poll_peers(void);
 /* A key is down: the lobby waits up to two frames (net.c, QUIET_MAX). */
 void net_defer(void);
 #endif

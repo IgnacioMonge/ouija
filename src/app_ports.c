@@ -76,6 +76,11 @@ void roster_refresh_saved(void)
 }
 
 OUIJA_STATIC_ASSERT(roster_unverified, ROSTER_UNVERIFIED == SAVED_LIST_UNVERIFIED);
+uint8_t roster_remember_friend(uint8_t slot) __z88dk_fastcall
+{
+    return saved_store_friend(peer_serial(slot), contacts_profile(slot)->name);
+}
+
 uint8_t roster_save_favorite(uint8_t slot, uint8_t on) __z88dk_callee
 {
     uint8_t r = saved_set_favorite(peer_serial(slot), on);

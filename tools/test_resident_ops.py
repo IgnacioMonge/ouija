@@ -63,7 +63,7 @@ def check_resident_ops(machine, table, call):
     draft = machine.hl
     call(machine, "_conversation_state", slot)
     state = machine.hl
-    for length in (0, 1, 39, 119, 120):
+    for length in (0, 1, 39, 117, 118, 119, 120):
         source = bytes(65 + i % 26 for i in range(length))
         for cursor in (*range(length + 1), 255):
             pos = min(cursor, length)
@@ -79,7 +79,7 @@ def check_resident_ops(machine, table, call):
                         pos - 1,
                         True,
                     )
-                elif 32 <= key <= 126 and length < 120:
+                elif 32 <= key <= 126 and length < 118:
                     expected, dest, changed = (
                         source[:pos] + bytes([key]) + source[pos:],
                         pos + 1,

@@ -3,6 +3,8 @@
 from pathlib import Path
 import subprocess
 
+from cold import version
+
 
 def offset(row, scan, col):
     return ((row & 24) << 8) + scan * 256 + (row & 7) * 32 + col
@@ -93,6 +95,22 @@ def prepare(reference: Path, build: Path):
         for col, mask in enumerate(bytes.fromhex(row)):
             frame[pos + col] ^= mask
 
+    # The A ends at x=119, the exclamation starts at x=124. Keep the dev suffix lowercase.
+    label = version()
+    assert 0 < len(label) <= 8, "version must fit between the J and the exclamation"
+    font = ikkle_font()
+    lowercase = {"d": 0x1357, "e": 0x0363, "v": 0x0552}
+    for col, ch in enumerate(label, start=30 - len(label)):
+        if ch in lowercase:
+            glyph = lowercase[ch]
+        else:
+            assert 32 <= ord(ch) < 96, f"unsupported banner character {ch!r}"
+            at = (ord(ch) - 32) * 2
+            glyph = int.from_bytes(font[at:at + 2], "big")
+        for scan in range(4):
+            nibble = glyph >> (12 - 4 * scan) & 15
+            frame[offset(2, scan + 2, col // 2)] ^= nibble << (0 if col & 1 else 4)
+
     def blank(row, start, stop, attr):
         for scan in range(8):
             pos = offset(row, scan, start)
@@ -118,7 +136,7 @@ def prepare(reference: Path, build: Path):
     blank(20, 2, 31, 0x47)
     blank(21, 1, 31, 0x47)
 
-    relabel_menu(frame)
+    relabel_menu(frame, font)
     menu = b"".join(frame[offset(23, s, 1) : offset(23, s, 31)] for s in range(2, 6))
     (build / "v40-menu.bin").write_bytes(menu + frame[-32:])
     # Keep the rounded edge pixels in place; EDIT reveals the row by its attributes.

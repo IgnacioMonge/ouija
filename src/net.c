@@ -126,10 +126,10 @@ static const char hex_digits[] = "0123456789abcdef";
 static struct spxudp_socket udp;
 static struct spxudp_endpoint stun, public_address, source, ntp;
 static uint8_t packet[148];
-/* Retry JSON is rebuilt in MATCH's scratch; freeze the only field the UI can change. */
-static struct { uint8_t stun[20], state; } discovery_request;
+/* Retry JSON is rebuilt in MATCH's scratch; freeze fields the UI can change. */
+static struct { uint8_t stun[20], state; char name[13]; } discovery_request;
 OUIJA_STATIC_ASSERT(request_fits_scratch, 159u + sizeof(OUIJA_SERVICE) <= MATCH_API_REQUEST_BYTES);
-static char serial[17], name[13], instance[33], pair_id[sizeof(((MatchReply *)0)->u.pair.connection)];
+static char serial[17], name[13], default_name[13], instance[33], pair_id[sizeof(((MatchReply *)0)->u.pair.connection)];
 static uint32_t random_state;
 static uint16_t ticks, request_id, due, started;
 static uint8_t active, phase, action, retry, stun_attempts, pair_slot = NO_PEER;
@@ -539,7 +539,7 @@ static int8_t send_request(void)
         else if (action == COMPLETE) { add(",\"connection\":\""); add(pair_id); add("\",\"connected\":true"); }
         else {
             add(",\"name\":\"0|"); req_w[-2] += discovery_request.state;
-            add(name); add("\",\"transport\":\"udp\"");
+            add(discovery_request.name); add("\",\"transport\":\"udp\"");
         }
         add(",\"address\":{\"ip\":\"");
         for (i = 0; i < 4; i++) { req_w = decimal_digits(req_w, public_address.ip4be[i]); *req_w++ = i == 3 ? '"' : '.'; }
@@ -568,6 +568,7 @@ static void issue_request(void)
         new_instance();
     }
     ++request_id; discovery_request.state = peer_local_state(); retry = 0;
+    strcpy(discovery_request.name, name);
     start_request();
 }
 #ifdef OUIJA_HOST
@@ -1207,7 +1208,10 @@ static void udp_poll(void)
         return;
     }
     if (from_source(&stun)) {
-        if (phase == 1 && parse_stun(size)) { stun_fresh = 1; stun_at = ticks; issue_request(); }
+        if (phase == 1 && parse_stun(size)) {
+            stun_fresh = 1; stun_at = ticks;
+            phase = 4; /* Address ready. Start the TLS request from the lobby poll below. */
+        }
         return;
     }
     if (size < HEADER || memcmp(packet, "OZ1", 3)) return;
@@ -1280,6 +1284,10 @@ const char *net_name(void)
     if (name[0]) return name;
     return OUIJA_NAME[0] ? OUIJA_NAME : "-";
 }
+void net_set_alias(const char *text) __z88dk_fastcall
+{
+    strcpy(name, *text ? text : default_name);
+}
 uint8_t net_cartridge(void) { return spxn_detect() == 1; }
 
 char *net_identify(void)
@@ -1301,6 +1309,7 @@ char *net_identify(void)
         name[i] = 0;
     }
 #endif
+    strcpy(default_name, name);
 #ifndef OUIJA_HOST
     frame_seed = rom_frames16;
 #endif
@@ -1338,7 +1347,7 @@ static uint8_t held(void)
     quiet_run = 0;
     return 0;
 }
-void net_poll(void)
+static void poll_frame(uint8_t peers_only) __z88dk_fastcall
 {
     uint8_t i, j, size; uint16_t id;
     if (!active) return;
@@ -1378,9 +1387,11 @@ void net_poll(void)
             if (++stun_attempts > 4) { fail(NET_EVENT_STUN_RETRY); return; }
             udp_send(discovery_request.stun, sizeof discovery_request.stun, &stun); started = ticks;
         }
+    } else if (phase == 4) {
+        if (!peers_only) issue_request();
     } else if (phase == 2) {
         int8_t result;
-        if (held()) return;
+        if (peers_only || held()) return;
         /* LOBBY_PEERS rows a frame at most: the rest wait in match_api, and the keys and the
            screen keep their frame however long the lobby is. */
         for (i = LOBBY_PEERS; (result = match_api_poll()) == MATCH_API_PEER; ) {
@@ -1394,7 +1405,7 @@ void net_poll(void)
         }
         else if (result < 0) request_failed();
     } else if (phase == 3) {
-        if (elapsed(started) < 50) return;
+        if (elapsed(started) < 50 || peers_only) return;
         if (!retry++) start_request();
         else {
             /* The new instance releases a ringing PAIR too: its row stops asking, as in net_close. */
@@ -1404,7 +1415,7 @@ void net_poll(void)
         }
     } else if (due) --due;
     else {
-        if (held()) return;
+        if (peers_only || held()) return;
         if (pair_slot != NO_PEER) {
             if (link_at(pair_slot)->stage != 2) return;
             action = COMPLETE;
@@ -1420,3 +1431,5 @@ void net_poll(void)
         else start_stun();
     }
 }
+void net_poll(void) { poll_frame(0); }
+void net_poll_peers(void) { poll_frame(1); }

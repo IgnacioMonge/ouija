@@ -211,6 +211,8 @@ static void rebuilt_retry(void)
         }
         assert(action == request && phase == 2);
         strcpy(body, api_body); strcpy(identity, api_instance); id = api_request;
+        net_set_alias("Changed");
+        assert(!strcmp(net_name(), "Changed"));
         LINK(1).stage = 2; LINK(1).seen = LINK(1).sent = ticks;
         LINK(1).endpoint = peer_b; memcpy(LINK(1).token, token_b, 16);
         assert(set_presence(2));
@@ -227,7 +229,7 @@ static void rebuilt_retry(void)
     /* Largest fixed fields; guards around MATCH scratch catch a missing NUL byte. */
     reset(); answer_stun();
     memset(public_address.ip4be, 255, sizeof public_address.ip4be); public_address.port = 65535;
-    strcpy(name, "123456789012"); strcpy(pair_id, uuid_a);
+    strcpy(discovery_request.name, "123456789012"); strcpy(pair_id, uuid_a);
     app_peer(id_a, "Ada", 1); select_slot = 0;
     for (action = ADVERTISE; action <= COMPLETE; ++action) {
         assert(send_request() == 0);
@@ -235,6 +237,46 @@ static void rebuilt_retry(void)
         assert(strstr(api_body, "255.255.255.255") && strstr(api_body, "65535"));
     }
     net_close();
+}
+
+/* A local alias changes the next advertisement without touching the cartridge or live chats. */
+static void live_alias(void)
+{
+    const char *original_expected = expected_name, *original_cartridge = cartridge_name;
+    Link previous;
+    char identity[33], device[17];
+    unsigned starts, closes;
+    uint16_t request;
+    reset(); answer_stun();
+    memset(&api_answer, 0, sizeof api_answer);
+    api_answer.status = 200; api_answer.type = MATCH_REPLY_PEERS; answer_api();
+    app_peer(id_a, "Ada", 1);
+    LINK(0).stage = 2; LINK(0).endpoint = peer_a;
+    LINK(0).seen = LINK(0).sent = ticks; memcpy(LINK(0).token, token_a, 16);
+    strcpy(drafts[0], "pending draft");
+    assert(net_send_message(0, 77, drafts[0]) && set_presence(2));
+    previous = LINK(0); strcpy(identity, instance); strcpy(device, serial);
+    starts = api_starts; closes = udp_closes; request = request_id;
+    net_set_alias("My Name_12!?"); expected_name = "My Name_12!?";
+    assert(!strcmp(net_name(), expected_name));
+    assert(active && connected && peer_local_state() == 2 && !memcmp(&previous, &LINK(0), sizeof previous));
+    assert(communication_slot() == 0 && communication_id() == 77 && !strcmp(drafts[0], "pending draft"));
+    assert(!strcmp(instance, identity) && !strcmp(serial, device) && request_id == request);
+    assert(api_starts == starts && udp_closes == closes);
+    next_api();
+    assert(strstr(api_body, "\"name\":\"2|My Name_12!?\"") && !strcmp(api_instance, identity));
+    cartridge_name = "New firmware";
+    net_set_alias(""); expected_name = original_expected;
+    assert(!strcmp(net_name(), original_expected)); /* Cached cartridge name, not a new firmware query. */
+    answer_api(); next_api();
+    assert(strstr(api_body, original_expected) && !strstr(api_body, "My Name_12!?"));
+    assert(communication_slot() == 0 && communication_id() == 77 && !udp_closes && LINK(0).stage == 2);
+    net_close();
+    assert(net_identify());
+    assert(!strcmp(net_name(), OUIJA_NAME[0] ? OUIJA_NAME : "New firmware"));
+    net_set_alias("Other"); net_set_alias("");
+    assert(!strcmp(net_name(), OUIJA_NAME[0] ? OUIJA_NAME : "New firmware"));
+    cartridge_name = original_cartridge;
 }
 
 static void expiry_during_http(void)
@@ -873,7 +915,10 @@ int main(void)
     queue(response, 31, &stun); net_poll(); assert(!api_starts);
     response[26] = 0x21; response[27] = 0x12;
     queue(response, 32, &stun); net_poll(); assert(!api_starts);
-    answer_stun();
+    stun_response(response); queue(response, 32, &stun);
+    for (i = 0; i < 36; ++i) net_poll_peers();
+    assert(!api_starts); /* STUN was received during a sweep. TLS waits for the gap. */
+    net_poll();
     assert(api_starts == 1 && !udp_closes && udp_opens == 1);
     sprintf(expected, "{\"service\":\"%s\",\"device\":\"abcdef0123456789\",\"name\":\"0|%s\",\"transport\":\"udp\",\"address\":{\"ip\":\"198.51.100.7\",\"port\":54321}}", OUIJA_SERVICE, expected_name);
     assert(!strcmp(api_body, expected) && api_request == 1 && strlen(api_instance) == 32);
@@ -1123,6 +1168,7 @@ int main(void)
     lobby_lifecycle();
     invalid_message_bytes();
     rebuilt_retry();
+    live_alias();
     expiry_during_http();
     saved_lists_gate_network();
     listed_peers();

@@ -106,7 +106,7 @@ static void changed_ikkle(uint8_t row, uint8_t col, char *s, uint8_t width,
 
 /* The accepted v40 screen uses the same geometry for all four palettes. */
 #define NOTICE_COLS 40 /* footer columns 3..42: 4 px before the chat border */
-#define INPUT_VIEW 118
+#define INPUT_VIEW DRAFT_MAX
 OUIJA_STATIC_ASSERT(v40_chat_limits, CHAT_WIDTH == 40u && CHAT_ROWS == 12u);
 OUIJA_STATIC_ASSERT(lobby_count_digits, MAX_CONTACTS < 200);
 uint8_t current_theme = 1;
@@ -119,7 +119,7 @@ typedef struct {
     char input[INPUT_VIEW];
     char footer[NOTICE_COLS];
     char clock[8];
-    char context[12];
+    char context[27]; /* Two 12-character names and the three-cell Spectrum ampersand. */
     char status[8];
     char count[8];
 } UiCache;
@@ -131,10 +131,10 @@ static UiCache ui_c;
 #define status_cache (ui_c.status)
 #define count_cache (ui_c.count)
 OUIJA_STATIC_ASSERT(ui_cache_layout, offsetof(UiCache, input) == 0 && offsetof(UiCache, footer) == 118 &&
-    offsetof(UiCache, clock) == 158 && offsetof(UiCache, context) == 166 && offsetof(UiCache, status) == 178 &&
-    offsetof(UiCache, count) == 186 && sizeof(UiCache) == 194u);
+    offsetof(UiCache, clock) == 158 && offsetof(UiCache, context) == 166 && offsetof(UiCache, status) == 193 &&
+    offsetof(UiCache, count) == 201 && sizeof(UiCache) == 209u);
 OUIJA_STATIC_ASSERT(lobby_name_len, sizeof(((LobbyRow *)0)->name) == 12u);
-static uint8_t input_window, input_break, blink_ticks, blink_on, caret_ticks, ask_on, status_led;
+static uint8_t input_break, blink_ticks, blink_on, caret_ticks, ask_on, status_led;
 static char notif_buf[NOTICE_COLS + 1];
 static uint8_t notif_slide_len, notif_slide_pos, notif_timeout, idle_hint; /* 250 ticks per notice */
 static uint8_t lobby_top, lobby_last_top, lobby_arrows, lobby_pending, lobby_from, lobby_drawn_top, lobby_selected = 255, lobby_order;
@@ -233,7 +233,7 @@ static void icon(uint8_t row, uint8_t cell, const uint8_t *shape, uint8_t attr) 
 static char chat_text[42];
 static const uint8_t bang[] = {0x60, 0x60, 0x60, 0x00, 0x60, 0};
 static uint8_t notice_glyph; /* footer cell holding the request glyph; 0 = none */
-static uint8_t question_ticks; /* 0..24 shows the letters, 25..49 hides them */
+static uint8_t question_ticks, notice_first_cell;
 /* 40 columns end 4 px before the chat border (user decision 2026-12-07). A contextual hint
    ends in column 38 while the history arrows show in the last two cells; a notice or Y/N
    covers them. */
@@ -271,6 +271,7 @@ static uint8_t compose_notice(const char *keys) __naked __z88dk_fastcall
         ld a,b
         add a,3
         rra                         ; (3 + pad) / 2, the glyph cell
+        ld (_notice_first_cell),a   ; on a question this is its first text cell
         dec c
         inc c
         jr nz,notice_cell
@@ -291,12 +292,7 @@ static uint8_t compose_notice(const char *keys) __naked __z88dk_fastcall
         ld a,(_ask_on)
         rrca
         ld bc,0x2800                ; questions and hints use all 40 columns
-        jr nc,notice_background
-        ld a,(_question_ticks)
-        cp 25
-        jr nc,notice_done
-        jr notice_count
-    notice_background:
+        jr c,notice_count
         ld a,(_notif_timeout)
         or a
         jr z,notice_count
@@ -348,8 +344,8 @@ static void copy_upper12(const char *src) __naked __z88dk_fastcall
         defc _footer_cache = _ui_c + 118
         defc _clock_cache = _ui_c + 158
         defc _context_cache = _ui_c + 166
-        defc _status_cache = _ui_c + 178
-        defc _count_cache = _ui_c + 186
+        defc _status_cache = _ui_c + 193
+        defc _count_cache = _ui_c + 201
     __endasm;
 }
 
@@ -511,7 +507,7 @@ static void notice_text(void) __naked
     nt_arrows:
         ld a,(_notice_width)
         cp 40
-        ret nc
+        jp nc,qs_light
         ld a,8
         call rt_ink
         push af
@@ -537,6 +533,42 @@ static void notice_text(void) __naked
         push bc
         call _icon
         ret
+
+    qs_light:
+        ld a,(_ask_on)
+        rrca
+        ret nc
+        ld a,(_current_theme)
+        cp 4
+        ld c,7                      ; white on SPCTNX, TERMNL and COMNDR
+        jr nz,qs_ink
+        ld c,0                      ; black on the white ALTOX lettering
+    qs_ink:
+        ld a,8
+        call rt_ink
+        and 0xf8                    ; keep paper and brightness
+        or c
+        jr qs_write
+    qs_restore:
+        ld a,8
+        call rt_ink                 ; normal footer attribute
+    qs_write:
+        ld c,a
+        call qs_position
+        ret nc                      ; pause after the last letter
+        ld l,a
+        ld h,0x5a
+        ld (hl),c
+        ret
+    qs_position:
+        ld a,(_question_ticks)
+        rrca
+        and 63                      ; two frames per cell, 128 frames per cycle
+        ld hl,_notice_first_cell
+        add a,(hl)
+        add a,0x40                  ; attribute row 18 at $5A40
+        cp 0x56                     ; carry while the highlight is on the text
+        ret
     __endasm;
 }
 
@@ -555,11 +587,15 @@ void ui_ask(uint8_t question) __naked __z88dk_fastcall
         and 5
         cp l
         ret z
+        push hl
+        bit 0,h
+        call nz,qs_restore          ; the next notice can contain exactly the same text
+        pop hl
         ld a,h
         and 2
         or l
         ld (_ask_on),a
-        xor a                       ; each new question starts visibly
+        xor a                       ; start at the first letter
         ld (_question_ticks),a
         jp _notice_text
     __endasm;
@@ -777,14 +813,14 @@ uint8_t ui_menu_key(uint8_t key) __naked __z88dk_fastcall
 static const char context_titles[6][9] = {"FRIENDS", "BLOCKED", "HELP", "ABOUT", "SETTINGS", "SOUNDS"};
 OUIJA_STATIC_ASSERT(context_refs, PANEL_SOUNDS == 6 && sizeof context_titles == 54 && MAX_CONTACTS == 128 &&
     offsetof(AppView, open) == 2 && offsetof(AppView, saved_list) == 3 && offsetof(ContactProfile, name) == 2 &&
-    offsetof(UiCache, context) == 166 && sizeof(((UiCache *)0)->context) == 12);
-/* A panel's title, the open contact's name or nothing. view_peer never returns 0. */
+    offsetof(UiCache, context) == 166 && sizeof(((UiCache *)0)->context) == 27 && sizeof chat_text >= 28);
+/* Panel title, local name in the lobby, or both names in the open chat. */
 static void draw_context(void) __naked
 {
     __asm
         ld a,(_view_facts+3)
         or a
-        jr z,dx_peer
+        jr z,dx_names
         cp 7
         jr nc,dx_empty
         dec a
@@ -798,25 +834,41 @@ static void draw_context(void) __naked
         ld de,_context_titles
         add hl,de
         jr dx_draw
-    dx_peer:
-        ld a,(_view_facts+2)
-        cp 128
-        jr nc,dx_empty
-        ld l,a
-        call _view_peer
-        inc hl
-        inc hl
-        jr dx_draw
     dx_empty:
         ld hl,_dirty_mark+1
     dx_draw:
         call _copy_upper12
-        ld hl,_ui_c+166
+        jr dx_paint
+    dx_names:
+        call _view_name
+        call _copy_upper12          ; DE points at the terminating NUL
+        ld a,(_view_facts+2)
+        cp 128
+        jr nc,dx_paint
+        ld l,a
+        ld a,131                    ; three adjacent cells form the ROM ampersand
+        ld (de),a
+        inc de
+        inc a
+        ld (de),a
+        inc de
+        inc a
+        ld (de),a
+        inc de
+        push de
+        call _view_peer
+        inc hl
+        inc hl
+        pop de
+        ld b,12
+        call notice_copy
+    dx_paint:
+        ld hl,_context_cache
         push hl
         ld a,8
         call rt_ink
         ld h,a
-        ld l,12
+        ld l,27
         push hl
         ld hl,_chat_text
         push hl
@@ -869,7 +921,7 @@ static void draw_status(void) __naked
         ld a,5
         call rt_ink
         ld (_g_ps64_attr),a
-        ld hl,_ui_c+178             ; status cache
+        ld hl,_status_cache
         push hl
         push de
         call _v40_header_text
@@ -1636,7 +1688,7 @@ static void draw_lobby_count(void) __naked
     dlc_end:
         ld (hl),0
         ld hl,_chat_text
-        ld de,_ui_c+186             ; count cache
+        ld de,_count_cache
         ld b,8
     dlc_same:
         ld a,(de)
@@ -1648,7 +1700,7 @@ static void draw_lobby_count(void) __naked
         jp _draw_lobby_arrows
     dlc_draw:
         push bc
-        ld hl,_ui_c+186
+        ld hl,_count_cache
         push hl
         ld a,9                      ; contacts_bar
         call rt_ink
@@ -1949,7 +2001,7 @@ static void chat_arrows(void) __naked
         set 1,c
     ca_bits:
         ld hl,_arrow_bits
-        ld a,(_ui_c+177)            ; a full draw invalidated the context cache
+        ld a,(_context_cache)       ; a full draw invalidated the context cache
         inc a
         jr z,ca_changed
         ld a,c
@@ -2448,6 +2500,7 @@ static void repaint_theme(void) __naked
         ld a,(_current_theme)
         ld l,a
         call _view_theme
+        call qs_light               ; the theme just restored the base attributes
         ld hl,_chat_cache+41
         ld de,0x58a1                ; chat row 0, cell 1
         ld b,12
@@ -2522,8 +2575,8 @@ static void repaint_theme(void) __naked
         djnz rt_lobby
         ld a,8                      ; chat_bar
         call rt_ink
-        ld hl,0x5861                ; context: columns 2..13
-        ld b,6
+        ld hl,0x5861                ; 27 title characters occupy 14 attribute cells
+        ld b,14
         call rt_fill
         ld a,5
         call rt_ink
@@ -2567,8 +2620,7 @@ static void repaint_theme(void) __naked
     __endasm;
 }
 
-/* The two editor rows have 58 and 60 cells. Derive their contents solely from the
-   chat's draft and cursor, so returning to it reproduces the same viewport. */
+/* Wrap at a space when both lines fit, otherwise use all 58 + 60 text cells. */
 static uint8_t input_length, input_caret;
 static void paint_input(const char *draft, uint8_t length, uint8_t cursor) __naked __z88dk_callee
 {
@@ -2579,39 +2631,35 @@ static void paint_input(const char *draft, uint8_t length, uint8_t cursor) __nak
         pop bc                  ; C = length, B = cursor (bit 7 hides the caret)
         push de
         push ix
-        ld a,b
-        ld (_input_caret),a
-        and 127
-        cp c
-        jr c,ei_cursor_ok
-        ld a,c
-    ei_cursor_ok:
-        ld b,a
-        ld e,0                  ; start index
+        push hl
+        pop ix                  ; draft begins in the first visible cell
         call ei_split
         ld d,a                  ; first row length
-        call ei_fits
-        jr c,ei_viewport
-        push hl
-        push bc
-        ld a,c
-        sub d
-        sub 59
-        call ei_shift
-        call ei_fits
-        jr nc,ei_tail
-        pop af
-        pop af
-        jr ei_viewport
-    ei_tail:
-        pop bc
-        pop hl
-        ld a,c
-        sub 59
-        call ei_shift
-    ei_viewport:
-        push hl
-        pop ix                  ; first visible byte of the draft
+        ld a,b
+        bit 7,b                 ; hidden caret
+        jr nz,ei_caret
+        call ei_cell_index
+    ei_caret:
+        ld hl,_input_caret
+        ld b,(hl)
+        ld (hl),a
+        cp b
+        jr z,ei_length
+        cp DRAFT_MAX
+        jr z,ei_edge
+        ld a,b
+        cp DRAFT_MAX
+        jr nz,ei_length
+    ei_edge:                    ; caret after the last cell, inside the editor frame
+        ld hl,0x51bf            ; x=248, y=169: preserve the border at x=251
+        ld b,6
+    ei_edge_scan:
+        ld a,(hl)
+        xor 128
+        ld (hl),a
+        inc h
+        djnz ei_edge_scan
+    ei_length:
         ld hl,_input_length
         ld a,(hl)
         ld (hl),c
@@ -2620,28 +2668,15 @@ static void paint_input(const char *draft, uint8_t length, uint8_t cursor) __nak
         ld a,c
     ei_reach:
         ex af,af'               ; the longer of the drawn and the new text
-        ld a,(_input_caret)
-        bit 7,a
-        jr nz,ei_hidden
-        ld a,b
-        sub e
-        call ei_cell_index
-    ei_hidden:
-        ld (_input_caret),a
-        ld a,(_input_window)
-        cp e
-        jr nz,ei_all
         ld a,(_input_break)
         cp d
         jr nz,ei_all
         ld a,(_input_from)
-        call ei_relative
         call ei_cell_index
         ld c,a
         ld a,(_input_to)
         or a
         jr z,ei_end
-        call ei_relative
         cp d
         jr z,ei_bounds          ; exclusive end at the soft wrap
         call ei_cell_index
@@ -2661,8 +2696,6 @@ static void paint_input(const char *draft, uint8_t length, uint8_t cursor) __nak
         ld a,118
     ei_bounds:
         ld b,a                  ; exclusive end
-        ld a,e
-        ld (_input_window),a
         ld a,d
         ld (_input_break),a
         xor a
@@ -2744,33 +2777,11 @@ static void paint_input(const char *draft, uint8_t length, uint8_t cursor) __nak
         pop ix
         ret
 
-    ei_relative:                ; clamp a logical draft offset to the viewport start
-        sub e
-        ret nc
-        xor a
-        ret
     ei_cell_index:              ; logical offset -> flat cell (58 cells before row 2)
         cp d
         ret c
         sub d
         add a,58
-        ret
-    ei_fits:
-        ld a,b
-        sub e
-        sub d
-        ret c
-        cp 60
-        ret
-    ei_shift:                   ; move the viewport to offset A and wrap again
-        ld e,a
-        ld d,0
-        add hl,de
-        ld a,c
-        sub e
-        ld c,a
-        call ei_split
-        ld d,a
         ret
     ei_split:
         ld a,c
@@ -2790,6 +2801,13 @@ static void paint_input(const char *draft, uint8_t length, uint8_t cursor) __nak
     ei_split_done:
         pop bc
         pop hl
+        ld d,a                  ; candidate word boundary
+        ld a,c
+        sub d
+        cp 61                   ; more than 60 on row two would hide the tail
+        ld a,d
+        ret c
+        ld a,58
         ret
     __endasm;
 }
@@ -2848,6 +2866,20 @@ void ui_render(uint8_t flags) __naked __z88dk_fastcall
     __asm
         ld a,l
         and 0x30
+        jr z,ur_flags
+        push hl
+        ld hl,(_palette)
+        ld a,(hl)
+        rrca
+        rrca
+        rrca
+        and 7
+        ld l,a
+        call _zx_border_fastcall
+        pop hl
+        ld a,l
+        and 0x30
+    ur_flags:
         cp 0x20                     ; a theme change that is not a full draw
         push hl
         call z,_repaint_theme
@@ -2867,13 +2899,14 @@ void ui_render(uint8_t flags) __naked __z88dk_fastcall
         ld bc,216
         call ur_stale
         ld hl,_ui_c
-        ld bc,194
+        ld bc,209
         call ur_stale
         xor a
         ld (_idle_hint),a
         ld (_input_from),a
         ld (_input_to),a
         ld (_input_break),a
+        ld (_input_caret),a     ; the full frame restored the blank right margin
         dec a
         ld (_status_led),a
         ld (_lobby_arrows),a
@@ -3016,7 +3049,7 @@ void ui_boot_error(const char *reason) __naked __z88dk_fastcall
         push af
         inc sp
         push hl                     ; reason
-        ld hl,0x5000                ; clear errors without overwriting the cold block
+        ld hl,0x5000                ; clear the lower third for the retry message
         ld de,0x5001
         ld bc,2047
         ld (hl),l
@@ -3036,7 +3069,7 @@ void ui_init(void) __naked
         xor a
         ld (_blink_ticks),a
         ld (_caret_ticks),a
-        ld (_input_window),a
+        ld (_input_caret),a
         ld (_input_break),a
         ld (_lobby_top),a
         ld (_input_from),a
@@ -3151,6 +3184,31 @@ void ui_notify(const char *message) __naked __z88dk_fastcall
     __endasm;
 }
 
+uint8_t ui_question_frame(void) __naked
+{
+    __asm
+        ld a,(_ask_on)
+        rrca
+        ld l,0
+        ret nc
+        ld hl,_question_ticks
+        inc (hl)
+        bit 0,(hl)
+        jr nz,qf_visible
+        dec (hl)
+        call qs_restore
+        ld hl,_question_ticks
+        inc (hl)
+        call qs_light
+    qf_visible:
+        call qs_position
+        ld l,0
+        ret nc
+        inc l
+        ret
+    __endasm;
+}
+
 void ui_tick(void) __naked
 {
     __asm
@@ -3237,20 +3295,6 @@ void ui_tick(void) __naked
         cp 128
         call c,_draw_input
     ut_notice:
-        ld a,(_ask_on)
-        rrca
-        jr nc,ut_timeout
-        ld hl,_question_ticks
-        inc (hl)
-        ld a,(hl)
-        cp 25
-        jr z,ut_question
-        cp 50
-        jr nz,ut_timeout
-        ld (hl),0
-    ut_question:
-        call _notice_text
-    ut_timeout:
         ld hl,_notif_timeout
         ld a,(hl)
         or a
@@ -3305,13 +3349,6 @@ void ui_key(uint8_t key) __naked __z88dk_fastcall
         add hl,de
         djnz uk_step
         ld (_palette),hl
-        ld a,(hl)
-        rrca
-        rrca
-        rrca
-        and 7
-        ld l,a
-        call _zx_border_fastcall
         ld l,32
         jp _ui_render
     __endasm;

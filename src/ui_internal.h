@@ -26,6 +26,7 @@ void v40_editor_char(uint8_t ch) __z88dk_fastcall;
 void v40_clock_char(uint8_t c) __z88dk_fastcall;
 void v40_header_text(const char *text, char *cache) __z88dk_callee;
 void v40_menu_action(void);
+void ikkle_draw_scan(uint8_t y, uint8_t x, const char *s, uint8_t attr, uint8_t scan) __z88dk_callee;
 void ikkle_draw(uint8_t y, uint8_t x, const char *s, uint8_t attr) __z88dk_callee;
 void ui_reset_cache(void);
 void ui_draw_panel(void);

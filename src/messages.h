@@ -1,13 +1,13 @@
 /* The notice catalogue. Its texts live in the cartridge SRAM page MEMORY_COLD, not in the
    resident image: tools/cold.py writes them, one MESSAGE_BYTES record each in this order, into
-   the TAP block the loader puts on the screen, and memory_boot copies that block to SRAM.
+   the TAP block loaded above BSS, and memory_boot copies that block to SRAM.
    MSG(NAME) is a small reference, never a RAM address; memory_text and view_text turn it into
    the text. A text a resident caller needs without the cartridge stays a literal. GPL-2.0-only. */
 #ifndef OUIJA_MESSAGES_H
 #define OUIJA_MESSAGES_H
 #include <stdint.h>
 
-#define OUIJA_VERSION "1.0-dev"
+#define OUIJA_VERSION "1.0.0dev"
 #define OUIJA_URL "github.com (pending)"
 #define ARR_UP "\x80"
 #define ARR_DN "\x81"
@@ -42,7 +42,7 @@
     X(OFFLINE_DRAFT, "Contact offline; draft kept") \
     X(ACK_FIRST, "Wait for the ACK first") \
     X(SESSION_CLOSED, "Session closed") \
-    X(CONFIRM_DISCONNECT, "Disconnect? Y=leave  N/BREAK=stay") \
+    X(CONFIRM_DISCONNECT, "Disconnect? Y=yes, other keys cancel") \
     X(DISCONNECT_CANCELLED, "Disconnect cancelled") \
     X(FAVOURITES_UNSAVED, "Favourites not saved") \
     X(FAVOURITES_ONLY, "Favourites only") \
@@ -105,7 +105,13 @@
     X(IDLE_CHAT, "         ENTER sends. BREAK contacts") \
     X(IDLE_SELECT, "         " ARR_UP ARR_DN " select. ENTER opens chat") \
     X(HEADER_PRESENCE, "  ONLINE    AWAY    BUSY OFFLINE") \
-    X(OFFLINE, " is offline")
+    X(OFFLINE, " is offline") \
+    X(NAME_HINT, "LEAVE EMPTY TO USE CARTRIDGE NAME") \
+    X(NAME_ENTER, "ENTER: SAVE   BREAK: CANCEL") \
+    X(NAME_SAVED, "Name saved") \
+    X(NAME_UNSAVED, "Name not saved. ENTER retries") \
+    X(NAME_CANCELLED, "Name edit cancelled") \
+    X(FRIEND_NAME_UNSAVED, "Favourite name not saved")
 
 #define MESSAGE_ID(name, text) MESSAGE_##name,
 enum { OUIJA_MESSAGES(MESSAGE_ID) MESSAGE_COUNT };

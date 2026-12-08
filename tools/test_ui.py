@@ -16,8 +16,8 @@ STACK_FLOOR = STACK_TOP - STACK_BYTES
 TABLE = symbols(BUILD / "OuijaZX.map")
 # The staged assets, overlays and cold page carried by the shipped TAP (tools/cold.py).
 _TAP = cold._blocks((BUILD / "OuijaZX.tap").read_bytes())
-assert len(_TAP) == 8
-STAGE = _TAP[5][1:-1]
+assert len(_TAP) == 10
+STAGE = _TAP[7][1:-1]
 _stage_lengths = struct.unpack_from("<4H", STAGE, 0)
 _stage_pos = 8
 ASSETS = STAGE[_stage_pos:_stage_pos + _stage_lengths[0]]
@@ -27,14 +27,14 @@ for _ovl_len in _stage_lengths[1:]:
     OVERLAYS.append(STAGE[_stage_pos:_stage_pos + _ovl_len])
     _stage_pos += _ovl_len
 assert _stage_pos == len(STAGE), "TAP stage payload length mismatch"
-COLD = _TAP[7][1:-1]
+COLD = _TAP[9][1:-1]
 assert COLD == cold.messages_block(), "TAP cold block differs from tools/cold.py"
 assert ASSETS == cold.assets_block(BUILD), "TAP assets block differs from tools/cold.py"
-assert _TAP[4][:2] == b"\0\3" and _TAP[4][14:16] == TABLE["__BSS_head"].to_bytes(2, "little")
-assert _TAP[6][:2] == b"\0\3" and _TAP[6][14:16] == (0x4000).to_bytes(2, "little")
+assert _TAP[6][:2] == b"\0\3" and _TAP[6][14:16] == TABLE["__BSS_head"].to_bytes(2, "little")
+assert _TAP[8][:2] == b"\0\3" and _TAP[8][14:16] == cold.COLD_LOAD.to_bytes(2, "little")
 assert len(COLD) <= 4096 and len(ASSETS) <= 4096
 assert all(len(ovl) <= 3840 for ovl in OVERLAYS)
-assert b'\xef""\xaf:\xef""\xaf:\xef""\xaf:\xf9\xc0' in _TAP[1], "loader must finish all CODE loads before USR"
+assert _TAP[5][1:-1] == (BUILD / "OuijaZX_CODE.bin").read_bytes()
 # Layer state is private: these are the addresses of its fields in the linked image.
 CHAT, PEER = 6, 19  # resident ConversationState, ContactProfile sizes
 RECORD, DRAFT = 21, 121  # SRAM records: serial + name per contact, draft per chat (memory_map.h)
@@ -183,7 +183,7 @@ def load_client(machine):
 
 
 def stage_client(machine, zero_bss=True):
-    """Stage assets and overlays from OuijaStg at __BSS_head via BASIC's _memory_stage, then leave COLD at $4000."""
+    """Stage assets and overlays from OuijaStg at __BSS_head via BASIC's _memory_stage, then leave COLD above BSS."""
     bss_start, bss_end = TABLE["__BSS_head"], TABLE["__BSS_UNINITIALIZED_head"]
     machine.set_memory_block(bss_start, STAGE)
     save = bytes(machine.memory[TABLE["_net_cartridge"]:TABLE["_net_cartridge"] + 3])
@@ -201,7 +201,6 @@ def boot():
         m = z80.Z80Machine()
         m.set_memory_block(0x4000, b"\xA5" * (65536 - 0x4000))
         m.set_memory_block(TABLE["__crt_org_code"], (BUILD / "OuijaZX_CODE.bin").read_bytes())
-        # The BASIC loader has cleared the bitmap/attributes before loading the cold block.
         m.set_memory_block(0x4000, bytes(6912))
         m.set_memory_block(cold.COLD_LOAD, COLD)
         if present:
@@ -240,7 +239,7 @@ def boot():
 
     for present, available in ((False, 0), *((True, n) for n in (0, 1, PAGES - STAGED, NEEDED - 1, NEEDED))):
         m = start(present, available)
-        payload = bytes(m.memory[0x4000:0x5000])
+        payload = bytes(m.memory[cold.COLD_LOAD:cold.COLD_LOAD + 4096])
         staged = STAGED if present else 0
         assert len(m.sram) == m.sram_copies == staged
         if available < NEEDED:
@@ -252,7 +251,7 @@ def boot():
             columns = (len(reason) + 1) // 2
             assert bytes(m.memory[0x5800 + 22 * 32:0x5800 + 22 * 32 + columns]) == b"\x47" * columns, "error text is invisible"
             for _ in range(3):
-                assert bytes(m.memory[0x4000:0x5000]) == payload, "error destroyed retry payload"
+                assert bytes(m.memory[cold.COLD_LOAD:cold.COLD_LOAD + 4096]) == payload, "error destroyed retry payload"
                 held = len(m.sram)
                 finish_wait(m); until(m, "_frame_wait")
                 assert len(m.sram) == held and m.sram_copies == staged, "startup retried without ENTER"
@@ -270,18 +269,18 @@ def boot():
                 continue
         until(m, "_app_init")
         assert len(m.sram) == PAGES + CHATS and m.sram_copies == STAGED + 1, "boot did not copy cold data exactly once"
-        assert bytes(m.memory[0x4000:0x5000]) == payload, "drawing preceded cold copy"
+        assert bytes(m.memory[cold.COLD_LOAD:cold.COLD_LOAD + 4096]) == payload, "drawing preceded cold copy"
         assert bytes(region(m, COLD_PAGE)) == payload
         m.clear_breakpoint(TABLE["_app_init"])
         until(m, "_app_connect")
         assert bytes(region(m, COLD_PAGE)) == payload, "UI damaged cold SRAM"
-        assert bytes(m.memory[0x4000:0x5000]) != payload, "normal UI did not render"
+        assert any(m.memory[0x4000:0x4800]), "normal UI did not render"
         assert m.memory[TABLE["_connected"]] == 0
         assert cstring(bytes(m.memory[TABLE["_clock_cache"]:TABLE["_clock_cache"] + 8])) == b"--:--:--"
 
     # The staged pages hold what the loader put there, and BSS no longer holds OuijaStg.
     m = start(True, NEEDED)
-    payload = bytes(m.memory[0x4000:0x5000])
+    payload = bytes(m.memory[cold.COLD_LOAD:cold.COLD_LOAD + 4096])
     until(m, "_app_init")
     assert bytes(m.memory[TABLE["__BSS_head"]:TABLE["__BSS_head"] + 8]) == bytes(8)
     assert len(m.sram) == PAGES + CHATS and m.sram_copies == STAGED + 1, "memory_boot did not keep pre-staged pages"
@@ -306,6 +305,8 @@ def boot():
 
 def ready(machine):
     machine.set_memory_block(0x2200, b"Ignacio\0")
+    if not machine.memory[TABLE["_name"]]:  # stand in for the identification step before MATCH
+        call(machine, "_net_set_alias", 0x2200)
     call(machine, "_app_ready", 0x2200)
 
 
@@ -854,10 +855,14 @@ def stubbed_client():
     machine.set_memory_block(TABLE["_net_hold"], b"\x2E\x00\xC9")
     for symbol in ("_net_cancel_send", "_net_close", "_net_forget", "_net_block", "_net_reject", "_frame_wait"):
         machine.set_memory_block(TABLE[symbol], b"\xC9")
-    machine.set_memory_block(TABLE["_net_poll"], b"\x21\x00\x21\x34\xC9")
+    machine.set_memory_block(TABLE["_poll_frame"], b"\x21\x00\x21\x34\xC9")
     machine.set_memory_block(TABLE["_net_identify"], bytes.fromhex("210024c9"))  # borrowed boot scratch
     machine.set_memory_block(TABLE["_saved_load_all"], bytes.fromhex("2e01c9"))
     machine.set_memory_block(TABLE["_saved_load_config"], bytes.fromhex("2e01c9"))
+    machine.set_memory_block(TABLE["_saved_load_name"], bytes.fromhex("210000c9"))
+    machine.set_memory_block(TABLE["_saved_friend_name"], bytes.fromhex("210000c9"))
+    machine.set_memory_block(TABLE["_saved_store_friend"], bytes.fromhex("c1d1d1c52e01c9"))
+    machine.set_memory_block(TABLE["_saved_store_name"], bytes.fromhex("2e01c9"))
     machine.set_memory_block(TABLE["_saved_save_config"], bytes.fromhex("2e01c9"))
     machine.set_memory_block(TABLE["_net_connect"], b"\x21\x01\x21\x34\xC9")
     return machine
@@ -902,8 +907,11 @@ def navigation_saved_test():
         sram_write(m, LISTS, at, data)
     atomic = symbols(BUILD / "ovl_saved.map")["_spxf_replace_atomic"]
     atomic_status = [0]
-    m.sdk_stubs = {atomic: (lambda: setattr(m, "hl", atomic_status[0]), 10)}
-    m.set_breakpoint(atomic)
+    unlink = symbols(BUILD / "ovl_saved.map")["_spxf_unlink"]
+    m.sdk_stubs = {atomic: (lambda: setattr(m, "hl", atomic_status[0]), 10),
+                   TABLE["_spxf_select_slot"]: (lambda: setattr(m, "hl", 0), 2),
+                   unlink: (lambda: setattr(m, "hl", 0), 2)}
+    for address in m.sdk_stubs: m.set_breakpoint(address)
     menu_choose(m, 4, 0)
     assert m.memory[TABLE["_saved_list"]] == 5 and m.memory[TABLE["_saved_index"]] == 0
     key(m, 6)
@@ -943,7 +951,7 @@ def navigation_saved_test():
         xfs["at"] += len(chunk); xfs["reads"] += 1
         m.hl = len(chunk)
 
-    m.sdk_stubs = {atomic: (lambda: setattr(m, "hl", atomic_status[0]), 10),
+    m.sdk_stubs = {atomic: (lambda: setattr(m, "hl", atomic_status[0]), 10), unlink: (ok, 2),
                    TABLE["_spxf_select_slot"]: (ok, 2), TABLE["_spxn_rom_error_clear"]: (ok, 2),
                    TABLE["_spxf_open"]: (open_saved, 8), TABLE["_spxf_read"]: (read_saved, 7),
                    TABLE["_spxf_close"]: (ok, 2)}
@@ -1239,7 +1247,7 @@ def chat_focus_restore_test():
     for char in "0123456789" * 12: key(m, char)
     for _ in range(10): key(m, 8)
     ada_panel, ada_editor, ada_state = leave(0)
-    assert ada_state[1:] == (110, 4)
+    assert ada_state[1:] == (108, 4)
     # ENTER on the same row restores the editor, without dispatching its existing draft.
     m.set_memory_block(0x2102, bytes(2))
     m.set_memory_block(TABLE["_net_send_message"], b"\x21\x02\x21\x34\xC1" + b"\x33" * 5 + b"\xC5\x2E\x01\xC9")
@@ -1273,26 +1281,54 @@ def chat_focus_restore_test():
 
 
 def long_draft_test():
-    """T-35: on a 120-character draft a key or an arrow redraws only what changes."""
-    machine = stubbed_client()
-    call(machine, "_app_init"); ready(machine); peer(machine, 0, "Ada_lab", favorite=1); key(machine, 13)
-    for i in range(119):
-        key(machine, chr(97 + i % 26))
+    """A full draft remains visible and bounded, including insertions away from the end."""
+    m = stubbed_client()
+    call(m, "_app_init"); ready(m); peer(m, 0, "Ada", favorite=1); key(m, 13)
+    text = "".join(chr(65 + i % 26) for i in range(118))
+    for ch in text[:-1]: key(m, ch)
 
-    def timed(value, label, viewport=False):
-        key(machine, value)
-        used = 5_000_000 - machine.ticks_to_stop
-        assert used < (450_000 if viewport else 15_000), (label, used)
-        before = rows(machine, 20, 21)
-        call(machine, "_ui_render", 16)  # UI_ALL draws the same line from scratch
-        assert rows(machine, 20, 21) == before, label
+    def verify(expected, cursor, split):
+        assert cstring(contact(m, 0, 19, 121)) == expected.encode()
+        assert m.memory[chat_at(m, 0, CURSOR)] == cursor
+        bitmap = text_reference(expected[:split].ljust(58), 16, 160)
+        bitmap.update(text_reference(expected[split:].ljust(60), 8, 168))
+        x, y = (16 + 4 * cursor, 160) if cursor < split else (8 + 4 * (cursor - split), 168)
+        for dy in range(1, 7):
+            bitmap[248, 168 + dy] = 0
+            bitmap[251, 168 + dy] = 1  # right edge of the frame
+            for dx in range(1 if x == 248 else 3):
+                bitmap[x + dx, y + dy] ^= 1
+        expect_pixels(m, bitmap)
+        before = rows(m, 20, 21)
+        call(m, "_ui_render", 16)
+        assert rows(m, 20, 21) == before
 
-    timed("z", "key reveals hidden tail", viewport=True)
-    timed(8, "left at the end")
-    for _ in range(118):
-        key(machine, 8)
-    timed(8, "left at the start", viewport=True)
-    timed(9, "right at the start")
+    def timed(value):
+        key(m, value)
+        assert 5_000_000 - m.ticks_to_stop < 15_000
+
+    timed(text[-1]); verify(text, 118, 58)
+    for _ in range(25): call(m, "_ui_tick")
+    expect_pixels(m, {(x, y): int(x == 251) for x in (248, 251) for y in range(169, 175)})
+    for _ in range(25): call(m, "_ui_tick")
+    key(m, "!"); verify(text, 118, 58)
+    timed(8); verify(text, 117, 58)
+    for _ in range(59): key(m, 8)
+    key(m, " "); verify(text, 58, 58)
+    key(m, 12); verify(text[:57] + text[58:], 57, 58)
+    key(m, " "); verify(text[:57] + " " + text[58:], 58, 58)
+    for _ in range(58): key(m, 8)
+    key(m, "!"); verify(text[:57] + " " + text[58:], 0, 58)
+    timed(9)
+
+    # A short first word would push the tail offscreen if the wrap never changed.
+    for _ in range(117): key(m, 9)
+    for _ in range(118): key(m, 12)
+    text = "WORD " + "X" * 59
+    for ch in text: key(m, ch)
+    verify(text, 64, 5)
+    key(m, "Y"); verify(text + "Y", 65, 5)
+    key(m, "Z"); verify(text + "YZ", 66, 58)
 
 
 def draft_wrap_cursor_test():
@@ -1350,8 +1386,9 @@ def history_wrap_test():
     call(machine, "_history_read", keys)
     assert machine.hl == 0 and machine.sram == before, "row KEYS reached a page"
 
-    # Drive real scroll keys through the app over a full ring of real rows.
-    call(machine, "_app_init"); ready(machine); peer(machine, 0, "Ada", favorite=1)
+    # Drive real scroll keys through an accepted chat, independent of the cartridge files.
+    call(machine, "_app_init"); ready(machine); peer(machine, 0, "Ada")
+    call(machine, "_contacts_answer", stack_args=bytes((0, 1)))
     call(machine, "_app_key", 13)
     for index in range(ROWS):
         assert write(index, b"> row %d" % index) == 1
@@ -1428,7 +1465,7 @@ def offline_rows_test():
     assert count() == b"(00/00) ", count()
 
 
-DISCONNECT_QUESTION = "DISCONNECT? Y=LEAVE  N/BREAK=STAY"
+DISCONNECT_QUESTION = "DISCONNECT? Y=YES, OTHER KEYS CANCEL"
 
 
 def send_while_scrolled_test():
@@ -1466,6 +1503,31 @@ def send_while_scrolled_test():
     return ["ENTER returns a scrolled chat to the new outgoing row with an upward chevron; incoming text and late ACK keep the reading position, and the footer names the sender"]
 
 
+def disconnect_any_key_test():
+    m = stubbed_client()
+    call(m, "_app_init"); ready(m); peer(m, 0, "Ada", favorite=1); key(m, 13)
+    for ch in "draft":
+        key(m, ch)
+    for keys in (((1, 0),), ((7, 0),), ((6, 0),), ((0, 0), (3, 0)), ((0, 0), (4, 3)),
+                 ((0, 0), (4, 0)), ((7, 1), (5, 0))):
+        menu_choose(m, 0, 0)
+        assert not physical(m) and m.memory[TABLE["_confirm_disconnect"]]
+        assert physical(m, *keys)
+        for _ in range(35):
+            physical(m, *keys)
+        assert m.memory[TABLE["_connected"]] and not m.memory[TABLE["_confirm_disconnect"]]
+        assert not m.memory[TABLE["_ui_menu_visible"]] and not m.memory[TABLE["_roster_focus"]]
+        assert cstring(contact(m, 0, 19, 121)) == b"draft"
+        assert m.memory[chat_at(m, 0, CURSOR)] == 5
+        physical(m)
+    menu_choose(m, 0, 0)
+    physical(m, (1, 0))  # Keep A held while a later matrix row types P.
+    assert physical(m, (1, 0), (5, 0)) == ord("p")
+    physical(m)
+    assert cstring(contact(m, 0, 19, 121)) == b"draftp"
+    return ["DISCNT consumes any cancelling key until release, including text, editing chords and ENTER"]
+
+
 def disconnect_prompt_test():
     m = stubbed_client()
     call(m, "_app_init"); ready(m)
@@ -1479,7 +1541,6 @@ def disconnect_prompt_test():
     expect_footer(m, DISCONNECT_QUESTION, pinned=True)
     for _ in range(275):
         call(m, "_app_pump")
-    assert m.memory[TABLE["_question_ticks"]] >= 25
     expect_footer(m, DISCONNECT_QUESTION, pinned=True)
     physical(m, (0, 0), (7, 0)); physical(m)  # BREAK cancels
     assert m.memory[TABLE["_connected"]] and m.memory[TABLE["_view"]] == 0
@@ -1501,8 +1562,8 @@ def disconnect_prompt_test():
     ready(m)
     menu_choose(m, 0, 0)
     for _ in range(25):
-        call(m, "_ui_tick")
-    expect_footer(m, "", False)
+        call(m, "_app_pump")
+    expect_footer(m, DISCONNECT_QUESTION, pinned=True)
     physical(m, (5, 4)); physical(m)  # Y closes this session
     assert not m.memory[TABLE["_connected"]] and m.memory[TABLE["_view"]] == 255
     menu_choose(m, 0, 0)
@@ -1740,7 +1801,6 @@ def overlay_switch_test():
     call(m, "_app_init"); ready(m)
     assert m.memory[TABLE["_overlay_current"]] == 0xFF
     match, saved, panels = ((BUILD / f"ovl_{name}.bin").read_bytes() for name in ("match", "saved", "panels"))
-    assert len(panels) < len(saved) < len(match), "the tail checks below need this order"
 
     def slot(start, end):
         return bytes(m.memory[TABLE["_overlay_slot"] + start:TABLE["_overlay_slot"] + end])
@@ -1750,27 +1810,165 @@ def overlay_switch_test():
     assert slot(0, len(panels)) == panels and slot(len(panels), 3840) == bytes(3840 - len(panels)), "the copy ran past the overlay"
     expect_pixels(m, text_reference("EDIT         OPEN OR CLOSE MENU", 12, 56))
 
+    tail = slot(len(match), 3840)
     call(m, "_match_api_request_buffer")
+    assert slot(0, 3840) == match + tail
     assert m.memory[TABLE["_overlay_current"]] == 0
     req = m.hl
     assert TABLE["_ovl_match_bss"] <= req < TABLE["_ovl_match_bss"] + 768
     m.set_memory_block(req, b"MATCH_PERSIST")
 
+    tail = slot(len(saved), 3840)
     call(m, "_saved_load_all")
     assert (m.l, m.memory[TABLE["_overlay_current"]]) == (1, 1)
     # A switch copies the overlay's own bytes: what the longer one left after them stays.
-    assert slot(0, len(saved)) == saved and slot(len(saved), len(match)) == match[len(saved):]
+    assert slot(0, 3840) == saved + tail
 
+    tail = slot(len(match), 3840)
     call(m, "_match_api_request_buffer")
+    assert slot(0, 3840) == match + tail
     assert m.memory[TABLE["_overlay_current"]] == 0 and m.hl == req
     assert bytes(m.memory[req:req + 13]) == b"MATCH_PERSIST", "overlay swap corrupted _ovl_match_bss"
     call(m, "_match_api_reply")
     assert m.memory[TABLE["_overlay_current"]] == 0
 
+    tail = slot(len(panels), 3840)
     call(m, "_app_key", 6)  # Help -> About reloads OVL_PANELS and draws the About card
     assert m.memory[TABLE["_overlay_current"]] == 2 and m.memory[TABLE["_saved_list"]] == 4
-    assert slot(0, len(panels)) == panels and slot(len(panels), len(match)) == match[len(panels):]
+    assert slot(0, 3840) == panels + tail
     expect_pixels(m, text_reference("APP MESSENGER FOR SPECTRANEXT", (3 + (41 - 29) // 2) * 4, 64))
+
+
+def title_reference(local, peer_name=None):
+    text = local + ("   " + peer_name if peer_name else "")
+    result = text_reference(text.upper().ljust(27), 8, 24)
+    if peer_name:
+        # Original 48K character 38, centered in a 12-pixel gap.
+        x = 8 + len(local) * 4 + 2
+        for y, bits in enumerate(bytes.fromhex("10 28 10 2a 44 3a"), 25):
+            for i in range(8):
+                result[x + i, y] = (bits >> (7 - i)) & 1
+    return result
+
+
+def chat_title_test():
+    m = stubbed_client()
+    call(m, "_app_init"); ready(m)
+    original_banner = rows(m, 0, 2)
+    expect_pixels(m, title_reference("Ignacio"))
+    local, remote = "ABCDEFGHIJKL", "ZYXWVUTSRQPO"
+    m.set_memory_block(0x2400, local.encode() + b"\0")
+    call(m, "_net_set_alias", 0x2400)
+    peer(m, 0, remote, favorite=1); key(m, 13); link(m, 0)
+    expect_pixels(m, title_reference(local, remote))
+    peer(m, 1, "Bea"); key(m, 3); key(m, 10)
+    assert m.memory[TABLE["_selected"]] == 1 and m.memory[TABLE["_view"]] == 0
+    expect_pixels(m, title_reference(local, remote))
+    key(m, 13); link(m, 1)
+    expect_pixels(m, title_reference(local, "Bea"))
+    peer(m, 1, "Jo")
+    expect_pixels(m, title_reference(local, "Jo"))
+    menu_choose(m, 4, 0)
+    expect_pixels(m, text_reference("SETTINGS".ljust(27), 8, 24))
+    key(m, 3)
+    expect_pixels(m, title_reference(local, "Jo"))
+    call(m, "_app_action", 7)  # CLOSE returns to the lobby
+    expect_pixels(m, title_reference(local))
+    assert rows(m, 0, 2) == original_banner
+    return ["local name in lobby, both names with the ROM ampersand in the open chat; selection, rename, panels and close"]
+
+
+def settings_name_test():
+    """The real name editor keeps pending settings, requests and retryable edits intact."""
+    m = stubbed_client()
+    stores, requests = [], []
+    fail = [False]
+    m.set_memory_block(TABLE["_name"], b"Ignacio\0".ljust(13, b"\0"))
+
+    def store():
+        text = cstring(bytes(m.memory[m.hl:m.hl + 14]))
+        assert len(text) <= 12 and b'"' not in text and b"\\" not in text
+        stores.append(text)
+        if not fail[0]:
+            m.set_memory_block(TABLE["_name"], (text or b"CartName").ljust(13, b"\0"))
+        m.hl = 0 if fail[0] else 1
+
+    m.sdk_stubs = {
+        TABLE["_app_store_name"]: (store, 2),
+        TABLE["_net_request"]: (lambda: (requests.append(m.l), setattr(m, "hl", 1)), 2),
+    }
+    for addr in m.sdk_stubs:
+        m.set_breakpoint(addr)
+    call(m, "_app_init"); ready(m); peer(m, 0, "Ada")
+    menu_choose(m, 4, 0)
+    expect_pixels(m, text_reference("UTC+01", 64, 40))
+    expect_pixels(m, text_reference("SPCTNX", 64, 48))
+    expect_pixels(m, text_reference("ONLINE", 64, 56))
+    expect_pixels(m, text_reference("ALL", 64, 64))
+    expect_pixels(m, text_reference("ON", 64, 72))
+    expect_pixels(m, text_reference("IGNACIO", 64, 80))
+    expect_pixels(m, text_reference("OUIJAZX.DEV", 64, 104))
+    key(m, 13)  # pending timezone change
+    for _ in range(5): key(m, 10)
+    expect_pixels(m, text_reference("> NAME      IGNACIO", 16, 80))
+    key(m, 13)
+    expect_pixels(m, text_reference("IGNACIO_", 64, 80))
+    for text, row, scan in (("LEAVE EMPTY TO USE CARTRIDGE NAME", 15, 3),
+                            ("ENTER: SAVE   BREAK: CANCEL", 16, 1)):
+        expect_ikkle(m, text, (41 - len(text)) // 2 + 3, row, scan=scan)
+    expect_pixels(m, {(x, y): 0 for x in range(16, 168) for y in range(112, 120)})
+    m.set_memory_block(0x2400, b"Active notice\0")
+    call(m, "_ui_notify_now", 0x2400)
+    writes = set()
+
+    def record(address, value):
+        if 0x4000 <= address < 0x5b00:
+            writes.add(address)
+        m.memory[address] = value
+
+    m.mark_addrs(0x4000, 0x1B00, m.WRITE_MARK)
+    m.set_write_callback(record)
+    for code, value in ((ord("X"), "IGNACIOX_"), (12, "IGNACIO_")):
+        writes.clear()
+        call(m, "_app_key", code)
+        assert writes and writes <= cells(10, 10, 1, 22), "NAME edited outside its row"
+        expect_pixels(m, text_reference(value, 64, 80))
+    m.unmark_addrs(0x4000, 0x1B00, m.WRITE_MARK)
+    key(m, "X"); key(m, 3)
+    assert not stores and m.memory[TABLE["_saved_list"]] == 5 and not m.memory[TABLE["_app_facts"] + 17]
+    expect_pixels(m, text_reference("IGNACIO", 64, 80))
+    key(m, 13)
+    for _ in range(7): key(m, 12, raw=True)
+    for k in (34, 92, 127, 7, 9): key(m, k, raw=True)
+    expect_pixels(m, text_reference("_", 64, 80))
+    assert m.memory[TABLE["_app_facts"] + 17] == 1 and m.memory[TABLE["_saved_list"]] == 5
+    call(m, "_app_request", 0); key(m, "y")
+    assert not requests
+    expect_pixels(m, text_reference("Y_", 64, 80))
+    key(m, 12, raw=True)
+    for ch in "ABCDEFGHIJKLM": key(m, ch)
+    expect_pixels(m, text_reference("ABCDEFGHIJKL_", 64, 80))
+    assert m.memory[TABLE["_app_facts"] + 17] == 13
+    fail[0] = True; key(m, 13)
+    assert stores == [b"ABCDEFGHIJKL"] and m.memory[TABLE["_app_facts"] + 17] == 13
+    expect_pixels(m, text_reference("ABCDEFGHIJKL_", 64, 80))
+    fail[0] = False; key(m, 13)
+    assert stores == [b"ABCDEFGHIJKL"] * 2 and not m.memory[TABLE["_app_facts"] + 17]
+    assert m.memory[TABLE["_app_facts"] + 15], "saving a name cleared pending SETTINGS"
+    expect_pixels(m, text_reference("> NAME      ABCDEFGHIJKL", 16, 80))
+    key(m, 13)
+    for _ in range(12): key(m, 12, raw=True)
+    key(m, 13)
+    assert stores[-1] == b"" and not m.memory[TABLE["_app_facts"] + 17]
+    expect_pixels(m, text_reference("CARTNAME", 64, 80))
+    key(m, 13); key(m, 27, raw=True)
+    assert m.memory[TABLE["_saved_list"]] == 5 and not m.memory[TABLE["_app_facts"] + 17]
+    key(m, 10)
+    assert m.memory[TABLE["_saved_index"]] == 6
+    expect_pixels(m, text_reference("> SAVE", 16, 88))
+    key(m, 13)
+    assert m.memory[TABLE["_saved_index"]] == 5 and not m.memory[TABLE["_app_facts"] + 15]
+    return ["SETTINGS: aligned values, two compact NAME hints, typing and Delete only write the NAME row, bounded ASCII input, cancel/retry/empty alias and independent saves"]
 
 
 def sound_settings_test():
@@ -1783,8 +1981,8 @@ def sound_settings_test():
     cfg_addr = m.hl
     m.sdk_stubs = {
         TABLE["_saved_save_config"]: (lambda: (
-            save_calls.append(bytes(m.memory[m.hl:m.hl + 5])),
-            m.set_memory_block(cfg_addr, bytes(m.memory[m.hl:m.hl + 5])),
+            save_calls.append(bytes(m.memory[m.hl:m.hl + 6])),
+            m.set_memory_block(cfg_addr, bytes(m.memory[m.hl:m.hl + 6])),
             setattr(m, "hl", 1),
         ), 2),
     }
@@ -1803,14 +2001,15 @@ def sound_settings_test():
     assert fe_writes and all((v & 7) == 7 for v in fe_writes) and (fe_writes[-1] & 0x10) == 0
     call(m, "_ui_key", ord("1"))
 
-    # SETTINGS tab: TIMEZONE, THEME, STARTUP, FILTER, SERVICE, NAME + conditional SAVE; changes stay live
+    # SETTINGS tab: TIMEZONE, THEME, STARTUP, FILTER, LOGO, NAME, SERVICE + conditional SAVE.
     menu_choose(m, 4, 0)
     assert m.memory[TABLE["_saved_list"]] == 5 and m.memory[TABLE["_saved_index"]] == 0
     expect_pixels(m, text_reference("> TIMEZONE  UTC+01", 16, 40))
-    expect_pixels(m, text_reference("  SERVICE   OUIJAZX.DEV", 16, 96))
-    key(m, 13)  # UTC+01 -> UTC+02; makes cfg_dirty -> reveals SAVE at row 5
+    expect_pixels(m, text_reference("  LOGO      ON", 16, 72))
+    expect_pixels(m, text_reference("  SERVICE   OUIJAZX.DEV", 16, 104))
+    key(m, 13)  # UTC+01 -> UTC+02; makes cfg_dirty -> reveals SAVE at display row 6
     expect_pixels(m, text_reference("> TIMEZONE  UTC+02", 16, 40))
-    expect_pixels(m, text_reference("  SAVE", 16, 80))
+    expect_pixels(m, text_reference("  SAVE", 16, 88))
     assert not save_calls
     key(m, 10); key(m, 13)  # THEME -> TERMNL live preview
     assert m.memory[TABLE["_current_theme"]] == 2
@@ -1818,7 +2017,7 @@ def sound_settings_test():
     assert m.memory[TABLE["_current_theme"]] == 2 and not save_calls
     menu_choose(m, 4, 0)
     expect_pixels(m, text_reference("> TIMEZONE  UTC+02", 16, 40))
-    expect_pixels(m, text_reference("  SAVE", 16, 80))
+    expect_pixels(m, text_reference("  SAVE", 16, 88))
 
     # SOUNDS tab: toggle cues without XFS write until SAVE; SOUNDS is on exactly when a category is
     key(m, 6)
@@ -1853,8 +2052,21 @@ def sound_settings_test():
     expect_pixels(m, text_reference("  NEW MESSAGES      ON", 16, 72))
 
     # Persist the session values via the SAVE row in SETTINGS (UTC+02, TERMNL; one XFS call)
-    key(m, 8); key(m, 10); key(m, 10); key(m, 10); key(m, 10); key(m, 13)
-    assert len(save_calls) == 1 and save_calls[0] == bytes([0x1F, 2, 2, 0, 0])
+    key(m, 8); key(m, 10); key(m, 10); key(m, 10); key(m, 10)
+    key(m, 13)  # LOGO OFF stays in RAM until SAVE
+    expect_pixels(m, text_reference("> LOGO      OFF", 16, 72))
+    assert not save_calls
+    key(m, 3); menu_choose(m, 4, 0)
+    expect_pixels(m, text_reference("  LOGO      OFF", 16, 72))
+    for _ in range(6):
+        key(m, 10)
+    key(m, 13)
+    assert len(save_calls) == 1 and save_calls[0] == bytes([0x1F, 2, 2, 0, 0, 1])
+    assert m.memory[TABLE["_saved_index"]] == 5
+    key(m, 11)  # NAME precedes SAVE; return to LOGO
+    key(m, 13)  # saved OFF -> ON is an unsaved change too
+    expect_pixels(m, text_reference("> LOGO      ON", 16, 72))
+    assert m.memory[TABLE["_app_facts"] + 15]
     key(m, 3)
     call(m, "_ui_key", ord("1"))
 
@@ -2061,10 +2273,8 @@ def footer_glyph(m, cell):
 
 
 def expect_footer(m, text, request=True, *, pinned=False):
-    """Only a background request notice has a marker. A pending question blinks as text."""
+    """Only a background request notice has a marker. Pending questions stay legible."""
     from test_v40 import REQUEST_MARKER as question
-    if pinned and m.memory[TABLE["_question_ticks"]] >= 25:
-        text = ""
     start = 43 - len(text)
     cell = (start - 2) >> 1 if request and not pinned else 0
     expect_ikkle(m, text, start, 18)
@@ -2160,37 +2370,269 @@ def request_notice_test():
             "right-edge slide, repeat preservation, expiry/rejection/ordinary-notice cleanup and four-theme redraw equivalence"]
 
 
-def question_blink_test():
+def neon_loader_test():
+    from test_v40 import pixels
+    from functools import reduce
+    from operator import xor
+
+    origin = TABLE["__crt_org_code"]
+    assert all(reduce(xor, block) == 0 for block in _TAP)
+    assert _TAP[2][2:12].rstrip() == b"OuijaNeon"
+    assert int.from_bytes(_TAP[2][14:16], "little") == origin
+    program = _TAP[1][1:-1]
+    end = 4 + int.from_bytes(program[2:4], "little")
+    assert program[:2] == b"\0\1" and program[4] == 0xEA  # never execute the REM as BASIC
+    assert program[end:end+2] == b"\0\x0a" and program[end+4:].startswith(cold.BLACK_SCREEN)
+    assert program[end+4:].count(bytes((cold.RANDOMIZE, cold.USR)) + b"l") == 4
+    reader = program[5:end-1]
+    # Exercise both tape positions: BASIC has consumed its own pair, or DEV has just opened the TAP.
+    for blocks in (_TAP[2:], _TAP):
+        tape = iter(blocks)
+        m = z80.Z80Machine()
+        m.set_memory_block(0x5D10, reader)  # relocated along with PROG
+        m.set_breakpoint(0x055E)             # after the ROM's white OUT ($FE),A
+        m.set_breakpoint(0x1000)
+        for header, data in zip(_TAP[2::2], _TAP[3::2]):
+            m.set_memory_block(0x5FF0, b"\x00\x10")
+            m.pc, m.sp = 0x5D10, 0x5FF0
+            while m.pc != 0x1000:
+                m.ticks_to_stop = 69888
+                assert m.run() & m._BREAKPOINT_HIT
+                if m.pc == 0x055E:
+                    block = next(tape)
+                    assert m.alt_af >> 8 == block[0] and m.alt_af & 1 and m.de == len(block) - 2
+                    m.set_memory_block(m.ix, block[1:-1])
+                    m.ix += m.de
+                    m.de, m.f = 0, 1
+                    m.pc = int.from_bytes(m.memory[m.sp:m.sp+2], "little")
+                    m.sp += 2
+            dest = int.from_bytes(header[14:16], "little")
+            assert bytes(m.memory[dest:dest+len(data)-2]) == data[1:-1]
+            assert m.sp == 0x5FF2 and m.bc == 0
+        assert next(tape, None) is None
+    # A missing next block returns BASIC's tape error, never a jump into partial data.
+    m.pc, m.sp = 0x5D10, 0x5FF0
+    m.ticks_to_stop = 69888
+    assert m.run() & m._BREAKPOINT_HIT and m.pc == 0x055E
+    m.pc = int.from_bytes(m.memory[m.sp:m.sp+2], "little")
+    m.sp += 2
+    m.f &= ~1
+    m.set_breakpoint(8)
+    assert m.run() & m._BREAKPOINT_HIT and m.pc == 8
+    assert m.memory[int.from_bytes(m.memory[m.sp:m.sp+2], "little")] == 0x1A
+    # Compare every pixel of each pulse with the approved mark, including its cyan and yellow dots.
+    from test_v40 import design_with_subtitle
+    from v40_assets import ikkle_font
+
+    def centred(reference):
+        frame = bytearray(256 * 192)
+        for y in range(24):
+            start = (88 + y) * 256 + 64
+            frame[start:start + 128] = reference[y * 256 + 8:y * 256 + 136]
+        return frame
+
+    reference = (ROOT / "assets/ui-v40.screen").read_bytes()
+    bright = centred(pixels(reference))
+    banner = design_with_subtitle(reference, ikkle_font())
+    raw = pixels(reference)
+    for y in range(18, 22):
+        banner[y * 256 + 88:y * 256 + 120] = raw[y * 256 + 88:y * 256 + 120]
+    captioned = centred(banner)
+    dim = bytes(value & 7 for value in bright)
+    dim_captioned = bytes(value & 7 for value in captioned)
+    dark = bytes(len(bright))
+    m = z80.Z80Machine()
+    m.set_memory_block(origin, _TAP[3][1:-1])
+    m.set_memory_block(0x0038, b"\xfb\xc9")  # EI; RET for each ROM frame
+    m.set_memory_block(0x5FF0, b"\x00\x10")
+    m.pc, m.sp, m.iy = origin, 0x5FF0, 0x5C3A
+    m.set_breakpoint(0x1000)
+    for expected in [dim] * 3 + [bright] * 3 + [dark] * 3 + [dim] * 2 + [bright] * 6 + [dark] * 4 + [dim_captioned] * 2:
+        m.ticks_to_stop = 69888
+        m.run()
+        assert m.halted and pixels(m.memory[0x4000:0x5B00]) == expected
+        assert all(bool(m.memory[0x5968 + row * 32 + col] & 64) == (expected is bright)
+                   for row in range(3) for col in range(16))
+        assert m.on_handle_active_int()
+    m.ticks_to_stop = 69888
+    m.run()
+    assert m.pc == 0x1000 and m.sp == 0x5FF2 and m.iy == 0x5C3A and not m.sram
+    screen = bytes(m.memory[0x4000:0x5B00])
+    assert pixels(screen) == captioned and m.bc == TABLE["_memory_stage"]
+    neon_handoff_test(screen)
+    boot_logo_preference_test()
+    return ["TAP pulses all 48 BRIGHT attributes, adds only the subtitle on the last ignition",
+            "Lobby renders the saved theme and applies online/offline startup before the first frame wait",
+            "TAP reads slot 0 with the tape trap suspended; saved OFF skips all pixels and pulses"]
+
+
+def boot_logo_preference_test():
+    from functools import reduce
+    from operator import xor
+
+    def cfg(flags, magic=b"OZC2", tz=1):
+        content = magic + bytes((31, tz, flags))
+        return content + bytes((reduce(xor, content),))
+
+    for data, skip, fault in (
+        (cfg(0x20), True, ""), (cfg(0x3f), True, "short"), (cfg(0), False, ""),
+        (cfg(0x20, b"OZC1"), False, ""), (cfg(0x20, b"OZC9"), False, ""),
+        (cfg(0x60), False, ""), (cfg(0x20, tz=15), False, ""),
+        (cfg(0x20)[:-1] + b"\0", False, ""), (cfg(0x20) + b"x", False, ""),
+        (cfg(0x20)[:-1], False, ""), (None, False, ""), (cfg(0x20), False, "read"),
+        (cfg(0x20), False, "close"), (cfg(0x20), True, "physical tape"),
+    ):
+        m = z80.Z80Machine()
+        origin = TABLE["__crt_org_code"]
+        m.set_memory_block(origin, _TAP[3][1:-1])
+        m.pc, m.sp, m.ix, m.iy, m.alt_hl = origin, 0x5FF0, 0x1234, 0x5C3A, 0x2758
+        m.set_memory_block(m.sp, b"\x00\x10")
+        for addr in (0x3FFD, 0x3FFA, 0x1000):
+            m.set_breakpoint(addr)
+        trap = 0 if fault == "physical tape" else 8
+        control = 0x80 | trap
+        def port_out(port, value):
+            nonlocal control
+            if port == 0x033B:
+                control = value
+        m.set_input_callback(lambda port: control ^ 0x80 if port == 0x033B else 0xff)
+        m.set_output_callback(port_out)
+        pos = opened = closed = 0
+        while True:
+            m.ticks_to_stop = 69888
+            events = m.run()
+            if m.halted or m.pc == 0x1000:
+                break
+            if not events & m._BREAKPOINT_HIT:
+                assert not events & m._TICKS_LIMIT_HIT
+                continue
+            assert not m.iff1 and control == 0x80
+            m.f &= ~1
+            if m.pc == 0x3ffd:
+                assert (m.ix, m.de, m.bc) == (0x3eb1, 1, 0)
+                assert bytes(m.memory[m.hl:m.hl + 15]) == b"0:/OUIJAZX.CFG\0"
+                opened += 1
+                if data is None: m.f |= 1
+                m.a = 3
+            elif m.hl == 0x3ec9:
+                assert m.a == 3 and m.bc == 9 - pos
+                if fault == "read" or pos == len(data):
+                    m.f |= 1
+                    m.a = 3 if fault == "read" else 0x21
+                else:
+                    part = data[pos:pos + (2 if fault == "short" else m.bc)]
+                    m.set_memory_block(m.de, part)
+                    m.bc = len(part)
+                    pos += len(part)
+            else:
+                assert m.hl == 0x3ed2 and m.a == 3
+                closed += 1
+                if fault == "close": m.f |= 1
+            m.ix, m.iy, m.alt_hl = 0, 0, 0
+            m.pc = int.from_bytes(m.memory[m.sp:m.sp + 2], "little")
+            m.sp += 2
+        assert opened == 1 and closed == int(data is not None)
+        assert control == 0x80 | trap and (m.ix, m.iy, m.alt_hl) == (0x1234, 0x5C3A, 0x2758)
+        if skip:
+            assert m.pc == 0x1000 and not m.halted and m.bc == TABLE["_memory_stage"]
+            assert not any(m.memory[0x4000:0x5b00])
+        else:
+            assert m.halted and any(m.memory[0x4000:0x5800])
+
+
+def neon_handoff_test(screen):
+    for offline, skip in ((False, False), (True, False), (False, True), (True, True)):
+        m = stubbed_client()
+        call(m, "_saved_config")
+        m.set_memory_block(m.hl, bytes((31, 1, 4, 3 if offline else 0, 0, int(skip))))
+        m.set_memory_block(TABLE["_net_cartridge"], bytes.fromhex("2e01c9"))
+        initial = bytes(len(screen)) if skip else screen
+        m.set_memory_block(0x4000, initial)
+        m.set_breakpoint(TABLE["_frame_wait"])
+        m.pc, m.sp = TABLE["_main"], 0xfffe
+        borders = []
+        m.set_output_callback(lambda port, a: borders.append(a & 7) if port & 255 == 254 else None)
+        while True:
+            m.ticks_to_stop = 5_000_000
+            events = m.run()
+            assert not events & m._TICKS_LIMIT_HIT, hex(m.pc)
+            if events & m._BREAKPOINT_HIT:
+                break
+        assert m.pc == TABLE["_frame_wait"]
+        assert m.memory[0x2101] == int(not offline) and m.memory[0x2100] == 0
+        assert bytes(m.memory[0x4000:0x5B00]) != initial and borders[-1] == 7
+
+
+def reflection_poll_test():
     m = stubbed_client()
     call(m, "_app_init"); ready(m)
+    code = (BUILD / "OuijaZX_CODE.bin").read_bytes()
+    addr = TABLE["_poll_frame"]
+    m.set_memory_block(addr, code[addr - 0x6000:addr - 0x6000 + 5])
+    m.memory[TABLE["_active"]] = 1
+    m.memory[TABLE["_phase"]] = 2  # A MATCH reply awaits a poll.
+    m.set_memory_block(TABLE["_udp_poll"], bytes.fromhex("21002134c9"))  # count peer polls
+    m.set_memory_block(TABLE["_match_api_poll"], bytes.fromhex("c30022"))
+    # Count MATCH reads, spend >2 PAL frames in the driver, then return 'still pending'.
+    m.set_memory_block(0x2200, bytes.fromhex("21012134017c15 0b78b120fb 210000c9"))
+    m.memory[0x2100] = m.memory[0x2101] = 0
+    call(m, "_ui_ask", 5)
+    first = (43 - len(DISCONNECT_QUESTION)) // 2
+    for frame in range(1, 151):
+        old = m.memory[0x2101]
+        call(m, "_app_pump")
+        elapsed = 5_000_000 - (m.ticks_to_stop & 0xFFFFFF)
+        cell = first + frame % 128 // 2
+        expected = bytes(0x6f if col == cell else 0x69 for col in range(1, 22))
+        assert bytes(m.memory[0x5a41:0x5a56]) == expected
+        assert m.memory[0x2100] == frame, "reflection skipped UDP"
+        assert m.memory[0x2101] - old == int(cell >= 22), ("MATCH stalled a visible step", frame)
+        if cell < 22:
+            assert 0 < elapsed < 69_888, ("visible step exceeded a PAL frame", frame, elapsed)
+        else:
+            assert elapsed > 2 * 69_888, ("slow MATCH fixture returned early", frame, elapsed)
+    return ["slow MATCH polls run between reflection passes; UDP runs on every foreground frame"]
+
+
+def question_reflection_test():
+    from v40_assets import PALETTES
+    m = stubbed_client()
+    call(m, "_app_init"); ready(m)
+    highlight_inks = (7, 7, 7, 0)
     for theme in (2, 3, 4, 1):
         for mode, text in ((5, DISCONNECT_QUESTION), (1, "ACCEPT CHAT REQUEST? Y/N")):
             call(m, "_ui_ask", mode)
-            for tick in range(51):
+            first = (43 - len(text)) // 2
+            for tick in range(133):  # cross the pause and the start of the second sweep
                 if tick:
-                    call(m, "_ui_tick")
-                if tick == 24:
-                    call(m, "_ui_ask", mode)  # a refresh must not restart the blink
-                if tick == 25:
-                    call(m, "_ui_key", ord(str(theme)))  # change colours while the letters are hidden
+                    call(m, "_app_pump")
+                if tick == 6:
+                    call(m, "_ui_ask", mode)
+                if tick == 9:
+                    call(m, "_ui_key", ord(str(theme)))
+                if tick == 14:
                     call(m, "_ui_render", 16)
-                visible = tick < 25 or tick == 50
-                expect_footer(m, text if visible else "", False)
-                if tick == 25:
-                    attrs = bytes(m.memory[0x5A40:0x5A60])
-                if tick >= 25:
-                    assert bytes(m.memory[0x5A40:0x5A60]) == attrs, "blink changed the footer colours"
+                expect_footer(m, text, pinned=True)
+                active_theme = m.memory[TABLE["_current_theme"]] - 1
+                base = PALETTES[active_theme][8]
+                light = (base & 0xF8) | highlight_inks[active_theme]
+                assert light != base and (light & 0xF8) == (base & 0xF8)
+                cell = first + (tick % 128) // 2
+                expected = bytes(light if col == cell else base for col in range(1, 22))
+                assert bytes(m.memory[0x5A41:0x5A56]) == expected, (theme, text, tick)
+        # Clear an active highlight even when the ordinary notice has identical letters.
         m.set_memory_block(0x2200, b"Accept chat request? Y/N\0")
         call(m, "_ui_notify_now", 0x2200)
         call(m, "_ui_ask", 0)
         for _ in range(50):
-            call(m, "_ui_tick")
+            call(m, "_app_pump")
             expect_footer(m, "ACCEPT CHAT REQUEST? Y/N", False)
-    return ["pending questions show only letters for 25 ticks, then only the same paper for 25, in all four themes"]
+            assert bytes(m.memory[0x5A41:0x5A56]) == bytes([base]) * 21
+    return ["pending questions stay legible while one ink highlight sweeps left to right, pauses and repeats in four themes, including theme and question changes mid-sweep"]
 
 
 def request_notice_cache_test():
-    """A pending question only repaints at phase changes, including while a notice expires."""
+    """Only the old and new ink cells can be touched as background notices slide or expire."""
     m = stubbed_client()
     call(m, "_app_init")
     ready(m)
@@ -2211,7 +2653,7 @@ def request_notice_cache_test():
             "cached request differs from full redraw"
         )
 
-    blinks = 0
+    first = (43 - len("ACCEPT CHAT REQUEST? Y/N")) // 2
     for theme in (1, 2, 3, 4):
         call(m, "_ui_key", ord(str(theme)))
         call(m, "_ui_ask", 1)
@@ -2223,12 +2665,14 @@ def request_notice_cache_test():
             assert not writes, "hidden notice repainted the selected request"
             for tick in range(250):
                 writes.clear()
-                call(m, "_ui_tick")
-                blink = (tick + 1) % 25 == 0
-                assert bool(writes) == blink and set(writes) <= cells(18, 18, 1, 22), (
-                    "unexpected question redraw", theme, request, tick, writes
-                )
-                blinks += blink
+                call(m, "_app_pump")
+                phase = (250 * int(request) + tick + 1) % 128
+                expected = []
+                if phase % 2 == 0:
+                    old = first + ((phase - 1) % 128) // 2
+                    new = first + phase // 2
+                    expected = [0x5A40 + col for col in (old, new) if col < 22]
+                assert writes == expected, ("unexpected reflection writes", theme, request, tick, writes)
             assert m.memory[TABLE["_ask_on"]] == 1, (
                 "expired request flag survived under Y/N"
             )
@@ -2239,7 +2683,7 @@ def request_notice_cache_test():
         call(m, "_ui_request", 0x2200)
         for shown in (6, 12, 18, 24, 30, 34):
             writes.clear()
-            call(m, "_ui_tick")
+            call(m, "_app_pump")
             assert set(writes) <= cells(18, 18, 1, 22), "request slide wrote outside the notice"
             expect_footer(m, "A long request alias for scrolling"[:shown])
             redraw()
@@ -2247,7 +2691,7 @@ def request_notice_cache_test():
         call(m, "_ui_request", 0x2200)
         assert not writes, "repeated request repainted ULA"
         for _ in range(244):
-            call(m, "_ui_tick")
+            call(m, "_app_pump")
         assert m.memory[TABLE["_ask_on"]] == 0, (
             "expired unselected request flag survived"
         )
@@ -2255,12 +2699,11 @@ def request_notice_cache_test():
         expect_ikkle(m, "LOBBY READY. EDIT OPENS MENU".rjust(40), 3, 18)
         writes.clear()
         for _ in range(50):
-            call(m, "_ui_tick")
+            call(m, "_app_pump")
         assert not writes, "idle footer without a glyph wrote ULA"
         redraw()
-    assert blinks == 4 * 2 * 10, ("missing question blinks", blinks)
     return [
-        "request cache: question text only repaints on phase changes through slides/expiry, "
+        "request cache: at most two attribute writes per reflection step through slides/expiry, "
         "cleared request state, idle zero writes and full redraw in four themes"
     ]
 
@@ -2325,7 +2768,7 @@ def main():
     boot(); overlay_switch_test(); scroll_test(); lobby_scroll_test(); scroll_mark_test(); draft_cursor_test(); long_draft_test(); draft_wrap_cursor_test(); history_wrap_test(); folded_arrival_test(); covered_chat_test(); session_settings_test(); offline_rows_test(); codec_test(); renamed_history_test(); menu_focus_test(); menu_pixels_test()
     roster_counts = full_roster_test()
     parser_stack, match_timing = match_api_test()
-    checks = send_while_scrolled_test() + question_blink_test() + disconnect_prompt_test() + connection_card_test() + chat_focus_restore_test() + check_v40() + sound_settings_test() + request_notice_test() + request_notice_cache_test() + request_notice_length_test()
+    checks = neon_loader_test() + send_while_scrolled_test() + reflection_poll_test() + question_reflection_test() + disconnect_any_key_test() + disconnect_prompt_test() + connection_card_test() + chat_focus_restore_test() + check_v40() + chat_title_test() + settings_name_test() + sound_settings_test() + request_notice_test() + request_notice_cache_test() + request_notice_length_test()
     rows(); short(PAGES + CHATS - 1); short(PAGES)
     checks += [f"{CHATS} chats of {ROWS} packed rows in their own SRAM pages with no XFS call, delivery/recycle and reconnect; a cartridge short of its {PAGES + CHATS} pages refuses to start and keeps what it holds for the retry"]
     machine = stubbed_client()
@@ -2335,7 +2778,7 @@ def main():
     writes, write_counts = [], roster_counts
     chat = cells(5, 16, 1, 22)
     lobby = cells(4, 16, 24, 31)  # row 4 holds the heading above the window
-    editor = cells(20, 21, 1, 31)
+    editor = cells(20, 21, 1, 31) | {screen_address(248, y) for y in range(169, 175)}
     notice = cells(18, 18, 1, 22)
     rail = cells(23, 23)
     top = cells(1, 2, 26, 31)
@@ -2412,7 +2855,7 @@ def main():
                "real history rows: the last key ends the last chat's page, a key past it is refused and a full ring scrolls each entering row from the chat's page",
                "overlay switches between panels, MATCH and saved keep the MATCH BSS and the pixels",
                "scroll mark: four dots on the chat frame while the user scrolls",
-               "draft cursor pixels on both half-cell parities; a 120-character draft redraws only what changes; a space after column 58 keeps the cursor",
+               "draft cursor pixels on both half-cell parities; a full 118-character draft stays visible and rejects overflow at any insertion point; a space after column 58 keeps the cursor",
                "a row arrives drawn as its 6-bit history copy redraws",
                "a chat that closes under a panel keeps the panel and the overlay in use",
                "CONFIG shows the theme and the filter in use, whichever menu set them",
@@ -2649,12 +3092,12 @@ def main():
 
     tick(250)
     for index in range(125):
-        measured(f"draft {index}", lambda: key(machine, "A"), editor, 1800 if index < 120 else 0)
-    assert contact(machine, 0, 140) == b"\x78" and cstring(contact(machine, 0, 19, 121)) == b"A" * 120
-    same_as_redraw("120-character viewport")
+        measured(f"draft {index}", lambda: key(machine, "A"), editor, 1800 if index < 118 else 0)
+    assert contact(machine, 0, 140) == bytes((118,)) and cstring(contact(machine, 0, 19, 121)) == b"A" * 118
+    same_as_redraw("full two-line draft")
     machine.history_fail_at = machine.history_writes + 2; key(machine, 13); machine.history_fail_at = 0
     assert history(machine, 0)[-1] == b"! " + b"A" * 35
-    assert cstring(contact(machine, 0, 19, 121)) == b"A" * 120
+    assert cstring(contact(machine, 0, 19, 121)) == b"A" * 118
     for _ in range(ROWS - CHAT_ROWS): key(machine, 128)
     assert contact(machine, 0, 143) == bytes((ROWS - CHAT_ROWS,))
     receive(machine, 0, 48, "History limit")
@@ -2676,7 +3119,7 @@ def main():
     measured("unchanged all regions", lambda: call(machine, "_ui_render", 15), set(), 0)
     key(machine, 13); key(machine, "a"); key(machine, 12)  # restore chat focus with fresh caret_ticks == 0
     snapshot(machine, "ui-shared-final")
-    checks += ["120-character draft preserved through viewport scrolling, errors and editing; letters/digits remain text",
+    checks += ["118-character draft stays visible across rejected input, errors and editing; letters/digits remain text",
                "clock-paused idle app/UI ticks produce zero writes unfocused and bounded caret blink in editor"]
 
     protected = {a: machine.memory[a] for a in cells(0, 23) - notice}
@@ -2692,7 +3135,7 @@ def main():
     menu_choose(machine, 0, 1); assert machine.memory[TABLE["_local_state"]] == 1
     menu_choose(machine, 0, 2); assert machine.memory[TABLE["_local_state"]] == 2
     menu_choose(machine, 0, 0); assert machine.memory[TABLE["_local_state"]] == 0 and machine.memory[TABLE["_connected"]] == 1
-    # DISCNT asks Y/N; N cancels keeping contacts and open chat; involuntary disconnect preserves them across STATUS reconnect.
+    # Cancelling DISCNT and reconnecting after transport loss both preserve contacts and open chat.
     menu_choose(machine, 0, 0)
     assert machine.memory[TABLE["_connected"]] == 1
     expect_footer(machine, DISCONNECT_QUESTION, pinned=True)
@@ -2753,9 +3196,9 @@ def main():
     assert contact(machine, 0, 0, 161) == carla and machine.memory[TABLE["_selected"]] == 0
     assert trust(machine, 1) == 1
     key(machine, 11); key(machine, "n")
-    stub = bytes(machine.memory[TABLE["_net_poll"]:TABLE["_net_poll"] + 5])
+    stub = bytes(machine.memory[TABLE["_poll_frame"]:TABLE["_poll_frame"] + 5])
     machine.set_memory_block(0x2400, b"\x3A\x01\x21\xB7\xC0\x3C\x32\x01\x21\x2E\x01\xC3" + TABLE["_app_request"].to_bytes(2, "little"))
-    machine.set_memory_block(TABLE["_net_poll"], b"\xC3\x00\x24")
+    machine.set_memory_block(TABLE["_poll_frame"], b"\xC3\x00\x24")
     for action in ("6", "8"):
         machine.memory[0x2101] = 1
         menu_open(machine, 0)
@@ -2766,7 +3209,7 @@ def main():
         assert machine.memory[0x2101] == 1 and machine.memory[TABLE["_ui_menu_visible"]] and trust(machine, 1) == 1
         key(machine, 3)
         same_as_redraw("request keeps menu roll intact")
-    machine.set_memory_block(TABLE["_net_poll"], stub)
+    machine.set_memory_block(TABLE["_poll_frame"], stub)
     # Confirmed voluntary DISCNT resets lobby contacts and active chats/owners, then ONLINE reconnects cleanly.
     machine.memory[0x2101] = 0
     menu_choose(machine, 0, 0)
@@ -2780,7 +3223,7 @@ def main():
     menu_choose(machine, 0, 0)
     assert machine.memory[0x2101] == 1 and machine.memory[TABLE["_connected"]] == 0
     checks += ["requests show blinking contact and notice without blocking chats, navigation or open menus",
-               "DISCNT confirms Y/N and resets session lobby, contacts and active chats"]
+               "Y confirms DISCNT and resets session lobby, contacts and active chats"]
     assert bytes(machine.memory[free:STACK_FLOOR]) == b"\xA7" * (STACK_FLOOR - free), "write between BSS and stack"
     touched = [i for i, byte in enumerate(machine.memory[STACK_FLOOR:STACK_TOP]) if byte != 0xA5]
     stack = max(STACK_BYTES - min(touched) if touched else 0, navigation_saved_test.stack)

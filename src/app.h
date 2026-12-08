@@ -15,4 +15,5 @@ void app_flush(void);
 void app_connect(void);
 /* Called during startup, with the connection's borrowed scratch. */
 uint8_t app_prepare_storage(void);
+uint8_t app_store_name(const char *text) __z88dk_fastcall;
 #endif

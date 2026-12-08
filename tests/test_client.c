@@ -34,8 +34,11 @@ static uint8_t sent_slot, sent_state, favorite_value;
 static uint16_t sent_seq;
 static int send_failure, state_failure, favorite_failure, history_failure;
 static int lists_fail, config_fail, config_save_fail;
-static SavedConfig saved_cfg = {SOUND_MASK_ALL, 1, 1, 0, 0};
+static SavedConfig saved_cfg = {SOUND_MASK_ALL, 1, 1, 0, 0, 0};
 static unsigned config_saves;
+static unsigned name_saves;
+static uint8_t name_save_failure;
+static char saved_alias[13], current_name[13] = "Ignacio";
 static int8_t last_utc_hours = 1;
 static uint8_t last_ui_key;
 static unsigned history_writes, history_fail_at;
@@ -50,6 +53,13 @@ uint8_t saved_load_all(void) { return !lists_fail; }
 uint8_t saved_load_config(void) { return !config_fail; }
 uint8_t saved_save_config(const SavedConfig *cfg) __z88dk_fastcall { if (config_save_fail) return 0; saved_cfg = *cfg; ++config_saves; return 1; }
 const SavedConfig *saved_config(void) { return &saved_cfg; }
+const char *saved_load_name(void) { return saved_alias; }
+uint8_t saved_store_name(const char *text) __z88dk_fastcall {
+    if (name_save_failure) return 0;
+    assert(strlen(text) <= 12);
+    strcpy(saved_alias, text); ++name_saves; return 1;
+}
+void net_set_alias(const char *text) __z88dk_fastcall { strcpy(current_name, *text ? text : "Ignacio"); }
 const char *history_read(uint16_t key) { return key < MAX_CONTACTS * HISTORY_ROWS ? history_rows[key] : 0; }
 uint8_t history_write(uint16_t key, const char *text) {
     if (++history_writes == history_fail_at) return 0;
@@ -60,8 +70,11 @@ void ui_init(void) {}
 void ui_render(uint8_t flags) { render_flags = flags; if (flags & UI_CHAT) chat_renders++; if (flags & UI_STATUS) clock_updates++; draws++; }
 uint8_t ui_chat_room(uint8_t rows) { assert(rows && rows <= 6); draws++; return CHAT_ROWS - rows; }
 void ui_chat_row(uint8_t index, const char *line) __z88dk_callee { assert(index < CHAT_ROWS && line && *line); }
+void ui_draw_name(void) { draws++; }
 void ui_chat_scroll(uint8_t older) { (void)older; chat_scrolls++; draws++; }
 void ui_tick(void) {}
+uint8_t ui_question_frame(void) { return 0; }
+void net_poll_peers(void) {}
 void ui_key(uint8_t key) { last_ui_key = key; }
 uint8_t ui_theme(void) { return last_ui_key ? last_ui_key - '0' : 1; }
 void ui_consume_confirmation(uint8_t key) { (void)key; }
@@ -105,12 +118,15 @@ uint8_t net_set_state(uint8_t state) {
 }
 void net_set_utc_hours(int8_t hours) __z88dk_fastcall { last_utc_hours = hours; }
 const char *net_service(void) { return "ouijazx.dev"; }
-const char *net_name(void) { return "Ignacio"; }
+const char *net_name(void) { return current_name; }
 uint8_t saved_set_favorite(const char *serial, uint8_t value) {
     favorites++; favorite_value = value;
     if (!favorite_failure) strcpy(favorite_serial, value ? serial : "");
     return !favorite_failure;
 }
+const char *saved_friend_name(uint8_t index) __z88dk_fastcall { (void)index; return NULL; }
+uint8_t saved_store_friend(const char *serial, const char *name) __z88dk_callee
+{ (void)serial; (void)name; return 1; }
 uint8_t saved_is_favorite(const char *serial) { return !strcmp(serial, favorite_serial); }
 static unsigned blocks, unblocks;
 static int block_failure;
@@ -264,10 +280,11 @@ static void consent(void) {
     app_action(UI_ACTION_BLOCK); /* UNBLCK opens nothing; the favourite is accepted again */
     assert(!strcmp(last_notice, "Contact unblocked"));
     assert(unblocks == 1 && contacts_profile(1)->trust == TRUST_ACCEPTED && view == VIEW_LOBBY && selected == 1);
-    /* STATUS owns the connection: DISCNT asks Y/N; N cancels keeping contacts/chat, Y resets session. */
+    /* Only Y confirms DISCNT. An idle scan keeps the question, every other key cancels. */
     before = closes; app_action(UI_ACTION_STATE_ONLINE);
     assert(connected && closes == before && asked == UI_ASK_DISCONNECT);
-    app_key('n');
+    app_key(0); assert(asked == UI_ASK_DISCONNECT);
+    app_key('x');
     assert(connected && closes == before && contacts_count() && !asked && !strcmp(last_notice, "Disconnect cancelled"));
     old_resets = resets; app_action(UI_ACTION_STATE_ONLINE); app_key('y');
     assert(!connected && closes == before + 1 && !contacts_count() && view == VIEW_LOBBY && selected == VIEW_LOBBY &&
@@ -506,9 +523,10 @@ static void compact_chat_contract(void)
     app_init(); ready();
     memset(text, 'x', TEXT_MAX); text[0] = 'm'; text[1] = 'I'; text[TEXT_MAX] = 0;
     type(text); app_key(13);
+    text[DRAFT_MAX] = 0;
     assert(!strcmp(sent, text) && conversation_state(0)->history_count == 4 && !conversation_state(0)->draft_len);
     assert(strlen(history_rows[0]) == 37 && history_rows[0][0] == '?');
-    assert(strlen(history_rows[3]) == 7 && history_rows[3][0] == 'o');
+    assert(strlen(history_rows[3]) == 5 && history_rows[3][0] == 'o');
     memcpy(saved, history_rows, sizeof saved);
     app_receipt(0, sent_seq);
     assert(history_rows[0][0] == '+' && !strcmp(history_rows[0] + 1, saved[0] + 1));
@@ -824,6 +842,46 @@ static void explicit_roster_focus(void)
     assert(view == 0 && view_app()->roster_focus);
 }
 
+static void settings_name(void) {
+    unsigned cfg_writes = config_saves, i;
+    app_init(); ready(); app_action(UI_ACTION_CONFIG);
+    app_key(13); /* A pending timezone change must survive every name operation. */
+    assert(view_app()->cfg_dirty);
+    for (i = 0; i < 5; ++i) nav(10);
+    assert(saved_index == 5);
+    app_key(13);
+    assert(view_app()->cfg_name_edit == 8 && !strcmp(view_name_edit(), "Ignacio_"));
+    app_key('X'); app_key(3);
+    assert(!view_app()->cfg_name_edit && saved_list == PANEL_SETTINGS && view_app()->cfg_dirty && !name_saves);
+    assert(!strcmp(net_name(), "Ignacio"));
+    app_key(13);
+    for (i = 0; i < 7; ++i) app_key(12);
+    assert(!strcmp(view_name_edit(), "_") && view_app()->cfg_name_edit == 1);
+    app_key('"'); app_key('\\'); app_key(127); app_key(7); app_key(9);
+    assert(!strcmp(view_name_edit(), "_") && saved_list == PANEL_SETTINGS);
+    for (i = 0; i < 13; ++i) app_key((uint8_t)('A' + i));
+    assert(!strcmp(view_name_edit(), "ABCDEFGHIJKL_") && view_app()->cfg_name_edit == 13);
+    app_request(1); /* Background requests do not consume letters in the name editor. */
+    app_key('y');
+    assert(view_app()->cfg_name_edit == 13 && saved_list == PANEL_SETTINGS);
+    name_save_failure = 1; app_key(13);
+    assert(view_app()->cfg_name_edit == 13 && !strcmp(view_name_edit(), "ABCDEFGHIJKL_") && !name_saves);
+    assert(!strcmp(last_notice, "Name not saved. ENTER retries"));
+    name_save_failure = 0; app_key(13);
+    assert(!view_app()->cfg_name_edit && saved_list == PANEL_SETTINGS && name_saves == 1 && config_saves == cfg_writes);
+    assert(!strcmp(saved_alias, "ABCDEFGHIJKL") && !strcmp(net_name(), saved_alias) && view_app()->cfg_dirty);
+    app_key(13);
+    for (i = 0; i < 12; ++i) app_key(12);
+    app_key(13); /* An empty alias restores the cartridge name. */
+    assert(!view_app()->cfg_name_edit && name_saves == 2 && !saved_alias[0] && !strcmp(net_name(), "Ignacio"));
+    assert(view_app()->cfg_dirty && config_saves == cfg_writes);
+    app_key(13); app_key(27);
+    assert(saved_list == PANEL_SETTINGS && !view_app()->cfg_name_edit);
+    nav(10); assert(saved_index == 6); app_key(13);
+    assert(config_saves == cfg_writes + 1 && !view_app()->cfg_dirty && saved_index == 5 && name_saves == 2);
+    app_key(3);
+}
+
 int main(void) {
     unsigned i, previous, n, old_sends;
     char text[TEXT_MAX + 2], serial[17];
@@ -1021,7 +1079,7 @@ int main(void) {
     assert(app_prepare_storage());
 
     /* Sound triggers, anti-spam initial sync, 4-tab CONFIG (live for the session, SAVE persists), and startup modes. */
-    saved_cfg = (SavedConfig){SOUND_MASK_ALL, 1, 1, 0, 0};
+    saved_cfg = (SavedConfig){SOUND_MASK_ALL, 1, 1, 0, 0, 0};
     config_fail = config_save_fail = 0; config_saves = 0; last_utc_hours = 1; last_ui_key = 0;
     sound_set_mask(SOUND_MASK_ALL); sound_test_reset();
     memset(saved_entries, 0, sizeof saved_entries);
@@ -1051,6 +1109,7 @@ int main(void) {
     nav(10); app_key(13); assert(view_app()->cfg_theme == 2 && last_ui_key == '2');
     nav(10); app_key(13); assert(view_app()->cfg_startup == 1);
     nav(10); app_key(13); assert(view_app()->cfg_filter == 1 && favorites_only);
+    nav(10); app_key(13); assert(view_app()->cfg_hide_logo == 1 && !saved_cfg.hide_logo && !config_saves);
     app_key(6); assert(saved_list == PANEL_SOUNDS && saved_index == 0 && view_app()->cfg_dirty);
     nav(10); app_key(13); /* CONNECT/DISCNT off in RAM without saving to XFS yet */
     assert(sound_mask() == (SOUND_MASK_ALL & ~SOUND_BIT_LINK) && !config_saves);
@@ -1063,10 +1122,10 @@ int main(void) {
     /* CONFIG reopens on the session values; SAVE persists them in OZC2. */
     app_action(UI_ACTION_CONFIG);
     assert(view_app()->cfg_tz == 2 && view_app()->cfg_theme == 2 && view_app()->cfg_startup == 1 &&
-           view_app()->cfg_filter == 1 && view_app()->cfg_dirty);
-    nav(10); nav(10); nav(10); nav(10); app_key(13); /* row 4 SAVE */
+           view_app()->cfg_filter == 1 && view_app()->cfg_hide_logo == 1 && view_app()->cfg_dirty);
+    nav(10); nav(10); nav(10); nav(10); nav(10); nav(10); app_key(13); /* row 6 SAVE */
     assert(config_saves == 1 && saved_cfg.utc_hours == 2 && saved_cfg.theme == 2 && saved_cfg.startup == 1 &&
-           saved_cfg.filter == 1 && saved_cfg.sound_mask == (SOUND_MASK_ALL & ~SOUND_BIT_LINK) &&
+           saved_cfg.filter == 1 && saved_cfg.hide_logo == 1 && saved_index == 5 && saved_cfg.sound_mask == (SOUND_MASK_ALL & ~SOUND_BIT_LINK) &&
            !view_app()->cfg_dirty && !strcmp(last_notice, "Settings saved"));
     app_key(6); assert(saved_list == PANEL_SOUNDS);
     nav(10); nav(10); app_key(13); /* CHAT REQUESTS off: silent & still unsaved */
@@ -1099,7 +1158,7 @@ int main(void) {
     /* Saved STARTUP=OFFLINE applies theme/filter while remaining disconnected; BUSY starts in BUSY. */
     {
         unsigned before = connects;
-        saved_cfg = (SavedConfig){SOUND_MASK_ALL, -3, 3, 3, 1};
+        saved_cfg = (SavedConfig){SOUND_MASK_ALL, -3, 3, 3, 1, 0};
         app_init(); app_connect();
         assert(connects == before && !connected && last_ui_key == '3' && favorites_only && last_utc_hours == -3);
         saved_cfg.startup = 2; saved_cfg.filter = 0; saved_cfg.theme = 2;
@@ -1115,6 +1174,7 @@ int main(void) {
         assert(chat_renders > before);
     }
 
-    printf("PASS: %u contacts and %u chats (limit, CLOSE, lobby sweep), slot63 drafts/receipts/history, saved lists, events/retries/requests/clock/idle\n", MAX_CONTACTS, MAX_CHATS);
+    settings_name();
+    printf("PASS: %u contacts and %u chats (limit, CLOSE, lobby sweep), slot63 drafts/receipts/history, saved lists, name editor, events/retries/requests/clock/idle\n", MAX_CONTACTS, MAX_CHATS);
     return 0;
 }

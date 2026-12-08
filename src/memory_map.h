@@ -37,10 +37,10 @@
 #define MEMORY_LISTS MEMORY_DIRECTORY
 #define MEMORY_LISTS_AT MEMORY_DIRECTORY_BYTES
 #define MEMORY_LISTS_BYTES (2u * SAVED_LIST_BYTES)
-/* Cold data, written once at boot: the notice catalogue (messages.h), then the v40 frame and
-   the notices catalogue. A separate assets page (MEMORY_ASSETS) holds the frame, four themes,
-   and menu strip, and regions 3..5 hold the code overlays. The loader stages assets and overlays
-   from MEMORY_COLD_LOAD into SRAM before memory_boot copies MEMORY_COLD from there. */
+/* Cold data, written once at boot: the notice catalogue (messages.h).
+   A separate assets page (MEMORY_ASSETS) holds the frame, four themes,
+   and menu strip, and regions 3..5 hold the code overlays. memory_boot copies the catalogue
+   from its temporary RAM page above the BSS, leaving the loading screen visible. */
 #define MEMORY_COLD 1
 #define MEMORY_CATALOG_BYTES (MESSAGE_COUNT * MESSAGE_BYTES)
 #define MEMORY_ASSETS 2
@@ -60,7 +60,7 @@
 #define OVL_PANELS 2
 #define OVERLAY_SLOT_BYTES 3840u /* in its page, the overlay's length follows as a word: tools/cold.py */
 #define OVL_MATCH_BSS_BYTES 768u
-#define MEMORY_COLD_LOAD 0x4000u
+#define MEMORY_COLD_LOAD 0xEE00u
 #define MEMORY_REGIONS (MEMORY_OVL_FIRST + MEMORY_OVL_COUNT)
 /* Then one page per chat for its history: HISTORY_ROWS records of HISTORY_ROW_BYTES. */
 #define MEMORY_HISTORY MEMORY_REGIONS

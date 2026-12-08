@@ -19,9 +19,12 @@ typedef struct {
     uint8_t roster_focus; /* Nonzero while choosing a row or waiting for the selected chat request. */
     int8_t cfg_tz;
     uint8_t cfg_theme, cfg_startup, cfg_filter, cfg_dirty;
+    uint8_t cfg_hide_logo;
+    uint8_t cfg_name_edit; /* Zero outside the name editor; otherwise the editable length plus one. */
 } AppView;
 
 const AppView *view_app(void);
+const char *view_name_edit(void);
 /* VIEW_APP reads the facts. On the cartridge their address is a link-time constant, so the
    renderer loads each field directly instead of through a pointer. */
 #ifdef OUIJA_HOST

@@ -8,7 +8,8 @@
 OUIJA_STATIC_ASSERT(panel_palette_size, sizeof(Palette) == 11u && offsetof(Palette, ink) == 0u);
 OUIJA_STATIC_ASSERT(panel_facts, offsetof(AppView, saved_list) == 3 && offsetof(AppView, saved_index) == 4 &&
     offsetof(AppView, cfg_tz) == 11 && offsetof(AppView, cfg_theme) == 12 && offsetof(AppView, cfg_startup) == 13 &&
-    offsetof(AppView, cfg_filter) == 14 && offsetof(AppView, cfg_dirty) == 15);
+    offsetof(AppView, cfg_filter) == 14 && offsetof(AppView, cfg_dirty) == 15 && offsetof(AppView, cfg_hide_logo) == 16 &&
+    offsetof(AppView, cfg_name_edit) == 17);
 OUIJA_STATIC_ASSERT(panel_numbers, PANEL_FRIENDS == 1 && PANEL_HELP == 3 && PANEL_ABOUT == 4 && PANEL_SETTINGS == 5 &&
     PANEL_SOUNDS == 6 && SAVED_LIMIT == 32u && sizeof(chat_cache[0]) == 43u);
 OUIJA_STATIC_ASSERT(help_contiguous, MESSAGE_HELP_6 == MESSAGE_HELP_1 + 5u);
@@ -37,7 +38,7 @@ static const uint8_t about_spec[] = {
     7, 2, 5, MESSAGE_ABOUT_URL + 1u,
     255
 };
-static const char *const settings_labels[4] = {"TIMEZONE", "THEME", "STARTUP", "FILTER"};
+static const char *const settings_labels[6] = {"TIMEZONE", "THEME", "STARTUP", "FILTER", "LOGO", "NAME"};
 static const char *const settings_themes[4] = {"SPCTNX", "TERMNL", "COMNDR", "ALTOX"};
 static const char *const settings_startups[4] = {"ONLINE", "AWAY", "BUSY", "OFFLINE"};
 static const char *const settings_filters[2] = {"ALL", "FAVS ONLY"};
@@ -45,7 +46,8 @@ static const char *const sound_labels[5] = {
     "SOUNDS", "CONNECT / DISCNT", "CHAT REQUESTS", "FAVOURITE ONLINE", "NEW MESSAGES"
 };
 static const char sound_on[] = "ON", sound_off[] = "OFF";
-static const char save_label[] = "SAVE", service_label[] = "SERVICE", name_label[] = "NAME";
+static const char save_label[] = "SAVE", service_label[] = "SERVICE";
+static const uint8_t name_help[] = {MESSAGE_NAME_HINT + 1u, MESSAGE_NAME_ENTER + 1u};
 
 static void draw_help_line(uint8_t row, const char *text) __naked __z88dk_callee
 {
@@ -73,14 +75,23 @@ static void draw_help_line(uint8_t row, const char *text) __naked __z88dk_callee
         pop bc
         ld c, a
         push bc
-        push af
-        inc sp
-        push de
         ld a, b
         add a, 5
         ld l, a
+        ld b, 2
+        ld a, (_view_facts+17)
+        or a
+        jr z, dh_position
+        ld a, l                 ; Bring the two NAME hints closer: scans 3 and 1.
+        and 1
+        add a, a
+        inc a
+        ld b, a
+    dh_position:
+        push bc                 ; ink and first scanline
+        push de
         push hl
-        call _ikkle_draw
+        call _ikkle_draw_scan
         pop bc
         ld a, b
         push af
@@ -770,14 +781,47 @@ static void draw_settings(void) __naked
         ld hl, _settings_startups
         jr dt_pick
     dt_filter:
+        dec a
+        jr nz, dt_logo
         ld a, (_view_facts+14)
         and 1
         ld hl, _settings_filters
+        jr dt_pick
+    dt_logo:
+        ld a, (_view_facts+16)
+        or a
+        ld de, _sound_on
+        jr z, dt_draw
+        ld de, _sound_off
+        jr dt_draw
     dt_pick:
         call word_at
         ex de, hl
     dt_draw:                    ; DE = the value of this row
         pop af
+        push af
+        call dt_setting
+        pop af
+        inc a
+        cp 5
+        jr c, dt_row
+        call _ui_draw_name
+        ld a, 6
+        call focus_at
+        ld a, 6
+        call save_row
+        ld a, 7
+        call clear_chat_row
+        call _view_service
+        ex de, hl
+        ld hl, _service_label
+        ld a, 8
+        call dt_fact
+        ld hl, 8
+        add hl, sp
+        ld sp, hl
+        ret
+    dt_setting:                 ; A = setting row, DE = value
         push af
         call focus_at
         ld hl, _settings_labels
@@ -787,34 +831,9 @@ static void draw_settings(void) __naked
         ld c, 15
         call cfg_row
         pop af
-        push af
         ld c, 4
         ld e, 5
-        call paint_row
-        pop af
-        inc a
-        cp 4
-        jr c, dt_row
-        call clear_chat_row
-        call focus_at
-        ld a, 5
-        call save_row
-        ld a, 6
-        call clear_chat_row
-        call _view_service
-        ex de, hl
-        ld hl, _service_label
-        ld a, 7
-        call dt_fact
-        call _view_name
-        ex de, hl
-        ld hl, _name_label
-        ld a, 8
-        call dt_fact
-        ld hl, 8
-        add hl, sp
-        ld sp, hl
-        ret
+        jp paint_row
     dt_fact:                    ; A = row, HL = label, DE = value: a row that never takes the focus
         push af
         ld bc, 15
@@ -823,6 +842,23 @@ static void draw_settings(void) __naked
         ld c, 4
         ld e, 5
         jp paint_row
+    __endasm;
+}
+
+void ui_draw_name(void) __naked
+{
+    __asm
+        ld a, (_view_facts+17)
+        or a
+        jr z, dt_current_name
+        call _view_name_edit
+        jr dt_name_value
+    dt_current_name:
+        call _view_name
+    dt_name_value:
+        ex de, hl
+        ld a, 5
+        jp dt_setting
     __endasm;
 }
 
@@ -891,6 +927,12 @@ void ui_draw_panel(void) __naked
     dp_foot:
         ld a, 9
         call clear_chat_row
+        ld a, (_view_facts+17)
+        or a
+        jr z, dp_regular_foot
+        ld hl, (_name_help)
+        jr dp_foot_pair
+    dp_regular_foot:
         ld a, (_view_facts+3)
         cp 7
         jr c, dp_known
@@ -898,6 +940,7 @@ void ui_draw_panel(void) __naked
     dp_known:
         ld hl, _panel_foot
         call word_at            ; L = row 10, H = row 11
+    dp_foot_pair:
         push hl
         ld a, l
         or a

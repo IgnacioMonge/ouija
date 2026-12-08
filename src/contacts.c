@@ -245,10 +245,14 @@ uint8_t contacts_peer(const char *serial, const char *name, uint8_t online, uint
     slot = find_slot(record.serial, 1);
     if (slot == MAX_CONTACTS) return slot;
     seen[slot >> 3] |= (uint8_t)(1 << (slot & 7));
-    name = name && *name ? name : serial;
+    f = facts[slot];
+    if (f & KNOWN) memory_read(MEMORY_DIRECTORY, NAME_AT(slot), stored, sizeof stored);
+    if (!name || !*name) {
+        name = serial;
+        if (f & KNOWN) name = stored;
+    }
     strncpy(record.name, name, 12);
     record.name[12] = 0;
-    f = facts[slot];
     if (!(f & KNOWN)) {
         *changed = CONTACT_ADDED;
         memory_write(MEMORY_DIRECTORY, SERIAL_AT(slot), &record, sizeof record);
@@ -256,7 +260,6 @@ uint8_t contacts_peer(const char *serial, const char *name, uint8_t online, uint
         ++known_count; ++names;   /* a row may still show this slot's previous contact */
         f = KNOWN;
     } else {
-        memory_read(MEMORY_DIRECTORY, NAME_AT(slot), stored, sizeof stored);
         if (strcmp(stored, record.name)) {
             *changed = CONTACT_RENAMED;
             memory_write(MEMORY_DIRECTORY, NAME_AT(slot), record.name, sizeof record.name);

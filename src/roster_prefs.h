@@ -4,6 +4,7 @@
 #include "abi.h"
 void roster_restore_slot(uint8_t slot) __z88dk_fastcall;
 void roster_refresh_saved(void);
+uint8_t roster_remember_friend(uint8_t slot) __z88dk_fastcall;
 /* Saves return 1 when stored, 0 when not, or ROSTER_UNVERIFIED when the list file could not be
    read back and the list stays read-only until the next connection. remove_saved returns 0 for
    no entry, 1 when not changed, ROSTER_UNVERIFIED, or 3 / 4 once removed (4: a live slot changed). */

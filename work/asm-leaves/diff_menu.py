@@ -51,14 +51,13 @@ STATICS = (
     ("_blink_on", 1),
     ("_blink_ticks", 1),
     ("_notice_glyph", 1),
-    ("_input_window", 1),
     ("_input_break", 1),
     ("_lobby_top", 1),
-    ("_app_facts", 16),
-    ("_ui_c", 194),
-    ("consumed_row_df", 2),  # the confirmation keys the menu took from the keyboard reader
+    ("_app_facts", 18),
+    ("_ui_c", 209),
+    ("consumed_rows", 8),  # the confirmation keys the menu took from the keyboard reader
 )
-RESET = ("_blink_ticks", "_caret_ticks", "_input_window", "_input_break", "_lobby_top", "_input_from", "_input_to",
+RESET = ("_blink_ticks", "_caret_ticks", "_input_break", "_lobby_top", "_input_from", "_input_to",
          "_notif_timeout", "_notif_slide_len", "_notif_slide_pos", "_ask_on", "_idle_hint", "_notice_glyph", "_notif_buf",
          "_current_theme", "_blink_on", "_dirty_row", "_palette")
 NOTICES = (
@@ -123,7 +122,7 @@ def shot(tag, extra=""):
         flush=True,
     )
     # The keyboard reader lets go of the keys the menu took: each step shows only its own.
-    m.set_memory_block(TABLE["consumed_row_df"], bytes(2))
+    m.set_memory_block(TABLE["consumed_rows"], bytes(8))
 
 
 def notice():

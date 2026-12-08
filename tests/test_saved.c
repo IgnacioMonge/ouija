@@ -170,25 +170,28 @@ int main(void)
     cfg_open = slot_failure = atomic_failure = read_fault = close_failure = 0;
     cfg_size = 8; read_fragment = 8; open_errno = ROM_ERR_ENOENT; trailing_file = 0;
     assert(saved_load_config() && saved_config()->sound_mask == 0x1F && saved_config()->theme == 1 &&
-           saved_config()->startup == 0 && saved_config()->filter == 0);
+           saved_config()->startup == 0 && saved_config()->filter == 0 && saved_config()->hide_logo == 0);
     open_errno = ROM_ERR_EIO; assert(!saved_load_config() && saved_config()->sound_mask == 0x1F);
     open_errno = ROM_ERR_ENOENT;
     {
-        SavedConfig want = {0x0D, -5, 3, 2, 1}, bad_cfg = {0x01, 1, 1, 0, 0};
+        SavedConfig want = {0x0D, -5, 3, 2, 1, 1}, bad_cfg = {0x01, 1, 1, 0, 0, 0};
         assert(saved_save_config(&want));
-        assert(!memcmp(saved_cfg, "OZC2", 4));
+        assert(!memcmp(saved_cfg, "OZC2", 4) && (saved_cfg[6] & 0x20));
         assert(saved_config()->sound_mask == 0x0D && saved_config()->utc_hours == -5 &&
-               saved_config()->theme == 3 && saved_config()->startup == 2 && saved_config()->filter == 1);
+               saved_config()->theme == 3 && saved_config()->startup == 2 && saved_config()->filter == 1 && saved_config()->hide_logo == 1);
         read_fragment = 3;
         assert(saved_load_config() && saved_config()->utc_hours == -5 && saved_config()->theme == 3 &&
-               saved_config()->startup == 2 && saved_config()->filter == 1);
+               saved_config()->startup == 2 && saved_config()->filter == 1 && saved_config()->hide_logo == 1);
         saved_cfg[5] = (uint8_t)15; checksum(saved_cfg, 8);
         assert(!saved_load_config() && saved_config()->utc_hours == -5);
-        saved_cfg[5] = (uint8_t)-5; saved_cfg[6] = 0x20; checksum(saved_cfg, 8);
+        saved_cfg[5] = (uint8_t)-5; saved_cfg[6] = 0x40; checksum(saved_cfg, 8);
         assert(!saved_load_config() && saved_config()->theme == 3);
+        saved_cfg[6] = 0x1A; checksum(saved_cfg, 8); /* Old OZC2: all existing fields survive, logo defaults ON. */
+        assert(saved_load_config() && saved_config()->utc_hours == -5 && saved_config()->theme == 3 &&
+               saved_config()->startup == 2 && saved_config()->filter == 1 && saved_config()->hide_logo == 0);
         memcpy(saved_cfg, "OZC1", 4); saved_cfg[4] = 0x15; saved_cfg[5] = saved_cfg[6] = 0; checksum(saved_cfg, 8);
         assert(saved_load_config() && saved_config()->sound_mask == 0x15 && saved_config()->theme == 1 &&
-               saved_config()->startup == 0 && saved_config()->filter == 0);
+               saved_config()->startup == 0 && saved_config()->filter == 0 && saved_config()->hide_logo == 0);
         /* A stored mask the session reads as silence loads as 0. */
         saved_cfg[4] = 0x1E; checksum(saved_cfg, 8); assert(saved_load_config() && saved_config()->sound_mask == 0);
         saved_cfg[4] = 0x01; checksum(saved_cfg, 8); assert(saved_load_config() && saved_config()->sound_mask == 0);
@@ -200,6 +203,38 @@ int main(void)
         assert(!saved_save_config(&bad_cfg) && saved_config()->sound_mask == 0x0D && saved_config()->theme == 3);
         atomic_failure = 0;
     }
+    empty_lists();
+    assert(saved_set_favorite(id_a, 1));
+    assert(!saved_friend_name(0) && !saved_store_friend(id_b, "Unknown"));
+    assert(saved_store_friend(id_a, "Ada") && !strcmp(saved_friend_name(0), "Ada"));
+    read_fragment = 2;
+    assert(saved_store_friend(id_a, "Ada renamed") && !strcmp(saved_friend_name(0), "Ada renamed"));
+    atomic_failure = 1;
+    assert(!saved_store_friend(id_a, "No write") && !strcmp(saved_friend_name(0), "Ada renamed"));
+    atomic_failure = 0;
+    assert(saved_remove(0, 0) && !friend_sizes[0] && !saved_friend_name(0));
+    memset(saved_favorites + 4 + 8 * 31, 0x22, 8);
+    checksum(saved_favorites, BYTES);
+    memset(saved_blocked, 0, BYTES);
+    memcpy(saved_blocked, "OZB2", 4);
+    checksum(saved_blocked, BYTES);
+    favorite_open = 1;
+    assert(saved_load_all() && saved_store_friend(id_b, "Thirty Two"));
+    assert(friend_sizes[31] && !strcmp(saved_friend_name(31), "Thirty Two") && !saved_friend_name(32));
+    assert(!saved_load_name());
+    read_fragment = 2;
+    assert(saved_store_name("ALTO 1234567") && !strcmp(saved_load_name(), "ALTO 1234567"));
+    atomic_failure = 1;
+    assert(!saved_store_name("changed") && !strcmp(saved_load_name(), "ALTO 1234567"));
+    atomic_failure = 0;
+    trailing_file = saved_name;
+    assert(!saved_load_name());
+    trailing_file = NULL;
+    assert(!saved_store_name("1234567890123") && !saved_store_name("x\\"));
+    close_failure = 1;
+    assert(!saved_load_name());
+    close_failure = 0;
+    assert(saved_store_name("") && name_size == 1 && !strcmp(saved_load_name(), ""));
     puts("saved headless: preferences, 32-entry capacity, short reads, invalid files, first-format migration and atomic rollback, read-back after RENAME and unverified lists PASS");
     return 0;
 }

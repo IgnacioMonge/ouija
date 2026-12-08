@@ -29,8 +29,24 @@ class LoaderTests(unittest.TestCase):
         header, data = blocks(devloop.dev_loader("native/OuijaZX.tap"))
         self.assertEqual(header[1:12], b"\0DEV       ")
         self.assertEqual(int.from_bytes(header[14:16], "little"), 10)
-        self.assertIn(b'%tapein "native/OuijaZX.tap"', data)
+        self.assertLess(data.index(devloop.BLACK_SCREEN), data.index(b'%tapein "native/OuijaZX.tap"'))
         self.assertIn(bytes((devloop.TOKEN_LOAD,)) + b' ""', data)
+
+    def test_neon_loader_autostarts_before_tape_and_keeps_basic_reader(self):
+        tap = devloop.BUILD / "OuijaZX.tap"
+        if not tap.is_file():
+            self.skipTest("build a current OuijaZX TAP")
+        source = devloop._blocks(tap.read_bytes())
+        if len(source) != 10 or source[1][1:3] != b"\0\1":
+            self.skipTest("build the neon loader")
+        name = "a" * 60 + ".tap"
+        header, data = blocks(devloop.dev_loader(name, tap.read_bytes()))
+        self.assertEqual(int.from_bytes(header[14:16], "little"), 20)
+        rem_end = 5 + int.from_bytes(data[3:5], "little")
+        self.assertEqual(data[1:rem_end], source[1][1:rem_end])
+        self.assertIn(devloop.BLACK_SCREEN + b':%tapein "' + name.encode() + b'"', data)
+        self.assertNotIn(bytes((devloop.TOKEN_LOAD,)) + b' ""', data[rem_end:])
+        self.assertGreaterEqual(24575 - 23755 - len(data[1:]), 512)
 
     def test_boot_loader_has_no_autostart_and_mounts_slot3(self):
         header, data = blocks(devloop.boot_loader("192.168.1.20"))
