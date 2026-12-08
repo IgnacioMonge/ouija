@@ -135,6 +135,9 @@ static uint16_t ticks, request_id, due, started;
 static uint8_t active, phase, action, retry, stun_attempts, pair_slot = NO_PEER;
 static uint8_t wanted = NO_PEER; /* ENTER asked for a link: its SELECT has not been answered yet */
 static uint8_t select_slot = NO_PEER, notified, failures, ring_slot = NO_PEER;
+/* The last PAIR is the one this client's SELECT opened. No request goes out while a link is at
+   stage 1, so no later PAIR changes it under that link. */
+static uint8_t pair_mine;
 static uint16_t ring_at;
 static uint8_t clock_cookie[8];
 static uint8_t ntp_available;
@@ -765,7 +768,8 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
         decode_token(reply->u.pair.connection, link->token);
         link->endpoint = reply->u.pair.address;
         /* Two crossed ENTERs: this PAIR is the one this client asked for, whoever opened it. */
-        if ((action != SELECT || slot != select_slot) && wanted != slot && !(peer_presence(slot) & PEER_ACCEPTED)) {
+        pair_mine = action == SELECT && slot == select_slot;
+        if (!pair_mine && wanted != slot && !(peer_presence(slot) & PEER_ACCEPTED)) {
             /* Hold the request: ACEPT or a reply within RING_TIME completes this same PAIR. */
             if (strcmp(pair_id, reply->u.pair.connection)) { strcpy(pair_id, reply->u.pair.connection); ring_at = ticks; app_request(slot); }
             else if (elapsed(ring_at) >= RING_TIME) { new_instance(); return; }
@@ -954,7 +958,9 @@ void net_poll(void)
         Link *link = links + j;
         i = link->owner - 1;
         if (link->stage) {
-            if (elapsed(link->seen) >= (link->stage == 1 ? ASK_DEADLINE : DEADLINE)) {
+            /* Only the PAIR this client opened can have a question ringing at the other end:
+               the silent handshake of any other ends at DEADLINE, like a live link. */
+            if (elapsed(link->seen) >= (link->stage == 1 && pair_mine ? ASK_DEADLINE : DEADLINE)) {
                 if (link->stage == 1) app_link_event(i, NET_EVENT_PEER_TIMEOUT);
                 connection_end_pair(i); app_peer_state(i, peer_state(i), 0);
             } else if (elapsed(link->sent) >= (link->stage == 1 ? COMM_RETRY : 250)) {

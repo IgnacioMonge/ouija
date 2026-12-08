@@ -582,6 +582,7 @@ static void chat_request(void)
     char old[33];
     uint8_t state = 1;
     unsigned n;
+    uint16_t start;
     /* The request selects like a send, but no message follows the link. */
     reset(); answer_stun(); peers_answer(id_a);
     assert(net_request(0) && wanted == 0 && !due);
@@ -641,6 +642,29 @@ static void chat_request(void)
     assert(LINK(0).stage == 1 && !answers);
     ticks = (uint16_t)(LINK(0).seen + ASK_DEADLINE - 1u); net_poll();
     assert(!LINK(0).stage && answers == 1 && !strcmp(answer_text, " did not answer") && pair_slot == NO_PEER);
+    net_close();
+
+    /* Completing a PAIR that someone else opened leaves nobody waiting on a question: a silent
+       handshake ends at DEADLINE. An accepted contact first, then the Y to a ringing request. */
+    reset(); answer_stun(); pair_answer(id_a, uuid_a, &peer_a); start = ticks;
+    assert(LINK(0).stage == 1 && pair_slot == 0);
+    ticks = (uint16_t)(start + DEADLINE - 2u); net_poll(); assert(LINK(0).stage == 1 && !answers);
+    net_poll();
+    assert(!LINK(0).stage && answers == 1 && !strcmp(answer_text, " did not answer") && pair_slot == NO_PEER);
+    net_close();
+    reset(); answer_stun(); default_trust = TRUST_NONE; pair_answer(id_a, uuid_a, &peer_a);
+    assert(ring_slot == 0 && !LINK(0).stage);
+    trust[0] = TRUST_ACCEPTED; next_api(); pair_answer(id_a, uuid_a, &peer_a); start = ticks;
+    assert(LINK(0).stage == 1 && pair_slot == 0);
+    ticks = (uint16_t)(start + DEADLINE - 2u); net_poll(); assert(LINK(0).stage == 1 && !answers);
+    net_poll();
+    assert(!LINK(0).stage && answers == 1 && !strcmp(answer_text, " did not answer") && pair_slot == NO_PEER);
+    net_close();
+    /* A message to an accepted contact opens its PAIR with a SELECT as well: the other end may
+       have restarted and be ringing, so it keeps ASK_DEADLINE. */
+    reset(); answer_stun(); peers_answer(id_a); strcpy(drafts[0], "hola");
+    assert(net_send_message(0, 1, drafts[0])); next_api(); pair_answer(id_a, uuid_a, &peer_a);
+    ticks = (uint16_t)(LINK(0).seen + DEADLINE); net_poll(); assert(LINK(0).stage == 1);
     net_close();
 
     /* One request at a time; forgetting it or a failed round drops it. */
