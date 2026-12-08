@@ -3,6 +3,7 @@
 #include "conversation_ports.h"
 #include "history_row.h"
 #include "memory.h"
+#include <stddef.h>
 #include <string.h>
 
 OUIJA_STATIC_ASSERT(conv_state_size, sizeof(ConversationState) == 6u);
@@ -584,6 +585,7 @@ void conversation_reset_receive(uint8_t slot) __z88dk_fastcall
     receive_at(slot)->seq = 0;
 }
 
+#ifdef OUIJA_HOST
 uint8_t conversation_receive(uint8_t slot, uint16_t seq, const char *text) __z88dk_callee
 {
     uint8_t n;
@@ -611,6 +613,168 @@ uint8_t conversation_receive(uint8_t slot, uint16_t seq, const char *text) __z88
     }
     return 1;
 }
+#else
+OUIJA_STATIC_ASSERT(receiving_layout, sizeof(Receiving) == 4 && offsetof(Receiving, offset) == 2 &&
+    offsetof(Receiving, length) == 3 && ROW_IN_FIRST == 62);
+/* Frame: the slot, seq and text under the return address. */
+uint8_t conversation_receive(uint8_t slot, uint16_t seq, const char *text) __naked __z88dk_callee
+{
+    (void)slot; (void)seq; (void)text;
+    __asm
+        pop hl
+        dec sp
+        pop af                      ; A = slot
+        pop de                      ; seq
+        pop bc                      ; text
+        push hl
+        push bc                     ; +4 text
+        push de                     ; +2 seq
+        push af                     ; +1 slot
+        ld l,a
+        call _chat_of
+        ld a,l
+        cp 12
+        jp nc,cr_fail               ; messages arrive over a link, and a link needs a chat
+        add a,a
+        add a,a
+        ld e,a
+        ld d,0
+        ld hl,_receiving
+        add hl,de
+        push hl                     ; r
+        ld hl,6
+        add hl,sp
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a
+        ld b,0                      ; B = its length, as uint8_t
+    cr_length:
+        ld a,(hl)
+        or a
+        jr z,cr_counted
+        inc hl
+        inc b
+        jr cr_length
+    cr_counted:
+        pop hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)                   ; DE = r->seq, HL = r + 1
+        push hl
+        ld hl,4
+        add hl,sp
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a                      ; HL = seq
+        ld a,d
+        or e
+        jr z,cr_same
+        ld a,l
+        sub e
+        ld a,h
+        sbc a,d
+        jr c,cr_fail_r              ; older than the message under way
+    cr_same:
+        ld a,l
+        cp e
+        jr nz,cr_new
+        ld a,h
+        cp d
+        jr nz,cr_new
+        pop hl
+        inc hl
+        inc hl
+        ld a,(hl)                   ; the same message must keep its length
+        cp b
+        jr nz,cr_fail
+        dec hl
+        jr cr_store
+    cr_new:
+        ex de,hl
+        pop hl
+        ld (hl),d
+        dec hl
+        ld (hl),e
+        inc hl
+        inc hl
+        ld (hl),0                   ; offset
+        inc hl
+        ld (hl),b                   ; length
+        dec hl
+    cr_store:                       ; HL = &r->offset: resume after the last stored row
+        push hl
+        ld a,62                     ; ROW_IN_FIRST
+        push af
+        inc sp
+        push hl
+        ld hl,9
+        add hl,sp
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        push de
+        ld hl,8
+        add hl,sp
+        ld a,(hl)
+        push af
+        inc sp
+        call _store_message
+        pop de                      ; &r->offset
+        ld a,l
+        or a
+        jr nz,cr_stored
+        ld a,(de)
+        or a
+        jr nz,cr_fail
+        dec de
+        ld (de),a
+        dec de
+        ld (de),a                   ; seq = 0
+        jr cr_fail
+    cr_stored:
+        xor a
+        dec de
+        ld (de),a
+        dec de
+        ld (de),a                   ; seq = 0
+        pop af                      ; A = slot
+        pop hl
+        pop hl
+        ld c,a
+        push bc
+        ld l,a
+        call _conversation_visible
+        pop bc
+        ld a,l
+        or a
+        jr nz,cr_one
+        push bc
+        ld l,c
+        call _state_at
+        ld a,(hl)                   ; unread
+        cp 99
+        jr nc,cr_arrived
+        inc (hl)
+    cr_arrived:
+        pop bc
+        ld l,c
+        call _conversation_arrived
+    cr_one:
+        ld l,1
+        ret
+    cr_fail_r:
+        pop hl
+    cr_fail:
+        pop af
+        pop hl
+        pop hl
+        ld l,0
+        ret
+    __endasm;
+}
+#endif
 
 void conversation_receipt(uint8_t slot, uint16_t seq) __z88dk_callee
 {
@@ -626,6 +790,7 @@ void conversation_failed(void)
     pending_id = 0;
 }
 
+#ifdef OUIJA_HOST
 void conversation_send(uint8_t slot) __z88dk_fastcall
 {
     ConversationState *c = state_at(slot);
@@ -652,6 +817,137 @@ void conversation_send(uint8_t slot) __z88dk_fastcall
     c->draft_len = c->cursor = 0;
     conversation_input(slot);
 }
+#else
+OUIJA_STATIC_ASSERT(send_values, ROW_OUT_PENDING == 63 && ROW_OUT_FAILED == 33 && CONVERSATION_WAIT_ACK == 2 &&
+    CONVERSATION_PARTIAL == 3 && CONVERSATION_SEND_FAILED == 4 && LOW_RAM_PENDING == 0x5B79u &&
+    offsetof(ConversationState, history_count) == 3 && offsetof(ConversationState, history_head) == 4);
+/* B = the chat, C = the slot; the state offset waits on the stack. */
+void conversation_send(uint8_t slot) __naked __z88dk_fastcall
+{
+    (void)slot;
+    __asm
+        ld c,l
+        push bc
+        call _chat_of
+        pop bc
+        ld a,l
+        cp 12
+        ret nc
+        ld b,a
+        ld hl,(_pending_id)
+        ld a,h
+        or l
+        ld l,2                      ; CONVERSATION_WAIT_ACK
+        jp nz,_conversation_notice
+        ld a,b
+        add a,a
+        add a,a
+        ld e,a
+        ld d,0
+        ld hl,_receiving
+        add hl,de
+        ld a,(hl)
+        inc hl
+        or (hl)
+        ld l,3                      ; CONVERSATION_PARTIAL
+        jp nz,_conversation_notice
+        ld hl,(_next_id)
+        inc hl
+        ld (_next_id),hl
+        ld a,h
+        or l
+        jp z,_conversation_renew
+        ld a,c
+        ld (_pending_contact),a
+        ld a,b
+        add a,a
+        add a,b
+        add a,a
+        ld e,a                      ; DE = chat * 6
+        ld hl,_conversation_states+3
+        add hl,de
+        ld a,(hl)                   ; history_count
+        inc hl
+        add a,(hl)                  ; history_head
+        and 127
+        ld (_pending_row),a
+        push de
+        push bc
+        ld l,c
+        call _conversation_draft
+        ld de,0x5B79                ; pending_text: free, as no send is pending
+    cv_copy:
+        ld a,(hl)
+        ld (de),a
+        inc hl
+        inc de
+        or a
+        jr nz,cv_copy
+        pop bc
+        push bc
+        ld hl,0
+        push hl                     ; offset
+        add hl,sp
+        ld a,63                     ; ROW_OUT_PENDING
+        push af
+        inc sp
+        push hl
+        ld hl,0x5B79
+        push hl
+        ld a,c
+        push af
+        inc sp
+        call _store_message
+        pop de                      ; E = offset
+        pop bc
+        ld a,l
+        or a
+        jr nz,cv_stored
+        pop hl
+        ld a,e
+        or a
+        ret z
+        ld hl,(_next_id)
+        ld (_pending_id),hl
+        ld l,33                     ; ROW_OUT_FAILED
+        call _delivery
+        ld hl,0
+        ld (_pending_id),hl
+        ret
+    cv_stored:
+        ld hl,(_next_id)
+        ld (_pending_id),hl
+        ld hl,1500
+        ld (_pending_ticks),hl
+        push bc
+        ld hl,0x5B79
+        push hl
+        ld hl,(_next_id)
+        push hl
+        ld a,c
+        push af
+        inc sp
+        call _conversation_transmit
+        pop bc
+        pop de
+        ld a,l
+        or a
+        jr nz,cv_sent
+        call _conversation_failed
+        ld l,4                      ; CONVERSATION_SEND_FAILED
+        jp _conversation_notice
+    cv_sent:
+        ld hl,_conversation_states+1
+        add hl,de
+        xor a
+        ld (hl),a                   ; draft_len
+        inc hl
+        ld (hl),a                   ; cursor
+        ld l,c
+        jp _conversation_input
+    __endasm;
+}
+#endif
 
 void conversation_tick(void)
 {

@@ -2941,26 +2941,82 @@ void ui_render(uint8_t flags) __naked __z88dk_fastcall
     __endasm;
 }
 
-uint8_t ui_chat_room(uint8_t rows) __z88dk_fastcall
+/* The chat window row of the first of `rows` new rows; the panel moves up if they do not fit. */
+OUIJA_STATIC_ASSERT(chat_room_layout, offsetof(ConversationState, history_count) == 3 && CHAT_ROWS == 12 &&
+    offsetof(AppView, open) == 2);
+uint8_t ui_chat_room(uint8_t rows) __naked __z88dk_fastcall
 {
-    uint8_t n = view_chat(S->open)->history_count;
-    if (n > CHAT_ROWS) n = CHAT_ROWS;
-    n += rows;
-    if (n > CHAT_ROWS) { (void)scroll_main_zone(n - CHAT_ROWS); n = CHAT_ROWS; }
-    return n - rows;
+    (void)rows;
+    __asm
+        push hl                     ; L = rows
+        ld a,(_view_facts+2)
+        ld l,a
+        call _view_chat
+        inc hl
+        inc hl
+        inc hl
+        ld a,(hl)                   ; history_count
+        pop bc                      ; C = rows
+        cp 12
+        jr c,ucm_count
+        ld a,12
+    ucm_count:
+        add a,c                     ; n: the rows shown and the new ones
+        cp 13
+        jr c,ucm_room
+        sub 12
+        push bc
+        ld l,a
+        call _scroll_main_zone      ; up n - 12 rows
+        pop bc
+        ld a,12
+    ucm_room:
+        sub c
+        ld l,a
+        ret
+    __endasm;
 }
 
-void ui_chat_scroll(uint8_t older) __z88dk_fastcall
+void ui_chat_scroll(uint8_t older) __naked __z88dk_fastcall
 {
-    uint8_t row = scroll_main_zone(older ? 0 : 1);
-    draw_chat(row, row + 1); chat_arrows(); draw_context();
-    scroll_mark_chat(view_chat(S->open));
+    (void)older;
+    __asm
+        ld a,l
+        cp 1
+        sbc a,a
+        neg                         ; older: 0, one row down; else 1, one row up
+        ld l,a
+        call _scroll_main_zone      ; L = the entering row
+        ld h,l
+        inc h
+        push hl                     ; rows L..L + 1
+        call _draw_chat             ; ui_chat_row ends in chat_arrows
+        call _draw_context
+        ld a,(_view_facts+2)
+        ld l,a
+        call _view_chat
+        jp _scroll_mark_chat
+    __endasm;
 }
 
-void ui_boot_error(const char *reason) __z88dk_fastcall
+void ui_boot_error(const char *reason) __naked __z88dk_fastcall
 {
-    memset((void *)0x5000, 0, 2048); /* clear errors without overwriting the cold block */
-    ikkle_draw(22, 0, reason, 71);
+    (void)reason;
+    __asm
+        ld a,71
+        push af
+        inc sp
+        push hl                     ; reason
+        ld hl,0x5000                ; clear errors without overwriting the cold block
+        ld de,0x5001
+        ld bc,2047
+        ld (hl),l
+        ldir
+        ld hl,22                    ; row 22, column 0
+        push hl
+        call _ikkle_draw
+        ret
+    __endasm;
 }
 
 void ui_init(void) __naked

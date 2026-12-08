@@ -35,3 +35,8 @@ shot("ticks")
 call(m, "_app_disconnect", 0); shot("disconnect")
 for theme in "2341":
     call(m, "_ui_key", ord(theme)); shot(f"off-theme{theme}")
+# main.c's boot error: clears $5000..$57FF only (the cold block's rows stay), then one ikkle line at row 22.
+for text in (b"No cartridge", b"", b"SRAM: 0123456789 abcdefghij ABCDEFGHIJ .,:;!?-+/()", b"W" * 64):
+    m.set_memory_block(0x4000, bytes((i * 7 + 3) & 255 for i in range(6912)))
+    m.set_memory_block(0x2200, text + b"\0")
+    call(m, "_ui_boot_error", 0x2200); shot(f"boot-error{len(text)}")

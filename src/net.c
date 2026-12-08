@@ -719,6 +719,7 @@ static void drop_pair_fail(uint8_t event) __z88dk_fastcall
     new_instance();
     fail(event);
 }
+#ifdef OUIJA_HOST
 static void handle_reply(const MatchReply *reply) __z88dk_fastcall
 {
     uint8_t i, slot, state, held = ring_slot, asked = action == SELECT && wanted == select_slot;
@@ -785,6 +786,399 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
         pair_slot = slot; strcpy(pair_id, reply->u.pair.connection);
     }
 }
+#else
+OUIJA_STATIC_ASSERT(reply_layout, offsetof(MatchReply, status) == 0 && offsetof(MatchReply, type) == 2 &&
+    offsetof(MatchReply, u.pair.connection) == 4 && offsetof(MatchReply, u.pair.address) == 41 &&
+    offsetof(MatchReply, device) == 49 && offsetof(MatchReply, name) == 66 &&
+    sizeof(struct spxudp_endpoint) == 8 && offsetof(Link, endpoint) == 0 && offsetof(Link, token) == 8 &&
+    offsetof(Link, seen) == 26 && offsetof(Link, sent) == 28);
+OUIJA_STATIC_ASSERT(reply_values, MATCH_REPLY_PEERS == 1 && MATCH_REPLY_PAIR == 2 && MATCH_REPLY_ERROR == 4 &&
+    SELECT == 2 && COMPLETE == 3 && NO_PEER == 255 && POLL == 50 && COMM_RETRY == 25 && RING_TIME == 2750 &&
+    MAX_CONTACTS == 128 && PEER_ACCEPTED == 4 && NET_EVENT_MATCH_RETRY == 0 && NET_EVENT_SELF_PAIR == 1 &&
+    NET_EVENT_DIRECTORY_FULL == 2 && NET_EVENT_CHATS_FULL == 5 && NET_EVENT_PEER_UNAVAILABLE == 6 &&
+    NET_EVENT_PEER_BUSY == 9);
+/* The frame holds what the calls would lose: held and asked, then the reply; for a PAIR, its connection, the
+   slot and the link. peer_name is inlined: "0|name" to "2|name" carry the state before the bar. */
+static void handle_reply(const MatchReply *reply) __naked __z88dk_fastcall
+{
+    (void)reply;
+    __asm
+        push hl                     ; the reply
+        inc hl
+        inc hl
+        ld d,(hl)                   ; D = type
+        ld a,(_ring_slot)
+        ld c,a                      ; C = held
+        ld b,0                      ; B = asked: a SELECT for the slot ENTER wanted
+        ld a,(_select_slot)
+        ld e,a
+        ld a,(_action)
+        cp 2                        ; SELECT
+        jr nz,hr_reset
+        ld a,(_wanted)
+        cp e
+        jr nz,hr_reset
+        inc b
+    hr_reset:
+        xor a
+        ld (_phase),a
+        ld (_due+1),a
+        ld a,50                     ; POLL
+        ld (_due),a
+        ld a,255
+        ld (_ring_slot),a
+        ld a,(_action)
+        cp 3                        ; COMPLETE: any reply ends the pairing alike
+        jr nz,hr_open
+        pop hl
+        ld a,d
+        cp 4                        ; MATCH_REPLY_ERROR
+        ld hl,_name
+        call nz,_app_ready
+        xor a
+        ld (_failures),a
+        ld (_notified),a
+        dec a
+        ld (_pair_slot),a
+        call _new_instance
+        ld hl,1
+        ld (_due),hl
+        ret
+    hr_open:
+        push bc                     ; held, asked
+        ld a,b
+        or a
+        jr z,hr_kind
+        ld a,d
+        cp 2                        ; MATCH_REPLY_PAIR settles the SELECT
+        jr z,hr_kind
+        ld a,255
+        ld (_wanted),a
+        ld l,e
+        ld h,6                      ; NET_EVENT_PEER_UNAVAILABLE
+        push hl
+        call _app_link_event
+    hr_kind:
+        pop bc
+        pop hl
+        push hl
+        push bc
+        ld e,(hl)
+        inc hl
+        ld d,(hl)                   ; DE = status
+        inc hl
+        ld a,(hl)                   ; type
+        cp 4                        ; MATCH_REPLY_ERROR
+        jr nz,hr_peers
+        ld hl,409
+        or a
+        sbc hl,de
+        pop bc                      ; C = held, B = asked
+        pop de
+        ld a,(_action)
+        jr z,hr_409
+        ld a,c                      ; a failing MATCH says nothing about the PAIR that rings
+        ld (_ring_slot),a
+        jr hr_retry
+    hr_409:
+        cp 2
+        jr nz,hr_409_free
+        ld a,c
+        ld (_ring_slot),a
+    hr_409_free:
+        push bc
+        ld a,c
+        inc a
+        jr nz,hr_busy
+        dec a
+        ld (_pair_slot),a
+        call _new_instance          ; a new one would release the ring
+    hr_busy:
+        ld a,(_action)              ; our send SELECT is refused now: no wait for its ACK
+        cp 2
+        jr nz,hr_409_end
+        call _communication_slot
+        ld a,(_select_slot)
+        cp l
+        jr nz,hr_409_end
+        inc a
+        jr z,hr_409_end
+        dec a
+        ld l,a
+        call _link_at
+        ld de,24                    ; stage
+        add hl,de
+        ld a,(hl)
+        or a
+        jr nz,hr_409_end
+        call _communication_on_wire
+        ld a,l
+        or a
+        jr nz,hr_409_end
+        call _communication_cancel
+        pop bc
+        ld a,(_select_slot)
+        ld l,a
+        ld h,9                      ; NET_EVENT_PEER_BUSY
+        push hl
+        call _app_link_event
+        ret
+    hr_409_end:
+        pop bc
+        ld a,c
+        inc a
+        ret nz                      ; the initiator gave up: MATCH answers 409 once
+    hr_retry:
+        ld a,b
+        or a
+        ret nz
+        ld l,a                      ; NET_EVENT_MATCH_RETRY
+        jp _fail
+    hr_peers:
+        pop bc
+        pop hl                      ; HL = the reply
+        cp 1                        ; MATCH_REPLY_PEERS: the whole lobby arrived
+        jr nz,hr_pair
+        call _mark_ready
+        call _app_lobby_complete
+        call _communication_slot
+        ld a,(_wanted)
+        inc a
+        jr nz,hr_soon
+        ld a,l
+        inc a
+        ret z
+        call _link_at
+        ld de,24                    ; stage
+        add hl,de
+        ld a,(hl)
+        or a
+        ret nz
+    hr_soon:
+        ld hl,1
+        ld (_due),hl
+        ret
+    hr_pair:
+        cp 2                        ; MATCH_REPLY_PAIR
+        ret nz
+        ld de,4
+        add hl,de                   ; HL = connection
+        push hl
+        ld e,45
+        add hl,de                   ; HL = device
+        push hl
+        ld de,_serial
+    hr_self:
+        ld a,(de)
+        cp (hl)
+        jr nz,hr_stranger
+        inc hl
+        inc de
+        or a
+        jr nz,hr_self
+        pop hl
+        pop hl
+        ld l,1                      ; NET_EVENT_SELF_PAIR
+        jp _drop_pair_fail
+    hr_stranger:
+        pop hl
+        push hl
+        call _peer_blocked          ; dropped before it can take a slot
+        ld a,l
+        or a
+        jr z,hr_known
+        pop hl
+        pop hl
+        jp _new_instance
+    hr_known:
+        pop de                      ; DE = device
+        pop hl
+        push hl
+        ld bc,62
+        add hl,bc                   ; HL = name as advertised
+        ld c,b                      ; C = state
+        ld a,(hl)
+        sub 48                      ; 0 to 2
+        cp 3
+        jr nc,hr_named
+        inc hl
+        ld b,a
+        ld a,(hl)
+        cp 124                      ; the bar
+        jr nz,hr_bare
+        ld c,b
+        inc hl
+        jr hr_named
+    hr_bare:
+        dec hl
+    hr_named:                       ; HL = display
+        push bc
+        ld a,1
+        push af
+        inc sp
+        push hl
+        push de
+        call _app_peer
+        pop bc                      ; C = state
+        ld a,l
+        cp 128                      ; MAX_CONTACTS: the directory is full
+        jr nz,hr_slot
+        pop hl
+        ld l,2                      ; NET_EVENT_DIRECTORY_FULL
+        jp _drop_pair_fail
+    hr_slot:
+        ld h,c
+        push hl                     ; L = slot
+        ld a,1
+        push af
+        inc sp
+        push hl
+        call _app_peer_state
+        call _mark_ready
+        pop hl
+        push hl
+        call _link_take
+        pop bc                      ; C = slot
+        pop de                      ; DE = connection
+        push de
+        push bc
+        push hl                     ; the link
+        ld bc,8                     ; token
+        add hl,bc
+        push hl
+        push de
+        call _decode_token
+        pop de
+        pop hl
+        ld hl,37                    ; the address
+        add hl,de
+        pop de                      ; DE = the link endpoint
+        push de
+        ld bc,8
+        ldir
+        pop de
+        pop bc                      ; C = slot
+        push bc
+        push de
+        ld hl,_pair_mine            ; 1: the PAIR that the SELECT of this client opened
+        ld (hl),0
+        ld a,(_action)
+        cp 2
+        jr nz,hr_other
+        ld a,(_select_slot)
+        cp c
+        jr nz,hr_other
+        inc (hl)
+        jr hr_ours
+    hr_other:                       ; two crossed ENTERs: this PAIR is the one this client asked for
+        ld a,(_wanted)
+        cp c
+        jr z,hr_ours
+        push bc
+        ld l,c
+        call _peer_presence
+        pop bc
+        bit 2,l                     ; PEER_ACCEPTED
+        jr nz,hr_ours
+        pop de                      ; hold the request: ACEPT or a reply within RING_TIME completes it
+        pop bc
+        pop hl                      ; HL = connection
+        push bc
+        push hl
+        ld de,_pair_id
+    hr_same:
+        ld a,(de)
+        cp (hl)
+        jr nz,hr_new_ring
+        inc hl
+        inc de
+        or a
+        jr nz,hr_same
+        pop hl                      ; the same PAIR again; OR A left carry clear
+        ld hl,(_ticks)
+        ld de,(_ring_at)
+        sbc hl,de
+        ld de,-2750                 ; RING_TIME
+        add hl,de
+        jr nc,hr_ringing
+        pop bc
+        jp _new_instance
+    hr_new_ring:
+        pop hl
+        ld de,_pair_id
+        xor a
+    hr_ring_copy:
+        cp (hl)
+        ldi
+        jr nz,hr_ring_copy
+        ld hl,(_ticks)
+        ld (_ring_at),hl
+        pop hl
+        push hl
+        call _app_request
+    hr_ringing:
+        pop bc
+        ld a,c
+        ld (_ring_slot),a
+        ret
+    hr_ours:                        ; C = slot
+        ld a,(_wanted)
+        cp c
+        jr nz,hr_allowed
+        ld a,255
+        ld (_wanted),a
+    hr_allowed:
+        ld l,c
+        call _app_link_allowed      ; a link needs a chat
+        ld a,l
+        or a
+        jr nz,hr_link
+        call _new_instance
+        pop hl
+        pop hl                      ; L = slot
+        pop de
+        ld h,5                      ; NET_EVENT_CHATS_FULL
+        push hl
+        call _app_link_event
+        ret
+    hr_link:
+        pop de
+        pop hl
+        push hl
+        push de
+        call _app_reset_receive
+        pop hl                      ; the link
+        ld de,24                    ; stage
+        add hl,de
+        ld (hl),1
+        inc hl
+        inc hl
+        ld de,(_ticks)
+        ld (hl),e                   ; seen
+        inc hl
+        ld (hl),d
+        inc hl
+        ex de,hl
+        ld bc,-25                   ; COMM_RETRY
+        add hl,bc
+        ex de,hl
+        ld (hl),e                   ; sent
+        inc hl
+        ld (hl),d
+        pop bc
+        ld a,c
+        ld (_pair_slot),a
+        pop hl                      ; connection
+        ld de,_pair_id
+        xor a
+    hr_pair_copy:
+        cp (hl)
+        ldi
+        jr nz,hr_pair_copy
+        ret
+    __endasm;
+}
+#endif
 static void udp_poll(void)
 {
     int16_t flags, size; uint8_t i, type, received; uint16_t id; Link *link;

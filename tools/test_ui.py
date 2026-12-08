@@ -1701,7 +1701,7 @@ def sound_settings_test():
             save_calls.append(bytes(m.memory[m.hl:m.hl + 5])),
             m.set_memory_block(cfg_addr, bytes(m.memory[m.hl:m.hl + 5])),
             setattr(m, "hl", 1),
-        ), 0),
+        ), 2),
     }
     m.set_breakpoint(TABLE["_saved_save_config"])
     call(m, "_app_init"); ready(m)

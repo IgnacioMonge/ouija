@@ -9,7 +9,9 @@ that read as a conditional RET or CALL. entry <dir> <function>...: the same with
 that have no conditional jump. A mutated run stops at its first line that departs from the reference, or when it stalls.
 A stall is marked (stalls) after the differential's name.
 The references are not versioned: record them in a checkout of the commit to compare with, built the same way: 54f81e3 for the
-first batch of ASM leaves, 0b80456 for the second (the parent of 88c4716, where that batch starts). To regenerate them:
+first batch of ASM leaves, 0b80456 for the second (the parent of 88c4716, where that batch starts) and fe1bf81 for the third,
+with the differentials added after it (diff_app, diff_receive, diff_config, diff_answer, diff_reply and the boot error of
+diff_boot) copied into that checkout before record. To regenerate them:
     git archive <commit> | tar -x -C <dir>
     in <dir>: tools/build.py with the LAN profile of the dossier (32.6), then <python> <here>/work/asm-leaves/run.py record <refs>
     here: <python> work/asm-leaves/run.py check <refs>
@@ -23,7 +25,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 RUNS = (("diff_lobby", "400"), ("diff_chat", "600"), ("diff_boot", ""), ("diff_cursor", "150"), ("diff_scroll", "300"),
         ("diff_ring", "700"), ("diff_direct", "4000"), ("diff_contacts", "6000"), ("diff_match", "30000"),
         ("diff_panels", "3000"), ("diff_window", "400"), ("diff_saved", "6000"), ("diff_net", "3000"),
-        ("diff_menu", "12000"))
+        ("diff_menu", "12000"), ("diff_app", "4000"), ("diff_receive", "3000"), ("diff_config", "300"),
+        ("diff_answer", "24"), ("diff_reply", "2000"))
 OVERLAY = {"match": "diff_match", "panels": "diff_panels", "saved": "diff_saved"}  # the differential that loads each overlay
 JUMPS = {0x28, 0x20, 0x38, 0x30, 0xCA, 0xC2, 0xDA, 0xD2}
 STALL = 120  # seconds without a line of output

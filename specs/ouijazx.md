@@ -1278,14 +1278,14 @@ El registro de cada paso, con sus medidas de build, está en `work/memory-audit/
 | `$5D0C-$5DBF` | 180 | Libre. |
 | `$5DC0-$5FC9` | 522 | Búfer de las listas guardadas: lectura y verificación, 261 B cada una. |
 | `$5FCA-$5FF4` | 43 | Fila de historial leída. Quedan 11 B libres hasta el origen. |
-| `$6000-$CF92` | 28.563 | Residente: código, constantes y datos iniciados. Es lo que va en el TAP. |
-| `$CF93-$EC32` | 7.328 | BSS. Incluye el hueco de overlays (3.840 B) y `ovl_match_bss` (768 B). Durante la carga aloja el bloque de staging. |
-| `$EC33-$FDFF` | 4.557 | Margen. |
+| `$6000-$CB7D` | 27.518 | Residente: código, constantes y datos iniciados. Es lo que va en el TAP. |
+| `$CB7E-$E81D` | 7.328 | BSS. Incluye el hueco de overlays (3.840 B) y `ovl_match_bss` (768 B). Durante la carga aloja el bloque de staging. |
+| `$E81E-$FDFF` | 5.602 | Margen. |
 | `$FE00-$FFFF` | 512 | Pila. El CRT arranca con `ld sp,$0000`. |
 
 Los búferes bajo `$6000` no están en el TAP ni en la BSS y arrancan con contenido desconocido: cada uno se escribe antes de leerse. `src/memory_map.h` fija sus direcciones y `tools/cold.py` comprueba que no pisan el cargador ni el origen. `tools/build.py` falla si el hueco de overlays baja de `$8000`, si la BSS invade la pila o si el bloque de staging no cabe entre el residente y la pila.
 
-Pila medida: 123 B en el peor camino de la suite de interfaz y 64 B en el analizador de MATCH; 16 B la IM1 de la ROM 48K y 20 B la de las ROM 48 de las máquinas 128K; 8 B la secuencia de paginación del firmware 1.4 en FuseX. Las llamadas XFS, TLS y UDP del firmware no están medidas y por eso la reserva sigue en 512 B.
+Pila medida: 108 B en el peor camino de la suite de interfaz y 64 B en el analizador de MATCH; 16 B la IM1 de la ROM 48K y 20 B la de las ROM 48 de las máquinas 128K; 8 B la secuencia de paginación del firmware 1.4 en FuseX. Las llamadas XFS, TLS y UDP del firmware no están medidas y por eso la reserva sigue en 512 B.
 
 ### 32.4 SRAM del cartucho
 
@@ -1323,7 +1323,7 @@ La clave de una fila es `chat × 128 + fila`. Solo Conversaciones la calcula y m
 
 ### 32.6 Medidas y verificación
 
-Build del perfil LAN (`--service ouijazx.dev --stun 192.168.0.211 --stun-port 3478 --utc-offset 60`). El [TAP LAN](../build/lan/OuijaZX.tap) ocupa 38.319 B, con SHA256 `e833d17953d04d9286b93121a209c45f4395eec6ada3a045e4193085018c9318`, e incluye la marca de scroll de §31.12, los dos lotes de hojas en ensamblador de §32.8, el render de §32.9, la corrección del lector de §31.11, las correcciones de §31.13, la del plazo de §31.10 el cierre de la auditoría de §31.14 y las correcciones de la prueba en el cartucho de §31.15: residente de 28.563 B, BSS de 7.328 B hasta `$EC33` y 4.557 B de margen. Con nombres de longitud máxima quedan 4.444 B por diferencia, sin compilar. Los overlays `match`, `saved` y `panels` ocupan 2.988, 2.173 y 1.447 B. La tabla compara `80df7c9` con `4af4243`, antes de la marca y del ensamblador (TAP de 41.828 B, SHA256 `b47db8563f9d618adeee6a4baf0b8aea143007154925933cfeb5ce30a4e26c2e`).
+Build del perfil LAN (`--service ouijazx.dev --stun 192.168.0.211 --stun-port 3478 --utc-offset 60`). El [TAP LAN](../build/lan/OuijaZX.tap) ocupa 37.268 B, con SHA256 `95b10075a41f84dbe818777960f50e975386c12e4da0fa935122d7f575c401b8`, e incluye la marca de scroll de §31.12, los tres lotes de hojas en ensamblador de §32.8, el render de §32.9, la corrección del lector de §31.11, las correcciones de §31.13, la del plazo de §31.10 el cierre de la auditoría de §31.14 y las correcciones de la prueba en el cartucho de §31.15: residente de 27.518 B, BSS de 7.328 B hasta `$E81E` y 5.602 B de margen. Con nombres de longitud máxima quedan 5.489 B por diferencia, sin compilar. Los overlays `match`, `saved` y `panels` ocupan 2.988, 2.173 y 1.447 B. La tabla compara `80df7c9` con `4af4243`, antes de la marca y del ensamblador (TAP de 41.828 B, SHA256 `b47db8563f9d618adeee6a4baf0b8aea143007154925933cfeb5ce30a4e26c2e`).
 
 | Medida | `80df7c9` | `4af4243` |
 |---|---:|---:|
@@ -1518,6 +1518,54 @@ Tres condiciones reales escapaban al primer recorrido y se detectan desde que el
 
 **Límites.** Sin probar en FuseX ni en el cartucho: HW PENDING. `diff_match` sustituye el SDK de red por un guion: cubre el analizador y el sondeo, no los tiempos reales de TLS. Los contratos de registros entre los ayudantes del analizador no los comprueba el compilador; los cubren los diferenciales y las mutaciones.
 
+#### Tercer lote: `app.c`, `net.c`, `conversation.c` y el resto de `ui.c`
+
+El usuario pidió el 2026-12-08 seguir con las dos líneas a la vez: «Sigue con el port C->ASM y el render/scroll, dos agentes, tú coordinas». Cada agente trabajó en un worktree temporal sobre `c2ea158`, con ficheros disjuntos, y el hilo principal unió el resultado. `main` avanzó dos veces durante el trabajo y el lote se rebasó sobre `fe1bf81`; el usuario pidió integrarlo («Empieza ya integrando en main»). Aquí se compara con `fe1bf81`, y todo lo que sigue se midió y verificó de nuevo tras el rebase, salvo donde se indica. La parte de scroll está en §32.9.
+
+**Funciones.** Son 14 más, con las mismas reglas: 129 en total. Las de `app.c`, `net.c` y `conversation.c` conservan su gemelo C para el host (`OUIJA_HOST`). Los bytes por función se midieron sobre `c2ea158`.
+
+| Módulo | Funciones | Bytes que ahorra cada una |
+|---|---|---|
+| `src/app.c` | `saved_key`, `app_key`, `app_lobby_complete`, `cfg_save`, `app_peer_state`, `cfg_sync_dirty`, `cfg_apply_tz`, `app_peer` | 255, 100 (más 204 de tres ayudantes que quedan integrados en ella), 47, 42, 39, 31, 25 y 25 |
+| `src/net.c` | `handle_reply` | 174; 166 tras el rebase |
+| `src/conversation.c` | `conversation_send`, `conversation_receive` | 55 y 26 |
+| `src/ui.c` | `ui_chat_room`, `ui_chat_scroll`, `ui_boot_error` | 8 entre las tres; `ui_chat_scroll` deja además de llamar a `chat_arrows`, que `ui_chat_row` ya ejecuta al acabar cada fila (3 B) |
+
+El rebase tocó una función convertida: `2648f13` añadió `pair_mine` a `handle_reply`, y Git lo aplicó solo al gemelo C. El gemelo en ensamblador lo lleva ahora también (+8 B) y `diff_reply` incluye `pair_mine` en el estado que compara.
+
+**Medidas.** Build LAN completo con `tools/build.py`. [TAP LAN](../build/lan/OuijaZX.tap) de 37.268 B, SHA256 `95b10075a41f84dbe818777960f50e975386c12e4da0fa935122d7f575c401b8`.
+
+| Medida | `fe1bf81` | Ahora |
+|---|---:|---:|
+| Residente | 28.563 B | 27.518 B |
+| Fin de la BSS | `$EC33` | `$E81E` |
+| Margen hasta la pila | 4.557 B | 5.602 B |
+| Overlays `match`, `saved`, `panels` | 2.988, 2.173 y 1.447 B | sin cambio |
+| Pila ejercitada por `tools/test_ui.py` | 123 B | 108 B |
+| Scroll del chat (más antiguo, más reciente) | 87.294 y 87.936 T | 86.422 y 87.037 T |
+| Letra en el borrador | 8.053 T | 7.350 T |
+| Scroll de contactos hacia abajo | 72.482 T | 72.160 T |
+
+El residente baja 1.045 B. Las quince muestras de `tools/bench_render.py` dan la misma pantalla que en `fe1bf81` y ninguna es más lenta.
+
+**Verificación.** Pasan las nueve suites y `git diff --check` no informa de nada. `run.py check` ejecuta ahora diecinueve diferenciales contra un build de `fe1bf81` que reproduce su TAP versionado (SHA256 `e833d179…`), con los diferenciales nuevos copiados a ese checkout antes de grabar, y los diecinueve dan salida idéntica. Cinco son nuevos: `diff_app` (teclas de la aplicación y de los paneles guardados), `diff_receive`, `diff_config`, `diff_answer` y `diff_reply` (respuestas de MATCH). `diff_boot` añade el error de arranque, con cuatro textos, grabado con la versión C antes de convertir `ui_boot_error`.
+
+Un stub de `tools/test_ui.py` estaba mal: el de `saved_save_config` no retiraba la dirección de retorno (`drop` 0 en lugar de 2) y dejaba la pila descompensada. La versión C de `cfg_save` lo toleraba porque restauraba `SP` desde su marco. El stub quedó corregido y `cfg_save` libera su `SavedConfig` de 5 B de la forma normal, sin código para tolerarlo.
+
+**Mutaciones.** Medidas en el build de cada agente, sobre `c2ea158` y antes de la unión; tras el rebase solo se repitieron las del tramo de `handle_reply` que cambió: `run.py mutate --all` sobre `hr_slot` y `hr_other` invierte seis bytes y `diff_reply` detecta los seis. En `app.c`, `net.c` y `conversation.c`: 82 de 86 inversiones detectadas, más las 11 de `cfg_save` tras la corrección del stub, y un `RET` en la entrada de cada una de las 12 funciones. Las cuatro que escapan:
+
+| Mutación | Qué toca | Juicio |
+|---|---|---|
+| `sk_move`+2 y `sk_remove`+2, en `saved_key` | `cp 32` pasa a `cp 40` | Equivalentes: el índice solo vale 0..31 o 255 |
+| `hr_busy`+45, en `handle_reply` | Ranura del evento 9 | Equivalente: `app_link_event` no usa la ranura en ese evento |
+| `sk_scan`+27, en `saved_key` | Rama que depende de `cfg_dirty` | Equivalente mientras `cfg_dirty` esté sincronizado; juzgado, sin demostrar |
+
+En `ui.c`: las cinco etiquetas con salto condicional y el `RET` de entrada de las cinco funciones tocadas, todo detectado.
+
+**Sin convertir.** En `net.c` quedan `udp_poll` (913 B) y `net_poll` (804 B), las dos mayores, sin intentar: admiten el método de `handle_reply`. También `send_request`, `net_identify`, `net_connect`, `app_connect`, `draft_of`, `find_slot` y `delivery`, sin intentar, y `contacts_peer`, con unos 30 B esperados. Lo de `match_api.c` y `ui_menu_hide` sigue como tras el segundo lote. En el residente quedan 10.678 B de C en 221 funciones.
+
+**Límites.** Sin probar en FuseX ni en el cartucho: HW PENDING. Al encoger el código la frontera de `$8000` se desplaza: `communication_seed`, `communication_poll` y `communication_sent` quedan ahora por debajo, en memoria con contención; el orden de enlace no cambia. `handle_reply` vuelve a leer su puntero de conexión del hueco de argumento de `decode_token`: nada lo escribe entre las dos lecturas y `diff_reply` detecta un puntero obsoleto. La pila de `handle_reply` no está medida.
+
 ### 32.9 Render de texto y scroll frente a SpecTalkZX
 
 El usuario pidió el 2026-12-07 que el render de texto y el scroll fueran iguales a los de SpecTalkZX («Son las mejores y las quiero para Ouija»), y encargó una revisión con un agente por rutina. Eligió primero el conjunto máximo («El máximo, quiero lo mejor») y, al ver su coste (+383 B), retiró dos piezas: «quites los bucles y dejes S2. Es un precio muy alto por tan poco beneficio». Implementado sobre `main` `f27f6ce` en el commit `4ce80bf`; el usuario pidió «Commit y a main» y después «Sí, push»: integrado en `main` y subido a `origin` el 2026-12-07. La revisión comparó con SpecTalkZX `75ad09a` (árbol con cambios sin confirmar, no compilado: sus cifras son recuentos estáticos).
@@ -1554,9 +1602,23 @@ Las 38 muestras dejan la pantalla y `chat_cache` idénticas a las de `f27f6ce`. 
 
 **Descartado por el usuario (medido, +155 B).** Bucles de glifo y borrado del espacio desenrollados (+92 B; 649 / 642 T por glifo) y un `scroll_panel` que además pasa de fila sumando 32 y copia los atributos con `LDI` (+63 B; scroll del chat −21 % y del lobby −34 %). Con las dos piezas el paso de scroll quedaba en 85k T, también dos cuadros.
 
-**Pendiente.** Un paso de scroll del chat sigue por encima de un cuadro (88k T). El bucle principal espera un cuadro por vuelta (`frame_wait` en `src/main.c`), así que el paso ocupa dos cuadros igual que antes y el ritmo del scroll con la tecla mantenida no cambia; tampoco el de una fila recibida (tres cuadros). Lo que sí baja de cuadros es el cambio de sala (de 9 a 5) y el repintado completo (de 18 a 13). Para un cuadro faltan unos 18k T. El mayor ahorro que queda es no mover `chat_cache` en cada paso (473 B, unos 9,9k T) con un índice en anillo: estimado en −8,5k T, sin ensamblar; toca `ui.c`, `ui_panels.c` y dos comprobaciones de `tools/test_ui.py`.
+**Scroll a un cuadro: medido y descartado (2026-12-08).** Mismo encargo del tercer lote de §32.8. `work/render-review/profile_step.py` recorre el bucle real de `main` de `frame_wait` a `frame_wait`; con `--contention` aplica la contención de la ULA del 48K a cada ciclo de bus sobre `$4000-$7FFF` (ventana desde T 14.335, 192 líneas de 224 T, retardo 6,5,4,3,2,1,0,0 en los 128 T de píxeles). `frame_wait` vuelve en T 1.114 (IM1 y rutina de teclado de la ROM, contadas a mano; barrido de 714 a 1.714 con menos de 150 T de variación), así que la vuelta cabe en un cuadro si acaba 68.724 T después.
 
-**Límites.** Sin probar en FuseX ni en el cartucho: **HW PENDING**. `chat_line` y `paint_input` usan el juego alternativo o `AF'`, como ya hacían `memory.asm` y el menú inferior; no se ha comprobado que el menú Magic del cartucho lo conserve con un chat abierto. Sin medir: la contención de la ULA y el efecto visible del transitorio de `RRD`.
+| Vuelta del bucle con una tecla de scroll | Sin contención | Con contención | Falta para un cuadro |
+|---|---:|---:|---:|
+| Ahora, paso estable | 76,2–76,7k T | 86,5–86,9k T | 17,8–18,3k T |
+| Ahora, paso en un extremo (cambia el aviso del pie) | 88,3–92,8k T | 98,7–103,1k T | 29,9–34,4k T |
+| Con anillo y sin el repintado del contexto, paso estable (sobre `c2ea158`) | 65,5–65,7k T | 75,8–76,0k T | 7,1–7,35k T |
+
+La contención suma unos 10,3k T, todos en `scroll_panel`: su código está por encima de `$8000`, pero cada `LDI` o `LDD` de pantalla a pantalla dentro del tramo de píxeles cuesta 32 T en lugar de 16. El dibujo del texto acaba después de T 57.343 y no la sufre. Las medidas de la tabla anterior de esta sección no la incluyen.
+
+- **Caché en anillo, medida y descartada.** Un índice `chat_top` gira con el panel y solo se copian las filas que entran: −8,4k T por paso, +48 B de residente y +1 B de BSS, con las nueve suites y catorce diferenciales en verde sobre `c2ea158`. No se integra: ni con ella cabe el paso en un cuadro, y el usuario ya descartó piezas más baratas por su coste en bytes. El parche queda en `work/render-review/R-ring-cache.patch`, contra `c2ea158`.
+- **Repintado del contexto, se queda.** Quitar `draw_context` de `ui_chat_scroll` ahorraba 3 B y 2,4k T, y los catorce diferenciales anteriores daban la misma pantalla. `diff_app`, nuevo en el tercer lote de §32.8, muestra dos pasos en los que la pantalla cambia: tras cierta secuencia de teclas el contexto está sin repintar y es el scroll quien lo repinta. Por qué llega obsoleto está sin investigar.
+- **Integrado.** Solo lo que ahorra bytes: `ui_chat_room`, `ui_chat_scroll` y `ui_boot_error` en ensamblador y la llamada duplicada a `chat_arrows` (−11 B, unos −880 T por paso), en §32.8.
+
+**Pendiente.** Un paso de scroll del chat ocupa dos cuadros y para uno faltan unos 18k T con contención; lo que queda por recortar está en la copia de píxeles (43,4k T sin contención). El efecto de bajarlo sería pequeño: con la tecla mantenida, arriba y abajo repiten cada 6 vueltas del bucle (`rk_rep_ud` en `src/ui_render.asm`) y las demás teclas cada 4, así que el scroll pasaría de 7 a 6 cuadros por fila con las flechas y de 5 a 4 con las otras. El ritmo lo marca esa repetición, no la copia.
+
+**Límites.** Sin probar en FuseX ni en el cartucho: **HW PENDING**. `chat_line` y `paint_input` usan el juego alternativo o `AF'`, como ya hacían `memory.asm` y el menú inferior; no se ha comprobado que el menú Magic del cartucho lo conserve con un chat abierto. La contención de la ULA está modelada, no medida en FuseX; sin medir, el efecto visible del transitorio de `RRD`.
 
 ## 33. Documentación pública
 

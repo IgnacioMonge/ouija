@@ -14,6 +14,7 @@
 #include "memory.h"
 #include "messages.h"
 #include "sound.h"
+#include <stddef.h>
 #include <string.h>
 
 /* Only this module writes the facts. No header declares app_facts: readers get the const
@@ -215,6 +216,9 @@ void app_ready(const char *name) __z88dk_fastcall
     sound_play(SOUND_CONNECT);
 }
 
+uint8_t app_link_allowed(uint8_t slot) __z88dk_fastcall { return trust_of(slot) != TRUST_BLOCKED && conversation_open(slot); }
+
+#ifdef OUIJA_HOST
 uint8_t app_peer(const char *serial, const char *name, uint8_t online) __z88dk_callee
 {
     uint8_t prev = contacts_find(serial);
@@ -245,8 +249,6 @@ void app_peer_state(uint8_t slot, uint8_t state, uint8_t online) __z88dk_callee
     }
 }
 
-uint8_t app_link_allowed(uint8_t slot) __z88dk_fastcall { return trust_of(slot) != TRUST_BLOCKED && conversation_open(slot); }
-
 /* MATCH lists everyone in each reply, so a row it left out has gone. A row that something
    still needs stays, offline: a link, a request or pairing, a chat, a favourite, a block. */
 void app_lobby_complete(void)
@@ -270,6 +272,332 @@ void app_lobby_complete(void)
     }
     if (gone) { settle(); later(UI_LOBBY | UI_STATUS); }
 }
+#else
+OUIJA_STATIC_ASSERT(app_peer_values, CONTACT_ADDED == 2 && CONTACT_RENAMED == 3 && NET_LINKED == 2 &&
+    SOUND_FAVORITE == 3 && TRUST_REQUEST == 1 && offsetof(ContactProfile, id) == 0 &&
+    offsetof(ContactProfile, state) == 16);
+/* Frame: changed, serial, name, was_online and online, under the return address. */
+uint8_t app_peer(const char *serial, const char *name, uint8_t online) __naked __z88dk_callee
+{
+    (void)serial; (void)name; (void)online;
+    __asm
+        pop bc
+        pop de                      ; serial
+        pop hl                      ; name
+        dec sp
+        pop af                      ; A = online
+        push bc
+        push af                     ; +6 was_online, +7 online
+        push hl                     ; +4 name
+        push de                     ; +2 serial
+        push de                     ; +0 changed
+        ex de,hl
+        call _contacts_find
+        ld a,l
+        cp 128
+        ld a,0
+        jr nc,pe_was
+        call _contacts_profile
+        ld de,15
+        add hl,de
+        ld a,(hl)                   ; online before the reply
+    pe_was:
+        ld hl,6
+        add hl,sp
+        ld (hl),a
+        inc hl
+        ld a,(hl)
+        ld hl,0
+        add hl,sp
+        push hl                     ; &changed
+        push af
+        inc sp                      ; online
+        ld hl,7
+        add hl,sp
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        push de                     ; name
+        ld hl,7
+        add hl,sp
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        push de                     ; serial
+        call _contacts_peer
+        pop de                      ; E = changed
+        pop bc
+        pop bc
+        pop bc                      ; C = was_online, B = online
+        ld a,l
+        cp 128
+        ret nc
+        ld a,e
+        or a
+        ret z
+        ld d,l                      ; D = slot
+        push de
+        push bc
+        cp 2                        ; CONTACT_ADDED
+        jr nz,pe_sound
+        ld l,d
+        call _roster_restore_slot
+    pe_sound:
+        pop bc
+        pop de
+        ld a,(_lobby_synced)
+        or a
+        jr z,pe_cursor
+        ld a,b
+        or a
+        jr z,pe_cursor
+        ld a,c
+        or a
+        jr nz,pe_cursor
+        push de
+        ld l,d
+        call _contacts_profile
+        ld de,17
+        add hl,de
+        ld a,(hl)                   ; favorite
+        or a
+        jr z,pe_quiet
+        inc hl
+        ld a,(hl)                   ; trust
+        cp 3
+        jr z,pe_quiet
+        ld l,3                      ; SOUND_FAVORITE
+        call _sound_play
+    pe_quiet:
+        pop de
+    pe_cursor:                      ; the cursor waits on the first contact; an open menu keeps its target
+        ld a,e
+        cp 2
+        jr nz,pe_later
+        ld a,(_app_facts+1)
+        cp 128
+        jr c,pe_later
+        push de
+        call _ui_menu_shown
+        pop de
+        ld a,l
+        or a
+        jr nz,pe_later
+        push de
+        ld l,d
+        call _contact_listed
+        pop de
+        ld a,l
+        or a
+        jr z,pe_later
+        ld a,d
+        ld (_app_facts+1),a
+    pe_later:
+        ld c,3                      ; UI_LOBBY | UI_STATUS
+        ld a,e
+        cp 3                        ; CONTACT_RENAMED
+        jr nz,pe_flags
+        ld hl,(_app_facts+2)        ; L = open, H = saved_list
+        ld a,l
+        cp d
+        jr nz,pe_flags
+        ld a,h
+        or a
+        jr nz,pe_flags
+        ld c,7                      ; and UI_CHAT
+    pe_flags:
+        ld hl,_pending
+        ld a,(hl)
+        or c
+        ld (hl),a
+        ld l,d
+        ret
+    __endasm;
+}
+/* One contacts_profile: a second call for the same slot reads nothing new. */
+void app_peer_state(uint8_t slot, uint8_t state, uint8_t online) __naked __z88dk_callee
+{
+    (void)slot; (void)state; (void)online;
+    __asm
+        pop hl
+        pop bc                      ; C = slot, B = state
+        dec sp
+        pop af                      ; A = online
+        push hl
+        ld e,a                      ; E = online
+        ld a,c
+        cp 128
+        ret nc
+        push bc
+        push de
+        ld l,c
+        call _contacts_profile
+        pop de
+        pop bc
+        ld a,(hl)
+        inc hl
+        or (hl)
+        ret z                       ; no contact
+        ld a,b
+        cp 3
+        ret nc
+        ld a,e
+        cp 2
+        ret nc
+        ld d,0                      ; D = came online
+        ld a,(_lobby_synced)
+        or a
+        jr z,ps_came
+        ld a,e
+        or a
+        jr z,ps_came
+        push de
+        ld de,14
+        add hl,de
+        pop de
+        ld a,(hl)                   ; online
+        or a
+        jr nz,ps_came
+        inc hl
+        inc hl
+        ld a,(hl)                   ; favorite
+        or a
+        jr z,ps_came
+        inc hl
+        ld a,(hl)                   ; trust
+        cp 3
+        jr z,ps_came
+        inc d
+    ps_came:
+        ld a,e
+        or a
+        jr nz,ps_state
+        push bc
+        push de
+        ld l,c
+        call _app_reset_receive
+        pop de
+        pop bc
+    ps_state:
+        push de
+        ld l,b
+        ld h,e
+        push hl
+        ld a,c
+        push af
+        inc sp
+        call _contacts_state
+        pop de
+        ld a,l
+        or a
+        ret z
+        ld a,d
+        or a
+        jr z,ps_later
+        ld l,3                      ; SOUND_FAVORITE
+        call _sound_play
+    ps_later:
+        ld l,3                      ; UI_LOBBY | UI_STATUS
+        jp _later
+    __endasm;
+}
+/* B = gone, C = the slot; both kept across the calls. */
+void app_lobby_complete(void) __naked
+{
+    __asm
+        ld a,1
+        ld (_lobby_synced),a
+        ld b,0
+        ld l,b
+    lc_next:
+        push bc
+        call _contacts_next_missed
+        pop bc
+        ld a,l
+        cp 128
+        jr nc,lc_end
+        ld c,a
+        push bc
+        call _contacts_profile
+        pop bc
+        ld a,(hl)
+        inc hl
+        or (hl)
+        jr z,lc_skip                ; no contact
+        dec hl
+        push hl
+        push bc
+        ld l,c
+        call _net_hold
+        pop bc
+        pop de                      ; DE = the profile
+        ld a,l
+        cp 2                        ; NET_LINKED
+        jr z,lc_skip
+        or a
+        jr nz,lc_keep
+        ld hl,17
+        add hl,de
+        ld a,(hl)                   ; favorite
+        or a
+        jr nz,lc_keep
+        inc hl
+        ld a,(hl)                   ; trust
+        cp 3
+        jr z,lc_keep
+        dec a
+        jr z,lc_keep
+        push de
+        push bc
+        ld l,c
+        call _conversation_has
+        pop bc
+        pop de
+        ld a,l
+        or a
+        jr nz,lc_keep
+        push bc
+        ld l,c
+        call _contacts_forget
+        pop bc
+        ld a,(_prev_view)
+        cp c
+        jr nz,lc_gone
+        ld a,255                    ; VIEW_LOBBY
+        ld (_prev_view),a
+    lc_gone:
+        ld b,1
+        jr lc_skip
+    lc_keep:                        ; still needed: offline, not gone
+        ld hl,15
+        add hl,de
+        ld a,(hl)                   ; online
+        or a
+        jr z,lc_skip
+        inc hl
+        ld l,(hl)                   ; state
+        ld h,0
+        push bc
+        push hl
+        ld a,c
+        push af
+        inc sp
+        call _app_peer_state
+        pop bc
+    lc_skip:
+        ld l,c
+        inc l
+        jr lc_next
+    lc_end:
+        ld a,b
+        or a
+        ret z
+        call _settle
+        ld l,3                      ; UI_LOBBY | UI_STATUS
+        jp _later
+    __endasm;
+}
+#endif
 
 /* A pairing this client did not start, from a contact not yet accepted. */
 /* A requester's chat never opens: its row is selected and Y/N answer on the notice line. */
@@ -468,6 +796,32 @@ static void saved_first(void)
     app_facts.saved_index = VIEW_LOBBY;
 }
 
+#ifndef OUIJA_HOST
+/* The cartridge twins of the key handlers and the CONFIG helpers read the facts by offset and
+   pass the notices as their catalogue references. */
+OUIJA_STATIC_ASSERT(app_view_layout, offsetof(AppView, selected) == 1 && offsetof(AppView, open) == 2 &&
+    offsetof(AppView, saved_list) == 3 && offsetof(AppView, saved_index) == 4 && offsetof(AppView, clock_valid) == 5 &&
+    offsetof(AppView, clock_hour) == 6 && offsetof(AppView, roster_focus) == 10 && offsetof(AppView, cfg_tz) == 11 &&
+    offsetof(AppView, cfg_theme) == 12 && offsetof(AppView, cfg_startup) == 13 && offsetof(AppView, cfg_filter) == 14 &&
+    offsetof(AppView, cfg_dirty) == 15);
+OUIJA_STATIC_ASSERT(saved_config_layout, sizeof(SavedConfig) == 5 && offsetof(SavedConfig, utc_hours) == 1 &&
+    offsetof(SavedConfig, theme) == 2 && offsetof(SavedConfig, startup) == 3 && offsetof(SavedConfig, filter) == 4);
+OUIJA_STATIC_ASSERT(app_key_values, PANEL_FRIENDS == 1 && PANEL_BLOCKED == 2 && PANEL_HELP == 3 && PANEL_ABOUT == 4 &&
+    PANEL_SETTINGS == 5 && PANEL_SOUNDS == 6 && SAVED_LIMIT == 32 && ROSTER_UNVERIFIED == 2 && SOUND_DISCONNECT == 1 &&
+    SOUND_BIT_MASTER == 1 && SOUND_MASK_ALL == 0x1F && FOCUS_EDITOR == 0 && FOCUS_CONTACTS == 1 &&
+    UI_ACTION_FAVORITE == 4 && UI_ACTION_CLOSE == 7 && TRUST_BLOCKED == 3 && MAX_CONTACTS == 128 &&
+    UI_LOBBY == 1 && UI_STATUS == 2 && UI_CHAT == 4 && UI_INPUT == 8 &&
+    offsetof(ContactProfile, online) == 15 && offsetof(ContactProfile, favorite) == 17 &&
+    offsetof(ContactProfile, trust) == 18 && offsetof(ConversationState, draft_len) == 1 &&
+    offsetof(ConversationState, cursor) == 2);
+OUIJA_STATIC_ASSERT(app_key_notices, MESSAGE_SAVING_BLOCKS + 1u == 2 && MESSAGE_CHATS_FULL + 1u == 4 &&
+    MESSAGE_LIST_UNCHANGED + 1u == 18 && MESSAGE_LIST_UNVERIFIED + 1u == 19 && MESSAGE_FRIEND_REMOVED + 1u == 20 &&
+    MESSAGE_UNBLOCKED + 1u == 21 && MESSAGE_ACCEPTED + 1u == 22 && MESSAGE_REJECTED + 1u == 23 &&
+    MESSAGE_OFFLINE_DRAFT + 1u == 24 && MESSAGE_SESSION_CLOSED + 1u == 26 && MESSAGE_DISCONNECT_CANCELLED + 1u == 28 &&
+    MESSAGE_SAVING_SETTINGS + 1u == 67 && MESSAGE_SETTINGS_SAVED + 1u == 69 && MESSAGE_SETTINGS_UNSAVED + 1u == 70 &&
+    MESSAGE_MENU_CONTACT_GONE + 1u == 75);
+#endif
+#ifdef OUIJA_HOST
 static void cfg_apply_tz(int8_t from_tz, int8_t to_tz) __z88dk_callee
 {
     net_set_utc_hours(to_tz);
@@ -478,6 +832,57 @@ static void cfg_apply_tz(int8_t from_tz, int8_t to_tz) __z88dk_callee
         app_facts.clock_hour = (uint8_t)h;
     }
 }
+#else
+static void cfg_apply_tz(int8_t from_tz, int8_t to_tz) __naked __z88dk_callee
+{
+    (void)from_tz; (void)to_tz;
+    __asm
+        pop hl
+        pop de                      ; E = from, D = to
+        push hl
+        push de
+        ld l,d
+        call _net_set_utc_hours
+        pop de
+        ld a,(_app_facts+5)         ; clock_valid
+        or a
+        ret z
+        ld a,e
+        sub d
+        ret z
+        ld a,d
+        ld c,a
+        rlca
+        sbc a,a
+        ld b,a                      ; BC = to
+        ld a,(_app_facts+6)
+        ld l,a
+        ld h,0
+        add hl,bc
+        ld a,e
+        ld c,a
+        rlca
+        sbc a,a
+        ld b,a                      ; BC = from
+        or a
+        sbc hl,bc                   ; HL = hour + to - from
+        ld de,24
+    ct_negative:
+        bit 7,h
+        jr z,ct_reduce
+        add hl,de
+        jr ct_negative
+    ct_reduce:
+        or a
+        sbc hl,de
+        jr nc,ct_reduce
+        add hl,de
+        ld a,l
+        ld (_app_facts+6),a
+        ret
+    __endasm;
+}
+#endif
 
 static void cfg_apply_filter(uint8_t target) __z88dk_fastcall
 {
@@ -487,6 +892,7 @@ static void cfg_apply_filter(uint8_t target) __z88dk_fastcall
     }
 }
 
+#ifdef OUIJA_HOST
 static void cfg_sync_dirty(void)
 {
     const SavedConfig *saved = saved_config();
@@ -514,6 +920,82 @@ static void cfg_save(void)
         ui_notify_now(MSG(SETTINGS_SAVED));
     } else ui_notify_now(MSG(SETTINGS_UNSAVED));
 }
+#else
+/* Both getters only read: the mask is taken before the saved settings. */
+static void cfg_sync_dirty(void) __naked
+{
+    __asm
+        call _sound_mask
+        push hl
+        call _saved_config
+        pop bc
+        ld a,c
+        cp (hl)                     ; sound_mask
+        jr nz,cd_dirty
+        ld de,_app_facts+11         ; cfg_tz, cfg_theme, cfg_startup, cfg_filter
+        ld b,4
+    cd_field:
+        inc hl
+        ld a,(de)
+        cp (hl)
+        jr nz,cd_dirty
+        inc de
+        djnz cd_field
+        xor a
+        jr cd_set
+    cd_dirty:
+        ld a,1
+    cd_set:
+        ld (_app_facts+15),a
+        ret
+    __endasm;
+}
+/* The settings to save are a SavedConfig built on the stack; A keeps the result while its five bytes go. */
+static void cfg_save(void) __naked
+{
+    __asm
+        ld hl,(_app_facts+13)       ; startup, filter
+        push hl
+        ld hl,(_app_facts+11)       ; utc_hours, theme
+        push hl
+        call _sound_mask
+        ld a,l
+        push af
+        inc sp                      ; SP = the SavedConfig
+        ld hl,67                    ; SAVING_SETTINGS
+        call _ui_notify_now
+        ld hl,0
+        add hl,sp
+        call _saved_save_config
+        ld a,l
+        pop hl
+        pop hl
+        inc sp
+        or a
+        ld hl,70                    ; SETTINGS_UNSAVED
+        jp z,_ui_notify_now
+        xor a
+        ld (_app_facts+15),a
+        ld hl,_app_facts+3
+        ld a,(hl)                   ; saved_list
+        inc hl                      ; saved_index
+        ld b,3
+        cp 5
+        jr z,cs_clamp
+        inc b
+        cp 6
+        jr nz,cs_saved
+    cs_clamp:
+        ld a,b
+        cp (hl)
+        jr nc,cs_saved
+        ld (hl),b
+    cs_saved:
+        ld hl,69                    ; SETTINGS_SAVED
+        jp _ui_notify_now
+    __endasm;
+}
+#endif
 
 /* CONFIG changes stay active for the session; only SAVE writes them (user decision 2026-12-07). */
 static void saved_close(void)
@@ -523,9 +1005,13 @@ static void saved_close(void)
     ui_render(UI_CHAT | UI_INPUT | UI_STATUS | UI_LOBBY);
 }
 
+static const uint8_t cfg_tabs[4] = {PANEL_SETTINGS, PANEL_SOUNDS, PANEL_FRIENDS, PANEL_BLOCKED};
+static const uint8_t sound_preview[5] = {
+    SOUND_CONNECT, SOUND_CONNECT, SOUND_REQUEST, SOUND_FAVORITE, SOUND_MESSAGE
+};
+#ifdef OUIJA_HOST
 static void saved_key(uint8_t key) __z88dk_fastcall
 {
-    static const uint8_t cfg_tabs[4] = {PANEL_SETTINGS, PANEL_SOUNDS, PANEL_FRIENDS, PANEL_BLOCKED};
     uint8_t i;
     if (key == 3 || key == 27) { saved_close(); return; }
     if (app_facts.saved_list == PANEL_HELP || app_facts.saved_list == PANEL_ABOUT) {
@@ -570,15 +1056,12 @@ static void saved_key(uint8_t key) __z88dk_fastcall
         else if (key == 11 && app_facts.saved_index) --app_facts.saved_index;
         else if (key == 13) {
             if (app_facts.saved_index < 5u) {
-                static const uint8_t preview[5] = {
-                    SOUND_CONNECT, SOUND_CONNECT, SOUND_REQUEST, SOUND_FAVORITE, SOUND_MESSAGE
-                };
                 uint8_t bit = (uint8_t)(1u << app_facts.saved_index);
                 /* SOUNDS switches every category; a category switches SOUNDS on, and sound_set_mask
                    turns it off with the last one (user decision 2026-12-07). */
                 sound_set_mask(bit == SOUND_BIT_MASTER ? (sound_mask() ? 0 : SOUND_MASK_ALL)
                                                        : (sound_mask() ^ bit) | SOUND_BIT_MASTER);
-                if (sound_mask() & bit) sound_play(preview[app_facts.saved_index]);
+                if (sound_mask() & bit) sound_play(sound_preview[app_facts.saved_index]);
                 cfg_sync_dirty();
             } else {
                 cfg_save();
@@ -606,7 +1089,287 @@ static void saved_key(uint8_t key) __z88dk_fastcall
     } else return;
     ui_render(UI_CHAT | UI_STATUS | UI_LOBBY);
 }
+#else
+static void saved_key(uint8_t key) __naked __z88dk_fastcall
+{
+    (void)key;
+    __asm
+        ld a,l
+        cp 3
+        jp z,_saved_close
+        cp 27
+        jp z,_saved_close
+        ld c,l                      ; C = key
+        ld hl,_app_facts+3
+        ld a,(hl)                   ; saved_list
+        cp 3
+        jr z,sk_help
+        cp 4
+        jr nz,sk_panel
+    sk_help:                        ; HELP and ABOUT: a tab key flips between them
+        call sk_tab_key
+        ret nz
+        ld a,7
+        sub (hl)
+        ld (hl),a
+        ld l,6                      ; UI_CHAT | UI_STATUS
+        jp _ui_render
+    sk_panel:
+        ld b,a                      ; B = saved_list
+        call sk_tab_key
+        jr nz,sk_not_tab
+        ld hl,_cfg_tabs
+        ld e,0
+    sk_find:                        ; E = the tab of the list, 4 when it has none
+        ld a,(hl)
+        cp b
+        jr z,sk_found
+        inc hl
+        inc e
+        ld a,e
+        cp 4
+        jr nz,sk_find
+    sk_found:
+        ld a,c
+        cp 8
+        ld a,e
+        jr nz,sk_next
+        add a,2                     ; CS+5: three tabs on is one back
+    sk_next:
+        inc a
+        and 3
+        ld e,a
+        ld d,0
+        ld hl,_cfg_tabs
+        add hl,de
+        ld a,(hl)
+        ld hl,_app_facts+3
+        ld (hl),a
+        cp 5
+        jr c,sk_first
+        inc hl
+        ld (hl),0                   ; saved_index
+        jp sk_render
+    sk_first:
+        call _saved_first
+        jp sk_render
+    sk_not_tab:
+        ld hl,_app_facts+4          ; saved_index
+        ld a,b
+        ld e,3
+        cp 5
+        jr z,sk_config
+        inc e
+        cp 6
+        jp nz,sk_lists
+    sk_config:                      ; E = the last row without SAVE
+        ld a,(_app_facts+15)        ; cfg_dirty
+        or a
+        jr z,sk_limit
+        inc e
+    sk_limit:
+        ld a,c
+        cp 10
+        jr nz,sk_cfg_up
+        ld a,(hl)
+        cp e
+        ret nc
+        inc (hl)
+        jp sk_render
+    sk_cfg_up:
+        cp 11
+        jr nz,sk_cfg_enter
+        ld a,(hl)
+        or a
+        ret z
+        dec (hl)
+        jp sk_render
+    sk_cfg_enter:
+        cp 13
+        ret nz
+        ld d,(hl)                   ; D = saved_index
+        ld a,b
+        cp 6
+        jr z,sk_sound
+        ld a,d
+        or a
+        jr z,sk_tz
+        dec a
+        jr z,sk_theme
+        dec a
+        jr z,sk_startup
+        dec a
+        jr nz,sk_save
+        ld hl,_app_facts+14         ; cfg_filter
+        ld a,(hl)
+        xor 1
+        ld (hl),a
+        ld l,a
+        call _cfg_apply_filter
+        jr sk_dirty
+    sk_startup:
+        ld hl,_app_facts+13
+        ld a,(hl)
+        inc a
+        and 3
+        ld (hl),a
+        jr sk_dirty
+    sk_theme:
+        ld hl,_app_facts+12
+        ld a,(hl)
+        and 3
+        inc a
+        ld (hl),a
+        add a,48
+        ld l,a
+        call _ui_key
+        jr sk_dirty
+    sk_tz:
+        ld hl,_app_facts+11
+        ld a,(hl)
+        ld e,a                      ; E = the previous offset
+        xor 0x80
+        cp 0x8E                     ; signed: from +14 it wraps to -12
+        ld a,0xF4
+        jr nc,sk_tz_set
+        ld a,e
+        inc a
+    sk_tz_set:
+        ld (hl),a
+        ld d,a
+        push de
+        call _cfg_apply_tz
+        jr sk_dirty
+    sk_sound:                       ; D = the row: SOUNDS, then one row per category
+        ld a,d
+        cp 5
+        jr nc,sk_save
+        ld b,d
+        inc b
+        ld a,0x80
+    sk_bit:
+        rlca
+        djnz sk_bit
+        ld e,a                      ; E = 1 << row
+        push de
+        call _sound_mask
+        pop de
+        push de
+        ld a,e
+        dec a
+        ld a,l
+        jr nz,sk_category
+        or a
+        ld a,0
+        jr nz,sk_set
+        ld a,0x1F
+        jr sk_set
+    sk_category:
+        xor e
+        or 1
+    sk_set:
+        ld l,a
+        call _sound_set_mask
+        call _sound_mask
+        pop de
+        ld a,l
+        and e
+        jr z,sk_dirty
+        ld e,d
+        ld d,0
+        ld hl,_sound_preview
+        add hl,de
+        ld l,(hl)
+        call _sound_play
+    sk_dirty:
+        call _cfg_sync_dirty
+        jr sk_render
+    sk_save:
+        call _cfg_save
+    sk_render:
+        ld l,7                      ; UI_CHAT | UI_STATUS | UI_LOBBY
+        jp _ui_render
+    sk_lists:                       ; FRIENDS and BLOCKED
+        ld a,c
+        cp 13
+        jr z,sk_remove
+        ld d,1
+        cp 10
+        jr z,sk_move
+        cp 11
+        ret nz
+        ld d,255
+    sk_move:                        ; D = the step to the next stored entry
+        ld a,(hl)
+        cp 32
+        ret nc
+        ld e,a
+    sk_scan:
+        ld a,e
+        add a,d
+        cp 32
+        ret nc
+        ld e,a
+        push de
+        ld h,a
+        ld a,(_app_facts+3)
+        dec a
+        ld l,a
+        push hl
+        call _saved_entry
+        pop de
+        ld a,h
+        or l
+        jr z,sk_scan
+        ld a,e
+        ld (_app_facts+4),a
+        jr sk_render
+    sk_remove:
+        ld a,(hl)
+        cp 32
+        ret nc
+        ld a,b
+        cp 2
+        jr nz,sk_remove_entry
+        ld hl,2                     ; SAVING_BLOCKS
+        call _ui_notify_now
+    sk_remove_entry:
+        ld hl,(_app_facts+3)        ; L = saved_list, H = saved_index
+        push hl
+        call _roster_remove_saved
+        ld a,l
+        cp 3
+        jr nc,sk_removed
+        cp 2
+        ld hl,19                    ; LIST_UNVERIFIED
+        jp z,_ui_notify_now
+        ld l,18                     ; LIST_UNCHANGED
+        jp _ui_notify_now
+    sk_removed:
+        cp 4
+        call z,_settle
+        call _saved_first
+        ld a,(_app_facts+3)
+        dec a
+        ld hl,20                    ; FRIEND_REMOVED
+        jr z,sk_notify
+        ld l,21                     ; UNBLOCKED
+    sk_notify:
+        call _ui_notify_now
+        jr sk_render
+    sk_tab_key:                     ; Z when C is 6, 8 or 9: a tab key
+        ld a,c
+        cp 6
+        ret z
+        cp 8
+        ret z
+        cp 9
+        ret
+    __endasm;
+}
+#endif
 
+#ifdef OUIJA_HOST
 static uint8_t menu_toggle_flags(void)
 {
     uint8_t s = app_facts.selected, on = app_facts.connected && !contacts_local();
@@ -616,6 +1379,7 @@ static uint8_t menu_toggle_flags(void)
     }
     return on;
 }
+#endif
 
 static void app_menu_favorite(void), app_menu_block(void), app_menu_forget(void), app_menu_close(void);
 static void app_menu_view_all(void), app_menu_view_favs(void), app_menu_state_online(void), app_menu_state_away(void);
@@ -632,6 +1396,7 @@ void app_action(uint8_t action) __z88dk_fastcall
     if (action && action <= UI_ACTION_ABOUT) menu_actions[action - 1]();
 }
 
+#ifdef OUIJA_HOST
 static void disconnect_answer(uint8_t key) __z88dk_fastcall
 {
     if ((key | 32) == 'y') {
@@ -748,6 +1513,405 @@ void app_key(uint8_t key) __z88dk_fastcall
     ui_input_dirty((old < cur ? old : cur) | ((key == 8 || key == 9) ? 0x80u : 0u));
     ui_render(UI_INPUT);
 }
+#else
+/* The C twin above, with disconnect_answer, in_editor and menu_toggle_flags in line. C keeps the key. */
+void app_key(uint8_t key) __naked __z88dk_fastcall
+{
+    (void)key;
+    __asm
+        ld c,l
+        ld a,l
+        cp 134                      ; CS+ENTER: LIVE in the editor, ENTER elsewhere
+        jr nz,ak_confirm
+        call ak_editor
+        ld c,130
+        jr z,ak_confirm
+        ld c,13
+    ak_confirm:
+        ld a,(_confirm_disconnect)
+        or a
+        jr z,ak_asking
+        ld a,c
+        or 32
+        cp 121                      ; y
+        jr z,ak_disconnect
+        cp 110                      ; n
+        jr z,ak_stay
+        ld a,c
+        cp 3
+        jr z,ak_stay
+        cp 27
+        ret nz
+    ak_stay:
+        ld l,c
+        call _ui_consume_confirmation
+        xor a
+        ld (_confirm_disconnect),a
+        ld hl,28                    ; DISCONNECT_CANCELLED
+        jp _ui_notify
+    ak_disconnect:
+        ld a,(_app_facts)           ; connected
+        push af
+        ld l,c
+        call _ui_consume_confirmation
+        call _net_close
+        call _reset_session
+        call _ui_menu_hide
+        ld l,0
+        call _ui_ask
+        ld hl,26                    ; SESSION_CLOSED
+        call _ui_notify
+        ld l,15                     ; UI_LOBBY | UI_STATUS | UI_CHAT | UI_INPUT
+        call _ui_render
+        pop af
+        or a
+        ret z
+        ld l,1                      ; SOUND_DISCONNECT
+        jp _sound_play
+    ak_asking:
+        push bc
+        ld hl,(_app_facts+1)        ; selected
+        call _contacts_asking
+        ld a,l
+        sub 1
+        sbc a,a                     ; NZ when the selected row does not ask
+        jr nz,ak_asked
+        call _ui_menu_shown
+        ld a,l
+        or a
+        jr nz,ak_asked
+        ld a,(_app_facts+3)         ; saved_list
+        or a
+    ak_asked:
+        pop bc
+        jr nz,ak_panel              ; NZ: no Y/N question on the notice line
+        ld a,c
+        or 32
+        cp 121                      ; y
+        jr z,ak_yes
+        cp 110                      ; n
+        jr z,ak_no
+        ld a,c
+        cp 3
+        jr z,ak_back
+        cp 27
+        jr nz,ak_panel
+    ak_back:
+        ld a,(_app_facts+2)
+        ld l,a
+        ld h,1                      ; UI_LOBBY
+        push hl
+        call _point
+        ret
+    ak_yes:
+        ld l,c
+        call _ui_consume_confirmation
+        ld hl,(_app_facts+1)
+        call _conversation_open
+        ld a,l
+        or a
+        ld hl,4                     ; CHATS_FULL
+        jp z,_ui_notify
+        ld a,(_app_facts+1)
+        ld l,a
+        ld h,1
+        push hl
+        call _contacts_answer
+        ld hl,(_app_facts+1)
+        call _select_contact
+        ld hl,(_app_facts+1)
+        call _net_request
+        ld hl,22                    ; ACCEPTED
+        jp _ui_notify
+    ak_no:
+        ld l,c
+        call _ui_consume_confirmation
+        ld a,(_app_facts+1)
+        ld l,a
+        ld h,0
+        push hl
+        call _contacts_answer
+        ld hl,(_app_facts+1)
+        call _net_reject
+        ld l,0
+        call _ui_ask
+        ld hl,23                    ; REJECTED
+        call _ui_notify
+        ld hl,(_app_facts+1)
+        jp _relist
+    ak_panel:
+        ld a,(_app_facts+3)
+        or a
+        jr z,ak_menu
+        ld a,c
+        cp 7
+        ld l,c
+        jp nz,_saved_key
+        push bc
+        call _saved_close
+        pop bc
+    ak_menu:
+        ld a,c
+        cp 7
+        jr nz,ak_menu_key
+        xor a
+        ld (_menu_contact_lost),a
+        push bc
+        ld c,a                      ; C = the menu flags
+        ld a,(_app_facts)
+        or a
+        jr z,ak_flags
+        call _contacts_local
+        pop bc
+        push bc
+        ld c,0
+        ld a,l
+        or a
+        jr nz,ak_flags
+        inc c                       ; connected and ONLINE
+    ak_flags:
+        ld a,(_app_facts+1)
+        cp 128
+        jr nc,ak_toggle
+        push bc
+        ld l,a
+        call _contacts_profile
+        pop bc
+        ld de,17
+        add hl,de
+        ld a,(hl)                   ; favorite
+        or a
+        jr z,ak_blocked
+        set 1,c
+    ak_blocked:
+        inc hl
+        ld a,(hl)                   ; trust
+        cp 3
+        jr nz,ak_toggle
+        set 2,c
+    ak_toggle:
+        ld l,c
+        call _ui_menu_toggle
+        pop bc
+    ak_menu_key:
+        push bc
+        ld l,c
+        call _ui_menu_key
+        pop bc
+        ld a,l
+        or a
+        jr z,ak_keys
+        ld e,a                      ; E = the action
+        ld a,(_menu_contact_lost)
+        or a
+        jr z,ak_action
+        ld a,e
+        sub 4                       ; FAVORITE to CLOSE need the contact the menu opened on
+        cp 4
+        jr nc,ak_action
+        ld hl,75                    ; MENU_CONTACT_GONE
+        jp _ui_notify_now
+    ak_action:
+        ld l,e
+        jp _app_action
+    ak_keys:
+        ld a,c
+        cp 3
+        jr z,ak_break
+        cp 27
+        jr nz,ak_vertical
+    ak_break:
+        ld a,(_app_facts+2)
+        cp 128
+        ret nc
+        ld hl,_app_facts+10         ; roster_focus
+        ld a,(hl)
+        dec a
+        ret z
+        ld (hl),1                   ; FOCUS_CONTACTS
+        ld l,11                     ; UI_LOBBY | UI_STATUS | UI_INPUT
+        jp _ui_render
+    ak_vertical:
+        cp 11
+        jr z,ak_rows
+        cp 10
+        jr nz,ak_page
+    ak_rows:
+        push bc
+        call ak_editor
+        pop bc
+        jr nz,ak_move
+        ld a,c
+        sub 10
+        xor 1                       ; down for key 10
+        ld l,a
+        jp _scroll_chat
+    ak_page:
+        cp 8
+        jr z,ak_page_side
+        cp 9
+        jr nz,ak_fast
+    ak_page_side:
+        call ak_away
+        jr z,ak_fast
+    ak_move:
+        ld l,c
+        jp _move_contact
+    ak_fast:
+        ld a,c
+        cp 6
+        jp z,_fast_reply
+        sub 128                     ; 128 to 133: older, newer and menu, twice
+        jr c,ak_enter
+        cp 6
+        jr nc,ak_enter
+        cp 3
+        jr c,ak_scroll
+        sub 3
+    ak_scroll:
+        cp 2
+        jp nc,_app_menu_open
+        ld l,a
+        jp _scroll_chat
+    ak_enter:
+        ld a,c
+        cp 13
+        jr nz,ak_type
+        call ak_away
+        jr z,ak_type
+        ld hl,(_app_facts+1)        ; L = selected, H = open
+        ld a,l
+        cp h
+        jp nz,_activate
+        jp _select_contact
+    ak_type:                        ; typing goes to the open chat: so does the cursor
+        ld a,(_app_facts+10)
+        or a
+        ret nz
+        ld a,(_app_facts+2)
+        cp 128
+        ret nc
+        ld hl,(_app_facts+1)
+        ld a,l
+        cp h
+        jr z,ak_profile
+        push bc
+        ld l,h
+        ld h,1                      ; UI_LOBBY
+        push hl
+        call _point
+        pop bc
+    ak_profile:
+        push bc
+        ld hl,(_app_facts+2)
+        call _contacts_profile
+        ld de,18
+        add hl,de
+        ld a,(hl)                   ; trust
+        cp 3
+        jr z,ak_done
+        dec hl
+        dec hl
+        dec hl
+        push hl                     ; &online
+        ld hl,(_app_facts+2)
+        call _conversation_state
+        pop de
+        pop bc
+        inc hl                      ; &draft_len
+        ld a,c
+        cp 13
+        jr nz,ak_edit
+        ld a,(hl)
+        or a
+        ret z
+        ld a,(_app_facts)
+        or a
+        jr z,ak_offline
+        ld a,(de)
+        or a
+        jr z,ak_offline
+        ld hl,(_app_facts+2)
+        jp _conversation_send
+    ak_offline:
+        ld hl,24                    ; OFFLINE_DRAFT
+        jp _ui_notify
+    ak_done:
+        pop bc
+        ret
+    ak_edit:                        ; HL = &draft_len: the edit starts at the cursor, at most draft_len
+        ld a,(hl)
+        inc hl
+        cp (hl)
+        jr c,ak_old
+        ld a,(hl)
+    ak_old:
+        push hl                     ; &cursor
+        ld b,a                      ; B = old
+        push bc
+        ld a,(_app_facts+2)
+        ld l,a
+        ld h,c
+        push hl
+        call _conversation_edit
+        pop bc
+        pop de
+        ld a,l
+        or a
+        ret z
+        ld a,(de)                   ; the cursor after the edit
+        cp b
+        jr c,ak_from
+        ld a,b
+    ak_from:                        ; nothing before here changed
+        ld e,a
+        ld a,c
+        cp 8
+        jr z,ak_side
+        cp 9
+        jr nz,ak_dirty
+    ak_side:
+        set 7,e                     ; a cursor move leaves the text in place
+    ak_dirty:
+        ld l,e
+        call _ui_input_dirty
+        ld l,8                      ; UI_INPUT
+        jp _ui_render
+    ak_away:                        ; NZ when the cursor is off the open chat or on the list
+        ld a,(_app_facts+10)
+        or a
+        ret nz
+        ld hl,(_app_facts+1)
+        ld a,l
+        cp h
+        ret
+    ak_editor:                      ; Z when the open chat editor has the keys
+        ld a,(_app_facts+2)
+        cp 128
+        jr nc,ak_not_editor
+        ld a,(_app_facts+10)
+        or a
+        jr nz,ak_not_editor
+        ld hl,(_app_facts+1)
+        ld a,l
+        cp h
+        jr nz,ak_not_editor
+        call _ui_menu_shown
+        ld a,l
+        or a
+        jr nz,ak_not_editor
+        ld a,(_app_facts+3)
+        or a
+        jr nz,ak_not_editor
+        ld a,(_confirm_disconnect)
+        or a
+        ret
+    ak_not_editor:
+        or 255
+        ret
+    __endasm;
+}
+#endif
 
 static void app_menu_open(void)
 {
