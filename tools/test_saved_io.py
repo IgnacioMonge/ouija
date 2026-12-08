@@ -359,6 +359,28 @@ def main():
     if args.baseline:
         return
 
+    # A list edited outside may repeat a serial: it leaves with every copy, by contact or by entry.
+    for by_entry in (0, 1):
+        data = bytearray(b"OZB2" + bytes(ui.LIST - 4))
+        data[4 + 2 * 8:4 + 3 * 8] = data[4 + 5 * 8:4 + 6 * 8] = bytes.fromhex(serial)
+        for b in data[:-1]:
+            data[-1] ^= b
+        fs.files[TARGET] = bytes(data)
+        ui.call(m, "_saved_load_all")
+        assert m.l == 1
+        ui.call(m, "_saved_is_blocked", 0x2400)
+        assert m.l == 1
+        if by_entry:
+            ui.call(m, "_saved_remove", stack_args=struct.pack("<BB", 1, 5))
+        else:
+            ui.call(m, "_saved_set_blocked", stack_args=struct.pack("<HB", 0x2400, 0))
+        assert m.l == 1
+        ui.sram_write(m, ui.LISTS, 0, bytes(ui.LIST * 2))
+        ui.call(m, "_saved_load_all")
+        assert m.l == 1
+        ui.call(m, "_saved_is_blocked", 0x2400)
+        assert m.l == 0, ("a repeated serial survived its removal", by_entry)
+
     # Challenge the linked transaction directly so application recovery cannot mask a bad return.
     for ptr, name in ((0x2400, TARGET), (0x2420, TEMP)):
         m.set_memory_block(ptr, name.encode() + b"\0")

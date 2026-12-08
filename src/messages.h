@@ -89,7 +89,7 @@
     X(PANEL_TAB_ABOUT, ARR_LT ARR_RT " ABOUT   BREAK: RETURN TO CHAT") \
     X(PANEL_TAB_HELP, ARR_LT ARR_RT " HELP    BREAK: RETURN TO CHAT") \
     X(BOOT_NO_CART, "No Spectranext. Press ENTER to retry") \
-    X(BOOT_NO_SRAM, "No free SRAM. Press ENTER to retry") \
+    X(BOOT_NO_SRAM, "No free SRAM. Power off and reload") \
     X(MENU_CONTACT_GONE, "Contact left. Action cancelled") \
     X(WELCOME_TITLE, "o OUI-JA! v" OUIJA_VERSION) \
     X(WELCOME_PRODUCT, "    Spectranext Messenger") \

@@ -1570,6 +1570,25 @@ _key_down:
     ld l, a
     ret
 
+; A = physical key, as _in_inkey numbers it in D: carry set when it is up. Uses HL.
+ik_down:
+    ld h, 0xFE
+ikd_row:
+    sub 5
+    jr c, ikd_bit
+    rlc h
+    jr ikd_row
+ikd_bit:
+    add a, 6            ; the shifts that bring its bit out
+    ld l, a
+    ld a, h
+    in a, (0xFE)
+ikd_shift:
+    rra
+    dec l
+    jr nz, ikd_shift
+    ret
+
 ; --- Translation table: 120 bytes (unshifted + CAPS + SYM) ---
 ; Row order: 0=$FEFE(CS,Z,X,C,V) 1=$FDFE(A,S,D,F,G) 2=$FBFE(Q,W,E,R,T)
 ;            3=$F7FE(1,2,3,4,5) 4=$EFFE(0,9,8,7,6) 5=$DFFE(P,O,I,U,Y)
@@ -1610,7 +1629,7 @@ ik_keytable:
 ; uint8_t read_key(void)
 ; Keyboard handler with debounce and auto-repeat.
 ; Returns key code in L (0 = no key)
-; Uses globals: last_k, repeat_timer, debounce_zero, shortcut_k
+; Uses globals: last_k, repeat_timer, debounce_zero, last_d, under_k
 ; Calls: in_inkey()
 ; =============================================================================
 PUBLIC _read_key, _key_down
@@ -1622,24 +1641,25 @@ DEFC RK_KEY_UP = 11
 DEFC RK_KEY_BS = 12
 
 _read_key:
-    call _in_inkey      ; L = key (0 if none)
+    call _in_inkey      ; L = key (0 if none), D = physical key (255 if none)
     ld b, l
-    ld a, (_shortcut_k)
-    cp d
-    jr z, rk_physical_same
+    ; A key that another one covered while it was down is known only while it stays down.
+    ld a, (_under_k)
+    call ik_down        ; with none, this reads Caps Shift and stores the same 0
+    jr nc, rk_scanned
     xor a
-    ld (_shortcut_k), a
-rk_physical_same:
+    ld (_under_k), a
+rk_scanned:
     ld a, b
     or a
     jr nz, rk_got_key
 
     ld a, d
-    cp 255
+    inc a
     jr nz, rk_ret_zero  ; both shifts hide a held key, not a release
-    ; k == 0: clear state
-    xor a
+    ; k == 0: clear state (A = 0)
     ld (_last_k), a
+    ld (_last_d), a
     ld (_repeat_timer), a
     ; if (debounce_zero) debounce_zero--
     ld hl, _debounce_zero
@@ -1652,67 +1672,55 @@ rk_ret_zero:
     ret
 
 rk_got_key:
-    ; A shortcut owns its physical key until release: dropping Shift cannot type its base.
-    cp 32
-    jr c, rk_shortcut
-    cp 128
-    jr nc, rk_shortcut
-    ld a, (_shortcut_k)
-    cp d
-    jr z, rk_ret_zero
-    ld a, b
-    jr rk_check_zero
-rk_shortcut:
-    cp 13               ; ENTER has no modifier to release
-    jr z, rk_check_new
-    ld a, d
-    ld (_shortcut_k), a
-    jr rk_check_new
-
-rk_check_zero:
     ; if (k == '0' && debounce_zero > 0) -> suppress
     cp '0'
-    jr nz, rk_check_new
+    jr nz, rk_physical
     ld hl, _debounce_zero
     ld a, (hl)
     or a
-    jr z, rk_check_new
+    jr z, rk_physical
     dec (hl)
     jr rk_ret_zero
 
-rk_check_new:
-    ; if (k != last_k) -> new key
+rk_physical:
+    ld hl, _last_d
+    ld a, (hl)
+    ld (hl), d
+    cp d
+    jr nz, rk_other_key
+    ; The same physical key. Its code repeats; another code is a modifier coming or going over
+    ; the held key. A shortcut made that way still acts, as Caps Shift over a held 0 deletes.
+    ; Text and ENTER do not: dropping a Shift must not type the key under it, and one press is
+    ; one ENTER. The key stays silent until its code returns or it goes up.
     ld a, (_last_k)
     cp b
     jr z, rk_repeat
-
-    ; --- Case fold check: ignore Shift release (e.g. 'S' -> 's') ---
-    ; If last_k and k differ only by bit 5, then validate folded letter.
-    xor b
-    cp 13 ^ 134
-    jr z, rk_enter_pair
-    cp 32
-    jr nz, rk_new_emit
-    ld a, b
-    or 32
-    cp 'a'
-    jr c, rk_new_emit
-    cp 'z'+1
-    jr nc, rk_new_emit
-    ; Same letter, just shift change -> update but don't emit
-rk_same_key:
-    ld a, b
-    ld (_last_k), a
-    jr rk_ret_zero
-
-rk_enter_pair:
-    ; ENTER and CS+ENTER are one physical key: Caps Shift coming or going over a held ENTER
-    ; must not type it again. Other code pairs share this XOR (128 and 11), so name the key.
     ld a, b
     cp 13
-    jr z, rk_same_key
-    cp 134
-    jr z, rk_same_key
+    jr c, rk_new_emit   ; 3 and 6..12
+    add a, 128
+    cp 6
+    jr c, rk_new_emit   ; 128..133
+    jr rk_ret_zero
+
+rk_other_key:
+    ld c, a             ; C = the key before this one, 0 if none
+    ld a, (_under_k)
+    cp d
+    jr nz, rk_new_key
+    ; This key stayed down under the one that covered it: it was typed already. Its repeat
+    ; starts over, so a hold still repeats and the uncovering alone types nothing.
+    ld a, b
+    ld (_last_k), a
+    ld a, 20
+    ld (_repeat_timer), a
+    jr rk_ret_zero
+rk_new_key:
+    ld a, c
+    call ik_down        ; with no key before, this reads Caps Shift and stores the same 0
+    jr c, rk_new_emit
+    ld a, c
+    ld (_under_k), a
 
 rk_new_emit:
     ; last_k = k
@@ -1844,6 +1852,7 @@ _chat_cache: defs CHAT_CACHE_ROWS * CHAT_CACHE_WIDTH ; ui.c chat rows as drawn
 _last_k: defs 1
 _repeat_timer: defs 1
 _debounce_zero: defs 1
-_shortcut_k: defs 1       ; physical key whose modifier mapped a shortcut; 0 = none
+_last_d: defs 1           ; the physical key of _last_k, as _in_inkey numbers it; 0 = none
+_under_k: defs 1          ; a key still down under the one that covered it; 0 = none
 consumed_row_df: defs 1
 consumed_row_7f: defs 1

@@ -99,6 +99,16 @@ int main(void)
     assert(communication_poll(44, packet) == size);
     assert(!memcmp(packet, "\x21\x43\x65\x87" "HELLO", size));
     assert(communication_accept(15, 21, packet, size) == COMM_DELIVER);
+    /* A closed session forgets every delivery. Its records would stay with slots that the next
+       session gives to other contacts, and a full table shares one record: a retry shows twice. */
+    {
+        uint8_t slot; unsigned before;
+        for (slot = 20; slot < 20 + MAX_CHATS + 1; ++slot) assert(deliver(slot, 5, size, 1));
+        communication_forget_all();
+        before = writes;
+        assert(deliver(40, 7, size, 1) && deliver(41, 7, size, 1) && writes == before + 2);
+        assert(deliver(40, 7, size, 1) && writes == before + 2);
+    }
     run_receive_transcript(transcript_message);
     puts("PASS: standalone protocol actions and shared receive transcript");
     return 0;

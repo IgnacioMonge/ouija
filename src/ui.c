@@ -687,6 +687,7 @@ OUIJA_STATIC_ASSERT(menu_status, UI_ACTION_STATE_ONLINE == 1 && UI_ACTION_STATE_
 OUIJA_STATIC_ASSERT(menu_user, UI_ACTION_FAVORITE == 4 && UI_ACTION_VIEW_FAVS == TAB_THEME_FIRST - 1u);
 OUIJA_STATIC_ASSERT(menu_direct, UI_ACTION_CONFIG == TAB_THEME_FIRST && UI_ACTION_ABOUT == 12);
 
+uint8_t ui_theme(void) { return current_theme; }
 uint8_t ui_menu_shown(void) __naked
 {
     __asm

@@ -11,6 +11,8 @@ uint8_t net_request(uint8_t slot) __z88dk_fastcall;
 /* Tells a ringing requester no and releases its PAIR. */
 void net_reject(uint8_t slot) __z88dk_fastcall;
 void net_forget(uint8_t slot) __z88dk_fastcall;
+/* The session closed and its slots go to other contacts: what each one delivered is forgotten. */
+void net_forget_all(void);
 /* The block is already stored. Its row stays, so an unrelated MATCH reply can finish. */
 void net_block(uint8_t slot) __z88dk_fastcall;
 /* NET_LINKED: a link answers for the contact's presence. NET_HELD: a request or pairing

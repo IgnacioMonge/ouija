@@ -227,6 +227,7 @@ static unsigned protocol_resets, protocol_forgets, protocol_accepts;
 void communication_cancel(void) { mock_slot = 255; mock_wire = 0; }
 void communication_reset(void) { communication_cancel(); mock_nonce = 0; ++protocol_resets; }
 void communication_forget(uint8_t slot) { assert(slot < MAX_CONTACTS); ++protocol_forgets; }
+void communication_forget_all(void) {}
 uint8_t communication_queue(uint8_t slot, uint16_t id, const char *text, uint16_t ticks)
 {
     (void)ticks;

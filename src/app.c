@@ -133,6 +133,7 @@ static void reset_session(void)
 {
     contacts_init();
     conversation_init();
+    net_forget_all();
     app_facts.connected = lobby_synced = 0;
     app_facts.lobby_phase = LOBBY_OFFLINE;
     app_facts.saved_list = app_facts.roster_focus = confirm_disconnect = 0;
@@ -868,10 +869,12 @@ static void open_panel(uint8_t mode) __z88dk_fastcall
         if (!app_facts.cfg_dirty) { /* unsaved session values stay as they are */
             const SavedConfig *cfg = saved_config();
             app_facts.cfg_tz = cfg->utc_hours;
-            app_facts.cfg_theme = cfg->theme;
             app_facts.cfg_startup = cfg->startup;
-            app_facts.cfg_filter = cfg->filter;
         }
+        /* The theme and the filter in use, which the THEME and VIEW menus change too. */
+        app_facts.cfg_theme = ui_theme();
+        app_facts.cfg_filter = contacts_filtered();
+        cfg_sync_dirty();
         app_facts.saved_index = 0;
     }
     ui_render(UI_CHAT | UI_INPUT | UI_STATUS);

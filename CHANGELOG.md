@@ -30,7 +30,7 @@ Estado: `HW PENDING`. Las compilaciones anteriores funcionaron en el cartucho; l
   - `USER > BLOCK` corta los mensajes y las solicitudes del contacto y lo deja a la vista, con su historial y su borrador. MATCH no autentica identificadores: un bloqueo no frena a quien falsifique el suyo.
 - **CONFIG**
   - Cuatro pestañas: `SETTINGS`, `SOUNDS`, `FRIENDS` y `BLOCKED`.
-  - `SETTINGS` ajusta la zona horaria (UTC-12 a UTC+14), el tema, el estado inicial y el filtro de la lista. Los cambios se aplican al momento y duran la sesión; `SAVE` los guarda en el cartucho.
+  - `SETTINGS` ajusta la zona horaria (UTC-12 a UTC+14), el tema, el estado inicial y el filtro de la lista. Los cambios se aplican al momento y duran la sesión; `SAVE` los guarda en el cartucho. El tema y el filtro que muestra son los que están en uso, también si se cambiaron desde los menús `THEME` y `VIEW`.
   - `SOUNDS` activa, juntos o por categoría, los avisos del altavoz: conexión y desconexión, solicitud entrante, favorito que se conecta y mensaje nuevo.
   - `FRIENDS` y `BLOCKED` recorren las listas guardadas, también los contactos ausentes, y permiten quitar entradas.
 - **Interfaz**
@@ -48,7 +48,7 @@ Estado: `HW PENDING`. Las compilaciones anteriores funcionaron en el cartucho; l
   - [Guía de desarrollo](docs/desarrollo.md): compilación, FuseX, ciclo de prueba y verificación.
   - `tools/build.py` compila el TAP con el SDK SpectraNext 0.15.0 fijado y registra memoria y hashes en `build/build.json`. Falla si un valor del mapa de memoria deja de coincidir entre C y ensamblador.
   - Nueve suites de pruebas, en host y sobre el binario Z80 enlazado; `tools/test_layers.py` comprueba el aislamiento entre las capas del cliente. `tools/archive.py native` archiva un build solo si sus pruebas lo certifican.
-  - 115 funciones del cliente están en ensamblador en línea, entre ellas casi todo el analizador de MATCH; las de los módulos que el host compila conservan su versión C para las pruebas. `work/asm-leaves/run.py` compara la pantalla y el estado del binario Z80 con los de un build de referencia y comprueba con mutaciones que una diferencia se detecta ([§32.8 del dossier](specs/ouijazx.md#328-hojas-en-ensamblador)).
+  - 115 funciones del cliente están en ensamblador en línea, entre ellas casi todo el analizador de MATCH; las de los módulos que el host compila conservan su versión C para las pruebas. `work/asm-leaves/run.py` compara la pantalla y el estado del binario Z80 con los de un build de referencia, que no está versionado. Sus mutaciones invierten saltos condicionales o ponen un `RET` en la entrada de una función y anotan si algún diferencial lo nota; [§32.8 del dossier](specs/ouijazx.md#328-hojas-en-ensamblador) detalla las que no se detectan y lo que ese operador no cubre.
   - `tools/build_fusex.py` prepara FuseX `1.10.0-fusex-0.8` en Windows o macOS con los parches de `tools/fusex` y el firmware `1.4-5217bab9`, para probar el mismo TAP que va al cartucho.
   - `tools/devloop.py` carga el TAP en FuseX o en el cartucho sin teclear. `tools/devpeer.py` y `tools/devcrowd.py` publican contactos de prueba en la red local.
   - [Dossier de producto](specs/ouijazx.md) con requisitos, decisiones y medidas, y [procedencia y licencias](THIRD_PARTY.md) del código derivado de SpecTalkZX y NetChessZX, las fuentes Bow Commander e Ikkle-4 y ZX0.

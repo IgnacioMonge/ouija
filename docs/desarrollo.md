@@ -85,7 +85,7 @@ Para la prueba manual, abrir esa `FuseX.app`. La validación automática sólo e
 git diff --check
 ```
 
-Las pruebas de interfaz ejecutan el binario Z80 enlazado, no un redibujado en el host. HTTP/JSON y el historial tienen pruebas propias en `tests/test_match_api.c` y `tests/test_history.c`. `build/build.json` vincula fuentes, SDK y artefactos; `build/ui-tests.json` registra las comprobaciones CPU, los límites de escrituras en vídeo y la pila ejercitada del TAP que acompaña.
+Las suites de `tools/` que cargan el cliente (`test_ui.py`, `test_saved_io.py`, `test_chat_pages.py`, `test_v40.py` y `test_resident_ops.py`) ejecutan el binario Z80 enlazado, no un redibujado en el host. Las pruebas de `tests/*.c` se compilan en el host con el gemelo C de cada módulo (`OUIJA_HOST`), no con el ensamblador que ejecuta el cliente: así cubren `tests/test_match_api.c` el analizador de HTTP/JSON y `tests/test_history.c` las filas del historial. El ensamblador de esos dos módulos lo ejecutan `match_api_test` y las pruebas de historial de `tools/test_ui.py`, y `tools/test_chat_pages.py`. `build/build.json` vincula fuentes, SDK y artefactos; `build/ui-tests.json` registra las comprobaciones CPU, los límites de escrituras en vídeo y la pila ejercitada del TAP que acompaña.
 
 MATCH aporta encaminamiento, no identidades autenticadas ni cifrado del tráfico P2P; un bloqueo no frena a quien falsifique su identificador. La ruta directa exige UDP accesible y no tiene relay de respaldo. **HW PENDING:** validación física del build actual, NAT público y peor caso de pila con ROM.
 

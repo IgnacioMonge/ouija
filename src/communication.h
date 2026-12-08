@@ -18,6 +18,7 @@ uint8_t communication_on_wire(void);
 void communication_cancel(void);
 void communication_reset(void); /* reconnect: keep receive dedup, restart sender session */
 void communication_forget(uint8_t slot) __z88dk_fastcall;
+void communication_forget_all(void); /* the session closed: its slots go to other contacts */
 uint8_t communication_queue(uint8_t slot, uint16_t id, const char *text, uint16_t ticks);
 /* Established link only; caller supplies scratch with COMM_SESSION + TEXT_MAX bytes.
    Returns payload size, zero to wait, or COMM_NEED_NONCE on the first transmission.

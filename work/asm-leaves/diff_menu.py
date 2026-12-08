@@ -6,10 +6,11 @@ sys.path.insert(0, "tools")
 import os
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from diffstate import state
+from diffstate import seed_foreign, state
 from test_ui import TABLE, call, clock, key, link, peer, ready, receive, stubbed_client
 
 m = stubbed_client()
+seed_foreign(m)
 call(m, "_app_init")
 ready(m)
 names = (

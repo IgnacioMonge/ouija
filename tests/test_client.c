@@ -29,7 +29,7 @@
 #define favorites_only (contacts_filtered())
 
 static char sent[TEXT_MAX + 1], favorite_serial[17];
-static unsigned draws, chat_renders, chat_scrolls, closes, connects, sends, cancels, favorites, forgets;
+static unsigned draws, chat_renders, chat_scrolls, closes, connects, sends, cancels, favorites, forgets, resets;
 static uint8_t sent_slot, sent_state, favorite_value;
 static uint16_t sent_seq;
 static int send_failure, state_failure, favorite_failure, history_failure;
@@ -63,6 +63,7 @@ void ui_chat_row(uint8_t index, const char *line) __z88dk_callee { assert(index 
 void ui_chat_scroll(uint8_t older) { (void)older; chat_scrolls++; draws++; }
 void ui_tick(void) {}
 void ui_key(uint8_t key) { last_ui_key = key; }
+uint8_t ui_theme(void) { return last_ui_key ? last_ui_key - '0' : 1; }
 void ui_consume_confirmation(uint8_t key) { (void)key; }
 static uint8_t ui_menu_visible;
 uint8_t ui_menu_key(uint8_t key) {
@@ -85,6 +86,7 @@ void frame_wait(void) {}
 char *net_identify(void) { static char scratch[141]; return scratch; }
 void net_connect(void) { connects++; }
 void net_close(void) { closes++; }
+void net_forget_all(void) { resets++; }
 void net_poll(void) {}
 void net_cancel_send(void) { cancels++; }
 void net_forget(uint8_t slot) { assert(slot < MAX_CONTACTS && contacts_profile(slot)->id); forgets++; }
@@ -223,7 +225,7 @@ static void send_restores_input(void) {
 }
 
 static void consent(void) {
-    unsigned before, old_forgets;
+    unsigned before, old_forgets, old_resets;
     favorite_serial[0] = 0; app_init(); ready();
     assert(contacts_profile(0)->trust == TRUST_ACCEPTED && contacts_profile(1)->trust == TRUST_NONE && view == 0);
     before = notices; app_request(1); app_request(1); /* net calls it once per pairing attempt */
@@ -267,9 +269,10 @@ static void consent(void) {
     assert(connected && closes == before && !strcmp(last_notice, "Disconnect from lobby? Y/N"));
     app_key('n');
     assert(connected && closes == before && contacts_count() && !strcmp(last_notice, "Disconnect cancelled"));
-    app_action(UI_ACTION_STATE_ONLINE); app_key('y');
+    old_resets = resets; app_action(UI_ACTION_STATE_ONLINE); app_key('y');
     assert(!connected && closes == before + 1 && !contacts_count() && view == VIEW_LOBBY && selected == VIEW_LOBBY &&
            !strcmp(last_notice, "Session closed")); /* DISCNT */
+    assert(resets == old_resets + 1); /* the slots are gone, and with them what each one had delivered */
     before = connects; app_action(UI_ACTION_STATE_BUSY); assert(connects == before + 1 && local_state == 2);
     before = connects; app_action(UI_ACTION_STATE_ONLINE); assert(connects == before + 1 && !local_state);
     assert(app_peer(ada, "Ada", 1) == 0 && app_peer(bruno, "Bruno", 1) == 1);
@@ -517,6 +520,11 @@ static void favorites_filter(void) {
     nav(11); assert(selected == 0); /* Ada's confirmed link leads the favourite */
     app_action(UI_ACTION_VIEW_FAVS); /* Ada is hidden: her chat closes and the cursor takes the only listed row */
     assert(favorites_only && view == VIEW_LOBBY && selected == 1 && !contact_listed(0) && !contact_listed(2));
+    /* VIEW and CONFIG > FILTER are one session value: CONFIG shows it, unsaved until SAVE. */
+    app_action(UI_ACTION_CONFIG);
+    assert(saved_list == PANEL_SETTINGS && view_app()->cfg_filter == 1 && view_app()->cfg_dirty);
+    app_key(27);
+    assert(!saved_list && favorites_only && view == VIEW_LOBBY && selected == 1);
     nav(10); nav(11); assert(selected == 1);
     app_action(UI_ACTION_FAVORITE); /* the last favourite leaves: no selection and no open chat */
     assert(!contacts_profile(1)->favorite && view == VIEW_LOBBY && selected == VIEW_LOBBY && !asked);

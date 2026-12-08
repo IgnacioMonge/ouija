@@ -247,7 +247,7 @@ def boot():
             until(m, "_frame_wait")
             assert len(m.sram) == staged + available
             assert m.sram_copies == staged, "boot failure mapped SRAM"
-            reason = "No free SRAM. Press ENTER to retry" if present else "No Spectranext. Press ENTER to retry"
+            reason = "No free SRAM. Power off and reload" if present else "No Spectranext. Press ENTER to retry"
             expect_ikkle(m, reason, 0, 22)
             columns = (len(reason) + 1) // 2
             assert bytes(m.memory[0x5800 + 22 * 32:0x5800 + 22 * 32 + columns]) == b"\x47" * columns, "error text is invisible"
@@ -266,7 +266,7 @@ def boot():
                 # not pass for them, so this load can only be repeated.
                 until(m, "_frame_wait")
                 assert len(m.sram) == PAGES - STAGED and m.sram_copies == 0, "boot accepted unstaged overlay pages"
-                expect_ikkle(m, "No free SRAM. Press ENTER to retry", 0, 22)
+                expect_ikkle(m, "No free SRAM. Power off and reload", 0, 22)
                 continue
         until(m, "_app_init")
         assert len(m.sram) == PAGES + CHATS and m.sram_copies == STAGED + 1, "boot did not copy cold data exactly once"
@@ -490,6 +490,7 @@ def keyboard_tests(machine):
     assert TABLE["_read_key"] - TABLE["ik_keytable"] == 120, "keyboard translation table must contain 120 bytes"
     assert TABLE["_repeat_timer"] == TABLE["_last_k"] + 1
     assert TABLE["_debounce_zero"] == TABLE["_last_k"] + 2
+    assert TABLE["_last_d"] == TABLE["_last_k"] + 3 and TABLE["_under_k"] == TABLE["_last_k"] + 4
 
     def pressed(keys):
         matrix = [0xFF] * 8
@@ -536,7 +537,7 @@ def keyboard_tests(machine):
         call(machine, "_read_key")
         return machine.hl & 255
 
-    machine.set_memory_block(TABLE["_last_k"], bytes(4))
+    machine.set_memory_block(TABLE["_last_k"], bytes(5))
     assert read((0, 0), (1, 0)) == ord("A")
     assert read((1, 0)) == 0, "releasing Shift repeated the letter"
     assert read() == 0
@@ -552,7 +553,7 @@ def keyboard_tests(machine):
     shortcuts += [((0, 0), (7, 0)), ((7, 1), (2, 0)), ((7, 1), (2, 1)), ((7, 1), (2, 2)), ((7, 1), (5, 2))]
     shortcuts += [((0, 0), (6, 0))]
     for modifier, base in shortcuts:
-        machine.set_memory_block(TABLE["_last_k"], bytes(4))
+        machine.set_memory_block(TABLE["_last_k"], bytes(5))
         assert read(modifier, base)
         assert read((0, 0), (7, 1), base) == 0
         for _ in range(40): assert read(base) == 0, ("shortcut release typed", modifier, base)
@@ -561,23 +562,69 @@ def keyboard_tests(machine):
     # ENTER and CS+ENTER are one physical key: Caps Shift coming or going over a held ENTER types nothing.
     for first, rest in [(((0, 0), (6, 0)), [((6, 0),)]), (((6, 0),), [((0, 0), (6, 0)), ((6, 0),), ((0, 0), (6, 0))]),
                         (((0, 0), (6, 0)), [((0, 0), (7, 1), (6, 0)), ((7, 1), (6, 0)), ((6, 0),)])]:
-        machine.set_memory_block(TABLE["_last_k"], bytes(4))
+        machine.set_memory_block(TABLE["_last_k"], bytes(5))
         assert read(*first) in (13, 134)
         for keys in rest:
             for _ in range(3): assert read(*keys) == 0, ("held ENTER typed again", first, keys)
-    machine.set_memory_block(TABLE["_last_k"], bytes(4))
+    CS, SS, A, Q, P, TWO, FIVE, ZERO, ENTER = (0, 0), (7, 1), (1, 0), (2, 0), (5, 0), (3, 1), (3, 4), (4, 0), (6, 0)
+
+    def reset():
+        machine.set_memory_block(TABLE["_last_k"], bytes(5))
+
+    # A modifier coming or going over a held key types no text and no ENTER, however long the key
+    # was held: the repeat that was running must not fire the other code either.
+    for held in (1, 30):
+        for first, then in [((SS, P), (P,)), ((SS, TWO), (TWO,)), ((CS, A), (A,)), ((A,), (CS, A)), ((P,), (SS, P)),
+                            ((CS, FIVE), (FIVE,)), ((CS, ZERO), (ZERO,)), ((SS, ENTER), (CS, ENTER)),
+                            ((ENTER,), (CS, ENTER))]:
+            reset()
+            assert read(*first), first
+            for _ in range(held): read(*first)
+            for _ in range(40): assert read(*then) == 0, ("a modifier change typed", first, then, held)
+        # A shortcut made over a held key still acts, and then owns the key like any other.
+        for base, code in ((ZERO, 12), (FIVE, 8)):
+            reset()
+            assert read(base)
+            for _ in range(held): read(base)
+            assert read(CS, base) == code, ("Caps Shift over a held key lost its shortcut", base)
+            for _ in range(40): assert read(base) == 0, ("shortcut release typed", base)
+    # 0 inside the window that follows DELETE waits for it and then types once.
+    reset()
+    assert read(CS, ZERO) == 12 and read() == 0
+    typed = [read(ZERO) for _ in range(12)]
+    assert typed[0] == 0 and typed.count(ord("0")) == 1, typed
+    # A key that stays down under another one was typed already: uncovering it types nothing.
+    for held in (1, 30):
+        reset()
+        assert read(Q) == ord("q") and read(Q, A) == ord("a")
+        for _ in range(held): read(Q, A)
+        for _ in range(15): assert read(Q) == 0, ("the uncovered key typed again", held)
+        assert ord("q") in [read(Q) for _ in range(10)], "the uncovered key lost its repeat"
+        reset()
+        assert read(CS, ENTER) == 134 and read(CS, ENTER, FIVE) == 8
+        for _ in range(held): read(CS, ENTER, FIVE)
+        for _ in range(40): assert read(CS, ENTER) == 0, ("the uncovered ENTER typed again", held)
+    # That rule loses no keystroke: overlapped typing in both scan orders, and a covered key that
+    # goes up and comes down again.
+    for keys, expected in (([(Q,), (Q, A), (A,), ()], "qa"), ([(A,), (A, Q), (Q,), ()], "aq"),
+                           ([(Q,), (Q, A), (A,), (A, Q), (Q,)], "qaq"),
+                           ([(A,), (A, Q), (Q,), (Q, A), (A, Q), (Q,)], "aqa")):
+        reset()
+        typed = bytes(code for code in (read(*k) for k in keys) if code)
+        assert typed == expected.encode(), (keys, typed)
+    reset()
     assert read((0, 0), (3, 2)) == 128 and read((0, 0), (4, 3)) == 11, "Caps Shift+3 hid the Caps Shift+7 after it"
     for keys, expected in [(((6, 0),), 13), (((0, 0), (3, 0)), 7), (((0, 0), (3, 1)), 6),
                            (((0, 0), (7, 0)), 3), (((7, 1), (5, 2)), 130), (((7, 1), (2, 2)), 133)]:
-        machine.set_memory_block(TABLE["_last_k"], bytes(4))
+        machine.set_memory_block(TABLE["_last_k"], bytes(5))
         assert read(*keys) == expected
         for _ in range(40): assert read(*keys) == 0, ("transition repeated", expected)
     for keys in [((0, 0), (4, 4)), ((0, 0), (3, 2)), ((7, 1), (2, 1))]:
-        machine.set_memory_block(TABLE["_last_k"], bytes(4))
+        machine.set_memory_block(TABLE["_last_k"], bytes(5))
         first = read(*keys)
         assert first and first in [read(*keys) for _ in range(25)], "navigation lost repeat"
 
-    machine.set_memory_block(TABLE["_last_k"], bytes(4))
+    machine.set_memory_block(TABLE["_last_k"], bytes(5))
     assert read((1, 0)) == ord("a")
     for _ in range(20):
         assert read((1, 0)) == 0
@@ -592,8 +639,10 @@ def keyboard_tests(machine):
     assert read((0, 0), (4, 0)) == 0
     assert read((0, 0), (4, 0)) == 12
     machine.set_input_callback(lambda port: 0xFF)
-    machine.set_memory_block(TABLE["_last_k"], bytes(4))
-    return ["raw keyboard ULA ports: Break/Edit/Tab/Scroll/Delete/arrows/quote/letters", "raw keyboard preserves ABI with IFF enabled and disabled", "Shift-release suppression", "shortcut base suppressed until physical release, including both shifts", "transition keys never repeat; navigation, text and Delete still repeat"]
+    machine.set_memory_block(TABLE["_last_k"], bytes(5))
+    return ["raw keyboard ULA ports: Break/Edit/Tab/Scroll/Delete/arrows/quote/letters", "raw keyboard preserves ABI with IFF enabled and disabled", "Shift-release suppression", "shortcut base suppressed until physical release, including both shifts", "transition keys never repeat; navigation, text and Delete still repeat",
+            "a modifier over a held key types no text and no second ENTER; Caps Shift over a held 0 or 5 still acts",
+            "a key uncovered by the release of another types nothing, and overlapped typing loses no key"]
 
 
 def cells(first_row, last_row, first_col=0, last_col=32):
@@ -1333,6 +1382,23 @@ def covered_chat_test():
     call(m, "_app_request_gone", 0)
     assert m.memory[TABLE["_view"]] == 255, "the chat that left the list stayed open"
     assert m.memory[TABLE["_overlay_current"]] == 0, "closing a covered chat replaced the overlay in use"
+
+
+def session_settings_test():
+    """CONFIG shows the theme and the filter in use, whichever menu set them, and holds them unsaved."""
+    m = stubbed_client()
+    call(m, "_app_init"); ready(m); peer(m, 0, "Ada")
+    cfg = TABLE["_app_facts"] + 12  # cfg_theme, cfg_startup, cfg_filter, cfg_dirty
+    menu_choose(m, 4, 0)
+    assert m.memory[TABLE["_saved_list"]] == 5 and (m.memory[cfg], m.memory[cfg + 2], m.memory[cfg + 3]) == (1, 0, 0)
+    key(m, 3)
+    menu_choose(m, 3, 1)  # THEME > 2
+    call(m, "_app_action", 9)  # VIEW > FAVS
+    assert m.memory[TABLE["_current_theme"]] == 2
+    menu_choose(m, 4, 0)
+    assert (m.memory[cfg], m.memory[cfg + 2], m.memory[cfg + 3]) == (2, 1, 1), "CONFIG shows a theme or a filter that is not in use"
+    key(m, 10); key(m, 13)  # THEME steps from the one in use
+    assert m.memory[cfg] == 3 and m.memory[TABLE["_current_theme"]] == 3
 
 
 def match_api_test():
@@ -2117,7 +2183,7 @@ def main():
     assert TABLE["timer_roll_font"] == TABLE["ikkle_packed"]
     assert TABLE["_frame_wait"] == TABLE["frame_wait_plain"]
     assert TABLE["_rom_frames"] == 0x5C78, "udp_send must read FRAMES"
-    boot(); overlay_switch_test(); scroll_test(); lobby_scroll_test(); scroll_mark_test(); draft_cursor_test(); long_draft_test(); draft_wrap_cursor_test(); history_wrap_test(); folded_arrival_test(); covered_chat_test(); codec_test(); renamed_history_test(); menu_focus_test(); menu_pixels_test()
+    boot(); overlay_switch_test(); scroll_test(); lobby_scroll_test(); scroll_mark_test(); draft_cursor_test(); long_draft_test(); draft_wrap_cursor_test(); history_wrap_test(); folded_arrival_test(); covered_chat_test(); session_settings_test(); codec_test(); renamed_history_test(); menu_focus_test(); menu_pixels_test()
     roster_counts = full_roster_test()
     parser_stack, match_timing = match_api_test()
     checks = connection_card_test() + chat_focus_restore_test() + check_v40() + sound_settings_test() + request_notice_test() + request_notice_cache_test() + request_notice_length_test()
@@ -2203,8 +2269,14 @@ def main():
     checks += ["CRT boot: visible loaded errors, ENTER retry, partial SRAM reservations and cold payload preserved; unreserved copies rejected",
                "clock seconds advance every 50 ticks, touch changed digits only, reject invalid samples",
                "linked codec byte/range/time checks and MATCH parser malformed/overflow/nesting checks",
-               "128-contact/16-chat SRAM layout and roster arrivals stay inside twelve rows and footer; the last chat owns history 960..1023",
-               "real XFS reads keep the 9-bit next row, cache to row 255 and reject row 256",
+               f"{CONTACTS}-contact/{CHATS}-chat SRAM layout and roster arrivals stay inside twelve rows and footer; a chat past the limit does not open",
+               "real history rows: the last key ends the last chat's page, a key past it is refused and a full ring scrolls each entering row from the chat's page",
+               "overlay switches between panels, MATCH and saved keep the MATCH BSS and the pixels",
+               "scroll mark: four dots on the chat frame while the user scrolls",
+               "draft cursor pixels on both half-cell parities; a 120-character draft redraws only what changes; a space after column 58 keeps the cursor",
+               "a row arrives drawn as its 6-bit history copy redraws",
+               "a chat that closes under a panel keeps the panel and the overlay in use",
+               "CONFIG shows the theme and the filter in use, whichever menu set them",
                "longer renamed contacts retain every stored first-row character across redraws/themes",
                "EDIT opens on the exact v40 STATUS selection, navigation preserves action text and close hides the entire rail",
                "12-row chat and contact scroll preserve the surrounding screen and ABI with IFF 0/1"]

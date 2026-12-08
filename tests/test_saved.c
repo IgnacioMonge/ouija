@@ -39,6 +39,20 @@ static void old_file(uint8_t list, const char *a, const char *b)
     favorite_open = 1; favorite_size = blocked_size = read_fragment = 141;
 }
 
+/* A list edited outside, with a valid checksum: serial 11..11 in entries 2 and 5. */
+static void repeated(uint8_t list)
+{
+    uint8_t l;
+    for (l = 0; l < 2; ++l) {
+        char *file = l ? saved_blocked : saved_favorites;
+        memset(file, 0, BYTES);
+        memcpy(file, l ? "OZB2" : "OZF2", 4);
+        if (l == list) { memset(file + 4 + 2 * 8, 0x11, 8); memset(file + 4 + 5 * 8, 0x11, 8); }
+        checksum(file, BYTES);
+    }
+    favorite_open = 1; favorite_size = blocked_size = read_fragment = BYTES;
+}
+
 int main(void)
 {
     uint8_t list;
@@ -110,6 +124,14 @@ int main(void)
         assert(saved_remove(list, 7) && !saved_entry(list, 7) && !saved_remove(list, 7));
         assert(set(list, id_a, 1) && !strcmp(saved_entry(list, 7), id_a));
         assert(set(list, id_a, 0) && !has(list, id_a));
+        /* A repeated serial leaves with every copy, taken out by contact or by entry. */
+        for (i = 0; i < 2; ++i) {
+            repeated(list);
+            assert(saved_load_all() && has(list, id_a) && saved_entry(list, 2) && saved_entry(list, 5));
+            assert(i ? saved_remove(list, 5) : set(list, id_a, 0));
+            favorite_open = 1;
+            assert(saved_load_all() && !has(list, id_a));
+        }
         /* Close errors and foreign read-backs must never authorize writes or replace SRAM. */
         empty_lists();
         assert(set(list, id_a, 1)); favorite_open = 1;

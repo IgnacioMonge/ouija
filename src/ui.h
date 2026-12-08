@@ -35,6 +35,7 @@ void ui_init(void);
 /* Resident startup message: no SRAM, and preserves the cold loader block for ENTER retry. */
 void ui_boot_error(const char *reason) __z88dk_fastcall;
 void ui_key(uint8_t key) __z88dk_fastcall;
+uint8_t ui_theme(void); /* the theme in use, 1..4 */
 /* Menu keys: UI_MENU_NONE when closed, UI_MENU_CONSUMED, or the UI_ACTION_* chosen. */
 uint8_t ui_menu_key(uint8_t key) __z88dk_fastcall;
 uint8_t ui_menu_shown(void);

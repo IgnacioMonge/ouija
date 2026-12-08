@@ -9,7 +9,12 @@ that read as a conditional RET or CALL. entry <dir> <function>...: the same with
 that have no conditional jump. A mutated run stops at its first line that departs from the reference, or when it stalls.
 A stall is marked (stalls) after the differential's name.
 The references are not versioned: record them in a checkout of the commit to compare with, built the same way: 54f81e3 for the
-first batch of ASM leaves, f27f6ce for the second.
+first batch of ASM leaves, 0b80456 for the second (the parent of 88c4716, where that batch starts). To regenerate them:
+    git archive <commit> | tar -x -C <dir>
+    in <dir>: tools/build.py with the LAN profile of the dossier (32.6), then <python> <here>/work/asm-leaves/run.py record <refs>
+    here: <python> work/asm-leaves/run.py check <refs>
+record runs this checkout's differentials on the build of the directory it is run from. A check is IDENTICAL only against the
+commit the references were recorded for: every later change of behaviour departs from them by design.
 Run from the repository root, after the LAN build that tools/test_ui.py needs."""
 import pathlib, re, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor

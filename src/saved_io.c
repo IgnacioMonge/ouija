@@ -138,22 +138,28 @@ unverified:
     return ready[l] = SAVED_LIST_UNVERIFIED;
 }
 
-uint8_t saved_remove(uint8_t l, uint8_t index) __z88dk_callee
-{
-    if (!saved_entry(l, index)) return 0;
-    return list_change(l, index, no_serial);
-}
-
+/* A list edited outside may repeat a serial: it leaves with every copy, one file write each. */
 static uint8_t list_set(uint8_t l, const char *id, uint8_t value) __z88dk_callee
 {
     uint8_t at, key[8], *ready = saved_ready_flags();
     if (ready[l] != 1) return ready[l];
     if (!serial_pack(id, key) || !memcmp(key, no_serial, 8)) return 0;
-    at = memory_find_key(l, key);
-    if (at < SAVED_LIMIT) return value ? 1 : list_change(l, at, no_serial);
+    for (;;) {
+        at = memory_find_key(l, key);
+        if (at >= SAVED_LIMIT) break;
+        if (value) return 1;
+        at = list_change(l, at, no_serial);
+        if (at != 1) return at;
+    }
     if (!value) return 1;
     at = memory_find_key(l, no_serial);
     return at < SAVED_LIMIT ? list_change(l, at, key) : 0;
+}
+
+uint8_t saved_remove(uint8_t l, uint8_t index) __z88dk_callee
+{
+    const char *id = saved_entry(l, index);
+    return id ? list_set(l, id, 0) : 0;
 }
 
 uint8_t saved_set_favorite(const char *id, uint8_t value) __z88dk_callee { return list_set(0, id, value); }
@@ -888,16 +894,16 @@ uint8_t saved_remove(uint8_t l, uint8_t index) __naked __z88dk_callee
         pop bc
         ld a, h
         or l
-        ld l, a
-        ret z
-        ld hl, _no_serial
-        call list_change
+        ret z                   ; HL = 0: no entry there
+        ld b, 0                 ; by its serial, so every copy of it goes
+        call list_set
         ld l, a
         ret
     __endasm;
 }
 
-/* list_set: C = list, HL = serial text, B = nonzero to add it and 0 to take it out: A = result. */
+/* list_set: C = list, HL = serial text, B = nonzero to add it and 0 to take it out: A = result.
+   A list edited outside may repeat a serial: it leaves with every copy, one file write each. */
 static void saved_set(void) __naked
 {
     __asm
@@ -929,6 +935,7 @@ static void saved_set(void) __naked
         call cmp8
         pop hl
         jr z, ls_zero
+    ls_find:
         pop bc
         push bc
         push hl
@@ -949,7 +956,11 @@ static void saved_set(void) __naked
         ld b, a
         ld hl, _no_serial
         call list_change
-        jr ls_out
+        cp 1
+        jr nz, ls_out
+        ld hl, 2
+        add hl, sp              ; the packed serial again, for its next copy
+        jr ls_find
     ls_absent:
         inc b
         dec b

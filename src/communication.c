@@ -5,7 +5,8 @@
 
 /* Last delivery per contact survives re-pairs and local reconnects. Only a contact with a chat
    can deliver, and forgetting its chat forgets this too: MAX_CHATS + 1 records, by owner
-   (slot + 1, 0 free). A record is taken when the first message is stored. */
+   (slot + 1, 0 free). A record is taken when the first message is stored. A closed session
+   forgets them all: its slots go to other contacts. */
 #define COMM_PEERS (MAX_CHATS + 1)
 typedef struct { uint8_t owner, session[COMM_SESSION]; uint16_t id; } Delivered;
 static Delivered delivered[COMM_PEERS];
@@ -84,6 +85,7 @@ void communication_forget(uint8_t slot) __z88dk_fastcall
     uint8_t i = record(slot, 0);
     if (i != COMM_PEERS) memset(delivered + i, 0, sizeof delivered[0]);
 }
+void communication_forget_all(void) { memset(delivered, 0, sizeof delivered); }
 uint8_t communication_queue(uint8_t slot, uint16_t id, const char *text, uint16_t ticks)
 {
     if (slot >= MAX_CONTACTS || communication_outgoing != COMM_IDLE || !id || !text || !text[0] || strlen(text) > TEXT_MAX) return 0;

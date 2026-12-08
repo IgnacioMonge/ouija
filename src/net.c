@@ -270,6 +270,7 @@ void net_block(uint8_t slot) __z88dk_fastcall
         (phase && action == SELECT && select_slot == slot)) net_forget(slot);
     else clear_peer_link(slot); /* handle_reply checks the stored block before accepting a PAIR. */
 }
+void net_forget_all(void) { communication_forget_all(); }
 void net_cancel_send(void) { communication_cancel(); }
 static int8_t send_request(void);
 static uint8_t connection_send_peer(uint8_t slot, uint8_t type, uint16_t id, uint8_t size) __z88dk_callee;

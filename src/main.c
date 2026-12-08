@@ -13,7 +13,8 @@ void main(void)
 {
     uint8_t cartridge;
     intrinsic_di();
-    /* Boot errors use only the last two rows: retain the loader's cold block for retry. */
+    /* Boot errors use only the last two rows: retain the loader's cold block for retry. ENTER
+       finds a cartridge that was not answering; missing pages need a power cycle and say so. */
     while (!(cartridge = net_cartridge()) || !memory_boot()) {
         ui_boot_error((const char *)(cartridge ? NOTICE_ADDRESS(BOOT_NO_SRAM) : NOTICE_ADDRESS(BOOT_NO_CART)));
         do { frame_wait(); } while (read_key() != 13);
