@@ -1629,7 +1629,7 @@ ik_keytable:
 ; uint8_t read_key(void)
 ; Keyboard handler with debounce and auto-repeat.
 ; Returns key code in L (0 = no key)
-; Uses globals: last_k, repeat_timer, debounce_zero, last_d, under_k
+; Uses globals: last_k, repeat_timer, debounce_zero, last_d, under_k, under_c
 ; Calls: in_inkey()
 ; =============================================================================
 PUBLIC _read_key, _key_down
@@ -1708,9 +1708,10 @@ rk_other_key:
     ld a, (_under_k)
     cp d
     jr nz, rk_new_key
-    ; This key stayed down under the one that covered it: it was typed already. Its repeat
-    ; starts over, so a hold still repeats and the uncovering alone types nothing.
-    ld a, b
+    ; This key stayed down under the one that covered it: it was typed already. It takes back
+    ; the code it had, so a modifier that went meanwhile falls under the rule above, and its
+    ; repeat starts over: a hold still repeats and the uncovering alone types nothing.
+    ld a, (_under_c)
     ld (_last_k), a
     ld a, 20
     ld (_repeat_timer), a
@@ -1719,8 +1720,11 @@ rk_new_key:
     ld a, c
     call ik_down        ; with no key before, this reads Caps Shift and stores the same 0
     jr c, rk_new_emit
-    ld a, c
-    ld (_under_k), a
+    ld hl, _under_k
+    ld (hl), c
+    inc hl
+    ld a, (_last_k)
+    ld (hl), a          ; _under_c: the code it had
 
 rk_new_emit:
     ; last_k = k
@@ -1854,5 +1858,6 @@ _repeat_timer: defs 1
 _debounce_zero: defs 1
 _last_d: defs 1           ; the physical key of _last_k, as _in_inkey numbers it; 0 = none
 _under_k: defs 1          ; a key still down under the one that covered it; 0 = none
+_under_c: defs 1          ; the code _under_k had when it was covered
 consumed_row_df: defs 1
 consumed_row_7f: defs 1

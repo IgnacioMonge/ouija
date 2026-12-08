@@ -491,6 +491,7 @@ def keyboard_tests(machine):
     assert TABLE["_repeat_timer"] == TABLE["_last_k"] + 1
     assert TABLE["_debounce_zero"] == TABLE["_last_k"] + 2
     assert TABLE["_last_d"] == TABLE["_last_k"] + 3 and TABLE["_under_k"] == TABLE["_last_k"] + 4
+    assert TABLE["_under_c"] == TABLE["_last_k"] + 5
 
     def pressed(keys):
         matrix = [0xFF] * 8
@@ -537,7 +538,7 @@ def keyboard_tests(machine):
         call(machine, "_read_key")
         return machine.hl & 255
 
-    machine.set_memory_block(TABLE["_last_k"], bytes(5))
+    machine.set_memory_block(TABLE["_last_k"], bytes(6))
     assert read((0, 0), (1, 0)) == ord("A")
     assert read((1, 0)) == 0, "releasing Shift repeated the letter"
     assert read() == 0
@@ -553,7 +554,7 @@ def keyboard_tests(machine):
     shortcuts += [((0, 0), (7, 0)), ((7, 1), (2, 0)), ((7, 1), (2, 1)), ((7, 1), (2, 2)), ((7, 1), (5, 2))]
     shortcuts += [((0, 0), (6, 0))]
     for modifier, base in shortcuts:
-        machine.set_memory_block(TABLE["_last_k"], bytes(5))
+        machine.set_memory_block(TABLE["_last_k"], bytes(6))
         assert read(modifier, base)
         assert read((0, 0), (7, 1), base) == 0
         for _ in range(40): assert read(base) == 0, ("shortcut release typed", modifier, base)
@@ -562,14 +563,14 @@ def keyboard_tests(machine):
     # ENTER and CS+ENTER are one physical key: Caps Shift coming or going over a held ENTER types nothing.
     for first, rest in [(((0, 0), (6, 0)), [((6, 0),)]), (((6, 0),), [((0, 0), (6, 0)), ((6, 0),), ((0, 0), (6, 0))]),
                         (((0, 0), (6, 0)), [((0, 0), (7, 1), (6, 0)), ((7, 1), (6, 0)), ((6, 0),)])]:
-        machine.set_memory_block(TABLE["_last_k"], bytes(5))
+        machine.set_memory_block(TABLE["_last_k"], bytes(6))
         assert read(*first) in (13, 134)
         for keys in rest:
             for _ in range(3): assert read(*keys) == 0, ("held ENTER typed again", first, keys)
     CS, SS, A, Q, P, TWO, FIVE, ZERO, ENTER = (0, 0), (7, 1), (1, 0), (2, 0), (5, 0), (3, 1), (3, 4), (4, 0), (6, 0)
 
     def reset():
-        machine.set_memory_block(TABLE["_last_k"], bytes(5))
+        machine.set_memory_block(TABLE["_last_k"], bytes(6))
 
     # A modifier coming or going over a held key types no text and no ENTER, however long the key
     # was held: the repeat that was running must not fire the other code either.
@@ -604,6 +605,16 @@ def keyboard_tests(machine):
         assert read(CS, ENTER) == 134 and read(CS, ENTER, FIVE) == 8
         for _ in range(held): read(CS, ENTER, FIVE)
         for _ in range(40): assert read(CS, ENTER) == 0, ("the uncovered ENTER typed again", held)
+    # An uncovered key takes back the code it had: an arrow whose Caps Shift went with the other
+    # arrow stays silent, and a held DELETE goes on repeating without deleting once more.
+    SIX, SEVEN = (4, 4), (4, 3)
+    reset()
+    assert read(CS, SIX) == 10 and read(CS, SIX, SEVEN) == 11
+    for _ in range(40): assert read(SIX) == 0, "an uncovered arrow typed its digit"
+    reset()
+    assert read(CS, ZERO) == 12 and read(CS, ZERO, FIVE) == 8
+    for _ in range(15): assert read(CS, ZERO) == 0, "the uncovered DELETE deleted again"
+    assert 12 in [read(CS, ZERO) for _ in range(10)], "the uncovered DELETE lost its repeat"
     # That rule loses no keystroke: overlapped typing in both scan orders, and a covered key that
     # goes up and comes down again.
     for keys, expected in (([(Q,), (Q, A), (A,), ()], "qa"), ([(A,), (A, Q), (Q,), ()], "aq"),
@@ -616,15 +627,15 @@ def keyboard_tests(machine):
     assert read((0, 0), (3, 2)) == 128 and read((0, 0), (4, 3)) == 11, "Caps Shift+3 hid the Caps Shift+7 after it"
     for keys, expected in [(((6, 0),), 13), (((0, 0), (3, 0)), 7), (((0, 0), (3, 1)), 6),
                            (((0, 0), (7, 0)), 3), (((7, 1), (5, 2)), 130), (((7, 1), (2, 2)), 133)]:
-        machine.set_memory_block(TABLE["_last_k"], bytes(5))
+        machine.set_memory_block(TABLE["_last_k"], bytes(6))
         assert read(*keys) == expected
         for _ in range(40): assert read(*keys) == 0, ("transition repeated", expected)
     for keys in [((0, 0), (4, 4)), ((0, 0), (3, 2)), ((7, 1), (2, 1))]:
-        machine.set_memory_block(TABLE["_last_k"], bytes(5))
+        machine.set_memory_block(TABLE["_last_k"], bytes(6))
         first = read(*keys)
         assert first and first in [read(*keys) for _ in range(25)], "navigation lost repeat"
 
-    machine.set_memory_block(TABLE["_last_k"], bytes(5))
+    machine.set_memory_block(TABLE["_last_k"], bytes(6))
     assert read((1, 0)) == ord("a")
     for _ in range(20):
         assert read((1, 0)) == 0
@@ -639,7 +650,7 @@ def keyboard_tests(machine):
     assert read((0, 0), (4, 0)) == 0
     assert read((0, 0), (4, 0)) == 12
     machine.set_input_callback(lambda port: 0xFF)
-    machine.set_memory_block(TABLE["_last_k"], bytes(5))
+    machine.set_memory_block(TABLE["_last_k"], bytes(6))
     return ["raw keyboard ULA ports: Break/Edit/Tab/Scroll/Delete/arrows/quote/letters", "raw keyboard preserves ABI with IFF enabled and disabled", "Shift-release suppression", "shortcut base suppressed until physical release, including both shifts", "transition keys never repeat; navigation, text and Delete still repeat",
             "a modifier over a held key types no text and no second ENTER; Caps Shift over a held 0 or 5 still acts",
             "a key uncovered by the release of another types nothing, and overlapped typing loses no key"]

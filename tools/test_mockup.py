@@ -227,7 +227,7 @@ def main():
             if not port & (1 << (row + 8)): value &= ~(1 << bit)
             return value
         machine.set_input_callback(pressed)
-        machine.set_memory_block(TABLE["_last_k"], bytes(5))
+        machine.set_memory_block(TABLE["_last_k"], bytes(6))
         call(machine, "_read_key")
         assert machine.hl & 255 == expected, (row, bit, machine.hl)
     machine.set_input_callback(lambda port: 0xFF)
