@@ -57,7 +57,7 @@ El desplazamiento del chat al enviar y el aviso al recibir durante la lectura es
   - Las demos de contactos y CONFIG se reconstruyen con su ABI histórica. La maqueta T-25 se comprueba byte a byte contra el TAP versionado. [Reproducción de las maquetas](specs/mockups/README.md).
   - El cliente usa ensamblador en línea para gran parte del analizador de MATCH y del manejo de teclas. Los módulos que también se compilan en host conservan su versión C para las pruebas. `work/asm-leaves/run.py` compara la pantalla y el estado del binario Z80 con los de un build de referencia, que no está versionado. Sus mutaciones invierten saltos condicionales o ponen un `RET` en la entrada de una función y anotan si algún diferencial lo nota; [§32.8 del dossier](specs/ouijazx.md#328-hojas-en-ensamblador) detalla las que no se detectan y lo que ese operador no cubre.
   - `tools/build_fusex.py` prepara FuseX `1.10.0-fusex-0.8` en Windows o macOS con los parches de `tools/fusex` y el firmware `1.4-5217bab9`, para probar el mismo TAP que va al cartucho.
-  - `tools/devloop.py` carga el TAP en FuseX o en el cartucho sin teclear. `tools/devpeer.py` y `tools/devcrowd.py` publican contactos de prueba en la red local.
+  - `tools/devloop.py` carga el TAP en FuseX o en el cartucho sin teclear. `tools/devpeer.py` y `tools/devcrowd.py` publican contactos de prueba en la red local. En `devcrowd.py`, `--call-device SERIAL` limita las solicitudes de LLAMA al cartucho indicado.
   - [Dossier de producto](specs/ouijazx.md) con requisitos, decisiones y medidas, y [procedencia y licencias](THIRD_PARTY.md) del código derivado de SpecTalkZX y NetChessZX, las fuentes Bow Commander e Ikkle-4 y ZX0.
 
 [Unreleased]: https://github.com/IgnacioMonge/OuijaZX/commits/main/

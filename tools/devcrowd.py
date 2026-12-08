@@ -2,7 +2,8 @@
 
 ECHO      answers STUN (UDP 3478) and every message with "echo: TEXT".
 CHARLA    echoes and, once linked, writes a line of its own every 25 s.
-LLAMA     echoes and every 60 s asks the first device outside the crowd for a chat.
+LLAMA     echoes and every 60 s asks the selected device for a chat (--call-device).
+          Without a serial it calls the first device outside the crowd.
 RECHAZA   rejects every link with 'X'.
 MUDO      takes the MATCH pairing but never answers on UDP: the client times out.
 SINACK    links but never acknowledges a message.
@@ -15,6 +16,7 @@ The client must be the LAN build (tools/build.py --stun HOST_IP --stun-port 3478
 """
 
 import argparse
+import re
 import secrets
 import socket
 import struct
@@ -55,15 +57,27 @@ def shown(name):
     return name.split("|", 1)[-1] if name else name
 
 
+def call_target(peers, serial):
+    for peer in peers:
+        device = peer.get("device")
+        if (
+            device
+            and device not in CROWD
+            and (serial is None or device.lower() == serial)
+        ):
+            return peer
+    return None
+
+
 class Bot(D.Peer):
-    def __init__(self, ip, port, stun_port, service, kind):
+    def __init__(self, ip, port, stun_port, service, kind, call_device=None):
         super().__init__(ip, port, stun_port, service, kind)
         self.kind = kind
         self.online, self.release, self.said = True, False, 0
         self.phase_at = time.monotonic()
         self.mute_until = 0.0
         self.linked_at, self.chat_at = {}, {}
-        self.target = self.target_name = None
+        self.call_device = call_device
         CROWD.add(self.device)
 
     def log(self, text):
@@ -76,7 +90,7 @@ class Bot(D.Peer):
         return {"ip": self.ip, "port": self.port}
 
     def match_loop(self):
-        lobby, next_call = None, time.monotonic() + 30
+        lobby, target, next_call = None, None, time.monotonic() + 30
         while True:
             try:
                 now = time.monotonic()
@@ -132,15 +146,15 @@ class Bot(D.Peer):
                 }
                 with self.lock:
                     idle = not self.links and not self.pairs
-                if self.kind == "LLAMA" and self.target and idle and now >= next_call:
+                if self.kind == "LLAMA" and target and idle and now >= next_call:
                     body = {
                         "service": self.service,
                         "device": self.device,
-                        "connect_to": self.target,
+                        "connect_to": target["device"],
                         "address": self.address(),
                     }
                     next_call = now + 60
-                    self.log(f"asks {self.target_name} for a chat")
+                    self.log(f"asks {shown(target.get('name'))} for a chat")
                 status, reply = self.post(body)
                 if "connection" in reply:
                     peer = reply.get("peer", {})
@@ -157,12 +171,8 @@ class Bot(D.Peer):
                             now + 35
                         )  # past the client's 30 s link deadline
                 elif "peers" in reply:
-                    others = [p for p in reply["peers"] if p.get("device") not in CROWD]
-                    if others:
-                        self.target, self.target_name = (
-                            others[0]["device"],
-                            shown(others[0].get("name")),
-                        )
+                    if self.kind == "LLAMA":
+                        target = call_target(reply["peers"], self.call_device)
                     names = sorted(shown(p.get("name", "?")) for p in reply["peers"])
                     if names != lobby:
                         lobby = names
@@ -241,6 +251,11 @@ def self_test():
     """Names, phrases and the UDP answers of four behaviours, on loopback without MATCH."""
     for kind in KINDS:
         assert len(kind) <= 12 and kind.isascii(), kind
+    other = {"device": "0" * 16, "name": "0|same"}
+    cart = {"device": "A" * 16, "name": "0|same"}
+    assert call_target([other, cart], cart["device"].lower()) is cart
+    assert call_target([other], cart["device"].lower()) is None
+    assert call_target([other, cart], None) is other
     for text in PHRASES:
         assert len(text) <= 120 and all(32 <= ord(c) <= 126 for c in text), text
     probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -273,7 +288,9 @@ def self_test():
     assert answers("RECHAZA", hello) == [D.oz1(b"X", token)] * 3
     assert answers("MUDO", hello, message) == []
     probe.close()
-    print("PASS: crowd names, phrases and ECHO/SINACK/RECHAZA/MUDO answers")
+    print(
+        "PASS: crowd names, call target, phrases and ECHO/SINACK/RECHAZA/MUDO answers"
+    )
 
 
 def main():
@@ -287,9 +304,18 @@ def main():
     ap.add_argument("--stun-port", type=int, default=3478, help="ECHO's STUN port")
     ap.add_argument("--service", default="ouijazx.dev")
     ap.add_argument("--only", nargs="+", choices=KINDS, help="run only these contacts")
+    ap.add_argument(
+        "--call-device",
+        type=str.lower,
+        help="LLAMA calls only this 16-digit hex MATCH serial",
+    )
     ap.add_argument("--spectranext", type=Path, default=ROOT.parent / "SpectraNext")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
+    if args.call_device is not None and not re.fullmatch(
+        r"[0-9a-f]{16}", args.call_device
+    ):
+        ap.error("--call-device requires a 16-digit hexadecimal MATCH serial")
     if args.self_test:
         return self_test()
     ip = args.ip
@@ -308,6 +334,7 @@ def main():
             args.stun_port if kind == "ECHO" else 0,
             args.service,
             kind,
+            args.call_device,
         )
         bot.interval = interval
         threading.Thread(target=bot.run, daemon=True).start()
