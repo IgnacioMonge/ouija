@@ -43,7 +43,7 @@ uint8_t view_names(void);
 uint8_t view_bits(uint8_t slot) __z88dk_fastcall;
 /* The row asks for a chat: its marker blinks. */
 uint8_t view_asking(uint8_t slot) __z88dk_fastcall;
-uint8_t view_count(void);   /* known rows, listed or not */
+uint8_t view_count(void);   /* online rows, listed or not */
 /* The next listed row in display order (255 starts); MAX_CONTACTS after the last. */
 uint8_t view_next(uint8_t slot) __z88dk_fastcall;
 /* Visual rows include LOBBY_* headings. rank is 255 for an unlisted contact; at returns

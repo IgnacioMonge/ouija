@@ -101,27 +101,12 @@ def verify_renderer(table):
     expect_text(populated, "ALICE < HELLO FROM ALICE", 12, 40)
     expect_text(populated, "ALICE < SECOND MESSAGE", 12, 48)
     expect_text(populated, "DRAFT", 16, 160)
-    # Discovery progress is visible even while the application retains a direct chat.
-    font = (ROOT / "assets/font64.bin").read_bytes()
+    # The header shows the state alone: a connection step changes nothing in it (user decision 2026-12-08).
     baseline = screen(populated)
-    status_cells = {address(x, y) - 0x4000 for x in range(208, 248, 8) for y in range(8, 16)}
-    status_cells |= {6144 + 32 + x for x in range(26, 31)}
-    for phase, label in enumerate(("CHECKING", "ADDRESS ", "JOINING ", "RETRYING"), 1):
+    for phase in range(1, 6):
         populated.memory[table["_fixture_view"] + 9] = phase
         invoke(populated, table, "_ui_render", 2)
-        current = screen(populated)
-        assert {i for i, (a, b) in enumerate(zip(baseline, current)) if a != b} <= status_cells
-        assert populated.memory[0x583E] == 0x46, ("waiting LED", phase)
-        for n, char in enumerate(label):
-            packed = font[3 * (ord(char) - 32):3 * (ord(char) - 32) + 3]
-            rows = [*(v for b in packed for v in (b >> 4, b & 15)), 0, 0]
-            for dy, bits in enumerate(rows):
-                for dx in range(4):
-                    x = 208 + n * 4 + dx
-                    assert populated.memory[address(x, 8 + dy)] >> (7 - x % 8) & 1 == bool(bits & (8 >> dx))
-    populated.memory[table["_fixture_view"] + 9] = 5
-    invoke(populated, table, "_ui_render", 2)
-    assert screen(populated) == baseline, "ready phase did not restore operational status"
+        assert screen(populated) == baseline, ("the header drew a connection step", phase)
     populated.memory[table["_fixture_view"] + 9] = 0
     for row in range(5, 17):
         for scan in range(8):

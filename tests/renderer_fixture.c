@@ -29,7 +29,7 @@ uint8_t view_asking(uint8_t slot) __z88dk_fastcall { return view_peer(slot)->tru
 const ConversationState *view_chat(uint8_t slot) __z88dk_fastcall
 { return fixture_populated && !slot ? &chat : &empty_chat; }
 const char *view_draft(uint8_t slot) __z88dk_fastcall { return fixture_populated && !slot ? "DRAFT" : ""; }
-uint8_t view_count(void) { return fixture_populated ? 5 : 0; }
+uint8_t view_count(void) { return fixture_populated ? 3 : 0; } /* the online ones */
 const char *view_text(const char *text) __z88dk_fastcall
 {
 #define FIXTURE_TEXT(name, value) value,

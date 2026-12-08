@@ -91,13 +91,13 @@
     X(BOOT_NO_CART, "No Spectranext. Press ENTER to retry") \
     X(BOOT_NO_SRAM, "No free SRAM. Power off and reload") \
     X(MENU_CONTACT_GONE, "Contact left. Action cancelled") \
-    X(WELCOME_TITLE, "o OUI-JA! v" OUIJA_VERSION) \
-    X(WELCOME_PRODUCT, "    Spectranext Messenger") \
-    X(WELCOME_COPYRIGHT, "    (C) 2026 M. Ignacio Monge Garcia") \
-    X(WELCOME_CHECK, "    1/3  Checking identity and lists") \
-    X(WELCOME_ADDRESS, "    2/3  Finding public address") \
-    X(WELCOME_JOIN, "    3/3  Joining the lobby") \
-    X(WELCOME_RETRY, "    Retrying lobby connection") \
+    X(WELCOME_TITLE, "o OUIJA! v" OUIJA_VERSION) \
+    X(WELCOME_PRODUCT, "   Spectranext Messenger") \
+    X(WELCOME_COPYRIGHT, "   (C) 2026 M. Ignacio Monge Garcia") \
+    X(WELCOME_CHECK, "   1/3  Checking identity and lists") \
+    X(WELCOME_ADDRESS, "   2/3  Finding public address") \
+    X(WELCOME_JOIN, "   3/3  Joining the lobby") \
+    X(WELCOME_RETRY, "   Retrying lobby connection") \
     X(IDLE_OFFLINE, "    Offline. STATUS > ONLINE retries") \
     X(IDLE_WAIT, "         Connecting. EDIT opens menu") \
     X(IDLE_EMPTY, "        Lobby ready. EDIT opens menu") \
@@ -105,7 +105,7 @@
     X(IDLE_CHAT, "         ENTER sends. BREAK contacts") \
     X(IDLE_SELECT, "         " ARR_UP ARR_DN " select. ENTER opens chat") \
     X(HEADER_PRESENCE, "  ONLINE    AWAY    BUSY OFFLINE") \
-    X(HEADER_PROGRESS, "CHECKINGADDRESS JOINING RETRYING")
+    X(OFFLINE, " is offline")
 
 #define MESSAGE_ID(name, text) MESSAGE_##name,
 enum { OUIJA_MESSAGES(MESSAGE_ID) MESSAGE_COUNT };

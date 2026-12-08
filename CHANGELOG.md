@@ -10,12 +10,12 @@ Estado: `HW PENDING`. Las compilaciones anteriores funcionaron en el cartucho; l
 
 - **Lobby y presencia**
   - Lobby de hasta 128 contactos sobre el servicio público MATCH de Spectranext, sin servidor OuijaZX. La lista se renueva cada segundo.
-  - Grupos `REQUESTS`, `CONNECTED`, `FAVORITES`, `LOBBY` y `BLOCKED` dentro de la lista, con un contador de personas. Los favoritos y los bloqueados guardados aparecen aunque estén desconectados.
+  - Grupos `REQUESTS`, `CONNECTED`, `FAVORITES`, `LOBBY` y `BLOCKED` dentro de la lista, con un contador de los contactos conectados: los que se ven sobre el total. Los favoritos y los bloqueados guardados aparecen aunque estén desconectados.
   - Presencia `ONLINE`, `AWAY`, `BUSY` y `OFFLINE`, con un icono de forma distinta para cada una en los cuatro temas. Cambiar de estado no detiene la interfaz.
   - `STATUS > DISCNT` pide confirmación y avisa a los contactos enlazados y a MATCH, que retiran al usuario al momento. Un enlace sin respuesta cae a los 15 s.
-  - Al conectar, la pantalla muestra el progreso real: identidad, almacenamiento, dirección pública, alta en MATCH y reintentos. Un fallo temporal del lobby conserva los enlaces ya abiertos.
+  - Al conectar, el área del chat muestra el progreso real: identidad, almacenamiento, dirección pública, alta en MATCH y reintentos. La cabecera muestra solo el estado. Un fallo temporal del lobby conserva los enlaces ya abiertos.
 - **Solicitudes de chat**
-  - ENTER sobre un contacto envía una solicitud, sin mensaje. Quien la pide ve si se aceptó, se rechazó, el contacto no está disponible o, a los 60 s, no hubo respuesta.
+  - ENTER sobre un contacto envía una solicitud, sin mensaje. Sobre un contacto desconectado no abre nada y avisa con «NOMBRE is offline»; un chat ya abierto con él se sigue pudiendo leer. Quien la pide ve si se aceptó, se rechazó, el contacto no está disponible o, a los 60 s, no hubo respuesta.
   - Quien la recibe ve al contacto en `REQUESTS` y responde con Y o N. Sin respuesta, la solicitud se retira a los 55 s. Un contacto ya aceptado enlaza sin volver a preguntar.
 - **Chats e historial**
   - 12 chats abiertos a la vez, con 128 filas de historial cada uno. El historial vive en la SRAM del cartucho y se pierde al apagar o reiniciar.

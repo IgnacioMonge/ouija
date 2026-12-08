@@ -32,7 +32,7 @@ static const uint8_t panel_foot[8][2] = {
 static const uint8_t about_spec[] = {
     2, 2, 6, MESSAGE_WELCOME_TITLE + 1u,
     3, 2, 7, MESSAGE_ABOUT_APP + 1u,
-    5, 4, 7, MESSAGE_WELCOME_COPYRIGHT + 1u,
+    5, 3, 7, MESSAGE_WELCOME_COPYRIGHT + 1u,
     6, 2, 7, MESSAGE_ABOUT_LICENSE + 1u,
     7, 2, 5, MESSAGE_ABOUT_URL + 1u,
     255

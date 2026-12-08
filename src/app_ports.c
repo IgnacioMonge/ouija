@@ -37,7 +37,7 @@ uint8_t view_listed(void) { return contact_total(); }
 uint8_t view_order(void) { return contact_order(); }
 uint8_t view_rank(uint8_t slot) __z88dk_fastcall { return contact_rank(slot); }
 uint8_t view_at(uint8_t rank) __z88dk_fastcall { return contact_at(rank); }
-uint8_t view_count(void) { return contacts_count(); }
+uint8_t view_count(void) { return contacts_online(); }
 const char *view_draft(uint8_t slot) __z88dk_fastcall { return conversation_draft(slot); }
 const char *view_text(const char *text) __z88dk_fastcall { return memory_text(text); }
 uint8_t view_local_state(void) { return contacts_local(); }

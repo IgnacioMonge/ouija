@@ -338,6 +338,24 @@ static void chat_requests(void) {
     assert(contacts_profile(0)->trust == TRUST_ACCEPTED && view == 0 && notices == n);
 }
 
+/* ENTER on an offline row opens nothing new: no chat for an accepted contact, no request for a
+   stranger. A chat the contact already has stays readable. */
+static void offline_rows(void) {
+    unsigned n;
+    favorite_serial[0] = blocked_serial[0] = 0; app_init(); app_connect(); app_ready("Ignacio");
+    assert(app_peer(ada, "Ada", 1) == 0 && app_peer(bruno, "Bruno", 1) == 1);
+    open_chat(0); app_action(UI_ACTION_CLOSE);
+    assert(contacts_profile(0)->trust == TRUST_ACCEPTED && !conversation_has(0) && view == VIEW_LOBBY);
+    app_peer_state(0, 0, 0); app_peer_state(1, 0, 0);
+    n = net_requests; seek(0); app_key(13);
+    assert(view == VIEW_LOBBY && !conversation_has(0) && net_requests == n && !strcmp(last_notice, "Ada is offline"));
+    seek(1); app_key(13);
+    assert(view == VIEW_LOBBY && net_requests == n && !strcmp(last_notice, "Bruno is offline"));
+    app_peer_state(0, 0, 1); open_chat(0); type("hi"); app_peer_state(0, 0, 0);
+    seek(1); seek(0); app_key(13);
+    assert(view == 0 && !view_app()->roster_focus && !strcmp(conversation_draft(0), "hi"));
+}
+
 static void partial_receive(void) {
     unsigned fail_at, filled, i, n, old_sends;
     char text[TEXT_MAX + 1];
@@ -977,6 +995,7 @@ int main(void) {
     send_restores_input();
     consent();
     chat_requests();
+    offline_rows();
     favorites_filter();
     saved_management();
     blocked_chat();

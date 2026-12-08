@@ -376,6 +376,8 @@ static void activate(uint8_t slot) __z88dk_fastcall
     uint8_t t = trust_of(slot);
     point(slot, UI_LOBBY);
     if (t == TRUST_BLOCKED) ui_notify(blocked_notice);
+    /* An offline contact opens nothing new; the chat it already has stays readable. */
+    else if (!contacts_status(slot)->online && !conversation_has(slot)) app_answer(slot, MSG(OFFLINE));
     /* A chat is taken when its link comes up; a request needs one free now. */
     else if (t != TRUST_REQUEST && !conversation_available(slot)) ui_notify(chats_full);
     else if (t == TRUST_ACCEPTED) { (void)conversation_open(slot); select_contact(slot); net_request(slot); }

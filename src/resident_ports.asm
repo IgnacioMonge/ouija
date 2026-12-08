@@ -3,7 +3,7 @@
 SECTION code_user
 EXTERN _ui_notify, _ui_chat_room, _ui_chat_row
 EXTERN _net_send_message, _net_cancel_send, _conversation_receipt
-EXTERN _contacts_profile, _contacts_status, _contacts_names, _contacts_bits, _contacts_asking, _contact_total, _contact_order, _contact_rank, _contact_at, _contact_next, _contacts_local, _contacts_count
+EXTERN _contacts_profile, _contacts_status, _contacts_names, _contacts_bits, _contacts_asking, _contact_total, _contact_order, _contact_rank, _contact_at, _contact_next, _contacts_local, _contacts_online
 EXTERN _conversation_state, _conversation_draft, _conversation_line, _saved_ready, _saved_entry, _saved_is_blocked
 EXTERN _history_read, _history_write, _app_facts, _memory_text, _sound_mask, _net_service, _net_name
 PUBLIC _app_notice, _conversation_room, _conversation_row, _conversation_transmit, _conversation_cancel
@@ -28,7 +28,7 @@ defc _view_listed = _contact_total
 defc _view_order = _contact_order
 defc _view_rank = _contact_rank
 defc _view_at = _contact_at
-defc _view_count = _contacts_count
+defc _view_count = _contacts_online
 defc _view_draft = _conversation_draft
 defc _view_text = _memory_text
 defc _view_next = _contact_next

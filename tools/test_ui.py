@@ -1412,6 +1412,22 @@ def session_settings_test():
     assert m.memory[cfg] == 3 and m.memory[TABLE["_current_theme"]] == 3
 
 
+def offline_rows_test():
+    """ENTER on an offline row opens nothing and says so; the counter leaves offline rows out."""
+    m = stubbed_client()
+    call(m, "_app_init"); ready(m); peer(m, 0, "Ada"); peer(m, 1, "Bob", favorite=1)
+    count = lambda: bytes(m.memory[TABLE["_count_cache"]:TABLE["_count_cache"] + 8])
+    assert count() == b"(02/02) ", count()
+    peer_state(m, 1, 0, 0)
+    assert count() == b"(01/01) ", count()
+    m.memory[TABLE["_selected"]] = 1
+    key(m, 13)
+    assert m.memory[TABLE["_view"]] == 255, "ENTER opened a chat with an offline contact"
+    assert cstring(bytes(m.memory[TABLE["_notif_buf"]:TABLE["_notif_buf"] + 37])) == b"Bob is offline"
+    call(m, "_app_disconnect", 0)
+    assert count() == b"(00/00) ", count()
+
+
 def match_api_test():
     """The parser as linked: SDCC's code, recursion and stack, over a stubbed driver."""
     machine = z80.Z80Machine()
@@ -1905,8 +1921,8 @@ def connection_card_test():
     expect_ikkle(m, "OFFLINE. STATUS > ONLINE RETRIES".rjust(40), 3, 18)
     # The first frame must already be readable when the cartridge identity call begins.
     def identify():
-        expect_pixels(m, text_reference(f"OUI-JA! V{cold.version().upper()}", 16, 56))
-        expect_pixels(m, text_reference("1/3  CHECKING IDENTITY AND LISTS", 20, 96))
+        expect_pixels(m, text_reference(f"OUIJA! V{cold.version().upper()}", 16, 56))
+        expect_pixels(m, text_reference("1/3  CHECKING IDENTITY AND LISTS", 16, 96))
         m.hl = 0x2400
     m.sdk_stubs = {TABLE["_net_identify"]: (identify, 2)}
     m.set_breakpoint(TABLE["_net_identify"])
@@ -1916,10 +1932,12 @@ def connection_card_test():
     for phase, text in enumerate(phases, 1):
         if phase != 1:
             call(m, "_app_lobby_phase", phase)
-        expect_pixels(m, text_reference(f"OUI-JA! V{cold.version().upper()}", 16, 56))
-        expect_pixels(m, text_reference("SPECTRANEXT MESSENGER", 20, 64))
-        expect_pixels(m, text_reference("(C) 2026 M. IGNACIO MONGE GARCIA", 20, 72))
-        expect_pixels(m, text_reference(text.ljust(32), 20, 96))
+        expect_pixels(m, text_reference(f"OUIJA! V{cold.version().upper()}", 16, 56))
+        # The lines under the name start in its column (user decision 2026-12-08).
+        expect_pixels(m, text_reference("SPECTRANEXT MESSENGER", 16, 64))
+        expect_pixels(m, text_reference("(C) 2026 M. IGNACIO MONGE GARCIA", 16, 72))
+        expect_pixels(m, text_reference(text.ljust(32), 16, 96))
+        assert m.memory[TABLE["_status_led"]] == 3, "the header shows a connection step as a state"
         expect_ikkle(m, "CONNECTING. EDIT OPENS MENU".rjust(40), 3, 18)
         if phase == 3:
             snapshot(m, "ui-lobby-joining")
@@ -2194,7 +2212,7 @@ def main():
     assert TABLE["timer_roll_font"] == TABLE["ikkle_packed"]
     assert TABLE["_frame_wait"] == TABLE["frame_wait_plain"]
     assert TABLE["_rom_frames"] == 0x5C78, "udp_send must read FRAMES"
-    boot(); overlay_switch_test(); scroll_test(); lobby_scroll_test(); scroll_mark_test(); draft_cursor_test(); long_draft_test(); draft_wrap_cursor_test(); history_wrap_test(); folded_arrival_test(); covered_chat_test(); session_settings_test(); codec_test(); renamed_history_test(); menu_focus_test(); menu_pixels_test()
+    boot(); overlay_switch_test(); scroll_test(); lobby_scroll_test(); scroll_mark_test(); draft_cursor_test(); long_draft_test(); draft_wrap_cursor_test(); history_wrap_test(); folded_arrival_test(); covered_chat_test(); session_settings_test(); offline_rows_test(); codec_test(); renamed_history_test(); menu_focus_test(); menu_pixels_test()
     roster_counts = full_roster_test()
     parser_stack, match_timing = match_api_test()
     checks = connection_card_test() + chat_focus_restore_test() + check_v40() + sound_settings_test() + request_notice_test() + request_notice_cache_test() + request_notice_length_test()
@@ -2288,6 +2306,7 @@ def main():
                "a row arrives drawn as its 6-bit history copy redraws",
                "a chat that closes under a panel keeps the panel and the overlay in use",
                "CONFIG shows the theme and the filter in use, whichever menu set them",
+               "ENTER on an offline row opens no chat and says so; the counter counts online contacts only",
                "longer renamed contacts retain every stored first-row character across redraws/themes",
                "EDIT opens on the exact v40 STATUS selection, navigation preserves action text and close hides the entire rail",
                "12-row chat and contact scroll preserve the surrounding screen and ABI with IFF 0/1"]
@@ -2383,7 +2402,7 @@ def main():
             expect_pixels(m, text_reference("ABOUT".ljust(12), 8, 24))
             assert all(m.memory[screen_address(x, y)] == 0 for x in range(8, 176, 8) for y in range(6 * 8, 7 * 8))
             about_rows = (
-                (f"OUI-JA! V{cold.version().upper()}", 56, 0x46),
+                (f"OUIJA! V{cold.version().upper()}", 56, 0x46),
                 ("APP MESSENGER FOR SPECTRANEXT", 64, 0x47),
                 ("(C) 2026 M. IGNACIO MONGE GARCIA", 80, 0x47),
                 ("LICENSE: GPL-2.0-ONLY", 88, 0x47),

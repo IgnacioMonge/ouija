@@ -13,6 +13,7 @@ uint8_t contacts_names(void);
 /* The slot's packed facts: equal bytes draw the same row, given the same name. 0 if unknown. */
 uint8_t contacts_bits(uint8_t slot) __z88dk_fastcall;
 uint8_t contacts_count(void);   /* known rows, listed or not */
+uint8_t contacts_online(void);  /* online rows, listed or not */
 uint8_t contact_listed(uint8_t slot) __z88dk_fastcall;
 /* Listed contacts: confirmed links, favourites, lobby, blocked. Presence orders the middle
    groups. 255 starts the contact walk; MAX_CONTACTS when none is left. */

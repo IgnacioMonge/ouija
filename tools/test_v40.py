@@ -143,11 +143,11 @@ def expected_lobby(machine, canvas):
             elif unread: glyph = UNREAD_MARKER if blink else bytes(8)
             for dy, bits in enumerate(glyph):
                 for dx in range(8): result[(row * 8 + dy) * 256 + 192 + dx] = ink if bits & (128 >> dx) else paper
-    # The counter keeps the original band, with only names counted as visible rows.
+    # The counter keeps the original band: online contacts in the window over all online ones.
     for dy in range(8):
         at = (144 + dy) * 256 + 192; result[at:at + 56] = bytes([9]) * 56
-    count = sum(s < CONTACTS for s in rows[top:top + 12])
-    total = sum(bool(facts(machine, s) & 1) for s in range(CONTACTS))
+    count = sum(s < CONTACTS and bool(facts(machine, s) & 2) for s in rows[top:top + 12])
+    total = sum(bool(facts(machine, s) & 2) for s in range(CONTACTS))
     ikkle(f"({count:02d}/{total:02d})", 206 if total < 100 else 204, 146, 14)
     for active, x, widths in ((top > lead, 195, (1, 3, 5)), (top + 12 < len(rows), 244, (5, 3, 1))):
         if active:
@@ -705,19 +705,16 @@ def check_v40():
     sq_m = stubbed_client(); call(sq_m, "_app_init")
     solid = b"\x00\x3C\x3C\x3C\x3C\x00\x00\x00"
     hollow = b"\x00\x3C\x24\x24\x3C\x00\x00\x00"
-    connecting = b"\x00\x30\x30\x0C\x0C\x00\x00\x00"
-    retrying = b"\x00\x30\x30\x30\x30\x00\x00\x00"
     def led_bytes(): return bytes(sq_m.memory[saddr(240, 8 + dy)] for dy in range(8))
-    for theme, exp in ((2, (hollow, connecting, retrying, solid)), (4, (hollow, connecting, retrying, solid)), (1, (solid,)*4), (3, (solid,)*4)):
+    for theme, offline in ((2, hollow), (4, hollow), (1, solid), (3, solid)):
         sq_m = stubbed_client(); call(sq_m, "_app_init"); call(sq_m, "_ui_key", ord(str(theme)))
-        assert led_bytes() == exp[0], (theme, "offline square")
-        for p in (1, 2, 3):
+        assert led_bytes() == offline, (theme, "offline square")
+        # A connection step is not a state: the square stays as offline (user decision 2026-12-08).
+        for p in (1, 2, 3, 4):
             call(sq_m, "_app_lobby_phase", p)
-            assert led_bytes() == exp[1], (theme, "connecting square", p)
-        call(sq_m, "_app_lobby_phase", 4)
-        assert led_bytes() == exp[2], (theme, "retrying square")
+            assert led_bytes() == offline, (theme, "square during connection step", p)
         ready(sq_m)
-        assert led_bytes() == exp[3], (theme, "online square")
+        assert led_bytes() == solid, (theme, "online square")
 
     return [
         "v40: all 49,152 colours and full redraws match in both blink phases; group headings and the centred counter count visible people",

@@ -819,22 +819,15 @@ static void draw_context(void) __naked
     __endasm;
 }
 
-OUIJA_STATIC_ASSERT(status_refs, MESSAGE_HEADER_PRESENCE + 1u == 0x59 && MESSAGE_HEADER_PROGRESS + 1u == 0x5a &&
-    LOBBY_READY == 5 && offsetof(AppView, connected) == 0 && offsetof(AppView, clock_valid) == 5 &&
-    offsetof(AppView, clock_hour) == 6 && offsetof(AppView, clock_minute) == 7 && offsetof(AppView, clock_second) == 8 && offsetof(AppView, lobby_phase) == 9 && LOBBY_NAMES == 1);
-/* State 0..2 presence, 3 offline, 4..7 the connection steps. The LED is a solid square in the
-   colour themes; the mono themes tell the states apart by its shape. */
+OUIJA_STATIC_ASSERT(status_refs, MESSAGE_HEADER_PRESENCE + 1u == 0x59 &&
+    offsetof(AppView, connected) == 0 && offsetof(AppView, clock_valid) == 5 &&
+    offsetof(AppView, clock_hour) == 6 && offsetof(AppView, clock_minute) == 7 && offsetof(AppView, clock_second) == 8 && LOBBY_NAMES == 1);
+/* State 0..2 presence, 3 offline; the connection steps are welcome lines, not states (user
+   decision 2026-12-08). The LED is a solid square in the colour themes; the mono themes tell
+   offline apart by its shape. */
 static void draw_status(void) __naked
 {
     __asm
-        ld a,(_view_facts+9)
-        or a
-        jr z,ds_presence
-        cp 5
-        jr nc,ds_presence
-        add a,3
-        jr ds_state
-    ds_presence:
         ld a,(_view_facts)
         or a
         ld a,3
@@ -849,10 +842,6 @@ static void draw_status(void) __naked
         ld c,a                      ; C = state
         push bc
         ld hl,0x59                  ; presence labels
-        cp 4
-        jr c,ds_labels
-        inc l                       ; progress labels
-    ds_labels:
         call _view_text
         pop bc
         push bc
@@ -931,14 +920,12 @@ static void draw_status(void) __naked
         call _v40_header_text
         ret
     ds_inks:
-        defb 4,6,2,7,6,6,6,6        ; palette ink by state
+        defb 4,6,2,7                ; palette ink by state
     ds_shape:
-        defb 0,0,0,6,12,12,12,18    ; mono LED by state, as an offset into ds_leds
+        defb 0,0,0,6                ; mono LED by state, as an offset into ds_leds
     ds_leds:
         defb 0x3c,0x3c,0x3c,0x3c,0,0 ; connected, and every state in the colour themes
         defb 0x3c,0x24,0x24,0x3c,0,0 ; offline: hollow square
-        defb 0x30,0x30,0x0c,0x0c,0,0 ; connecting: two quarters
-        defb 0x30,0x30,0x30,0x30,0,0 ; retrying: left half
     __endasm;
 }
 
@@ -1574,13 +1561,14 @@ static void draw_lobby_arrows(void) __naked
     __endasm;
 }
 
-/* "(12/64) " or, from 100 rows, "(12/128)": MAX_CONTACTS stays below 200. The text is built in
-   chat_text, which every caller only uses as scratch. */
+/* "(12/64) " or, from 100 rows, "(12/128)": MAX_CONTACTS stays below 200. Both numbers count
+   online contacts only, those in the window over all of them (user decision 2026-12-08). The
+   text is built in chat_text, which every caller only uses as scratch. */
 static void draw_lobby_count(void) __naked
 {
     __asm
         call _view_count
-        push hl                     ; L = known rows
+        push hl                     ; L = online rows
         call _view_listed
         ld a,(_lobby_top)
         ld c,a
@@ -1604,9 +1592,13 @@ static void draw_lobby_count(void) __naked
         dec a
         ld l,a
         call _view_at
+        call _view_status           ; a heading is no contact: offline
+        ld de,15
+        add hl,de
+        ld a,(hl)
         pop bc
-        bit 7,l                     ; headings are 128 and up
-        jr nz,dlc_more
+        or a
+        jr z,dlc_more
         inc c
     dlc_more:
         djnz dlc_at
@@ -1617,7 +1609,7 @@ static void draw_lobby_count(void) __naked
         call td_put
         ld (hl),0x2f
         inc hl
-        pop bc                      ; C = known rows
+        pop bc                      ; C = online rows
         ld a,c
         cp 100
         jr c,dlc_all

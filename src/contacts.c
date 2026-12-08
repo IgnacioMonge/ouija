@@ -178,6 +178,12 @@ uint8_t contacts_filtered(void) { return favorites_only; }
 void contacts_toggle_favorites(void) { favorites_only ^= 1; order_clean = 0; }
 uint8_t contacts_local(void) { return local_state; }
 uint8_t contacts_count(void) { return known_count; }
+uint8_t contacts_online(void)
+{
+    uint8_t i = MAX_CONTACTS, n = 0;
+    do if (facts[--i] & ONLINE) ++n; while (i);
+    return n;
+}
 
 void contacts_local_state(uint8_t state) __z88dk_fastcall { local_state = state; }
 
