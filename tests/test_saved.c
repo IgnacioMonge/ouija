@@ -167,6 +167,10 @@ int main(void)
         memcpy(saved_cfg, "OZC1", 4); saved_cfg[4] = 0x15; saved_cfg[5] = saved_cfg[6] = 0; checksum(saved_cfg, 8);
         assert(saved_load_config() && saved_config()->sound_mask == 0x15 && saved_config()->theme == 1 &&
                saved_config()->startup == 0 && saved_config()->filter == 0);
+        /* A stored mask the session reads as silence loads as 0. */
+        saved_cfg[4] = 0x1E; checksum(saved_cfg, 8); assert(saved_load_config() && saved_config()->sound_mask == 0);
+        saved_cfg[4] = 0x01; checksum(saved_cfg, 8); assert(saved_load_config() && saved_config()->sound_mask == 0);
+        saved_cfg[4] = 0x03; checksum(saved_cfg, 8); assert(saved_load_config() && saved_config()->sound_mask == 0x03);
         assert(saved_save_config(&want));
         saved_cfg[7] ^= 1; assert(!saved_load_config() && saved_config()->sound_mask == 0x0D);
         saved_cfg[7] ^= 1; trailing_file = saved_cfg; assert(!saved_load_config() && saved_config()->sound_mask == 0x0D);

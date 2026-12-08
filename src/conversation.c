@@ -294,15 +294,16 @@ static uint8_t append(uint8_t slot, const char *text) __naked __z88dk_callee
 }
 #endif
 
-/* SpecTalkZX rule: break at the last space, hard-cut a long word. */
+/* SpecTalkZX rule: break at the last space, hard-cut a long word. History keeps 6 bits a
+   character, so the row takes each one as it will be read back: 0x60 and above drop 0x20. */
 #ifdef OUIJA_HOST
 static const char *wrap_row(const char *text, char kind, uint8_t width)
 {
-    uint8_t n = 0, space = 0;
+    uint8_t n = 0, space = 0, i;
     while (text[n] && n < width) { if (text[n] == ' ') space = n; n++; }
     if (text[n] && text[n] != ' ' && space) n = space;
     row[0] = kind; row[1] = ' ';
-    memcpy(row + 2, text, n);
+    for (i = 0; i < n; ++i) row[i + 2] = (char)((uint8_t)text[i] < 0x60 ? text[i] : text[i] - 0x20);
     row[n + 2] = 0;
     for (text += n; *text == ' '; ++text) {}
     return text;
@@ -358,13 +359,19 @@ static const char *wrap_row(const char *text, char kind, uint8_t width) __naked
         inc hl
         ex de,hl                    ; DE = the text of the row
         pop hl
-        ld c,b
-        ld b,0
-        ld a,c
-        or a
-        jr z,wr_end
-        ldir
-    wr_end:
+        inc b
+        jr wr_more
+    wr_char:
+        ld a,(hl)
+        cp 0x60
+        jr c,wr_put
+        sub 0x20
+    wr_put:
+        ld (de),a
+        inc hl
+        inc de
+    wr_more:
+        djnz wr_char
         xor a
         ld (de),a
     wr_spaces:

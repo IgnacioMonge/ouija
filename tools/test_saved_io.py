@@ -267,6 +267,14 @@ def config_persistence():
     assert m.l == 1
     ui.call(m, "_saved_config")
     assert bytes(m.memory[m.hl:m.hl + 5]) == b"\x15\x01\x01\x00\x00"
+    # A stored mask the session reads as silence loads as 0: categories without SOUNDS, or SOUNDS alone.
+    for stored, loaded in ((0x1E, 0), (0x01, 0), (0x00, 0), (0x03, 0x03), (0x1F, 0x1F)):
+        ozc1[4], ozc1[7] = stored, ozc1[7] ^ ozc1[4] ^ stored
+        fs.files["/OUIJAZX.CFG"] = bytes(ozc1)
+        ui.call(m, "_saved_load_config")
+        assert m.l == 1
+        ui.call(m, "_saved_config")
+        assert m.memory[m.hl] == loaded, ("stored sound mask", stored)
 
     fs.files["/OUIJAZX.CFG"] = raw
     ui.call(m, "_saved_load_config")

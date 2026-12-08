@@ -585,6 +585,19 @@ int main(void)
     strcpy(incoming, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}xx0\r\n\r\n");
     length = (unsigned)strlen(incoming);
     assert(run() == -1);
+    /* A chunk size that would wrap 16 bits is refused, not read as a smaller one. */
+    reset();
+    strcpy(incoming, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n10000\r\n\r\n");
+    length = (unsigned)strlen(incoming);
+    assert(run() == -1);
+    reset();
+    strcpy(incoming, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n100002\r\n{}\r\n0\r\n\r\n");
+    length = (unsigned)strlen(incoming);
+    assert(run() == -1);
+    reset();
+    strcpy(incoming, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n00000002\r\n{}\r\n0\r\n\r\n");
+    length = (unsigned)strlen(incoming);
+    assert(run() == 1);
 
     /* A full-window body validates; the walk's closing NUL takes the byte after the window. */
     strcpy(json, "{}");

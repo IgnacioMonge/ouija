@@ -1061,9 +1061,8 @@ static void line_done(void)
     case ST_CHUNK_SIZE:
         num = 0;
         check(hex_digit());
-        while (hex_digit()) {
-            if (num > 0x7FFFu) bad();
-        }
+        /* 0x7FFF at most: past 0x07FF a further digit stays unread, for end_or to refuse. */
+        while (num < 0x0800u && hex_digit()) {}
         end_or(';');
         if (num) {
             state = ST_RAW;
@@ -1512,13 +1511,12 @@ static void line_done(void) __naked
         call _hex_digit
         call _check
     ld_hex:
+        ld a,(_num+1)
+        cp 8
+        jr nc,ld_size               ; a further digit would pass 0x7FFF: end_or refuses it
         call _hex_digit
         dec l
-        jr nz,ld_size
-        ld a,(_num+1)
-        rla
-        call c,_bad                 ; above 0x7FFF
-        jr ld_hex
+        jr z,ld_hex
     ld_size:
         ld l,0x3b
         call _end_or

@@ -193,6 +193,8 @@ uint8_t saved_load_config(void)
             SavedConfig next;
             cfg_defaults(&next);
             next.sound_mask = buf[4] & 0x1Fu;
+            /* As sound_set_mask reads it: a category without SOUNDS, or SOUNDS alone, is silence. */
+            if (!(next.sound_mask & 1u) || next.sound_mask == 1u) next.sound_mask = 0;
             if (buf[3] == '2') {
                 int8_t tz = (int8_t)buf[5];
                 uint8_t flags = buf[6];
@@ -1059,6 +1061,9 @@ uint8_t saved_load_config(void) __naked
         ld c, a
         ld d, 0
         jr lg_store
+    lg_no:                      ; here, within reach of every refusal
+        ld l, 0
+        ret
     lg_two:
         ld a, c
         add a, 12
@@ -1075,6 +1080,13 @@ uint8_t saved_load_config(void) __naked
         pop bc
         ld a, b
         and 31
+        bit 0, a                    ; as sound_set_mask reads it: a category without SOUNDS,
+        jr z, lg_mute               ; or SOUNDS alone, is silence
+        cp 2
+        jr nc, lg_mask
+    lg_mute:
+        xor a
+    lg_mask:
         ld (hl), a
         inc hl
         ld (hl), c
@@ -1106,9 +1118,6 @@ uint8_t saved_load_config(void) __naked
         ld bc, 5
         ldir
         ld l, 1
-        ret
-    lg_no:
-        ld l, 0
         ret
     __endasm;
 }

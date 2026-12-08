@@ -204,7 +204,7 @@ static void forget_contact(void) {
     assert(app_peer("cccccccccccccccc", "New", 1) == 1);
     assert(!app_receive(1, 1, "no chat")); link_up(1);
     assert(app_receive(1, 1, "fresh") && conversation_state(1)->history_count == 1);
-    assert(!strcmp(history_rows[HISTORY_ROWS], "> fresh"));
+    assert(!strcmp(history_rows[HISTORY_ROWS], "> FRESH"));
     for (i = 0; i < MAX_CONTACTS; ++i) app_action(UI_ACTION_FORGET);
     assert(view == VIEW_LOBBY && selected == VIEW_LOBBY);
     before = forgets; app_action(UI_ACTION_FORGET); assert(forgets == before);
@@ -387,7 +387,7 @@ static void partial_receive(void) {
         else if (i == 1) { app_peer_state(0, 0, 0); app_peer_state(0, 0, 1); }
         else ready();
         assert(app_receive(0, 1, "new session"));
-        assert(conversation_state(0)->history_count == 3 && !strcmp(history_rows[2], "> new session"));
+        assert(conversation_state(0)->history_count == 3 && !strcmp(history_rows[2], "> NEW SESSION"));
     }
     memcpy(text, "word ", 5); memset(text + 5, 'x', 60); text[65] = ' ';
     memset(text + 66, 'y', 54); text[120] = 0;
@@ -395,7 +395,7 @@ static void partial_receive(void) {
         app_init(); ready(); history_writes = 0; history_fail_at = fail_at;
         assert(!app_receive(0, 1, text)); history_fail_at = 0;
         assert(app_receive(0, 1, text) && conversation_state(0)->history_count == 5);
-        assert(!strcmp(history_rows[0], "> word"));
+        assert(!strcmp(history_rows[0], "> WORD"));
         assert(strlen(history_rows[1]) == 42 && strlen(history_rows[2]) == 22);
         assert(strlen(history_rows[3]) == 42 && strlen(history_rows[4]) == 16);
     }
@@ -460,7 +460,7 @@ static void compact_chat_contract(void)
         assert(!app_receive(0, 2, text) && conversation_state(0)->history_count == before - 1);
         history_fail_at = 0;
         assert(app_receive(0, 2, text) && conversation_state(0)->history_count == 6);
-        assert(!strcmp(history_rows[0], "> a"));
+        assert(!strcmp(history_rows[0], "> A"));
         for (i = 1; i < 6; ++i) assert(history_rows[i][0] == 'i');
     }
 
@@ -470,16 +470,16 @@ static void compact_chat_contract(void)
     memset(text + 34, 'y', 38); strcpy(text + 72, " tail");
     assert(app_receive(0, 1, text) && conversation_state(0)->history_count == 3);
     assert(strlen(history_rows[0]) == 33 && strlen(history_rows[1]) == 42);
-    assert(history_rows[1][2] == 'a' && !strcmp(history_rows[2], "i tail"));
+    assert(history_rows[1][2] == 'A' && !strcmp(history_rows[2], "i TAIL"));
     reopen(0);
     strcpy(text, "ab "); memset(text + 3, 'x', 28); strcpy(text + 31, " next");
     assert(app_receive(0, 2, text) && conversation_state(0)->history_count == 2);
-    assert(strlen(history_rows[0]) == 33 && !strcmp(history_rows[1], "i next"));
+    assert(strlen(history_rows[0]) == 33 && !strcmp(history_rows[1], "i NEXT"));
     reopen(0);
     strcpy(text, "Ab "); memset(text + 3, 'x', 32); strcpy(text + 35, " next");
     type(text); app_key(13);
     assert(conversation_state(0)->history_count == 2 && strlen(history_rows[0]) == 37);
-    assert(!strcmp(history_rows[1], "o next"));
+    assert(!strcmp(history_rows[1], "o NEXT"));
     app_receipt(0, sent_seq);
 
     app_init(); ready();
@@ -492,7 +492,7 @@ static void compact_chat_contract(void)
     app_receipt(0, sent_seq);
     assert(history_rows[0][0] == '+' && !strcmp(history_rows[0] + 1, saved[0] + 1));
     for (i = 1; i < 4; ++i) assert(!strcmp(history_rows[i], saved[i]));
-    assert(history_rows[0][2] == 'm' && history_rows[0][3] == 'I');
+    assert(history_rows[0][2] == 'M' && history_rows[0][3] == 'I');
     type("draft"); before = sends;
     app_action(UI_ACTION_HELP);
     assert(saved_list == PANEL_HELP && view == 0 && selected == 0 && !strcmp(conversation_draft(0), "draft") && sends == before);
@@ -643,7 +643,7 @@ static void full_directory(void)
     type("draft low"); open_chat(63); type("MiXeD"); app_key(8); type("a");
     assert(!strcmp(conversation_draft(0), "draft low") && !strcmp(conversation_draft(63), "MiXeaD"));
     app_key(13);
-    assert(sent_slot == 63 && !strcmp(sent, "MiXeaD") && !strcmp(history_rows[R0], "? MiXeaD"));
+    assert(sent_slot == 63 && !strcmp(sent, "MiXeaD") && !strcmp(history_rows[R0], "? MIXEAD"));
     app_receipt(0, sent_seq); assert(history_rows[R0][0] == '?');
     app_receipt(63, sent_seq); assert(history_rows[R0][0] == '+');
     link_up(62); assert(app_receive(62, 1, "upper unread"));
@@ -653,12 +653,12 @@ static void full_directory(void)
     history_writes = 0; history_fail_at = 2;
     assert(!app_receive(63, 1, text) && conversation_state(63)->history_count == 2);
     history_fail_at = 0;
-    assert(app_receive(0, 1, "low history") && !strcmp(history_rows[0], "> low history"));
+    assert(app_receive(0, 1, "low history") && !strcmp(history_rows[0], "> LOW HISTORY"));
     assert(app_receive(63, 1, text) && conversation_state(63)->history_count == 5);
     assert(history_rows[R0 + 1][0] == '>' && history_rows[R0 + 2][0] == 'i');
     for (i = 5; i < HISTORY_ROWS; ++i) assert(app_receive(63, i + 100, "top row"));
-    assert(conversation_state(63)->history_count == HISTORY_ROWS && !strcmp(history_rows[R0 + HISTORY_ROWS - 1], "> top row"));
-    assert(!strcmp(history_rows[0], "> low history") && !strcmp(conversation_draft(0), "draft low"));
+    assert(conversation_state(63)->history_count == HISTORY_ROWS && !strcmp(history_rows[R0 + HISTORY_ROWS - 1], "> TOP ROW"));
+    assert(!strcmp(history_rows[0], "> LOW HISTORY") && !strcmp(conversation_draft(0), "draft low"));
     type("tail draft");
     memset(saved_entries, 0, sizeof saved_entries);
     strcpy(saved_entries[0][SAVED_LIMIT - 1], peer_serial(63));

@@ -285,7 +285,9 @@ static void close_chat(void)
 {
     app_facts.open = VIEW_LOBBY;
     app_facts.roster_focus = 0;
-    ui_render(UI_STATUS | UI_CHAT | UI_INPUT);
+    /* Under a panel there is no chat to draw, and drawing the panel would call its overlay from
+       wherever the chat closed: from inside a MATCH request, over the overlay that is running. */
+    ui_render(app_facts.saved_list ? UI_STATUS | UI_INPUT : UI_STATUS | UI_CHAT | UI_INPUT);
 }
 
 static void notify_join_as(const char *a, const char *b, uint8_t req) __z88dk_callee

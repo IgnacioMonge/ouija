@@ -1183,6 +1183,19 @@ Decisiones del usuario del 2026-12-07. La idea parte de la barra de scroll de SP
 - **Medidas.** Integrada sobre `main` `ba7d366` el 2026-12-07 (historial de 128 filas, §32). TAP LAN de 41.925 B, SHA256 `6de463e151245b087386a11a310b4f7ab17a7f1a6b85e4070700e123b17c9968`. Residente de 30.855 B, 107 B más que sin la marca. La BSS termina en `$F517` y deja 2.281 B hasta el suelo de pila (`$FE00`): la marca cuesta 108 B. Overlays `match`, `saved` y `panels` de 3.720, 3.106 y 2.107 B, sin cambio. Pila ejercitada de 143 B. Pasan las nueve suites de §32.6 y `test_resident_ops`, con `scroll_mark_test` nuevo en `tools/test_ui.py`. **HW PENDING**: sin probar en FuseX ni en el cartucho.
 - **Caminos al scroll.** `ui_chat_scroll` solo se llama desde `scroll_chat` de `src/app.c`, y este solo desde ↑/↓ en el editor (§31.11) y Caps Shift+3/4 o Symbol Shift+Q/W. LIVE repinta el chat entero y no deja marca.
 
+### 31.13 Correcciones tras la auditoría del 2026-12-07
+
+Decisión del usuario del 2026-12-08: «Sí, ese lote», a la propuesta de corregir los cinco hallazgos de la auditoría de `48dccd0..cec9ca4` que no necesitaban una decisión suya. El informe está en `work/audit-2026-12-07/REPORT.md` del worktree `.claude/worktrees/pensive-fermat-49b0f3`, sin versionar. Siguen abiertos el plazo de 60 s de todo enlace en etapa 1 (I-1), el margen de `RING_TIME` (M-3), los hallazgos de pruebas y documentación (M-5 a M-9) y los heredados H-3 a H-7.
+
+- **Fila plegada al llegar (M-1).** El historial guarda 6 bits por carácter, pero la fila recién llegada o recién enviada se dibujaba con el texto original: `` ` { | } ~ `` aparecían con su glifo y pasaban a `@ [ \ ] ^` en el primer repintado del chat. `wrap_row` de `src/conversation.c` copia ahora cada carácter como lo devolverá el historial: de `0x60` en adelante resta `0x20`. La fila se ve igual al llegar que al releerla. Cuesta 7 B residentes.
+- **Máscara de SOUNDS al cargar (M-2).** La sesión lee como silencio una máscara con categorías y sin SOUNDS (`0x1E`), o con SOUNDS y sin categorías (`0x01`); el valor guardado no se normalizaba. Con un CFG anterior a `2b728e5` cualquier ENTER en SETTINGS o SOUNDS mostraba la fila SAVE y «Changes active» sin cambio real, y la reconexión dejaba de recargar el CFG. `saved_load_config` guarda ahora la máscara con la regla de `sound_set_mask`. Cuesta 9 B en el overlay `saved`; la salida de rechazo `lg_no` pasa al centro de la rutina para seguir al alcance de sus saltos relativos.
+- **Desplazamientos del reloj (M-4).** `ds_field` de `src/ui.c` lee la hora, el minuto y el segundo por desplazamiento en `AppView`, y la aserción solo fijaba el segundo. Ahora fija también `clock_hour` en 6 y `clock_minute` en 7. Sin coste.
+- **Tamaño de trozo `chunked` (H-1).** El tamaño se acumulaba en 16 bits y el límite se comprobaba después de desplazar: `10000` se leía como trozo final y `100002` como un trozo de 2 B. No había escritura fuera de búfer, pero un servidor o un intermediario podía truncar o desalinear la respuesta. Ahora, con `0x0800` o más acumulado, no se lee otro dígito y `end_or` rechaza el que sobre. El máximo aceptado sigue en `0x7FFF`. Cambian los dos gemelos de `src/match_api.c`; el overlay `match` baja 2 B.
+- **Chat que se cierra bajo un panel (H-2).** `close_chat` de `src/app.c` pedía dibujar el chat aunque un panel lo tapara, y eso llama al overlay `panels` desde donde se cierre el chat: también desde una petición a MATCH, con `match` en ejecución y en la pila. Con un panel abierto ya no pide `UI_CHAT`. El panel no depende del chat abierto, y `saved_close` repinta todo al cerrarlo. Cuesta 9 B residentes.
+- **Pruebas.** En `tools/test_ui.py`: `folded_arrival_test` compara, con el historial real, la pantalla al llegar un mensaje con su repintado completo; `covered_chat_test` cierra con `app_request_gone` el chat de un contacto no favorito bajo FAVS, con HELP abierto y `match` en el hueco de overlays, y exige que el overlay no cambie; `match_api_test` añade cinco tamaños de trozo. `tools/test_saved_io.py` carga cinco máscaras. En host, `tests/test_match_api.c` y `tests/test_saved.c` prueban lo mismo sobre los gemelos C. Todas fallaban antes del cambio y pasan después. `covered_chat_test` demuestra el cambio de overlay al cerrar el chat bajo un panel; no ejecuta el cierre desde dentro de un envío a MATCH, que ninguna suite Z80 alcanza. Las dos pruebas nuevas no llevan etiqueta: la cuenta sigue en 47.
+- **Expectativas en mayúsculas.** Con el pliegue en `wrap_row`, el historial simulado de las pruebas recibe ya el texto en mayúsculas, como la SRAM. Pasan a mayúsculas 9 expectativas de `tools/test_ui.py` y 18 líneas de `tests/test_client.c` y `tests/test_conversation.c`.
+- **Medidas.** Residente 28.474 B (+16 B), BSS de 7.325 B hasta `$EBD7`, margen 4.649 B, pila reservada 512 B con 123 B ejercitados y 64 B en el analizador. Overlays `match` 2.988 B (−2), `saved` 2.167 B (+9) y `panels` 1.447 B. TAP LAN de 38.229 B, SHA256 `aa65e5bddef12308744f747f85cde3f9c38e99edac0a41690fc5107e90601889`. Pasan las nueve suites y `tools/test_resident_ops.py`. Las reproducciones de la auditoría dan 0 bytes de diferencia entre llegada y repintado en los nueve textos de `fold_probe2.py`, 0 en el envío de ``abc{|}~`xy`` (antes 216) y rechazan los tres tamaños de `z80_chunk.py`. Los diferenciales de `work/asm-leaves/run.py` no se han ejecutado, porque sus referencias no están versionadas. HW PENDING.
+
 ## 32. Capas actuales del cliente
 
 Este es el mapa vigente del cliente del cartucho, comprobado el 2026-12-07 contra las fuentes de este árbol, sobre `main` `80df7c9`. Sustituye a las tablas de §19 y §23 como referencia. También sustituye lo que §29 a §31 dicen sobre el número de chats, las páginas SRAM y el historial. Las medidas proceden del TAP LAN de §32.6.
@@ -1194,7 +1207,7 @@ Una auditoría de solo lectura de la memoria y del historial (`work/memory-audit
 | Decisión | Efecto |
 |---|---|
 | El historial no sobrevive al apagado | El historial vive solo en la SRAM del cartucho. El cliente ya no crea ni lee `/OUIJAZX.HST` y el aviso «Cannot open the XFS history» desaparece. |
-| El texto es siempre mayúsculas | Cada carácter guardado ocupa 6 bits. Las minúsculas se guardan como mayúsculas y `` ` { | } ~ `` como `@ [ \ ] ^`. La pantalla ya mostraba el texto en mayúsculas. |
+| El texto es siempre mayúsculas | Cada carácter guardado ocupa 6 bits. Las minúsculas se guardan como mayúsculas y `` ` { | } ~ `` como `@ [ \ ] ^`. La pantalla ya mostraba el texto en mayúsculas. La fila se dibuja ya plegada al llegar o al enviarse (§31.13). |
 | Un solo tipo de guardado: 12 chats de 128 filas | `MAX_CHATS` baja de 16 a 12 y `HISTORY_ROWS` sube de 64 a 128. Cada chat tiene su página SRAM desde el arranque. El aviso al abrir el decimotercero es «12 chats open: USER > CLOSE one». |
 | Rehacer esta sección | Hecho aquí. |
 
@@ -1228,9 +1241,9 @@ El registro de cada paso, con sus medidas de build, está en `work/memory-audit/
 | `$5D0C-$5DBF` | 180 | Libre. |
 | `$5DC0-$5FC9` | 522 | Búfer de las listas guardadas: lectura y verificación, 261 B cada una. |
 | `$5FCA-$5FF4` | 43 | Fila de historial leída. Quedan 11 B libres hasta el origen. |
-| `$6000-$CF29` | 28.458 | Residente: código, constantes y datos iniciados. Es lo que va en el TAP. |
-| `$CF2A-$EBC6` | 7.325 | BSS. Incluye el hueco de overlays (3.840 B) y `ovl_match_bss` (768 B). Durante la carga aloja el bloque de staging. |
-| `$EBC7-$FDFF` | 4.665 | Margen. |
+| `$6000-$CF39` | 28.474 | Residente: código, constantes y datos iniciados. Es lo que va en el TAP. |
+| `$CF3A-$EBD6` | 7.325 | BSS. Incluye el hueco de overlays (3.840 B) y `ovl_match_bss` (768 B). Durante la carga aloja el bloque de staging. |
+| `$EBD7-$FDFF` | 4.649 | Margen. |
 | `$FE00-$FFFF` | 512 | Pila. El CRT arranca con `ld sp,$0000`. |
 
 Los búferes bajo `$6000` no están en el TAP ni en la BSS y arrancan con contenido desconocido: cada uno se escribe antes de leerse. `src/memory_map.h` fija sus direcciones y `tools/cold.py` comprueba que no pisan el cargador ni el origen. `tools/build.py` falla si el hueco de overlays baja de `$8000`, si la BSS invade la pila o si el bloque de staging no cabe entre el residente y la pila.
@@ -1248,7 +1261,7 @@ Memoria es la única capa que pagina. El firmware 1.4 entrega 20 páginas de 4 K
 | 1 | 1 | Catálogo de avisos | 3.330 | El cargador lo deja en `$4000`; `memory_boot` lo copia |
 | 2 | 2 | Assets: marco v40, cuatro temas y tira del menú | 1.016 | Cargador |
 | 2 | 2, desde 1.016 | Borradores: 12 × 121 B | 1.452 | Conversaciones |
-| 3 a 5 | 3 a 5 | Overlays `match`, `saved` y `panels`, expandidos, con su longitud en el desplazamiento 3.840 | 2.990, 2.158 y 1.447 | Cargador |
+| 3 a 5 | 3 a 5 | Overlays `match`, `saved` y `panels`, expandidos, con su longitud en el desplazamiento 3.840 | 2.988, 2.167 y 1.447 | Cargador |
 | 6 a 17 | 6 a 17 | Historial: una página por chat, 128 registros de 32 B | 4.096 | `memory_boot` reserva; Persistencia escribe |
 
 **Carga.** El TAP lleva tres bloques CODE. `OuijaStg` contiene los assets en bruto y los tres overlays en ZX0, y se carga sobre el futuro BSS. `memory_stage` reserva las páginas 2 a 5 y expande cada overlay dentro de la suya. `OuijaCold` se carga en `$4000`. Ya en el cliente, `memory_boot` reserva las otras 14 páginas y copia el catálogo.
@@ -1273,7 +1286,7 @@ La clave de una fila es `chat × 128 + fila`. Solo Conversaciones la calcula y m
 
 ### 32.6 Medidas y verificación
 
-Build del perfil LAN (`--service ouijazx.dev --stun 192.168.0.211 --stun-port 3478 --utc-offset 60`). El [TAP LAN](../build/lan/OuijaZX.tap) ocupa 38.205 B, con SHA256 `0bc72bc65198b4b5ed1942c40a6871ae6ba376c72293b2da9185effc6537dd21`, e incluye la marca de scroll de §31.12, los dos lotes de hojas en ensamblador de §32.8, el render de §32.9 y la corrección del lector de §31.11: residente de 28.458 B, BSS de 7.325 B hasta `$EBC7` y 4.665 B de margen. Con nombres de longitud máxima quedan 4.552 B por diferencia, sin compilar. Los overlays `match`, `saved` y `panels` ocupan 2.990, 2.158 y 1.447 B. La tabla compara `80df7c9` con `4af4243`, antes de la marca y del ensamblador (TAP de 41.828 B, SHA256 `b47db8563f9d618adeee6a4baf0b8aea143007154925933cfeb5ce30a4e26c2e`).
+Build del perfil LAN (`--service ouijazx.dev --stun 192.168.0.211 --stun-port 3478 --utc-offset 60`). El [TAP LAN](../build/lan/OuijaZX.tap) ocupa 38.229 B, con SHA256 `aa65e5bddef12308744f747f85cde3f9c38e99edac0a41690fc5107e90601889`, e incluye la marca de scroll de §31.12, los dos lotes de hojas en ensamblador de §32.8, el render de §32.9, la corrección del lector de §31.11 y las correcciones de §31.13: residente de 28.474 B, BSS de 7.325 B hasta `$EBD7` y 4.649 B de margen. Con nombres de longitud máxima quedan 4.536 B por diferencia, sin compilar. Los overlays `match`, `saved` y `panels` ocupan 2.988, 2.167 y 1.447 B. La tabla compara `80df7c9` con `4af4243`, antes de la marca y del ensamblador (TAP de 41.828 B, SHA256 `b47db8563f9d618adeee6a4baf0b8aea143007154925933cfeb5ce30a4e26c2e`).
 
 | Medida | `80df7c9` | `4af4243` |
 |---|---:|---:|

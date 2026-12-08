@@ -1105,7 +1105,7 @@ def full_roster_test():
     for seq in range(2, ROWS + 1): receive(machine, CONTACTS - 1, seq, f"High row {seq}")
     assert chat_index(machine, CONTACTS - 1) == CHATS - 1
     assert sorted(machine.history_rows) == list(range((CHATS - 1) * ROWS, CHATS * ROWS))
-    assert history(machine, CONTACTS - 1)[-1] == b"> High row %d" % ROWS
+    assert history(machine, CONTACTS - 1)[-1] == b"> HIGH ROW %d" % ROWS
     assert contact(machine, CONTACTS - 1, 141) == bytes((ROWS,)) and contact(machine, CHATS - 1, 141) == b"\0"
     call(machine, "_app_link_allowed", CHATS - 1); assert machine.hl & 255 == 0, "a chat past MAX_CHATS opened"
     assert not writes, "offscreen background history repainted the visible panel"
@@ -1305,6 +1305,36 @@ def history_wrap_test():
         assert cstring(bytes(machine.memory[row:row + LINE])) == b"> ROW %d" % (ROWS - CHAT_ROWS - step)
 
 
+def folded_arrival_test():
+    """A row arrives drawn as its 6-bit history copy redraws: ` { | } ~ fold on the way in."""
+    machine = stubbed_client()
+    machine.clear_breakpoint(TABLE["_history_read"]); machine.clear_breakpoint(TABLE["_history_write"])
+    call(machine, "_app_init"); ready(machine); peer(machine, 0, "Ada")
+    call(machine, "_app_key", 13); link(machine, 0)
+    receive(machine, 0, 1, "ab`{|}~cd")
+    call(machine, "_app_flush"); settle_lobby(machine)
+    arrived = bytes(machine.memory[0x4000:0x5B00])
+    call(machine, "_ui_render", 16); settle_lobby(machine)
+    assert arrived == bytes(machine.memory[0x4000:0x5B00]), "a folded character changed on redraw"
+
+
+def covered_chat_test():
+    """A chat that closes under a panel draws no chat: the panel stays and the overlay in use is not replaced."""
+    m = stubbed_client()
+    call(m, "_app_init"); ready(m); peer(m, 0, "Ada")
+    call(m, "_app_key", 13); link(m, 0)
+    assert m.memory[TABLE["_view"]] == 0
+    call(m, "_contacts_toggle_favorites")  # under FAVS a non-favourite is listed only while it asks
+    call(m, "_app_request", 0)
+    menu_choose(m, 5, 0)  # HELP covers the chat
+    assert m.memory[TABLE["_saved_list"]] == 3 and m.memory[TABLE["_view"]] == 0
+    call(m, "_match_api_request_buffer")  # MATCH takes the overlay slot, as it does during a request
+    assert m.memory[TABLE["_overlay_current"]] == 0
+    call(m, "_app_request_gone", 0)
+    assert m.memory[TABLE["_view"]] == 255, "the chat that left the list stayed open"
+    assert m.memory[TABLE["_overlay_current"]] == 0, "closing a covered chat replaced the overlay in use"
+
+
 def match_api_test():
     """The parser as linked: SDCC's code, recursion and stack, over a stubbed driver."""
     machine = z80.Z80Machine()
@@ -1436,6 +1466,13 @@ def match_api_test():
     wire["data"] = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}"
     result, reply = poll_reply()
     assert result == 1 and machine.memory[reply + 2] == 3, "overflow poisoned the next HTTP response"
+    # A chunk size that would wrap 16 bits is refused, not read as a smaller one.
+    for body, expected in ((b"2\r\n{}\r\n0\r\n\r\n", 1), (b"00000002\r\n{}\r\n0\r\n\r\n", 1), (b"2\r\n{}\r\n10000\r\n\r\n", 255),
+                           (b"100002\r\n{}\r\n0\r\n\r\n", 255), (b"8000\r\n{}\r\n0\r\n\r\n", 255)):
+        run("_match_api_close")
+        wire["data"], wire["at"] = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" + body, 0
+        assert run("_match_api_start", struct.pack("<HHH", 0x2000, 0x2003, 42)) == 0
+        assert poll_reply()[0] == expected, ("chunk size", body)
     touched = [i for i, byte in enumerate(machine.memory[STACK_FLOOR:STACK_TOP]) if byte != 0xA5]
     stack = STACK_BYTES - min(touched)
     assert stack < 256, ("parser stack", stack)
@@ -1490,7 +1527,7 @@ def renamed_history_test():
     machine = stubbed_client()
     call(machine, "_app_init"); ready(machine); peer(machine, 0, "A", favorite=1); key(machine, 13)
     receive(machine, 0, 1, "x" * 37)
-    assert history(machine, 0) == [b"> " + b"x" * 37]
+    assert history(machine, 0) == [b"> " + b"X" * 37]
     receive(machine, 0, 2, "Hello")
     peer(machine, 0, "Z123456789ab", favorite=1)
     cache = TABLE["_chat_cache"]
@@ -2080,7 +2117,7 @@ def main():
     assert TABLE["timer_roll_font"] == TABLE["ikkle_packed"]
     assert TABLE["_frame_wait"] == TABLE["frame_wait_plain"]
     assert TABLE["_rom_frames"] == 0x5C78, "udp_send must read FRAMES"
-    boot(); overlay_switch_test(); scroll_test(); lobby_scroll_test(); scroll_mark_test(); draft_cursor_test(); long_draft_test(); draft_wrap_cursor_test(); history_wrap_test(); codec_test(); renamed_history_test(); menu_focus_test(); menu_pixels_test()
+    boot(); overlay_switch_test(); scroll_test(); lobby_scroll_test(); scroll_mark_test(); draft_cursor_test(); long_draft_test(); draft_wrap_cursor_test(); history_wrap_test(); folded_arrival_test(); covered_chat_test(); codec_test(); renamed_history_test(); menu_focus_test(); menu_pixels_test()
     roster_counts = full_roster_test()
     parser_stack, match_timing = match_api_test()
     checks = connection_card_test() + chat_focus_restore_test() + check_v40() + sound_settings_test() + request_notice_test() + request_notice_cache_test() + request_notice_length_test()
@@ -2323,7 +2360,7 @@ def main():
 
     reads = machine.history_reads
     measured("send", lambda: key(machine, 13), cells(5, 5, 1, 22) | editor)
-    assert machine.history_reads == reads and history(machine, 0) == [b"? Hi Ada"]
+    assert machine.history_reads == reads and history(machine, 0) == [b"? HI ADA"]
     assert machine.memory[0x58A1] == 0x43
     theme_marks("pending")
     assert contact(machine, 0, 140) == b"\0"
@@ -2338,7 +2375,7 @@ def main():
     measured("stale ACK", lambda: (receipt(machine, 1, 1), receipt(machine, 0, 2)), set(), 0)
     reads = machine.history_reads
     measured("ACK", lambda: receipt(machine, 0, 1), cells(5, 5, 3, 4), 11)
-    assert machine.history_reads == reads + 1 and history(machine, 0) == [b"+ Hi Ada"]
+    assert machine.history_reads == reads + 1 and history(machine, 0) == [b"+ HI ADA"]
     reads = machine.history_reads
     measured("incoming", lambda: receive(machine, 0, 1, "Hi Ignacio, still here."), cells(6, 6, 1, 22))
     assert machine.history_reads == reads
@@ -2361,7 +2398,7 @@ def main():
     for seq in range(2, ROWS + 10): receive(machine, 0, seq, f"Message {seq:02d} for scroll")
     assert contact(machine, 0, 141) == bytes((ROWS,))
     assert all(machine.memory[a] == b for a, b in protected.items()), "append scroll overwrote another owner"
-    assert history(machine, 0)[-1] == b"> Message %d for scroll" % (ROWS + 9)
+    assert history(machine, 0)[-1] == b"> MESSAGE %d FOR SCROLL" % (ROWS + 9)
     same_as_redraw("append scroll")
     reads = machine.history_reads
     measured("scroll older", lambda: key(machine, 128), chat | notice | chat_mark, 3200)
@@ -2385,14 +2422,14 @@ def main():
     call(machine, "_app_receive", stack_args=struct.pack("<BHH", 0, 43, 0x2200))
     assert machine.hl & 255 == 0
     machine.history_fail_at = 0; receive(machine, 0, 43, "x" * 120)
-    assert history(machine, 0) == before[4:] + [b"> " + b"x" * 31, b"i " + b"x" * 40, b"i " + b"x" * 40, b"i " + b"x" * 9]
+    assert history(machine, 0) == before[4:] + [b"> " + b"X" * 31, b"i " + b"X" * 40, b"i " + b"X" * 40, b"i " + b"X" * 9]
     same_as_redraw("partial retry")
     five = ("a " + "b" * 39 + " ") * 2 + "a " + "b" * 34
     for seq, text in ((45, "c" * 40 + " " + "d" * 30), (46, "e" * 120), (47, five)):
         reads = machine.history_reads; receive(machine, 0, seq, text)
         assert machine.history_reads == reads
         same_as_redraw(f"multi-row append {seq}")
-    assert history(machine, 0)[-5:] == [b"> a", b"i " + b"b" * 39, b"i a", b"i " + b"b" * 39, b"i a " + b"b" * 34]
+    assert history(machine, 0)[-5:] == [b"> A", b"i " + b"B" * 39, b"i A", b"i " + b"B" * 39, b"i A " + b"B" * 34]
     snapshot(machine, "ui-chat-history")
     checks += [f"{ROWS}-row ring, per-contact scroll/unread and LIVE preserve history and redraw equivalence",
                "one-row scroll reads exactly one entering history row; partial retries resume without duplicates",
@@ -2416,7 +2453,7 @@ def main():
     assert cstring(contact(machine, 0, 19, 121)) == b"csf1568" and machine.memory[TABLE["_current_theme"]] == 1
     key(machine, 13)
     machine.set_memory_block(0x2000, b"Simulated failure\0"); call(machine, "_app_send_failed", 0x2000)
-    assert history(machine, 0)[-1] == b"! csf1568" and cstring(contact(machine, 0, 19, 121)) == b"csf1568"
+    assert history(machine, 0)[-1] == b"! CSF1568" and cstring(contact(machine, 0, 19, 121)) == b"csf1568"
     tick(250)
     # Focused chat cursor blinks strictly inside editor; unfocused idle stays 0 VRAM writes.
     measured("caret blink", lambda: [(call(machine, "_app_tick"), call(machine, "_ui_tick")) for _ in range(50)], editor, 32)
@@ -2464,7 +2501,7 @@ def main():
     call(machine, "_app_receive", stack_args=struct.pack("<BHH", 0, 99, 0x2200))
     assert machine.hl & 255 == 0
     menu_choose(machine, 1, 3); machine.history_fail_at = 0; receive(machine, 0, 99, "z" * 120)
-    assert history(machine, 0) == [b"> " + b"z" * 31, b"i " + b"z" * 40, b"i " + b"z" * 40, b"i " + b"z" * 9]
+    assert history(machine, 0) == [b"> " + b"Z" * 31, b"i " + b"Z" * 40, b"i " + b"Z" * 40, b"i " + b"Z" * 9]
     menu_choose(machine, 1, 2)
     assert contact(machine, 0, 0, 161) == bytes(161) and chat_index(machine, 0) is None
     assert machine.memory[TABLE["_view"]] == 255 and machine.memory[TABLE["_selected"]] == 1

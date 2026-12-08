@@ -820,7 +820,7 @@ static void draw_context(void) __naked
 
 OUIJA_STATIC_ASSERT(status_refs, MESSAGE_HEADER_PRESENCE + 1u == 0x59 && MESSAGE_HEADER_PROGRESS + 1u == 0x5a &&
     LOBBY_READY == 5 && offsetof(AppView, connected) == 0 && offsetof(AppView, clock_valid) == 5 &&
-    offsetof(AppView, clock_second) == 8 && offsetof(AppView, lobby_phase) == 9 && LOBBY_NAMES == 1);
+    offsetof(AppView, clock_hour) == 6 && offsetof(AppView, clock_minute) == 7 && offsetof(AppView, clock_second) == 8 && offsetof(AppView, lobby_phase) == 9 && LOBBY_NAMES == 1);
 /* State 0..2 presence, 3 offline, 4..7 the connection steps. The LED is a solid square in the
    colour themes; the mono themes tell the states apart by its shape. */
 static void draw_status(void) __naked

@@ -69,10 +69,10 @@ static void storing_without_ux(void)
     assert(conversation_state(15)->unread == 1 && !conversation_scroll(15, 0));
     conversation_read(15);
     assert(!conversation_state(15)->unread);
-    assert(!strcmp(rows[B], "> one two three four five six seven"));
-    assert(!strcmp(rows[B + 1], "i eight nine ten eleven twelve"));
+    assert(!strcmp(rows[B], "> ONE TWO THREE FOUR FIVE SIX SEVEN"));
+    assert(!strcmp(rows[B + 1], "i EIGHT NINE TEN ELEVEN TWELVE"));
     visible = 1; /* Even enabled inert observers cannot prevent the commit. */
-    assert(conversation_receive(0, 1, "also stored") && !strcmp(rows[0], "> also stored"));
+    assert(conversation_receive(0, 1, "also stored") && !strcmp(rows[0], "> ALSO STORED"));
     assert(!conversation_state(0)->unread && arrivals == 1);
     assert(!conversation_receive(MAX_CONTACTS, 1, "invalid slot"));
 }
@@ -93,7 +93,7 @@ static void partial_retry(void)
     fail_at = 0;
     assert(conversation_receive(15, 8, text));
     assert(conversation_state(15)->history_count == 4 && arrivals == 1 && reads == 0);
-    assert(rows[B + 2][0] == 'i' && !strcmp(rows[B + 3], "i xxxxx"));
+    assert(rows[B + 2][0] == 'i' && !strcmp(rows[B + 3], "i XXXXX"));
     /* Failure on the first row leaves no partial transaction to block a new send. */
     reset(); fail_at = 1;
     assert(!conversation_receive(0, 9, "failed") && !conversation_state(0)->history_count);
@@ -118,12 +118,12 @@ static void acknowledgements(void)
 {
     reset(); type(15, "outgoing"); conversation_send(15);
     assert(sent_slot == 15 && !strcmp(sent, "outgoing") && conversation_busy(15));
-    assert(!conversation_state(15)->draft_len && !strcmp(rows[B], "? outgoing"));
+    assert(!conversation_state(15)->draft_len && !strcmp(rows[B], "? OUTGOING"));
     conversation_receipt(0, sent_id);
     conversation_receipt(15, sent_id + 1);
     assert(conversation_busy(15) && marks == 0 && reads == 0);
     conversation_receipt(15, sent_id);
-    assert(!conversation_busy(15) && !strcmp(rows[B], "+ outgoing") && marks == 1);
+    assert(!conversation_busy(15) && !strcmp(rows[B], "+ OUTGOING") && marks == 1);
     conversation_receipt(15, sent_id);
     assert(marks == 1 && reads == 1);
 }
