@@ -5,7 +5,7 @@ import shutil
 import subprocess
 
 from build import ROOT, STACK_BYTES, STACK_TOP, sha256, symbols
-from v40_assets import prepare
+from demo_history import DEMO_REVISION, inputs, module, stage
 
 
 def main():
@@ -14,7 +14,9 @@ def main():
     compiler = shutil.which("zcc")
     if not compiler:
         raise SystemExit("z88dk zcc must be on PATH")
-    prepare(ROOT / "assets/ui-v40.screen", out)
+    # These studies predate the cartridge's overlays and current SETTINGS/menu ABI.
+    frozen, revision = stage(out, DEMO_REVISION, ["src", "assets", "tools/v40_assets.py",
+                                                "tools/cold.py", "tools/test_v40.py"])
     sources = [
         "specs/mockups/contacts-demo.c",
         "src/app.c",
@@ -30,39 +32,11 @@ def main():
         "src/ui_render.asm",
         "src/resident_ports.asm",
     ]
-    inputs = sources + [
-        "src/app.h",
-        "src/link_events.h",
-        "src/peer_directory.h",
-        "src/contact_profile.h",
-        "src/client_limits.h",
-        "src/conversation_ports.h",
-        "src/conversation_state.h",
-        "src/roster_prefs.h",
-        "src/abi.h",
-        "src/contacts.h",
-        "src/memory.h",
-        "src/memory_map.h",
-        "src/messages.h",
-        "src/codec.h",
-        "src/conversation.h",
-        "src/frame.h",
-        "src/net.h",
-        "src/saved.h",
-        "src/storage_read.h",
-        "src/session_events.h",
-        "src/view.h",
-        "src/history.h",
-        "src/ui.h",
-        "src/ui_internal.h",
-        "src/history_row.h",
-        "assets/ui-v40.screen",
-        "assets/font64.bin",
-        "tools/v40_assets.py",
-        "tools/build.py",
-        "tools/build_contacts_demo.py",
-    ]
-    digests = {name: sha256(ROOT / name) for name in inputs}
+    digests = inputs(frozen)
+    for path in ("tools/build.py", "tools/demo_history.py", "tools/build_contacts_demo.py",
+                 "specs/mockups/contacts-demo.c", "specs/mockups/demo_memory.c", "specs/mockups/demo_cold.asm"):
+        digests[path] = sha256(ROOT / path)
+    module(frozen / "tools/v40_assets.py").prepare(frozen / "assets/ui-v40.screen", out)
     command = [
         compiler,
         "+zx",
@@ -80,12 +54,12 @@ def main():
         "-pragma-define:CRT_ORG_BSS=-1",
         "-pragma-define:CRT_INITIALIZE_BSS=1",
         f"-pragma-define:CRT_STACK_SIZE={STACK_BYTES}",
-        f"-pragma-define:REGISTER_SP={STACK_TOP}",
+        f"-pragma-define:REGISTER_SP={STACK_TOP & 0xFFFF}",
         "-I.",
-        "-I../../src",
-        "-Ca-I../../src",
+        "-Ihistorical/src",
+        "-Ca-Ihistorical/src",
         "-Wall",
-        *["../../" + name for name in sources],
+        *[("historical/" if name.startswith("src/") else "../../") + name for name in sources],
         "-m",
         "-o",
         "Contactos16",
@@ -105,6 +79,7 @@ def main():
             "Demo exceeds its RAM budget or its inputs changed during the build"
         )
     report = dict(
+        historical_revision=revision,
         source_sha256=digests,
         resident_bytes=(out / "Contactos16_CODE.bin").stat().st_size,
         bss_bytes=end - table["__BSS_head"],

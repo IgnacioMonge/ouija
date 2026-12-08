@@ -9,4 +9,6 @@
 #define ENTRY_AT(l, i) (LIST_AT(l) + 4u + (i) * 8u)
 uint8_t *saved_ready_flags(void);
 SavedConfig *saved_config_data(void);
+void saved_cache_friend(uint8_t index, const char *name) __z88dk_callee;
+void saved_clear_friend_cache(void);
 #endif

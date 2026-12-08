@@ -175,6 +175,9 @@ int main(void)
     open_errno = ROM_ERR_ENOENT;
     {
         SavedConfig want = {0x0D, -5, 3, 2, 1, 1}, bad_cfg = {0x01, 1, 1, 0, 0, 0};
+        atomic_failure = 1;
+        assert(saved_save_config(&want) == 0 && !cfg_open);
+        atomic_failure = 0;
         assert(saved_save_config(&want));
         assert(!memcmp(saved_cfg, "OZC2", 4) && (saved_cfg[6] & 0x20));
         assert(saved_config()->sound_mask == 0x0D && saved_config()->utc_hours == -5 &&
@@ -201,18 +204,31 @@ int main(void)
         saved_cfg[7] ^= 1; trailing_file = saved_cfg; assert(!saved_load_config() && saved_config()->sound_mask == 0x0D);
         trailing_file = 0; read_fragment = 8; atomic_failure = 1;
         assert(!saved_save_config(&bad_cfg) && saved_config()->sound_mask == 0x0D && saved_config()->theme == 3);
+        atomic_failure = 2;
+        assert(saved_save_config(&bad_cfg) == 1 && saved_config()->sound_mask == 1);
+        close_failure = 1;
+        assert(saved_save_config(&want) == SAVED_LIST_UNVERIFIED && saved_config()->sound_mask == 1);
+        close_failure = 0;
+        assert(saved_load_config() && saved_config()->sound_mask == 0x0D);
         atomic_failure = 0;
     }
     empty_lists();
     assert(saved_set_favorite(id_a, 1));
     assert(!saved_friend_name(0) && !saved_store_friend(id_b, "Unknown"));
     assert(saved_store_friend(id_a, "Ada") && !strcmp(saved_friend_name(0), "Ada"));
+    assert(!strcmp(saved_cached_friend(id_a), "Ada") && !saved_cached_friend(id_b));
+    assert(!saved_cached_friend("invalid") && !saved_cached_friend("0000000000000000"));
     read_fragment = 2;
     assert(saved_store_friend(id_a, "Ada renamed") && !strcmp(saved_friend_name(0), "Ada renamed"));
+    assert(!strcmp(saved_cached_friend(id_a), "Ada renamed"));
     atomic_failure = 1;
     assert(!saved_store_friend(id_a, "No write") && !strcmp(saved_friend_name(0), "Ada renamed"));
     atomic_failure = 0;
     assert(saved_remove(0, 0) && !friend_sizes[0] && !saved_friend_name(0));
+    assert(!saved_cached_friend(id_a));
+    assert(saved_set_favorite(id_b, 1) && !saved_cached_friend(id_b));
+    assert(saved_store_friend(id_b, "Reused") && !strcmp(saved_cached_friend(id_b), "Reused"));
+    assert(saved_remove(0, 0) && !saved_cached_friend(id_b));
     memset(saved_favorites + 4 + 8 * 31, 0x22, 8);
     checksum(saved_favorites, BYTES);
     memset(saved_blocked, 0, BYTES);
@@ -221,11 +237,26 @@ int main(void)
     favorite_open = 1;
     assert(saved_load_all() && saved_store_friend(id_b, "Thirty Two"));
     assert(friend_sizes[31] && !strcmp(saved_friend_name(31), "Thirty Two") && !saved_friend_name(32));
+    assert(!strcmp(saved_cached_friend(id_b), "Thirty Two"));
+    assert(saved_load_all() && !saved_cached_friend(id_b));
+    assert(!strcmp(saved_friend_name(31), "Thirty Two") && !strcmp(saved_cached_friend(id_b), "Thirty Two"));
+    close_failure = 1;
+    assert(!saved_load_all() && !saved_cached_friend(id_b));
+    close_failure = 0;
     assert(!saved_load_name());
+    atomic_failure = 1;
+    assert(saved_store_name("Unpublished") == 0 && !name_size);
+    atomic_failure = 0;
     read_fragment = 2;
     assert(saved_store_name("ALTO 1234567") && !strcmp(saved_load_name(), "ALTO 1234567"));
     atomic_failure = 1;
     assert(!saved_store_name("changed") && !strcmp(saved_load_name(), "ALTO 1234567"));
+    atomic_failure = 2;
+    assert(saved_store_name("Published") == 1 && !strcmp(saved_load_name(), "Published"));
+    close_failure = 1;
+    assert(saved_store_name("Unreadable") == SAVED_LIST_UNVERIFIED);
+    close_failure = 0;
+    assert(!strcmp(saved_load_name(), "Unreadable"));
     atomic_failure = 0;
     trailing_file = saved_name;
     assert(!saved_load_name());

@@ -1281,9 +1281,30 @@ En el lobby, el título del panel izquierdo muestra el nombre efectivo de Ouija 
 
 El separador usa los seis píxeles de ancho del carácter 38 de la ROM del Spectrum 48K. Sus seis filas y el espacio a cada lado ocupan tres celdas de la fuente de cuatro píxeles. La O del banner y el subtítulo comienzan en `x=8`.
 
+### 31.22 Correcciones de la auditoría Z80 (2026-12-09)
+
+CONFIG conserva el teclado mientras se edita NAME. Una solicitud entrante marca la fila del contacto y da su aviso. Al cerrar el panel o el menú de EDIT, la pregunta Y/N vuelve si el contacto seleccionado sigue esperando. DISCNT y la siguiente conexión conservan el filtro de favoritos en uso, tanto si procede del archivo de ajustes como si se cambió durante la sesión. El reloj cuenta también los fotogramas que el cliente espera durante MATCH y UDP.
+
+Un error de XFS tras renombrar un archivo puede llegar cuando el nuevo nombre o los ajustes ya están publicados. El cliente relee el archivo de destino antes de confirmar el guardado. Si la publicación sigue siendo incierta, conserva la edición y muestra «Save unverified. Retry to confirm». FRIENDS puede mostrar el nombre del favorito después de FORGET o DISCNT consultando la SRAM. Si falla la escritura de un cambio de nombre, el siguiente anuncio del favorito reintenta guardarlo. Una vez confirmado, repetir el anuncio cuesta cero llamadas XFS.
+
+Comparación del Z80 enlazado con `616e784`. T son estados de reloj del emulador por llamada, incluida la entrada del banco de pruebas. En el historial, el banco devuelve la fila al llegar a `history_read`; el tiempo de paginar la SRAM queda fuera de ambas mediciones.
+
+| Rutina y recorrido | Bytes antes → después | T antes → después |
+|---|---:|---:|
+| Lectura de historial, primer chat | 55 → 62 | 1.112 → 503 |
+| Misma rutina, duodécimo chat | 55 → 62 | 1.805 → 734 |
+| Comparación UDP, IPv4 y puerto remoto iguales | 73 → 20 | 899 → 353 |
+| Comparación UDP, primer byte IPv4 distinto | 73 → 20 | 766 → 108 |
+| Nonce, enlace en la primera posición | 82 → 50 | 10.984 → 10.768 |
+| Nonce, enlace en la última posición | 82 → 50 | 11.440 → 11.224 |
+
+El diferencial ejercitó 3.188 lecturas de historial, 6.148 comparaciones de destino y 512 nonces. Comprobó contenido y vuelta del anillo, ausencia de lectura para contactos sin chat, exclusión del puerto UDP local, valor devuelto del nonce y estado del generador. El historial localiza al dueño una sola vez. Las tres rutinas suman 132 B frente a 210 B. `order_build` y `draw_row` conservan sus fuentes de `616e784`.
+
+Para repetir la medición sobre un TAP archivado, ejecutar `tools/build.py` una vez en el checkout y después `python work/asm-leaves/measure_history_udp.py build/lan`. El argumento admite otro directorio con TAP, residente, mapa y manifiesto. El script comprueba sus hashes antes de ejecutar el binario. [Banco de medidas](../work/asm-leaves/measure_history_udp.py).
+
 ## 32. Capas actuales del cliente
 
-Este es el mapa vigente del cliente del cartucho, comprobado el 2026-12-07 contra las fuentes de este árbol, sobre `main` `80df7c9`. Sustituye a las tablas de §19 y §23 como referencia. También sustituye lo que §29 a §31 dicen sobre el número de chats, las páginas SRAM y el historial. Las medidas proceden del TAP LAN de §32.6.
+Este es el mapa del cliente del cartucho tras la auditoría de `main` del 2026-12-09. Sustituye a las tablas de §19 y §23 como referencia. También sustituye lo que §29 a §31 dicen sobre el número de chats, las páginas SRAM y el historial. Los rangos de RAM corresponden al TAP LAN de §32.6.
 
 ### 32.1 Decisiones del usuario sobre la memoria
 
@@ -1326,15 +1347,15 @@ El registro de cada paso, con sus medidas de build, está en `work/memory-audit/
 | `$5D8A-$5DBF` | 54 | Libre tras el programa del TAP. |
 | `$5DC0-$5FC9` | 522 | Búfer de las listas guardadas: lectura y verificación, 261 B cada una. |
 | `$5FCA-$5FF4` | 43 | Fila de historial leída. Quedan 11 B libres hasta el origen. |
-| `$6000-$CEBE` | 28.351 | Residente: código, constantes y datos iniciados. Es lo que va en el TAP. |
-| `$CEBF-$EB9E` | 7.392 | BSS. Incluye el hueco de overlays (3.840 B) y `ovl_match_bss` (768 B). Durante la carga aloja el bloque de staging. |
-| `$EB9F-$EDFF` | 609 | Margen libre durante la carga. |
+| `$6000-$D062` | 28.771 | Residente con código, constantes y datos inicializados. |
+| `$D063-$ED52` | 7.408 | BSS. Incluye el hueco de overlays (3.840 B) y `ovl_match_bss` (768 B). Durante la carga aloja el bloque de staging. |
+| `$ED53-$EDFF` | 173 | Margen libre durante la carga. |
 | `$EE00-$FDFF` | 4.096 | Búfer del catálogo en el arranque. Reutilizable al copiarlo a SRAM. |
 | `$FE00-$FFFF` | 512 | Pila. El CRT arranca con `ld sp,$0000`. |
 
 Los búferes bajo `$6000` no están en el TAP ni en la BSS y arrancan con contenido desconocido: cada uno se escribe antes de leerse. `src/memory_map.h` fija sus direcciones y `tools/cold.py` comprueba que no pisan el cargador ni el origen. `tools/build.py` falla si el hueco de overlays baja de `$8000`, si la BSS o el bloque de staging invaden los datos temporales del arranque o si el catálogo alcanza la pila.
 
-Pila medida: 108 B en el peor camino de la suite de interfaz y 64 B en el analizador de MATCH; 16 B la IM1 de la ROM 48K y 20 B la de las ROM 48 de las máquinas 128K; 8 B la secuencia de paginación del firmware 1.4 en FuseX. Las llamadas XFS, TLS y UDP del firmware no están medidas y por eso la reserva sigue en 512 B.
+La suite Z80 ejercitó 110 B de pila en la interfaz y 64 B en el analizador de MATCH. En las medidas previas, la IM1 de la ROM 48K usó 16 B, la de las ROM 48 de las máquinas 128K usó 20 B y la secuencia de paginación del firmware 1.4 en FuseX usó 8 B. La reserva es de 512 B. Sigue pendiente medir el peor caso con las llamadas XFS, TLS y UDP en cartucho.
 
 ### 32.4 SRAM del cartucho
 
@@ -1344,10 +1365,11 @@ Memoria es la única capa que pagina. El firmware 1.4 entrega 20 páginas de 4 K
 |---|---|---|---:|---|
 | 0 | 0 | Directorio: 128 × 21 B | 2.688 | `memory_boot` reserva; Contactos escribe |
 | 0 | 0, desde 2.688 | Listas guardadas: 2 × 261 B | 522 | Persistencia |
-| 1 | 1 | Catálogo de avisos | 3.552 | El cargador lo deja en `$EE00`; `memory_boot` lo copia |
+| 0 | 0, desde 3.210 | Nombres validados de favoritos, 32 × 13 B | 416 | Persistencia |
+| 1 | 1 | Catálogo de avisos | 3.589 | El cargador lo deja en `$EE00`; `memory_boot` lo copia |
 | 2 | 2 | Assets: marco v40, cuatro temas y tira del menú | 1.016 | Cargador |
 | 2 | 2, desde 1.016 | Borradores: 12 × 121 B | 1.452 | Conversaciones |
-| 3 a 5 | 3 a 5 | Overlays `match`, `saved` y `panels`, expandidos, con su longitud en el desplazamiento 3.840 | 2.988, 3.185 y 1.517 | Cargador |
+| 3 a 5 | 3 a 5 | Overlays `match`, `saved` y `panels`, expandidos, con su longitud en el desplazamiento 3.840 | 2.988, 3.510 y 1.517 | Cargador |
 | 6 a 17 | 6 a 17 | Historial: una página por chat, 128 registros de 32 B | 4.096 | `memory_boot` reserva; Persistencia escribe |
 
 **Carga.** El TAP lleva cuatro bloques CODE. El primero, `OuijaNeon`, ocupa 855 B temporales en `$6000`. El residente lo sobrescribe al terminar la animación. El lector conserva el descriptor de bloque en `$FE00-$FE10` hasta que el CRT toma su pila. `OuijaStg` contiene los assets en bruto y los tres overlays en ZX0, y se carga sobre el futuro BSS. `memory_stage` reserva las páginas 2 a 5 y expande cada overlay dentro de la suya. `OuijaCold` se carga en `$EE00` sin escribir en la pantalla. Ya en el cliente, `memory_boot` reserva las otras 14 páginas y copia el catálogo.
@@ -1372,7 +1394,17 @@ La clave de una fila es `chat × 128 + fila`. Solo Conversaciones la calcula y m
 
 ### 32.6 Medidas y verificación
 
-Build del perfil LAN (`--service ouijazx.dev --stun 192.168.0.211 --stun-port 3478 --utc-offset 60`). El [TAP LAN](../build/lan/OuijaZX.tap) con el cargador de §31.18 ocupa 40.084 B, SHA256 `9f8769ad369016f57dca1910dae6fefeb01de42d2dadcac58df82cabf0568baa`. El residente ocupa 28.351 B, la BSS 7.392 B hasta `$EB9F` exclusivo y quedan 4.705 B hasta la pila tras el arranque. Con nombres de servicio y STUN de longitud máxima se estiman 4.592 B por diferencia. Los overlays `match`, `saved` y `panels` ocupan 2.988, 3.185 y 1.517 B. La tabla compara `80df7c9` con `4af4243`, antes de la marca y del ensamblador (TAP de 41.828 B, SHA256 `b47db8563f9d618adeee6a4baf0b8aea143007154925933cfeb5ce30a4e26c2e`).
+Los tres perfiles del 2026-12-09 se compilaron con el nombre leído de la ROM y el SDK SpectraNext fijado en `7b5440e`. Cada TAP pasó las 66 comprobaciones Z80 y la suite XFS. Los tamaños incluyen las correcciones y las tres optimizaciones de §31.22.
+
+| Perfil | TAP | Residente | BSS | Fin BSS (exclusivo) | Libre antes del catálogo en `$EE00` | Libre hasta la pila en `$FE00` |
+|---|---:|---:|---:|---:|---:|---:|
+| Público, `ouijazx.v1`, UTC+1 | 40.743 B | 28.772 B | 7.408 B | `$ED54` | 172 B | 4.268 B |
+| LAN, `ouijazx.dev`, UTC+1 | 40.742 B | 28.771 B | 7.408 B | `$ED53` | 173 B | 4.269 B |
+| Servicio de 32 caracteres y STUN de 63, UTC+14 | 40.859 B | 28.884 B | 7.408 B | `$EDC4` | 60 B | 4.156 B |
+
+SHA-256 del público `83d7d6a68fbfc47395bfdd71cd8d582e372326e0f419380f8a477a950ddf514a`, del [TAP LAN](../build/lan/OuijaZX.tap) `5591422d5b27d7db6f62986aeef9bf861d553a8fff44205e7fe8cdfd86e5bd3c` y del perfil de longitud máxima `c4c512991777cf2d15eb2252d47495f7b768171e83279df832ce2fb3ff2bc55c`. El perfil LAN usa STUN en `192.168.0.211:3478`. Frente a `616e784`, el TAP LAN crece 658 B, el residente 420 B y la BSS 16 B. Los overlays MATCH, persistencia y paneles ocupan 2.988, 3.510 y 1.517 B en un hueco de 3.840 B. MATCH usa 700 B de los 768 B reservados de BSS. Persistencia y paneles usan cero. Los 416 B de nombres de favoritos caben en la página SRAM del directorio. El total sigue en 18 páginas.
+
+Como referencia histórica, la tabla siguiente compara `80df7c9` con `4af4243`, cuyo TAP ocupaba 41.828 B antes de la marca de desplazamiento y del trabajo posterior en ensamblador.
 
 | Medida | `80df7c9` | `4af4243` |
 |---|---:|---:|
@@ -1388,7 +1420,7 @@ Build del perfil LAN (`--service ouijazx.dev --stun 192.168.0.211 --stun-port 34
 | Overlays `match`, `saved`, `panels` | 3.720, 3.095 y 2.107 B | 3.720, 3.106 y 2.107 B |
 | Copia al cambiar de overlay | 3.840 B siempre | La longitud del overlay |
 
-En el TAP LAN actual pasan las 66 comprobaciones de interfaz y cargador Z80, con 108 B de pila ejercitada y 64 B en el analizador. En este mismo TAP se comprobaron las dos ayudas de NAME píxel a píxel, la ausencia de escrituras fuera de su fila al escribir y borrar, y la recuperación del alias tras reiniciar. El ensayo XFS comprueba también los píxeles del nombre del favorito desconectado en el lobby y en FRIENDS tras reiniciar, los cambios de nombre, las listas antiguas, las lecturas parciales y los archivos dañados o con otro serial. Las pruebas de red host comprueban el cambio de nombre con un envío pendiente y la conservación del anuncio en reintentos. La cabecera del lobby y la del chat reproducen las maquetas aprobadas píxel a píxel. El renderer independiente reproduce tres pantallas completas del cliente. `tools/test_chat_pages.py` escribe y lee filas en los 12 chats, comprueba que ninguna escritura sale de su registro, que el historial no llama a XFS y que con 17 o con 6 páginas el cliente no arranca y conserva lo obtenido para el reintento. `git diff --check` no informa de nada.
+En el TAP LAN actual pasan las 66 comprobaciones de interfaz y cargador Z80, con 110 B de pila ejercitada y 64 B en el analizador. En este mismo TAP se comprobaron las dos ayudas de NAME píxel a píxel, la ausencia de escrituras fuera de su fila al escribir y borrar, y la recuperación del alias tras reiniciar. El ensayo XFS comprueba también los píxeles del nombre del favorito desconectado en el lobby y en FRIENDS tras reiniciar, los cambios de nombre, las listas antiguas, las lecturas parciales y los archivos dañados o con otro serial. Las pruebas de red host comprueban el cambio de nombre con un envío pendiente y la conservación del anuncio en reintentos. La cabecera del lobby y la del chat reproducen las maquetas aprobadas píxel a píxel. El renderer independiente reproduce tres pantallas completas del cliente. `tools/test_chat_pages.py` escribe y lee filas en los 12 chats, comprueba que ninguna escritura sale de su registro, que el historial no llama a XFS y que con 17 o con 6 páginas el cliente no arranca y conserva lo obtenido para el reintento. `git diff --check` no informa de nada.
 
 En FuseX con la ROM 1.4, en un escritorio Win32 privado, el 2026-12-07 y con el TAP de `4af4243` (41.828 B), no con el actual: con programas de prueba, el menú NMI no altera `$5B00-$5BFF` ni `$5D0C-$5FFF`, y la secuencia de paginación usa 8 B de pila. Aquel TAP, cargado con `LOAD ""` tras salir del índice de Spectranet, reservó sus 18 páginas y llegó a la bienvenida, con el reloj NTP en marcha y el paso «2/3 Finding public address» (`work/memory-audit/fusex-client-boot.png`). No pasó de ahí porque el STUN de la LAN no estaba en marcha. De ningún TAP posterior, tampoco del actual, hay un arranque en FuseX registrado aquí. El chat, el historial y el cambio de overlays no se han ejecutado en FuseX. En el cartucho, el usuario cargó el 2026-12-08 el TAP de `57823d8` y comunicó las cinco observaciones de §31.15, y después confirmó en el cartucho los dos comportamientos de scroll del TAP de `287e4f7` (§31.17). En la primera versión del reflejo el usuario observó saltos. El usuario confirmó la mejora en el TAP `5e7c40eb…`. El color negro de ALTOX, el neón del cargador y NAME esperan prueba en el cartucho.
 

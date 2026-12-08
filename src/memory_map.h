@@ -37,6 +37,8 @@
 #define MEMORY_LISTS MEMORY_DIRECTORY
 #define MEMORY_LISTS_AT MEMORY_DIRECTORY_BYTES
 #define MEMORY_LISTS_BYTES (2u * SAVED_LIST_BYTES)
+#define MEMORY_FRIEND_NAMES_AT (MEMORY_LISTS_AT + MEMORY_LISTS_BYTES)
+#define MEMORY_FRIEND_NAMES_BYTES (SAVED_LIMIT * 13u)
 /* Cold data, written once at boot: the notice catalogue (messages.h).
    A separate assets page (MEMORY_ASSETS) holds the frame, four themes,
    and menu strip, and regions 3..5 hold the code overlays. memory_boot copies the catalogue

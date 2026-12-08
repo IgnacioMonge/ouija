@@ -9,7 +9,7 @@ from PIL import Image
 import z80
 
 from build import ROOT, STACK_BYTES, STACK_TOP, sha256, symbols
-from cold import block as cold_block, catalog
+from demo_history import assets
 from test_v40 import pixels
 
 
@@ -64,11 +64,11 @@ def main():
 
     m = z80.Z80Machine()
     m.set_memory_block(origin, code)
-    assets = cold_block(out)[len(catalog()[0]) :]
+    asset_bytes = assets(out)
     cold_at = table["_demo_cold"]
-    assert bytes(m.memory[cold_at : cold_at + len(assets)]) == assets, "demo cold asset offsets"
+    assert bytes(m.memory[cold_at : cold_at + len(asset_bytes)]) == asset_bytes, "demo cold asset offsets"
     m.set_memory_block(0x38, bytes.fromhex("fb ed 4d"))
-    m.pc, m.sp = origin, STACK_TOP
+    m.pc, m.sp = origin, STACK_TOP & 0xFFFF
     free, floor = table["__BSS_END_tail"], STACK_TOP - STACK_BYTES
     m.set_memory_block(free, b"\xa7" * (floor - free))
     m.set_memory_block(floor, b"\xa5" * STACK_BYTES)
@@ -117,7 +117,7 @@ def main():
         else:
             raise AssertionError("lobby redraw did not finish within 16 frames")
 
-    font = (ROOT / "assets/font64.bin").read_bytes()
+    font = (out / "historical/assets/font64.bin").read_bytes()
     header_colours = {1: (9, 13), 2: (0, 4), 3: (1, 5), 4: (7, 0)}
 
     def assert_header(title, theme=None):

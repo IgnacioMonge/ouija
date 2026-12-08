@@ -41,8 +41,7 @@ uint8_t ui_theme(void); /* the theme in use, 1..4 */
 uint8_t ui_menu_key(uint8_t key) __z88dk_fastcall;
 uint8_t ui_menu_shown(void);
 void ui_menu_hide(void);
-/* Rewrites the binary labels: bit 0 ONLINE|DISCNT, 1 ADDFAV|REMFAV, 2 BLOCK|UNBLCK,
-   3 FAVS|ALL. */
+/* Rewrites the binary labels: bit 0 ONLINE|DISCNT, 1 ADDFAV|REMFAV, 2 BLOCK|UNBLCK. */
 void ui_menu_toggle(uint8_t flags) __z88dk_fastcall;
 /* Once per frame: notices, blinking markers and menu animation advance here. */
 void ui_tick(void);

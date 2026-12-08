@@ -13,6 +13,7 @@
 #include "spxn_stream.h"
 #include "spxudp.h"
 #include "spxinfo.h"
+#include <stddef.h>
 #include <string.h>
 
 #define NO_PEER 255u
@@ -220,10 +221,38 @@ static void new_instance(void) __naked
     __endasm;
 }
 #endif
+OUIJA_STATIC_ASSERT(remote_endpoint_layout, offsetof(struct spxudp_endpoint, ip4be) == 0 &&
+    offsetof(struct spxudp_endpoint, port) == 4 && offsetof(struct spxudp_endpoint, local_port) == 6);
+#ifdef OUIJA_HOST
 static uint8_t same_endpoint(const struct spxudp_endpoint *a, const struct spxudp_endpoint *b) __z88dk_callee
 {
     return a->port == b->port && !memcmp(a->ip4be, b->ip4be, 4);
 }
+#else
+static uint8_t same_endpoint(const struct spxudp_endpoint *a, const struct spxudp_endpoint *b) __naked __z88dk_callee
+{
+    (void)a; (void)b;
+    __asm
+        pop bc
+        pop hl
+        pop de
+        push bc
+        ld b,6                      ; remote IPv4 and port
+    ep_compare:
+        ld a,(de)
+        cp (hl)
+        jr nz,ep_diff
+        inc de
+        inc hl
+        djnz ep_compare
+        ld l,1
+        ret
+    ep_diff:
+        ld l,0
+        ret
+    __endasm;
+}
+#endif
 static uint16_t stun_at;
 static uint8_t stun_fresh;
 /* MATCH answers a burst with 503/429; one such reply is not an outage. Each failure in a row
@@ -290,7 +319,7 @@ static void leave(void)
     for (i = POLL; i; --i) {
         while ((result = match_api_poll()) == MATCH_API_PEER) {}
         if (result) return;
-        frame_wait();
+        app_idle();
     }
 }
 void net_close(void)
@@ -313,7 +342,7 @@ static uint8_t udp_frame;
 static int16_t udp_send(const void *data, uint16_t size, const struct spxudp_endpoint *to) __z88dk_callee
 {
     int16_t sent;
-    if (!same_endpoint(to, &udp_to)) { if (rom_frames == udp_frame) frame_wait(); udp_to = *to; }
+    if (!same_endpoint(to, &udp_to)) { if (rom_frames == udp_frame) app_idle(); udp_to = *to; }
     sent = spxudp_sendto(&udp, data, size, to);
     udp_frame = rom_frames;
     return sent;
@@ -329,6 +358,7 @@ static uint8_t connection_send_peer(uint8_t slot, uint8_t type, uint16_t id, uin
     if (type != 'M' && type != 'A') packet[HEADER + size++] = peer_local_state();
     return udp_send(packet, HEADER + size, &link->endpoint) == (int16_t)(HEADER + size);
 }
+#ifdef OUIJA_HOST
 static uint32_t connection_nonce(uint8_t slot) __z88dk_fastcall
 {
     /* First transmission has the real pairing token; retries keep this session. */
@@ -336,6 +366,42 @@ static uint32_t connection_nonce(uint8_t slot) __z88dk_fastcall
     mix_entropy(link_at(slot)->token);
     return random_word() | 1;
 }
+#else
+OUIJA_STATIC_ASSERT(nonce_token_offset, offsetof(Link, token) == 8);
+static uint32_t connection_nonce(uint8_t slot) __naked __z88dk_fastcall
+{
+    (void)slot;
+    __asm
+        push hl
+        ld hl,(_ticks)
+        ld de,(_random_state+2)
+        ld a,l
+        xor e
+        ld l,a
+        ld a,h
+        xor d
+        ld h,a
+        ld (_random_state+2),hl
+        ld hl,(_public_address+4)
+        ld de,(_random_state)
+        ld a,l
+        xor e
+        ld l,a
+        ld a,h
+        xor d
+        ld h,a
+        ld (_random_state),hl
+        pop hl
+        call _link_at
+        ld bc,8
+        add hl,bc
+        call _mix_entropy
+        call _random_word
+        set 0,l
+        ret
+    __endasm;
+}
+#endif
 uint8_t net_set_state(uint8_t state) __z88dk_fastcall
 {
     uint8_t i, j = 0;

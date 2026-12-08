@@ -17,7 +17,7 @@ Resultado: `build/OuijaZX.tap`, para el cartucho y para FuseX. Un nuevo build lo
 | `--name NOMBRE` | Nombre de partida si no hay alias en CONFIG, hasta 12 letras, dígitos o guiones bajos | El nombre MATCH del cartucho |
 | `--service NOMBRE` | Separa un grupo de clientes compatibles | `ouijazx.v1` |
 | `--stun HOST`, `--stun-port N` | Servidor STUN | `stun.l.google.com:19302` |
-| `--utc-offset MINUTOS` | Desfase del reloj NTP | El desfase local al compilar |
+| `--utc-offset MINUTOS` | Desfase del reloj NTP en múltiplos de 60, de −720 a +840 | Desfase local al compilar. En zonas con fracción de hora, indicar un valor admitido. |
 
 El serial del cartucho identifica al dispositivo. La API de MATCH es `https://match.spectranext.net/match`. Se exige firmware con identidad MATCH; referencia: `1.4-5217bab9`. No hay cuentas ni tokens compilados.
 
@@ -76,7 +76,8 @@ Para la prueba manual, abrir esa `FuseX.app`. La validación automática sólo e
 & 'C:/Program Files/Python311/python.exe' tools/test_layers.py --require-sdk --cartridge
 & 'C:/Program Files/Python311/python.exe' tools/test_client.py
 & 'C:/Program Files/Python311/python.exe' tools/test_net.py
-& 'C:/Program Files/Python311/python.exe' tools/test_renderer.py
+& 'C:/Program Files/Python311/python.exe' tools/test_build.py
+& 'C:/Program Files/Python311/python.exe' tools/test_renderer.py --compare-client
 & 'C:/Program Files/Python311/python.exe' tools/test_v40.py
 & 'C:/Program Files/Python311/python.exe' tools/test_ui.py
 & 'C:/Program Files/Python311/python.exe' tools/test_saved_io.py
@@ -84,6 +85,8 @@ Para la prueba manual, abrir esa `FuseX.app`. La validación automática sólo e
 & 'C:/Program Files/Python311/python.exe' tools/test_archive.py
 git diff --check
 ```
+
+Los pasos y las revisiones fijadas para reproducir los TAP de contactos, CONFIG y la maqueta T-25 figuran en la [guía de maquetas](../specs/mockups/README.md).
 
 Las suites de `tools/` que cargan el cliente (`test_ui.py`, `test_saved_io.py`, `test_chat_pages.py`, `test_v40.py` y `test_resident_ops.py`) ejecutan el binario Z80 enlazado, no un redibujado en el host. Las pruebas de `tests/*.c` se compilan en el host con el gemelo C de cada módulo (`OUIJA_HOST`), no con el ensamblador que ejecuta el cliente: así cubren `tests/test_match_api.c` el analizador de HTTP/JSON y `tests/test_history.c` las filas del historial. El ensamblador de esos dos módulos lo ejecutan `match_api_test` y las pruebas de historial de `tools/test_ui.py`, y `tools/test_chat_pages.py`. `build/build.json` vincula fuentes, SDK y artefactos; `build/ui-tests.json` registra las comprobaciones CPU, los límites de escrituras en vídeo y la pila ejercitada del TAP que acompaña.
 

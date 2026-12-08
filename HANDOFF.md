@@ -1,6 +1,8 @@
 # Continuación de OuijaZX
 
-Cabecera bajo el logo (2026-12-08, `main`). En el lobby aparece el nombre efectivo de Ouija. Al abrir un chat se ven ambos nombres con el `&` de la ROM del Spectrum. El banner comienza en su posición original. `DEV.zx` carga el [TAP LAN](build/lan/OuijaZX.tap) de 40.084 B, SHA256 `9f8769ad…`. Pasan 66 comprobaciones Z80. Pendiente de prueba física. [Detalle en §31.21](specs/ouijazx.md#3121-nombre-propio-y-conversación-abierta-2026-12-08).
+Auditoría Z80 (2026-12-09, `main`). Corregidos la gestión de Y/N entre el menú y CONFIG, la conservación de FAVS, los nombres de favoritos tras FORGET o DISCNT, la confirmación de escrituras XFS y el reloj durante las esperas de red. Aplicadas las tres mejoras medidas de historial, destino UDP y nonce. `DEV.zx` carga el [TAP LAN](build/lan/OuijaZX.tap) de 40.742 B, SHA-256 `5591422d…`. El TAP público de 40.743 B queda en `build/native/OuijaZX.tap`. Pasan las 66 comprobaciones Z80 y la suite XFS en ambos perfiles y con servicio y STUN máximos. Pendiente de prueba física. [Medidas y márgenes completos](specs/ouijazx.md#326-medidas-y-verificación).
+
+Cabecera bajo el logo (2026-12-08, `main`). En el lobby aparece el nombre efectivo de Ouija. Al abrir un chat se ven ambos nombres con el `&` de la ROM del Spectrum. El banner comienza en su posición original. `DEV.zx` cargaba el TAP LAN de 40.084 B, SHA256 `9f8769ad…`. Pasan 66 comprobaciones Z80. Pendiente de prueba física. [Detalle en §31.21](specs/ouijazx.md#3121-nombre-propio-y-conversación-abierta-2026-12-08).
 
 Editor de chat (2026-12-08, `main`). Las dos líneas mantienen a la vista todo el borrador, con 118 caracteres como máximo. Al llenarlas se ignora cualquier inserción hasta que se borre una letra. Se reciben hasta 120 caracteres. `DEV.zx` cargaba el TAP LAN de 40.048 B, SHA256 `63ab6ad0…`. Pasan 65 comprobaciones Z80. Pendiente de prueba física. [Detalle en §31.20](specs/ouijazx.md#3120-límite-visible-del-editor-2026-12-08).
 

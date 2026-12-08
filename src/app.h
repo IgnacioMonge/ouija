@@ -15,5 +15,6 @@ void app_flush(void);
 void app_connect(void);
 /* Called during startup, with the connection's borrowed scratch. */
 uint8_t app_prepare_storage(void);
+/* 1 publishes the alias, 0 reports a failed save, 2 means XFS could not verify publication. */
 uint8_t app_store_name(const char *text) __z88dk_fastcall;
 #endif

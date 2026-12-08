@@ -8,9 +8,9 @@ from operator import xor
 from PIL import Image
 import z80
 
-from build import ROOT, sha256, symbols
+from build import ROOT, STACK_BYTES, STACK_TOP, sha256, symbols
 
-BUILD = ROOT / "build"
+BUILD = ROOT / "build/mockup"
 TABLE = symbols(BUILD / "OuijaZX-Mockup.map")
 FONT = (ROOT / "assets/font64.bin").read_bytes()
 
@@ -57,7 +57,7 @@ def expect_ikkle(machine, message, col, row=2, scan=2):
 
 def call(machine, name, arg=0):
     machine.set_memory_block(0x1000, b"\xcd" + TABLE[name].to_bytes(2, "little"))
-    machine.pc, machine.sp, machine.hl = 0x1000, 0xFF58, arg
+    machine.pc, machine.sp, machine.hl = 0x1000, STACK_TOP & 0xFFFF, arg
     machine.ix, machine.iy = 0x1234, 0x5678
     machine.iff1 = machine.iff2 = 0
     machine.ticks_to_stop = 5_000_000
@@ -67,7 +67,7 @@ def call(machine, name, arg=0):
         if event & machine._BREAKPOINT_HIT:
             assert machine.pc == 0x1003
             break
-    assert (machine.sp, machine.ix, machine.iy, machine.iff1, machine.iff2) == (0xFF58, 0x1234, 0x5678, 0, 0), name
+    assert (machine.sp, machine.ix, machine.iy, machine.iff1, machine.iff2) == (STACK_TOP & 0xFFFF, 0x1234, 0x5678, 0, 0), name
 
 
 def key(machine, value):
@@ -107,6 +107,26 @@ def snapshot(machine, name):
     image.resize((1024, 768), Image.Resampling.NEAREST).save(BUILD / (name + ".png"))
 
 
+def check_golden():
+    out = BUILD / "golden"
+    script = out / "historical/tools/test_mockup.py"
+    source = script.read_text()
+    # Relocate only the original suite's output directory; keep every assertion intact.
+    original = 'BUILD = ROOT / "build"'
+    assert source.count(original) == 1
+    source = source.replace(original, f'BUILD = ROOT / "{out.relative_to(ROOT).as_posix()}"')
+    namespace = {"__file__": str(script), "__name__": "historical_mockup_test"}
+    exec(compile(source, str(script), "exec"), namespace)
+    namespace["FONT"] = (out / "historical/assets/font64.bin").read_bytes()
+    namespace["main"]()
+    result_path = out / "mockup-tests.json"
+    result = json.loads(result_path.read_text())
+    result["test_sha256"] = sha256(script)
+    result["runner_sha256"] = sha256(ROOT / "tools/test_mockup.py")
+    result_path.write_text(json.dumps(result, indent=2) + "\n")
+    print("PASS: tracked T-25 reference reproduced byte for byte and exercised with its original CPU suite")
+
+
 def main():
     report = json.loads((BUILD / "mockup-build.json").read_text())
     for name, digest in report["source_sha256"].items():
@@ -114,7 +134,8 @@ def main():
     for name, digest in report["artifact_sha256"].items():
         assert sha256(BUILD / name) == digest, ("stale artifact", name)
     tape = (BUILD / "OuijaZX-Mockup.tap").read_bytes()
-    assert tape == (ROOT / "specs/mockups/OuijaZX-Mockup.tap").read_bytes()
+    # This later layout study is distinct from the tracked T-25 reference.
+    check_golden()
     blocks, offset = [], 0
     while offset < len(tape):
         length = struct.unpack_from("<H", tape, offset)[0]
@@ -131,11 +152,12 @@ def main():
 
     machine = z80.Z80Machine()
     machine.set_memory_block(report["origin"], code)
-    machine.set_memory_block(0xFD58, b"\xA5" * 512)
+    floor = STACK_TOP - STACK_BYTES
+    machine.set_memory_block(floor, b"\xA5" * STACK_BYTES)
     free = TABLE["__BSS_END_tail"]
-    machine.set_memory_block(free, b"\xA7" * (0xFD58 - free))
+    machine.set_memory_block(free, b"\xA7" * (floor - free))
     machine.set_input_callback(lambda port: 0xFF)
-    machine.pc, machine.sp = report["origin"], 0xFF58
+    machine.pc, machine.sp = report["origin"], STACK_TOP & 0xFFFF
     machine.set_breakpoint(TABLE["_frame_wait"])
     machine.ticks_to_stop = 5_000_000
     while True:
@@ -227,7 +249,7 @@ def main():
             if not port & (1 << (row + 8)): value &= ~(1 << bit)
             return value
         machine.set_input_callback(pressed)
-        machine.set_memory_block(TABLE["_last_k"], bytes(6))
+        machine.set_memory_block(TABLE["_last_k"], bytes(3))
         call(machine, "_read_key")
         assert machine.hl & 255 == expected, (row, bit, machine.hl)
     machine.set_input_callback(lambda port: 0xFF)
@@ -372,10 +394,10 @@ def main():
     assert all(machine.memory[a] == value for a, value in notice_row.items()), "the chat painted the notice row"
     checks += ["chat rows stop at 19: switching chats leaves the row 20 notice"]
     checks += ["VRAM write bounds/counts: typing, deletion, selection, pages, send, favorite, state, menu and no-op actions; full redraw only on actual theme change"]
-    assert bytes(machine.memory[free:0xFD58]) == b"\xA7" * (0xFD58 - free), "write between BSS and the stack"
-    touched = [i for i, b in enumerate(machine.memory[0xFD58:0xFF58]) if b != 0xA5]
-    stack = 512 - min(touched) if touched else 0
-    assert stack < 512
+    assert bytes(machine.memory[free:floor]) == b"\xA7" * (floor - free), "write between BSS and the stack"
+    touched = [i for i, b in enumerate(machine.memory[floor:STACK_TOP]) if b != 0xA5]
+    stack = STACK_BYTES - min(touched) if touched else 0
+    assert stack < STACK_BYTES
     checks += ["SP/IX/IY/IFF preserved on direct calls; reserved-memory guard intact"]
     result = {"result": "PASS", "checks": checks, "stack_exercised_bytes": stack,
               "vram_write_counts": repaint_counts,

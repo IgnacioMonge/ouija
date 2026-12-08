@@ -86,18 +86,18 @@ int16_t spxf_replace_atomic(const char *target, const char *temp, const void *da
     }
     if (!strcmp(target, "/OUIJAZX.NAM")) {
         assert(!strcmp(temp, "/OUIJAZX.NTMP") && size && size <= 13);
-        if (atomic_failure) return -1;
+        if (atomic_failure == 1) return -1;
         memcpy(saved_name, data, size);
         name_size = size;
-        return 0;
+        return atomic_failure ? -1 : 0;
     }
     if (is_cfg) {
         assert(!strcmp(temp, "/OUIJAZX.CTMP") && size == sizeof saved_cfg);
-        if (atomic_failure) return -1;
+        if (atomic_failure == 1) return -1;
         memcpy(saved_cfg, data, size);
         cfg_size = size;
         cfg_open = 1;
-        return 0;
+        return atomic_failure ? -1 : 0;
     }
     assert(blocked_file ? !strcmp(temp, "/OUIJAZX.BTMP")
                         : !strcmp(target, "/OUIJAZX.FAV") && !strcmp(temp, "/OUIJAZX.FTMP"));

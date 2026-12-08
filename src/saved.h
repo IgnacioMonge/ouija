@@ -28,7 +28,11 @@ uint8_t saved_load_config(void);
 const char *saved_load_name(void);
 /* Last display name for this favourite slot, borrowed from the same scratch. */
 const char *saved_friend_name(uint8_t index) __z88dk_fastcall;
+/* Resident lookup of validated names loaded this session; no disk/overlay access. Borrowed
+   until the next entry or cached-name lookup; shares saved_entry's text buffer. */
+const char *saved_cached_friend(const char *serial) __z88dk_fastcall;
 uint8_t saved_store_friend(const char *serial, const char *name) __z88dk_callee;
 uint8_t saved_store_name(const char *text) __z88dk_fastcall;
+/* Name/config saves also return SAVED_LIST_UNVERIFIED when publication cannot be checked. */
 uint8_t saved_save_config(const SavedConfig *cfg) __z88dk_fastcall;
 #endif

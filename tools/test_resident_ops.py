@@ -5,17 +5,33 @@ import struct
 
 def check_resident_ops(machine, table, call):
     check_stun(machine, table, call)
+    check_endpoint_and_nonce(machine, table, call)
     clock = 0x2301
-    for seconds in (0, 3, 59, 3599, 65535, 86399, 86400, 0x7FFFFFFF, 0xFFFFFFFC, 0xFFFFFFFF):
+    for seconds in (
+        0,
+        3,
+        59,
+        3599,
+        65535,
+        86399,
+        86400,
+        0x7FFFFFFF,
+        0xFFFFFFFC,
+        0xFFFFFFFF,
+    ):
         for shift in (0, 1, 15, 900, 21599, 21600):
             machine.set_memory_block(clock - 1, b"#####")
             args = struct.pack("<IHH", seconds, shift, clock)
             call(machine, "_day_time", iff=shift & 1, stack_args=args)
             wall = (seconds + 4 * shift) % 86400
             expected = bytes((wall // 3600, wall // 60 % 60, wall % 60))
-            assert bytes(machine.memory[clock - 1:clock + 4]) == b"#" + expected + b"#"
+            assert (
+                bytes(machine.memory[clock - 1 : clock + 4]) == b"#" + expected + b"#"
+            )
     scratch = 0x5B00
-    page_slot = table["_memory_pages"]  # MEMORY_LISTS: the directory's page, from MEMORY_LISTS_AT
+    page_slot = table[
+        "_memory_pages"
+    ]  # MEMORY_LISTS: the directory's page, from MEMORY_LISTS_AT
     page = machine.memory[page_slot]
     original = machine.sram[page]
     data = bytearray(original)
@@ -104,6 +120,49 @@ def check_resident_ops(machine, table, call):
     for absent in (0, 127, 128, 255):
         call(machine, "_conversation_edit", stack_args=bytes([absent, 65]))
         assert not machine.l
+
+
+def check_endpoint_and_nonce(machine, table, call):
+    endpoint = bytes.fromhex("c0000201cdab3412")
+    machine.set_memory_block(0x2300, endpoint)
+    for changed in range(9):
+        other = bytearray(endpoint)
+        if changed < 8:
+            other[changed] ^= 0x80
+        machine.set_memory_block(0x2310, other)
+        call(
+            machine,
+            "_same_endpoint",
+            iff=changed & 1,
+            stack_args=struct.pack("<HH", 0x2300, 0x2310),
+        )
+        assert machine.l == (changed >= 6)
+
+    def word(state):
+        state = state or 1
+        state ^= (state << 24) & 0xFFFFFFFF
+        state ^= state >> 25
+        return (state ^ (state << 3)) & 0xFFFFFFFF
+
+    token = bytes(range(16))
+    machine.set_memory_block(table["_links"] + 8, token)
+    machine.memory[table["_links"] + 25] = 128
+    for slot, entropy in ((127, token), (0, bytes(16))):
+        for seed, ticks, port in ((0, 0, 0), (0x12345678, 0xAB32, 0x08EF)):
+            machine.set_memory_block(table["_random_state"], struct.pack("<I", seed))
+            machine.set_memory_block(table["_ticks"], struct.pack("<H", ticks))
+            machine.set_memory_block(
+                table["_public_address"] + 4, struct.pack("<H", port)
+            )
+            state = seed ^ (ticks << 16) ^ port
+            for byte in entropy:
+                state = word(state ^ byte)
+            state = word(state)
+            call(machine, "_connection_nonce", slot, iff=slot & 1)
+            assert (machine.de << 16 | machine.hl) == (state | 1)
+            assert bytes(
+                machine.memory[table["_random_state"] : table["_random_state"] + 4]
+            ) == struct.pack("<I", state)
 
 
 def check_stun(machine, table, call):

@@ -19,6 +19,28 @@ uint8_t *saved_ready_flags(void) { return lists_ready; }
 SavedConfig *saved_config_data(void) { return &cfg; }
 const SavedConfig *saved_config(void) { return &cfg; }
 
+void saved_cache_friend(uint8_t index, const char *name) __z88dk_callee
+{
+    char blank[13] = {0};
+    memory_write(MEMORY_LISTS, MEMORY_FRIEND_NAMES_AT + index * 13u, name ? name : blank, 13);
+}
+
+void saved_clear_friend_cache(void)
+{
+    uint8_t i;
+    for (i = 0; i < SAVED_LIMIT; ++i) saved_cache_friend(i, 0);
+}
+
+const char *saved_cached_friend(const char *serial) __z88dk_fastcall
+{
+    uint8_t key[8], index;
+    if (!saved_ready(0) || !serial_pack(serial, key) || !memcmp(key, no_serial, 8)) return 0;
+    index = memory_find_key(0, key);
+    if (index >= SAVED_LIMIT) return 0;
+    memory_read(MEMORY_LISTS, MEMORY_FRIEND_NAMES_AT + index * 13u, entry_text, 13);
+    return entry_text[0] ? entry_text : 0;
+}
+
 #ifdef OUIJA_HOST
 static uint8_t list_has(uint8_t l, const char *id) __z88dk_callee
 {

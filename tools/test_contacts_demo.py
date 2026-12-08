@@ -8,8 +8,8 @@ import struct
 import z80
 
 from build import ROOT, STACK_BYTES, STACK_TOP, sha256, symbols
-from cold import block as cold_block, catalog
-from test_v40 import design_with_subtitle, mono_marker, open_menu_pixels, pixels
+from demo_history import assets, visual_helpers
+from test_v40 import pixels
 
 
 def main():
@@ -40,12 +40,12 @@ def main():
 
     m = z80.Z80Machine()
     m.set_memory_block(origin, code)
-    assets = cold_block(out)[len(catalog()[0]) :]
+    asset_bytes = assets(out)
     cold_at = table["_demo_cold"]
-    assert bytes(m.memory[cold_at : cold_at + len(assets)]) == assets, "demo cold asset offsets"
+    assert bytes(m.memory[cold_at : cold_at + len(asset_bytes)]) == asset_bytes, "demo cold asset offsets"
     # A minimal IM1 ISR wakes the real EI/HALT frame wait. The demo is unmodified.
     m.set_memory_block(0x38, bytes.fromhex("fb ed 4d"))
-    m.pc, m.sp = origin, STACK_TOP
+    m.pc, m.sp = origin, STACK_TOP & 0xFFFF
     free, floor = table["__BSS_END_tail"], STACK_TOP - STACK_BYTES
     m.set_memory_block(free, b"\xa7" * (floor - free))
     m.set_memory_block(floor, b"\xa5" * STACK_BYTES)
@@ -163,10 +163,11 @@ def main():
     walk = [s for s in full if s < 128]
     run_to("_frame_wait")
     at = table["ikkle_packed"]
-    design = design_with_subtitle(
-        (ROOT / "assets/ui-v40.screen").read_bytes(), m.memory[at : at + 128]
+    helpers = visual_helpers(out)
+    design = helpers.design_with_subtitle(
+        (out / "historical/assets/ui-v40.screen").read_bytes(), m.memory[at : at + 128]
     )
-    menu = open_menu_pixels((ROOT / "assets/ui-v40.screen").read_bytes())
+    menu = helpers.open_menu_pixels((out / "historical/assets/ui-v40.screen").read_bytes())
     boot = pixels(bytes(m.memory[0x4000:0x5B00]))
     for y in range(144):
         assert boot[y * 256 : y * 256 + 184] == design[y * 256 : y * 256 + 184], (
@@ -228,7 +229,7 @@ def main():
                 (9, True, 0),
             ):
                 colours = (canvas, band) if index else (band, canvas)
-                for dy, bits in enumerate(mono_marker(favourite, state)):
+                for dy, bits in enumerate(helpers.mono_marker(favourite, state)):
                     pos = (40 + full.index(index) * 8 + dy) * 256 + 192
                     assert scr[pos : pos + 8] == bytes(
                         colours[bool(bits & (128 >> x))] for x in range(8)

@@ -57,7 +57,7 @@ uint8_t conversation_history_write(uint16_t key, const char *text) __z88dk_calle
 const char *view_saved_name(const char *serial) __z88dk_fastcall
 {
     uint8_t slot = contacts_find(serial);
-    return slot == MAX_CONTACTS ? 0 : conversation_peer_name(slot);
+    return slot == MAX_CONTACTS ? saved_cached_friend(serial) : conversation_peer_name(slot);
 }
 
 const char *conversation_peer_name(uint8_t slot) __z88dk_fastcall { return contacts_profile(slot)->name; }

@@ -1,6 +1,7 @@
 """Run the linked saved-list writer and its SDK bridge up to the cartridge ROM entry."""
 
 import argparse
+import json
 from pathlib import Path
 import struct
 
@@ -33,6 +34,7 @@ class CartridgeFiles:
         self.shadow = None
         self.fault = None
         self.short = None
+        self.rename_fault = None
         self.calls = []
         self.read_sizes = []
         m.sdk_stubs = {}
@@ -78,9 +80,14 @@ class CartridgeFiles:
         elif op == "RENAME":
             old, new = pathname(m.hl), pathname(m.de)
             assert old in self.committed and self.path is None
+            if self.rename_fault == "before":
+                m.a, m.f = 5, m.f | 1
+                return
             self.files[new] = self.files.pop(old)
             self.committed.remove(old)
             self.committed.add(new)
+            if self.rename_fault == "after":
+                m.a, m.f = 5, m.f | 1
         else:
             assert self.path is not None and m.a == 3
             if self.fault and self.fault[:2] == (op, self.path):
@@ -248,7 +255,10 @@ def config_persistence():
     ui.call(m, "_saved_load_config")
     assert m.l == 1
     ui.call(m, "_saved_config")
-    assert bytes(m.memory[m.hl:m.hl + 6]) == b"\x1f\x01\x01\x00\x00\x00"
+    utc_minutes = json.loads((ui.BUILD / "build.json").read_text())["utc_offset_minutes"]
+    utc_hours = int(utc_minutes / 60)
+    utc_hours = utc_hours if -12 <= utc_hours <= 14 else 1
+    assert bytes(m.memory[m.hl:m.hl + 6]) == struct.pack("<BbBBBB", 0x1F, utc_hours, 1, 0, 0, 0)
 
     m.set_memory_block(0x2400, struct.pack("<BbBBBB", 0x0D, -4, 3, 2, 1, 1))
     ui.call(m, "_saved_save_config", 0x2400)
@@ -288,7 +298,7 @@ def config_persistence():
     ui.call(m, "_saved_load_config")
     assert m.l == 1
     ui.call(m, "_saved_config")
-    assert bytes(m.memory[m.hl:m.hl + 6]) == b"\x15\x01\x01\x00\x00\x00"
+    assert bytes(m.memory[m.hl:m.hl + 6]) == struct.pack("<BbBBBB", 0x15, utc_hours, 1, 0, 0, 0)
     # A stored mask the session reads as silence loads as 0: categories without SOUNDS, or SOUNDS alone.
     for stored, loaded in ((0x1E, 0), (0x01, 0), (0x00, 0), (0x03, 0x03), (0x1F, 0x1F)):
         ozc1[4], ozc1[7] = stored, ozc1[7] ^ ozc1[4] ^ stored
@@ -371,11 +381,44 @@ def offline_favourite_names():
     ui.menu_choose(m, 4, 0)
     ui.key(m, 6); ui.key(m, 6)
     ui.expect_pixels(m, ui.text_reference("000000000000000A FELISSA", 20, 48))
+    # Directory loss must not lose the saved name or enter OVL_SAVED from OVL_PANELS.
+    for clear in ("forget", "disconnect"):
+        m, fs = restart(fs.files)
+        ui.ready(m); ui.call(m, "_app_flush"); ui.settle_lobby(m)
+        if clear == "forget":
+            ui.menu_choose(m, 1, 2)
+        else:
+            ui.menu_choose(m, 0, 0); ui.key(m, "y")
+        assert not ui.facts(m, 0), (clear, "directory was not cleared")
+        fs.calls.clear()
+        ui.call(m, "_app_flush")
+        ui.menu_choose(m, 4, 0)
+        ui.key(m, 6); ui.key(m, 6)
+        ui.expect_pixels(m, ui.text_reference("000000000000000A FELISSA", 20, 48))
+        assert not fs.calls, "FRIENDS fallback must use SRAM without XFS"
+    m, fs = restart(fs.files)
+    ui.ready(m); ui.call(m, "_app_flush"); ui.settle_lobby(m)
+    ui.menu_choose(m, 4, 0); ui.key(m, 6); ui.key(m, 6)
     originals = fs.files.copy()
     fs.fault = ("WRITE", "/OZFR.TMP", 5)
     announce(m, b"Ada again")
     ui.expect_pixels(m, ui.text_reference("000000000000000A ADA AGAIN", 20, 48))
     assert fs.files[path] == originals[path] and ui.facts(m, 0) & 16
+    m.set_memory_block(0x2240, b"Other notice\0")
+    ui.call(m, "_ui_notify_now", 0x2240)
+    fs.calls.clear()
+    announce(m, b"Ada again")
+    assert fs.calls.count("WRITE") == 1 and fs.files[path] == originals[path], "unchanged name retries a failed save"
+    notice = ui.TABLE["_notif_buf"]
+    assert ui.cstring(bytes(m.memory[notice:notice + 37])) == b"Other notice", "retry must not repeat its failure notice"
+    fs.fault = None
+    fs.calls.clear()
+    announce(m, b"Ada again")
+    assert fs.calls.count("RENAME") == 1 and fs.files[path] != originals[path]
+    assert fs.files[path][8:].split(b"\0", 1)[0] == b"Ada again"
+    fs.calls.clear()
+    announce(m, b"Ada again")
+    assert not fs.calls, "a successfully persisted identical name must not access XFS"
     # Existing lists gain names on their next sighting. Corrupt or mismatched records never relabel another favourite.
     for record in (None, b"bad", originals[path][:-1] + bytes([originals[path][-1] ^ 1]),
                    bytes([1, 1]) + originals[path][2:]):
@@ -388,6 +431,34 @@ def offline_favourite_names():
         m, fs = restart(fs.files)
         assert shown(m) == b"Felissa"
     print("PASS: favourite add, rename, offline, cold restart, FRIENDS pixels, legacy lists and slot identity")
+
+
+def publication_errors():
+    """The linked saves distinguish rejected, published, and unreadable RENAME outcomes."""
+    for symbol, path, old, intended in (
+        ("_saved_store_name", "/OUIJAZX.NAM", b"Old\0", b"Published\0"),
+        ("_saved_save_config", "/OUIJAZX.CFG", bytes((31, 1, 1, 0, 0, 0)), bytes((13, -4 & 255, 3, 2, 1, 1))),
+    ):
+        m, fs = saved_client()
+        fs.rename_fault = "before"
+        m.set_memory_block(0x2400, intended)
+        ui.call(m, symbol, 0x2400)
+        assert m.l == 0 and path not in fs.files, (symbol, "ENOENT is known unpublished")
+        for outcome, fault, expected in (("before", None, 0), ("after", None, 1),
+                                         ("after", "READ", 2), ("after", "CLOSE", 2)):
+            m, fs = saved_client()
+            m.set_memory_block(0x2400, old)
+            ui.call(m, symbol, 0x2400)
+            assert m.l == 1
+            previous = fs.files[path]
+            fs.rename_fault = outcome
+            fs.fault = (fault, path, 5) if fault else None
+            m.set_memory_block(0x2400, intended)
+            ui.call(m, symbol, 0x2400)
+            assert m.l == expected, (symbol, outcome, fault, m.l)
+            assert (fs.files[path] == previous) == (outcome == "before")
+            assert fs.path is None
+    print("PASS: alias/CFG rejected, published-after-error and unverifiable publication")
 
 
 def name_persistence():
@@ -581,6 +652,7 @@ def main():
     )
     menu_changes()
     config_persistence()
+    publication_errors()
     name_persistence()
     offline_favourite_names()
     lobby_menu_departure()

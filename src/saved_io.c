@@ -19,6 +19,7 @@ static const char name_file[] = "/OUIJAZX.NAM", name_temp[] = "/OUIJAZX.NTMP";
 static const char cfg_magic[4] = {'O', 'Z', 'C', '2'};
 static const uint8_t no_serial[8];
 static void remove_friend_name(uint8_t index) __z88dk_fastcall;
+static uint8_t store_config_record(const uint8_t *record) __z88dk_fastcall;
 OUIJA_STATIC_ASSERT(list_fits_scratch, LIST_BYTES <= STORAGE_SCRATCH_BYTES);
 OUIJA_STATIC_ASSERT(compare_fits_scratch, LIST_BYTES + 8u <= STORAGE_SCRATCH_BYTES);
 OUIJA_STATIC_ASSERT(saved_io_search_slots, SAVED_LIMIT == 32u);
@@ -105,6 +106,7 @@ static void load_list(uint8_t l) __z88dk_fastcall
 uint8_t saved_load_all(void)
 {
     uint8_t *ready = saved_ready_flags();
+    saved_clear_friend_cache();
     load_list(0);
     load_list(1);
     return ready[0] && ready[1];
@@ -135,6 +137,7 @@ static uint8_t list_change(uint8_t l, uint8_t at, const uint8_t *key) __z88dk_ca
         memcpy(entry, key, 8);
     }
     memory_write(MEMORY_LISTS, LIST_AT(l), list, LIST_BYTES);
+    if (!l) saved_cache_friend(at, 0);
     if (!l && key == no_serial) remove_friend_name(at);
     return 1;
 unverified:
@@ -243,7 +246,10 @@ uint8_t saved_save_config(const SavedConfig *cfg) __z88dk_fastcall
     buf[6] = (uint8_t)(((next.theme - 1u) & 3u) | ((next.startup & 3u) << 2) | (next.filter << 4) | (next.hide_logo << 5));
     buf[7] = checksum(buf, CFG_BYTES - 1u);
     if (spxf_select_slot(0) != SPXN_OK) return 0;
-    if (spxf_replace_atomic(cfg_file, cfg_temp, buf, CFG_BYTES) != SPXN_OK) return 0;
+    {
+        uint8_t result = store_config_record(buf);
+        if (result != 1) return result;
+    }
     *saved_config_data() = next;
     return 1;
 }
@@ -680,6 +686,7 @@ static void saved_read(void) __naked
 uint8_t saved_load_all(void) __naked
 {
     __asm
+        call _saved_clear_friend_cache
         xor a
         call load_list
         ld a, 1
@@ -874,7 +881,18 @@ static void saved_change(void) __naked
         ld a,c
         or a
         jr nz,lc_success
+        push hl
+        push bc
+        ld hl,0
+        push hl
+        ld a,b
+        push af
+        inc sp
+        call _saved_cache_friend
+        pop bc
+        pop hl
         ld de,_no_serial
+        or a
         sbc hl,de
         jr nz,lc_success
         ld l,b
@@ -1257,16 +1275,10 @@ uint8_t saved_save_config(const SavedConfig *cfg) __naked __z88dk_fastcall
         or l
         jr nz, sc_fail
         pop de
-        ld hl, 8
-        push hl
-        push de
-        ld hl, _cfg_temp
-        push hl
-        ld hl, _cfg_file
-        push hl
-        call _spxf_replace_atomic
-        ld a, h
-        or l
+        ex de,hl
+        call _store_config_record
+        ld a,l
+        dec a
         jr nz, sc_kept
         call _saved_config_data
         pop bc
@@ -1292,11 +1304,13 @@ uint8_t saved_save_config(const SavedConfig *cfg) __naked __z88dk_fastcall
         ret
     sc_fail:
         pop hl
+        ld l,0
     sc_kept:
+        ld a,l
         pop hl
         pop hl
         pop hl
-        ld l, 0
+        ld l,a
         ret
     __endasm;
 }
@@ -1315,13 +1329,15 @@ static uint8_t name_size(const char *text) __z88dk_fastcall
 }
 
 #ifdef OUIJA_HOST
+/* 255 is a known absent file; zero is unreadable or an invalid empty record. */
 static uint8_t read_record(const char *path, uint8_t limit) __z88dk_callee
 {
     uint8_t *buf = storage_scratch(), used = 0;
     int16_t fd, got;
     if (spxf_select_slot(0) != SPXN_OK) return 0;
+    spxn_rom_error_clear();
     fd = spxf_open(path, SPXF_RDONLY, 0);
-    if (fd < 0) return 0;
+    if (fd < 0) return spxn_rom_error() == ROM_ERR_ENOENT ? 255u : 0u;
     while (used <= limit) {
         got = spxf_read((uint8_t)fd, buf + used, limit + 1 - used);
         if (!got) break;
@@ -1347,6 +1363,9 @@ static uint8_t read_record(const char *path, uint8_t limit) __naked __z88dk_call
         inc de                  ; clear room for the EOF probe
 
         call file_read
+        cp 2
+        ld l,255
+        ret z
         dec a
         ld l, 0
         ret nz
@@ -1356,18 +1375,42 @@ static uint8_t read_record(const char *path, uint8_t limit) __naked __z88dk_call
 }
 #endif
 
+/* A RENAME error may arrive after publication; compare the exact record read back. */
+static uint8_t store_config_record(const uint8_t *record) __z88dk_fastcall
+{
+    uint8_t expected[CFG_BYTES], *published, i, sum = 0;
+    memcpy(expected, record, CFG_BYTES);
+    if (spxf_replace_atomic(cfg_file, cfg_temp, record, CFG_BYTES) == SPXN_OK) return 1;
+    i = read_record(cfg_file, CFG_BYTES);
+    if (i == 255u) return 0;
+    if (i != CFG_BYTES) return SAVED_LIST_UNVERIFIED;
+    published = storage_scratch();
+    for (i = 0; i < CFG_BYTES; ++i) sum ^= published[i];
+    if (sum || memcmp(published, cfg_magic, 3) || (published[3] != '1' && published[3] != '2'))
+        return SAVED_LIST_UNVERIFIED;
+    return !memcmp(published, expected, CFG_BYTES);
+}
+
 const char *saved_load_name(void)
 {
     uint8_t size = read_record(name_file, 13);
     char *text = (char *)storage_scratch();
-    return size && !text[size - 1] && name_size(text) == size ? text : NULL;
+    return size && size <= 13u && !text[size - 1] && name_size(text) == size ? text : NULL;
 }
 
 uint8_t saved_store_name(const char *text) __z88dk_fastcall
 {
     uint8_t size = name_size(text);
+    char expected[13];
+    const char *published;
     if (!size || spxf_select_slot(0) != SPXN_OK) return 0;
-    return spxf_replace_atomic(name_file, name_temp, text, size) == SPXN_OK;
+    memcpy(expected, text, size);
+    if (spxf_replace_atomic(name_file, name_temp, text, size) == SPXN_OK) return 1;
+    size = read_record(name_file, 13);
+    if (size == 255u) return 0;
+    published = (const char *)storage_scratch();
+    if (!size || name_size(published) != size) return SAVED_LIST_UNVERIFIED;
+    return !strcmp(published, expected);
 }
 
 /* One short filename per favourite slot. The full binary serial binds the name to its
@@ -1405,6 +1448,7 @@ const char *saved_friend_name(uint8_t index) __z88dk_fastcall
     memory_read(MEMORY_LISTS, ENTRY_AT(0, index), key, 8);
     if (memcmp(record, key, 8) || !memcmp(key, no_serial, 8)) return NULL;
     for (i = 8; record[i]; ++i) if (record[i] < 32 || record[i] > 126) return NULL;
+    saved_cache_friend(index, (char *)record + 8);
     return (char *)record + 8;
 }
 
@@ -1420,5 +1464,7 @@ uint8_t saved_store_friend(const char *serial, const char *name) __z88dk_callee
     strncpy((char *)record + 8, name, 12);
     record[20] = 0;
     record[21] = friend_sum(record);
-    return spxf_replace_atomic(path, "/OZFR.TMP", record, FRIEND_BYTES) == SPXN_OK;
+    if (spxf_replace_atomic(path, "/OZFR.TMP", record, FRIEND_BYTES) != SPXN_OK) return 0;
+    saved_cache_friend(index, (char *)record + 8);
+    return 1;
 }

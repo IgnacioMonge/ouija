@@ -14,6 +14,7 @@ from build import ROOT, STACK_BYTES, STACK_TOP, sha256, symbols
 BUILD = ROOT / "build"
 STACK_FLOOR = STACK_TOP - STACK_BYTES
 TABLE = symbols(BUILD / "OuijaZX.map")
+PANEL_SERVICE = json.loads((BUILD / "build.json").read_text())["service"].upper()[:28]
 # The staged assets, overlays and cold page carried by the shipped TAP (tools/cold.py).
 _TAP = cold._blocks((BUILD / "OuijaZX.tap").read_bytes())
 assert len(_TAP) == 10
@@ -1447,6 +1448,25 @@ def session_settings_test():
     assert (m.memory[cfg], m.memory[cfg + 2], m.memory[cfg + 3]) == (2, 1, 1), "CONFIG shows a theme or a filter that is not in use"
     key(m, 10); key(m, 13)  # THEME steps from the one in use
     assert m.memory[cfg] == 3 and m.memory[TABLE["_current_theme"]] == 3
+    # A user-confirmed DISCNT clears the directory; the live filter survives it and ONLINE.
+    for saved in (False, True):
+        m = stubbed_client()
+        call(m, "_app_init")
+        if saved:
+            m.memory[TABLE["_cfg"] + 4] = 1
+        call(m, "_app_connect"); ready(m)
+        if not saved: call(m, "_app_action", 9)
+        menu_choose(m, 0, 0); key(m, "y")
+        call(m, "_contacts_filtered")
+        assert m.l == 1 and not m.memory[TABLE["_connected"]]
+        call(m, "_app_connect")
+        call(m, "_contacts_filtered")
+        assert m.l == 1
+
+    call(m, "_app_time", stack_args=bytes((23, 59, 59)))
+    for _ in range(49): call(m, "_app_idle")
+    call(m, "_app_tick")
+    assert bytes(m.memory[TABLE["_clock_hour"]:TABLE["_clock_second"] + 1]) == bytes(3)
 
 
 def offline_rows_test():
@@ -1907,7 +1927,7 @@ def settings_name_test():
     expect_pixels(m, text_reference("ALL", 64, 64))
     expect_pixels(m, text_reference("ON", 64, 72))
     expect_pixels(m, text_reference("IGNACIO", 64, 80))
-    expect_pixels(m, text_reference("OUIJAZX.DEV", 64, 104))
+    expect_pixels(m, text_reference(PANEL_SERVICE, 64, 104))
     key(m, 13)  # pending timezone change
     for _ in range(5): key(m, 10)
     expect_pixels(m, text_reference("> NAME      IGNACIO", 16, 80))
@@ -1942,7 +1962,9 @@ def settings_name_test():
     for k in (34, 92, 127, 7, 9): key(m, k, raw=True)
     expect_pixels(m, text_reference("_", 64, 80))
     assert m.memory[TABLE["_app_facts"] + 17] == 1 and m.memory[TABLE["_saved_list"]] == 5
-    call(m, "_app_request", 0); key(m, "y")
+    call(m, "_app_request", 0)
+    assert not m.memory[TABLE["_ask_on"]] & 1
+    key(m, "y")
     assert not requests
     expect_pixels(m, text_reference("Y_", 64, 80))
     key(m, 12, raw=True)
@@ -1968,6 +1990,16 @@ def settings_name_test():
     expect_pixels(m, text_reference("> SAVE", 16, 88))
     key(m, 13)
     assert m.memory[TABLE["_saved_index"]] == 5 and not m.memory[TABLE["_app_facts"] + 15]
+    key(m, 3)
+    assert m.memory[TABLE["_ask_on"]] & 1
+    key(m, 7)
+    assert m.memory[TABLE["_ui_menu_visible"]] and not m.memory[TABLE["_ask_on"]] & 1
+    key(m, "y")
+    assert not requests
+    key(m, 7)
+    assert m.memory[TABLE["_ask_on"]] & 1
+    key(m, "y")
+    assert requests == [0] and not m.memory[TABLE["_ask_on"]] & 1
     return ["SETTINGS: aligned values, two compact NAME hints, typing and Delete only write the NAME row, bounded ASCII input, cancel/retry/empty alias and independent saves"]
 
 
@@ -2006,7 +2038,7 @@ def sound_settings_test():
     assert m.memory[TABLE["_saved_list"]] == 5 and m.memory[TABLE["_saved_index"]] == 0
     expect_pixels(m, text_reference("> TIMEZONE  UTC+01", 16, 40))
     expect_pixels(m, text_reference("  LOGO      ON", 16, 72))
-    expect_pixels(m, text_reference("  SERVICE   OUIJAZX.DEV", 16, 104))
+    expect_pixels(m, text_reference("  SERVICE   " + PANEL_SERVICE, 16, 104))
     key(m, 13)  # UTC+01 -> UTC+02; makes cfg_dirty -> reveals SAVE at display row 6
     expect_pixels(m, text_reference("> TIMEZONE  UTC+02", 16, 40))
     expect_pixels(m, text_reference("  SAVE", 16, 88))

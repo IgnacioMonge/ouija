@@ -111,7 +111,8 @@
     X(NAME_SAVED, "Name saved") \
     X(NAME_UNSAVED, "Name not saved. ENTER retries") \
     X(NAME_CANCELLED, "Name edit cancelled") \
-    X(FRIEND_NAME_UNSAVED, "Favourite name not saved")
+    X(FRIEND_NAME_UNSAVED, "Favourite name not saved") \
+    X(SAVE_UNVERIFIED, "Save unverified. Retry to confirm")
 
 #define MESSAGE_ID(name, text) MESSAGE_##name,
 enum { OUIJA_MESSAGES(MESSAGE_ID) MESSAGE_COUNT };

@@ -3,7 +3,7 @@
 #include "memory.h"
 #include <string.h>
 
-OUIJA_STATIC_ASSERT(directory_and_lists_fit_page, MEMORY_LISTS_AT + MEMORY_LISTS_BYTES <= MEMORY_PAGE_BYTES);
+OUIJA_STATIC_ASSERT(directory_lists_and_names_fit, MEMORY_FRIEND_NAMES_AT + MEMORY_FRIEND_NAMES_BYTES <= MEMORY_PAGE_BYTES);
 OUIJA_STATIC_ASSERT(assets_and_drafts_fit_page, MEMORY_DRAFTS_AT + MEMORY_DRAFTS_BYTES <= MEMORY_PAGE_BYTES);
 OUIJA_STATIC_ASSERT(saved_search_layout, MEMORY_LISTS == 0 && MEMORY_LISTS_AT == 2688u && SAVED_LIMIT == 32 && SAVED_LIST_BYTES == 261);
 OUIJA_STATIC_ASSERT(catalog_fits_page, MEMORY_CATALOG_BYTES < MEMORY_PAGE_BYTES);
@@ -22,7 +22,7 @@ static char line[MESSAGE_BYTES];
 /* Host tests hold each page to the bytes its regions use, so a stray record fails there. The
    cold page holds the catalogue from the start, as memory_boot leaves it on the cartridge. */
 static const uint16_t region_bytes[MEMORY_REGIONS] = {
-    MEMORY_LISTS_AT + MEMORY_LISTS_BYTES, MEMORY_CATALOG_BYTES, MEMORY_DRAFTS_AT + MEMORY_DRAFTS_BYTES,
+    MEMORY_FRIEND_NAMES_AT + MEMORY_FRIEND_NAMES_BYTES, MEMORY_CATALOG_BYTES, MEMORY_DRAFTS_AT + MEMORY_DRAFTS_BYTES,
     MEMORY_PAGE_BYTES, MEMORY_PAGE_BYTES, MEMORY_PAGE_BYTES
 };
 static uint8_t pages[MEMORY_REGIONS][MEMORY_PAGE_BYTES];

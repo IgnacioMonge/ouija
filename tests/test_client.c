@@ -51,11 +51,11 @@ static char last_notice[64];
 static const char ada[] = "aaaaaaaaaaaaaaaa", bruno[] = "bbbbbbbbbbbbbbbb";
 uint8_t saved_load_all(void) { return !lists_fail; }
 uint8_t saved_load_config(void) { return !config_fail; }
-uint8_t saved_save_config(const SavedConfig *cfg) __z88dk_fastcall { if (config_save_fail) return 0; saved_cfg = *cfg; ++config_saves; return 1; }
+uint8_t saved_save_config(const SavedConfig *cfg) __z88dk_fastcall { if (config_save_fail) return config_save_fail == 2 ? 2 : 0; saved_cfg = *cfg; ++config_saves; return 1; }
 const SavedConfig *saved_config(void) { return &saved_cfg; }
 const char *saved_load_name(void) { return saved_alias; }
 uint8_t saved_store_name(const char *text) __z88dk_fastcall {
-    if (name_save_failure) return 0;
+    if (name_save_failure) return name_save_failure == 2 ? 2 : 0;
     assert(strlen(text) <= 12);
     strcpy(saved_alias, text); ++name_saves; return 1;
 }
@@ -125,6 +125,7 @@ uint8_t saved_set_favorite(const char *serial, uint8_t value) {
     return !favorite_failure;
 }
 const char *saved_friend_name(uint8_t index) __z88dk_fastcall { (void)index; return NULL; }
+const char *saved_cached_friend(const char *serial) __z88dk_fastcall { (void)serial; return NULL; }
 uint8_t saved_store_friend(const char *serial, const char *name) __z88dk_callee
 { (void)serial; (void)name; return 1; }
 uint8_t saved_is_favorite(const char *serial) { return !strcmp(serial, favorite_serial); }
@@ -867,6 +868,8 @@ static void settings_name(void) {
     name_save_failure = 1; app_key(13);
     assert(view_app()->cfg_name_edit == 13 && !strcmp(view_name_edit(), "ABCDEFGHIJKL_") && !name_saves);
     assert(!strcmp(last_notice, "Name not saved. ENTER retries"));
+    name_save_failure = 2; app_key(13);
+    assert(!strcmp(net_name(), "Ignacio") && view_app()->cfg_name_edit == 13 && !strcmp(last_notice, "Save unverified. Retry to confirm"));
     name_save_failure = 0; app_key(13);
     assert(!view_app()->cfg_name_edit && saved_list == PANEL_SETTINGS && name_saves == 1 && config_saves == cfg_writes);
     assert(!strcmp(saved_alias, "ABCDEFGHIJKL") && !strcmp(net_name(), saved_alias) && view_app()->cfg_dirty);
@@ -908,7 +911,8 @@ int main(void) {
     assert(draws == previous);
     app_time(23, 59, 59);
     assert(clock_hour == 23 && clock_minute == 59 && clock_valid);
-    for (i = 0; i < 50; i++) app_tick();
+    for (i = 0; i < 49; i++) app_idle();
+    app_tick();
     assert(clock_hour == 0 && clock_minute == 0 && clock_updates >= 2);
     /* Each second updates the clock; the renderer limits repaints to changed digits. */
     n = clock_updates;
@@ -1135,6 +1139,8 @@ int main(void) {
     config_save_fail = 1;
     nav(10); nav(10); nav(10); app_key(13); /* SAVE at row 5 fails -> stays dirty */
     assert(config_saves == 1 && view_app()->cfg_dirty && !strcmp(last_notice, "Settings not saved"));
+    config_save_fail = 2; app_key(13);
+    assert(config_saves == 1 && view_app()->cfg_dirty && !strcmp(last_notice, "Save unverified. Retry to confirm"));
     config_save_fail = 0; app_key(13); /* retry SAVE succeeds */
     assert(config_saves == 2 && !view_app()->cfg_dirty &&
            saved_cfg.sound_mask == (SOUND_MASK_ALL & ~(SOUND_BIT_LINK | SOUND_BIT_REQUEST)));

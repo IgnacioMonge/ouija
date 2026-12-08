@@ -126,9 +126,10 @@ static uint16_t row_key(uint8_t slot, uint8_t at) __z88dk_callee
 
 const char *conversation_line(uint8_t slot, uint8_t index) __z88dk_callee
 {
-    const ConversationState *c = state_at(slot);
-    if (!conversation_has(slot)) return "";
-    return conversation_history_read(row_key(slot, (c->history_head + index) & (HISTORY_ROWS - 1)));
+    uint8_t chat = chat_of(slot), row;
+    if (chat == MAX_CHATS) return "";
+    row = (conversation_states[chat].history_head + index) & (HISTORY_ROWS - 1);
+    return conversation_history_read((uint16_t)chat * HISTORY_ROWS + row);
 }
 
 static void delivery(char marker) __z88dk_fastcall

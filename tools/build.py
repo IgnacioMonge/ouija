@@ -202,7 +202,8 @@ def main():
     parser.add_argument("--stun", default="stun.l.google.com", help="STUN host")
     parser.add_argument("--stun-port", type=int, default=19302)
     parser.add_argument("--utc-offset", type=int,
-                        default=int(datetime.now().astimezone().utcoffset().total_seconds() // 60))
+                        default=int(datetime.now().astimezone().utcoffset().total_seconds() // 60),
+                        help="UTC offset in minutes, -720..840 in multiples of 60; default local offset (fractional-hour zones require an explicit whole-hour override)")
     args = parser.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9_]{0,12}", args.name):
         parser.error("name must contain at most 12 letters, digits or underscores")
@@ -210,8 +211,8 @@ def main():
         parser.error("service must be 1..32 lowercase letters, digits, dots, underscores or hyphens")
     if not re.fullmatch(r"[A-Za-z0-9.-]{1,63}", args.stun) or not 1 <= args.stun_port <= 65535:
         parser.error("invalid STUN endpoint")
-    if not -720 <= args.utc_offset <= 840:
-        parser.error("UTC offset must be -720..840 minutes")
+    if not -720 <= args.utc_offset <= 840 or args.utc_offset % 60:
+        parser.error("UTC offset must be -720..840 minutes in multiples of 60")
     sdk = args.spectranext.resolve()
     revision = subprocess.check_output(
         ["git", "-C", str(sdk), "rev-parse", f"{SDK_REVISION}^{{commit}}"], text=True).strip()
@@ -245,13 +246,13 @@ def main():
                "../src/conversation.c", "../src/codec.c", "../src/history.c", "../src/memory.c", "../src/sound.c",
                "../src/frame.asm", "../src/ui_render.asm", "../src/resident_ports.asm", "../src/memory.asm",
                "../src/codec.asm", "../src/sound.asm", "../src/overlay_stubs.asm", "-lsdk/spectranext.lib", "-m", "-o", "OuijaZX", "-create-app"]
-    prepare_v40(ROOT / "assets/ui-v40.screen", build)
     sources = [*sorted((ROOT / "src").glob("*")), ROOT / "assets/font64.bin",
                ROOT / "assets/ui-v40.screen", ROOT / "tools/v40_assets.py", ROOT / "tools/cold.py",
                SDK_XFS_PATCH, Path(__file__).resolve()]
     source_hashes = {p.relative_to(ROOT).as_posix(): sha256(p) for p in sources}
     if source_hashes[SDK_XFS_PATCH.relative_to(ROOT).as_posix()] != patch_digest:
         raise SystemExit("SDK patch changed during compilation; rebuild the final tree")
+    prepare_v40(ROOT / "assets/ui-v40.screen", build)
     result = subprocess.run(command, cwd=build, capture_output=True, text=True)
     log = result.stdout + result.stderr
     (build / "build.log").write_text(log, encoding="utf-8")
@@ -277,6 +278,8 @@ def main():
     if table["__BSS_END_tail"] > cold_page.COLD_LOAD:
         raise SystemExit("CRT BSS overlaps the cold catalogue")
     cold, assets = cold_page.tap(build, stage_addr, overlay_bins, table["__BSS_head"], STACK_TOP - STACK_BYTES)
+    if any(sha256(ROOT / name) != digest for name, digest in source_hashes.items()):
+        raise SystemExit("Sources changed during final packing; rebuild the final tree")
     match_code_start = slot_addr
     end = table["__BSS_END_tail"]
     floor = STACK_TOP - STACK_BYTES

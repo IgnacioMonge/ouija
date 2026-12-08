@@ -939,7 +939,7 @@ int main(void)
     queue(response, 48, &ntp); net_poll(); assert(!times);
     response[0] = 0x24;
     queue(response, 48, &ntp); net_poll();
-    assert(times == 1 && time_h == (unsigned)(12 + OUIJA_UTC_OFFSET / 60) && !time_m && !time_s);
+    assert(times == 1 && time_h == (unsigned)(12 + OUIJA_UTC_OFFSET / 60) % 24 && !time_m && !time_s);
 
     memset(&api_answer, 0, sizeof api_answer);
     api_answer.type = MATCH_REPLY_PEERS; api_answer.status = 200; fake_peer_count = 2;
