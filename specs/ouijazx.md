@@ -1865,3 +1865,16 @@ Los dos perfiles reservan 512 B de pila. La suite Z80 ejercitó 110 B y el anali
 **Verificación.** Pasan las comprobaciones de `docs/desarrollo.md`, incluida la comparación de tres pantallas completas entre el renderizador y el cliente. Pasan las 69 comprobaciones Z80 en ambos perfiles. El caso nuevo ejecuta el `PAIR` sobre el enlace vivo en el binario enlazado y comprueba el byte de favorito con ambos valores anteriores. Al suprimir en RAM la instrucción que lo borra, la prueba detecta la regresión. Las pruebas de red cubren también el token ajeno, el cierre repetido y la cancelación del envío pendiente. Se verificaron los hashes del archivo público, del TAP del perfil local de FuseX y del paquete LAN con su lector TNFS.
 
 **HW PENDING.** Con el mismo TAP público en dos cartuchos o en un cartucho y FuseX, abrir un chat, añadir al otro usuario a favoritos y volver a emparejar. Comprobar el aviso único. Con el borrador abierto, usar `CS+2` ante una solicitud. Bloquear desde el otro extremo y comprobar el aviso neutro, la presencia en el lobby y el historial.
+
+## 41. ENTER en vacío al leer el historial
+
+Con el foco en el editor, si el borrador está vacío y el chat está desplazado, ENTER vuelve al último mensaje y retira el sobre del chat abierto. Funciona aunque no haya llegado ningún mensaje desde que se hizo scroll. Los sobres de otros contactos se conservan. En la última línea, otra pulsación con el editor vacío no envía ni redibuja. ENTER con texto conserva el envío habitual. En la lista, los menús y las preguntas sigue actuando el contexto que tiene el foco.
+
+| Perfil | TAP (B) | Residente (B) | Fin BSS | Margen hasta la pila (B) | Margen de carga (B) | SHA-256 del TAP |
+|---|---:|---:|---|---:|---:|---|
+| Público | 41.796 | 29.664 | `$F1EB` | 3.093 | 3.572 | `9f947d953d4d3283c3c956611d477c2f700ecab01709728ed15f780a3d0e45db` |
+| Laboratorio | 41.793 | 29.663 | `$F1EA` | 3.094 | 3.575 | `c085456b527c5be914d15ab51714621588f9190c4eb7450f6ca2b67862bc6038` |
+
+El cambio añade 11 B de residente en ambos perfiles. BSS de 7.691 B, pila reservada de 512 B (110 B ejercitados, 64 B en el analizador MATCH) y ventana de overlays de 3.840 B. Los overlays ocupan 2.988 B (match), 3.510 B (saved) y 1.517 B (panels).
+
+Pasan las pruebas del cliente en C y las 70 comprobaciones Z80 en ambos perfiles. La prueba pulsa ENTER en la matriz de teclado, comprueba los píxeles de la última fila con y sin mensajes pendientes y conserva los no leídos del otro chat. El TNFS del laboratorio entrega el mismo TAP que el perfil de FuseX. HW PENDING para este cambio.

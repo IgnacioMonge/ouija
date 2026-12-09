@@ -196,7 +196,7 @@ On the rubber-key 48K, <kbd>EDIT</kbd> is <kbd>CAPS SHIFT</kbd>+<kbd>1</kbd>, th
 | <kbd>EDIT</kbd> | Open or close the menu | Open or close the menu |
 | <kbd>↑</kbd> <kbd>↓</kbd> | Move the selection | Scroll the chat history |
 | <kbd>←</kbd> <kbd>→</kbd> | Page up or down | Move the cursor in your draft |
-| <kbd>ENTER</kbd> | Open the chat, or send a chat request | Send the message |
+| <kbd>ENTER</kbd> | Open the chat, or send a chat request | Send the message. With an empty draft, jump to the latest message |
 | <kbd>BREAK</kbd> | | Go back to the contact list |
 | <kbd>DELETE</kbd> | | Delete before the cursor |
 | <kbd>CS</kbd>+<kbd>ENTER</kbd> | | Jump to the latest message |

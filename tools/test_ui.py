@@ -1521,7 +1521,22 @@ def send_while_scrolled_test():
     assert m.memory[chat_at(m, 0, SCROLL)] and bytes(m.memory[a] for a in chat_area) == reading
     key(m, 10, raw=True)
     expect_pixels(m, text_reference("YOU > HERE", 12, bottom))
-    return ["ENTER returns a scrolled chat to the new outgoing row with an upward chevron; incoming text and late ACK keep the reading position, and the footer names the sender"]
+    key(m, 11, raw=True)
+    assert m.memory[chat_at(m, 0, SCROLL)] and not m.memory[chat_at(m, 0, UNREAD)]
+    physical(m, (6, 0)); physical(m)
+    assert not m.memory[chat_at(m, 0, SCROLL)]
+    expect_pixels(m, text_reference("YOU > HERE", 12, bottom))
+    peer(m, 1, "Bob")
+    key(m, 11, raw=True)
+    receive(m, 1, 1, "Other chat")
+    receive(m, 0, 41, "Latest")
+    assert m.memory[chat_at(m, 0, SCROLL)] and m.memory[chat_at(m, 0, UNREAD)]
+    physical(m, (6, 0)); physical(m)
+    assert not m.memory[chat_at(m, 0, SCROLL)] and not m.memory[chat_at(m, 0, UNREAD)]
+    assert m.memory[chat_at(m, 1, UNREAD)]
+    expect_pixels(m, text_reference("ADA < LATEST", 12, bottom))
+    return ["ENTER returns a scrolled chat to the new outgoing row with an upward chevron; incoming text and late ACK keep the reading position, and the footer names the sender",
+            "Empty ENTER returns to the latest row with or without unread messages and keeps another chat unread"]
 
 
 def disconnect_any_key_test():

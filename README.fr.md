@@ -196,7 +196,7 @@ Sur le 48K à touches en caoutchouc, <kbd>EDIT</kbd> correspond à <kbd>CAPS SHI
 | <kbd>EDIT</kbd> | Ouvrir ou fermer le menu | Ouvrir ou fermer le menu |
 | <kbd>↑</kbd> <kbd>↓</kbd> | Déplacer la sélection | Faire défiler l'historique de la discussion |
 | <kbd>←</kbd> <kbd>→</kbd> | Page précédente ou suivante | Déplacer le curseur dans votre brouillon |
-| <kbd>ENTER</kbd> | Ouvrir la discussion, ou envoyer une demande de discussion | Envoyer le message |
+| <kbd>ENTER</kbd> | Ouvrir la discussion, ou envoyer une demande de discussion | Envoyer le message. Si le brouillon est vide, aller au dernier message |
 | <kbd>BREAK</kbd> | | Revenir à la liste de contacts |
 | <kbd>DELETE</kbd> | | Effacer le caractère avant le curseur |
 | <kbd>CS</kbd>+<kbd>ENTER</kbd> | | Aller au dernier message |

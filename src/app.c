@@ -1684,7 +1684,10 @@ void app_key(uint8_t key) __z88dk_fastcall
     if (cur > c->draft_len) cur = c->draft_len;
     old = cur;
     if (key == 13) {
-        if (!c->draft_len) return;
+        if (!c->draft_len) {
+            if (c->scroll) app_menu_open();
+            return;
+        }
         if (!app_facts.connected || !p->online) ui_notify(MSG(OFFLINE_DRAFT));
         else conversation_send(app_facts.open);
         return;
@@ -2001,7 +2004,7 @@ void app_key(uint8_t key) __naked __z88dk_fastcall
         jr nz,ak_edit
         ld a,(hl)
         or a
-        ret z
+        jr z,ak_empty_enter
         ld a,(_app_facts)
         or a
         jr z,ak_offline
@@ -2010,6 +2013,13 @@ void app_key(uint8_t key) __naked __z88dk_fastcall
         jr z,ak_offline
         ld hl,(_app_facts+2)
         jp _conversation_send
+    ak_empty_enter:
+        ld de,4                     ; draft_len + 4 = scroll
+        add hl,de
+        ld a,(hl)
+        or a
+        ret z
+        jp _app_menu_open
     ak_offline:
         ld hl,24                    ; OFFLINE_DRAFT
         jp _ui_notify

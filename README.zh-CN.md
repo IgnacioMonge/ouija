@@ -196,7 +196,7 @@ LOAD ""
 | <kbd>EDIT</kbd> | 打开或关闭菜单 | 打开或关闭菜单 |
 | <kbd>↑</kbd> <kbd>↓</kbd> | 移动选择 | 滚动聊天历史记录 |
 | <kbd>←</kbd> <kbd>→</kbd> | 向上或向下翻页 | 在草稿中移动光标 |
-| <kbd>ENTER</kbd> | 打开聊天，或发送聊天请求 | 发送消息 |
+| <kbd>ENTER</kbd> | 打开聊天，或发送聊天请求 | 发送消息。输入框为空时，跳到最新消息 |
 | <kbd>BREAK</kbd> | | 返回联系人列表 |
 | <kbd>DELETE</kbd> | | 删除光标前的字符 |
 | <kbd>CS</kbd>+<kbd>ENTER</kbd> | | 跳到最新消息 |

@@ -1,6 +1,8 @@
 # Continuación de OuijaZX
 
-Avisos y solicitudes (2026-12-09, checkout principal de `main`). El [TAP público](build/native/OuijaZX.tap) usa el servidor oficial y deja 3.104 B para residente. El perfil local de FuseX carga el mismo TAP. El [TAP LAN](build/lan/OuijaZX.tap) es para pruebas en casa y `build/DEV.zx` contiene su lector. Pendiente probar favorito, cierre y `CS+2` entre dos equipos. [Prueba y medidas en §40](specs/ouijazx.md#40-avisos-de-favorito-y-de-cierre-y-salto-a-solicitudes).
+ENTER en vacío (2026-12-09, checkout principal de `main`). El [TAP del laboratorio](build/lan/OuijaZX.tap) está preparado en el TNFS y en el perfil local de FuseX. El [TAP público](build/native/OuijaZX.tap) usa el servidor oficial. Pendiente probar el salto al último mensaje en el cartucho. [Medidas y verificación en §41](specs/ouijazx.md#41-enter-en-vacío-al-leer-el-historial).
+
+Avisos y solicitudes (2026-12-09, `921445e`). El TAP público de esta revisión dejaba 3.104 B para residente. El [TAP LAN](build/lan/OuijaZX.tap) es para pruebas en casa y `build/DEV.zx` contiene su lector. Pendiente probar favorito, cierre y `CS+2` entre dos equipos. [Prueba y medidas en §40](specs/ouijazx.md#40-avisos-de-favorito-y-de-cierre-y-salto-a-solicitudes).
 
 Cargador TAP (2026-12-09, `76bf737`). En este commit, el TAP público tenía 3.287 B de margen para código residente y el LAN, 3.288 B. Ambos pasaron las 69 comprobaciones Z80. Una copia de prueba del público arrancó con la BSS en `$FE00` tras ocupar los 3.287 B. [Medidas y hashes](specs/ouijazx.md#39-margen-del-cargador-tap).
 

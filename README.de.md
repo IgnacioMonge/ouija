@@ -196,7 +196,7 @@ Auf dem 48K mit Gummitastatur ist <kbd>EDIT</kbd> die Kombination <kbd>CAPS SHIF
 | <kbd>EDIT</kbd> | Menü öffnen oder schließen | Menü öffnen oder schließen |
 | <kbd>↑</kbd> <kbd>↓</kbd> | Auswahl bewegen | Chatverlauf scrollen |
 | <kbd>←</kbd> <kbd>→</kbd> | Seite hoch oder runter | Cursor im Entwurf bewegen |
-| <kbd>ENTER</kbd> | Chat öffnen oder Chat-Anfrage senden | Nachricht senden |
+| <kbd>ENTER</kbd> | Chat öffnen oder Chat-Anfrage senden | Nachricht senden. Bei leerem Entwurf zur neuesten Nachricht springen |
 | <kbd>BREAK</kbd> | | Zurück zur Kontaktliste |
 | <kbd>DELETE</kbd> | | Zeichen vor dem Cursor löschen |
 | <kbd>CS</kbd>+<kbd>ENTER</kbd> | | Zur neuesten Nachricht springen |

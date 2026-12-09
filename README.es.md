@@ -196,7 +196,7 @@ En el 48K de teclas de goma, <kbd>EDIT</kbd> es <kbd>CAPS SHIFT</kbd>+<kbd>1</kb
 | <kbd>EDIT</kbd> | Abre o cierra el menú | Abre o cierra el menú |
 | <kbd>↑</kbd> <kbd>↓</kbd> | Mueve la selección | Recorre el historial del chat |
 | <kbd>←</kbd> <kbd>→</kbd> | Avanza o retrocede una página | Mueve el cursor del borrador |
-| <kbd>ENTER</kbd> | Abre el chat o envía la solicitud | Envía el mensaje |
+| <kbd>ENTER</kbd> | Abre el chat o envía la solicitud | Envía el mensaje. Con el borrador vacío, salta al último mensaje |
 | <kbd>BREAK</kbd> | | Vuelve a la lista de contactos |
 | <kbd>DELETE</kbd> | | Borra antes del cursor |
 | <kbd>CS</kbd>+<kbd>ENTER</kbd> | | Salta al último mensaje |

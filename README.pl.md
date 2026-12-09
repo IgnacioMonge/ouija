@@ -196,7 +196,7 @@ Na 48K z gumowymi klawiszami <kbd>EDIT</kbd> to <kbd>CAPS SHIFT</kbd>+<kbd>1</kb
 | <kbd>EDIT</kbd> | Otwórz lub zamknij menu | Otwórz lub zamknij menu |
 | <kbd>↑</kbd> <kbd>↓</kbd> | Przesuń zaznaczenie | Przewiń historię czatu |
 | <kbd>←</kbd> <kbd>→</kbd> | Strona w górę lub w dół | Przesuń kursor w szkicu |
-| <kbd>ENTER</kbd> | Otwórz czat albo wyślij zaproszenie do czatu | Wyślij wiadomość |
+| <kbd>ENTER</kbd> | Otwórz czat albo wyślij zaproszenie do czatu | Wyślij wiadomość. Jeśli pole jest puste, przejdź do najnowszej wiadomości |
 | <kbd>BREAK</kbd> | | Wróć do listy kontaktów |
 | <kbd>DELETE</kbd> | | Usuń znak przed kursorem |
 | <kbd>CS</kbd>+<kbd>ENTER</kbd> | | Przejdź do najnowszej wiadomości |

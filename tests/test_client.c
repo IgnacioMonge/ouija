@@ -971,6 +971,10 @@ int main(void) {
     n = conversation_state(1)->history_head; history_failure = 1;
     assert(!app_receive(1, 31, "No storage") && conversation_state(1)->history_head == n);
     assert(conversation_state(1)->history_count == HISTORY_ROWS); history_failure = 0;
+    old_sends = sends;
+    app_key(128); assert(conversation_state(1)->scroll && !conversation_state(1)->unread);
+    app_key(13); assert(!conversation_state(1)->scroll);
+    n = draws; app_key(13); assert(draws == n && sends == old_sends);
     app_key(128); assert(conversation_state(1)->scroll == 1);
     n = draws; previous = chat_renders; assert(app_receive(1, 30, "Llega mientras lees"));
     assert(conversation_state(1)->scroll == 2 && conversation_state(1)->unread == 1 && draws > n && chat_renders == previous);
