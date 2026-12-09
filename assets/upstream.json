@@ -143,8 +143,8 @@
     "glyphs": "TAP block bow1 (CODE 32768), offset 0x752, 224 glyphs 4x8 for codes 32..255, firmware image offset 0x2EC398",
     "glyphs_sha256": "0b17825ed9326dc24cdc6d018c75edf0cc750b643d5689ecf9e28a3c8d955ae8",
     "output": "assets/font64.bin",
-    "derivation": "codes 32..127, rows 1..6, high nibble; packed two rows per byte as the SpecTalkZX format",
-    "sha256": "16c1f9dc0a93a97d7aa117da4d735ea39b50c8d2b411c313f5e60c94ecf6e373",
+    "derivation": "codes 32..126, rows 1..6, high nibble, packed two rows per byte in SpecTalkZX format; code 127 is the OuijaZX middle dot (00 04 00)",
+    "sha256": "b280e134eafc18543fe7307a0fd7dd31980356fd20fa554bb284f9fd33941bac",
     "license": "public domain (declared by the workspace owner, 2026-11-07)"
   },
   "badge": {

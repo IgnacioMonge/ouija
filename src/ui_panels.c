@@ -31,11 +31,11 @@ static const uint8_t panel_foot[8][2] = {
     {0, MESSAGE_PANEL_TAB_ABOUT + 1u},
 };
 static const uint8_t about_spec[] = {
-    2, 2, 6, MESSAGE_WELCOME_TITLE + 1u,
-    3, 2, 7, MESSAGE_ABOUT_APP + 1u,
-    5, 3, 7, MESSAGE_WELCOME_COPYRIGHT + 1u,
-    6, 2, 7, MESSAGE_ABOUT_LICENSE + 1u,
-    7, 2, 5, MESSAGE_ABOUT_URL + 1u,
+    1, 2, 6, MESSAGE_WELCOME_TITLE + 1u,
+    2, 2, 7, MESSAGE_ABOUT_APP + 1u,
+    4, 3, 7, MESSAGE_WELCOME_COPYRIGHT + 1u,
+    5, 2, 7, MESSAGE_ABOUT_LICENSE + 1u,
+    6, 0, 5, MESSAGE_ABOUT_URL + 1u,
     255
 };
 static const char *const settings_labels[6] = {"TIMEZONE", "THEME", "STARTUP", "FILTER", "LOGO", "NAME"};
@@ -405,7 +405,7 @@ static void draw_card_rule(uint8_t row) __naked __z88dk_fastcall
         ld e, a
         ld a, l
         and 24
-        or 0x44
+        or 0x40                 ; first scanline of the rule row
         ld d, a
         ex de, hl
         ld b, 19
@@ -695,14 +695,13 @@ static void draw_card(void) __naked
         push bc
         ld hl, card_empty
         ld a, b
-        dec a
+        cp 7
         jr z, dk_text
         ld a, (_view_facts+3)
         cp 4
         jr z, dk_text
         ld a, (_help_first)
-        add a, b
-        dec a
+        add a, b                ; row 1 is the one-based reference to HELP_1
         ld l, a
         ld h, 0
     dk_text:

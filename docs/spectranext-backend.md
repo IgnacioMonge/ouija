@@ -60,8 +60,10 @@ triggers:
 - Lobby changes from the network set pending UI flags (`app.c` `later`). `app_pump` draws them
   once per frame with `app_flush`, however many rows changed.
 - `draw_row` reads a contact's facts without the name (`view_status`). It reads the name from
-  SRAM (`view_peer`) only when the row's slot, the names generation (`view_names`) or its paper
-  changed. A cursor move repaints two rows. A blink repaints only the icons that change.
+  SRAM through `view_peer_label` when the row's slot, the names generation (`view_names`) or
+  its paper changes. A one-byte name fingerprint skips unrelated slots. Matching fingerprints
+  trigger a comparison of the two names as displayed. A cursor move repaints two rows.
+  A blink repaints only the icons that change.
 
 - While a key is down the lobby waits (`net_defer`, at most 100 frames in a row), as
   SpecTalkZX parses only when no key is pressed. UDP and chats still run every frame.

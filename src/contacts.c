@@ -23,6 +23,10 @@ OUIJA_STATIC_ASSERT(record_holds_serial_and_name, MEMORY_CONTACT_BYTES == 8u + s
 OUIJA_STATIC_ASSERT(state_and_trust_fit, TRUST_BLOCKED <= 3);
 
 static uint8_t facts[MAX_CONTACTS], hashes[MAX_CONTACTS];
+/* Nonzero fingerprint of the displayed nick. Only candidates need an SRAM read. */
+static uint8_t nick_keys[MAX_CONTACTS];
+/* Zero means unused. Start at the serial fingerprint, keep the assigned badge until FORGET. */
+static uint8_t badges[MAX_CONTACTS];
 static uint8_t order_clean; /* the display order below is current */
 static uint8_t names;       /* changes when a name is written: a new contact or a rename */
 /* The expanded slot: valid until a call expands another one. */
@@ -173,6 +177,56 @@ const ContactProfile *contacts_status(uint8_t slot) __z88dk_fastcall
     return &shown;
 }
 uint8_t contacts_names(void) { return names; }
+void contacts_names_changed(void) { ++names; }
+
+static uint8_t nick_key(const char *text) __z88dk_fastcall
+{
+    uint8_t h = 0;
+    for (; *text; ++text) if (*text != ' ') h = (h * 3u) ^ (*text | 32);
+    return h ? h : 1;
+}
+
+static uint8_t same_nick(const char *a, const char *b)
+{
+    while (*a && *b) {
+        if (*a != *b && ((*a ^ *b) != 32 || (*a | 32) < 'a' || (*a | 32) > 'z')) return 0;
+        ++a; ++b;
+    }
+    while (*a == ' ') ++a;
+    while (*b == ' ') ++b;
+    return *a == *b;
+}
+
+static uint8_t has_twin(uint8_t slot, const char *name) __z88dk_callee
+{
+    char other[13];
+    const uint8_t *p, *end = nick_keys + MAX_CONTACTS;
+    if (known_count < 2) return 0;
+    for (p = nick_keys; p < end; ++p) {
+        p = memchr(p, nick_keys[slot], end - p);
+        if (!p) break;
+        if (p != nick_keys + slot) {
+            memory_read(MEMORY_DIRECTORY, NAME_AT(p - nick_keys), other, sizeof other);
+            if (same_nick(name, other)) return 1;
+        }
+    }
+    return 0;
+}
+
+const char *contacts_label(uint8_t slot, const char *local) __z88dk_callee
+{
+    static char label[13];
+    static const char hex[] = "0123456789ABCDEF";
+    const char *name = contacts_profile(slot)->name;
+    uint8_t n, tag;
+    if (slot >= MAX_CONTACTS || !*name || (!same_nick(name, local) && !has_twin(slot, name))) return name;
+    tag = badges[slot];
+    for (n = 0; n < 9 && name[n]; ++n) label[n] = name[n];
+    while (n && label[n - 1] == ' ') --n;
+    label[n++] = 127;  /* Middle dot in font64, outside the printable MATCH name alphabet. */
+    label[n++] = hex[tag >> 4]; label[n++] = hex[tag & 15]; label[n] = 0;
+    return label;
+}
 uint8_t contacts_bits(uint8_t slot) __z88dk_fastcall { return slot < MAX_CONTACTS ? facts[slot] : 0; }
 uint8_t contacts_filtered(void) { return favorites_only; }
 void contacts_toggle_favorites(void) { favorites_only ^= 1; order_clean = 0; }
@@ -195,6 +249,8 @@ void peer_list_begin(void)
 void contacts_init(void)
 {
     memset(facts, 0, sizeof facts);
+    memset(nick_keys, 0, sizeof nick_keys);
+    memset(badges, 0, sizeof badges);
     peer_list_begin();
     shown_slot = MAX_CONTACTS; ++names;
     local_state = favorites_only = known_count = order_clean = 0;
@@ -257,6 +313,11 @@ uint8_t contacts_peer(const char *serial, const char *name, uint8_t online, uint
         *changed = CONTACT_ADDED;
         memory_write(MEMORY_DIRECTORY, SERIAL_AT(slot), &record, sizeof record);
         hashes[slot] = serial_hash(record.serial);
+        {
+            uint8_t tag = hashes[slot];
+            while (!tag || memchr(badges, tag, sizeof badges)) ++tag;
+            badges[slot] = tag;
+        }
         ++known_count; ++names;   /* a row may still show this slot's previous contact */
         f = KNOWN;
     } else {
@@ -269,6 +330,7 @@ uint8_t contacts_peer(const char *serial, const char *name, uint8_t online, uint
             *changed = CONTACT_PRESENCE_CHANGED;
         }
     }
+    if (*changed >= CONTACT_ADDED) nick_keys[slot] = nick_key(record.name);
     if (slot == shown_slot) memcpy(shown.name, record.name, sizeof record.name);
     set_facts(slot, online ? f | ONLINE : f & (uint8_t)~(ONLINE | LINKED));
     return slot;
@@ -506,7 +568,7 @@ void contacts_saved_removed(uint8_t slot, uint8_t list) __z88dk_callee
 
 void contacts_forget(uint8_t slot) __z88dk_fastcall
 {
-    if (facts[slot] & KNOWN) --known_count;
+    if (facts[slot] & KNOWN) { --known_count; ++names; nick_keys[slot] = badges[slot] = 0; }
     set_facts(slot, 0);
     (void)contacts_missed(slot);
 }

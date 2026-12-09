@@ -12,6 +12,8 @@
 #include "net.h"
 #include "sound.h"
 
+const char *view_peer_label(uint8_t slot) __z88dk_fastcall { return contacts_label(slot, net_name()); }
+
 void view_frame(void) { memory_unpack(MEMORY_FRAME_AT, (void *)0x4000); }
 void view_menu(uint8_t *attrs) __z88dk_fastcall
 {

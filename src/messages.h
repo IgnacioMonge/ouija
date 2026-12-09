@@ -8,7 +8,7 @@
 #include <stdint.h>
 
 #define OUIJA_VERSION "1.0.0dev"
-#define OUIJA_URL "github.com (pending)"
+#define OUIJA_URL "github.com/IgnacioMonge/ouija"
 #define ARR_UP "\x80"
 #define ARR_DN "\x81"
 #define ARR_LT "\x82"
@@ -49,13 +49,13 @@
     X(ALL_CONTACTS, "All contacts") \
     X(ABOUT_APP, "  App Messenger for Spectranext") \
     X(ABOUT_LICENSE, "  License: GPL-2.0-only") \
-    X(ABOUT_URL, "  GitHub: " OUIJA_URL) \
-    X(HELP_1, "  EDIT         Open or close menu") \
-    X(HELP_2, "  CS+6 / CS+7  Select or scroll") \
-    X(HELP_3, "  ENTER        Open chat or send") \
-    X(HELP_4, "  BREAK        Return to contacts") \
-    X(HELP_5, "  CS+5 / CS+8  Cursor    CS+0 Del") \
-    X(HELP_6, "  CS+ENTER     Latest message") \
+    X(ABOUT_URL, OUIJA_URL) \
+    X(HELP_1, "   EDIT         Open or close menu") \
+    X(HELP_2, "   CS+6 / CS+7  Select or scroll") \
+    X(HELP_3, "   ENTER        Open chat or send") \
+    X(HELP_4, "   BREAK        Return to contacts") \
+    X(HELP_5, "   CS+5 / CS+8  Cursor    CS+0 Del") \
+    X(HELP_6, "   CS+ENTER     Latest message") \
     X(MATCH_DOWN, "MATCH unavailable; retrying") \
     X(MATCH_SELF, "MATCH returned this device") \
     X(LIST_FULL, "Contact list full") \

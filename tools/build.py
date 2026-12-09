@@ -275,8 +275,11 @@ def main():
         )
         overlay_bins.append(ovl_bin)
         overlay_reports.append(ovl_report)
-    if table["__BSS_END_tail"] > cold_page.COLD_LOAD:
-        raise SystemExit("CRT BSS overlaps the cold catalogue")
+    if table["__BSS_END_tail"] > cold_page.COLD_LOAD and not (
+        table["__BSS_UNINITIALIZED_head"] <= slot_addr <= cold_page.COLD_LOAD
+        and slot_addr + OVERLAY_SLOT_BYTES == table["__BSS_END_tail"]
+    ):
+        raise SystemExit("Only the uninitialized overlay slot may overlap the boot catalogue")
     cold, assets = cold_page.tap(build, stage_addr, overlay_bins, table["__BSS_head"], STACK_TOP - STACK_BYTES)
     if any(sha256(ROOT / name) != digest for name, digest in source_hashes.items()):
         raise SystemExit("Sources changed during final packing; rebuild the final tree")

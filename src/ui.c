@@ -856,9 +856,7 @@ static void draw_context(void) __naked
         ld (de),a
         inc de
         push de
-        call _view_peer
-        inc hl
-        inc hl
+        call _view_peer_label
         pop de
         ld b,12
         call notice_copy
@@ -1067,9 +1065,7 @@ static void draw_lobby_name(uint8_t row, LobbyRow *cache) __naked __z88dk_callee
         ld hl,_dirty_mark+1
         jr z,ln_copy
         ld l,e
-        call _view_peer
-        inc hl
-        inc hl
+        call _view_peer_label
     ln_copy:
         call _copy_upper12
         call _changed_text

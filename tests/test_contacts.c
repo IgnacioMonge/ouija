@@ -146,6 +146,32 @@ int main(void)
         contacts_request(1); assert(contact_at(1) == 1);
         contacts_forget(1); assert(contact_at(0) == LOBBY_CONNECTED && contact_rank(1) == 255);
     }
-    puts("PASS: standalone directory, display order, 128 binary serials and nonselectable lobby headings, requests first, lobby sweep bits, presence, consent and slot ownership");
+    /* A full directory with identical visible names and identical serial fingerprints.
+       Each badge stays attached to its device through renames and slot recycling. */
+    {
+        char id[17], labels[MAX_CONTACTS][13];
+        unsigned i, j;
+        contacts_init();
+        for (i = 0; i < MAX_CONTACTS; ++i) {
+            snprintf(id, sizeof id, "%016x", i * 0x101u);
+            assert(contacts_peer(id, i & 1 ? "LongNickname" : "LONGNICKNAME", 1, &changed) == i);
+        }
+        for (i = 0; i < MAX_CONTACTS; ++i) {
+            const char *label = contacts_label(i, "Local");
+            assert(strlen(label) == 12 && label[9] == 127);
+            strcpy(labels[i], label + 9);
+            for (j = 0; j < i; ++j) assert(strcmp(labels[j], labels[i]));
+        }
+        contacts_forget(0);
+        assert(contacts_peer("000000000000ff00", "Replacement", 1, &changed) == 0);
+        assert(!strcmp(contacts_label(0, "Local"), "Replacement"));
+        for (i = 1; i < MAX_CONTACTS; ++i) assert(!strcmp(contacts_label(i, "Local") + 9, labels[i]));
+        contacts_init();
+        assert(contacts_peer("0000000000000001", "A[", 1, &changed) == 0);
+        assert(contacts_peer("0000000000000002", "A{", 1, &changed) == 1);
+        assert(!strcmp(contacts_label(0, "Local"), "A["));
+        assert(!strcmp(contacts_label(1, "Local"), "A{"));
+    }
+    puts("PASS: directory, 128 distinct duplicate-nick badges, lobby order, requests, presence, consent and slot ownership");
     return 0;
 }

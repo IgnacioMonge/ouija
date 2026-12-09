@@ -16,6 +16,7 @@ El desplazamiento del chat al enviar y el aviso al recibir durante la lectura es
   - `STATUS > DISCNT` mantiene la pregunta pendiente aunque llegue un mensaje. Solo Y cierra la sesión y avisa a los contactos enlazados y a MATCH. Cualquier otra tecla cancela y se consume hasta soltarla. Un enlace sin respuesta cae a los 15 s.
   - Al conectar, el área del chat muestra el progreso real: identidad, almacenamiento, dirección pública, alta en MATCH y reintentos. El indicador de presencia muestra solo el estado. Un fallo temporal del lobby conserva los enlaces ya abiertos.
 - **Solicitudes de chat**
+  - Cuando un nick coincide con el de otro contacto o con el tuyo, la fila, el aviso de solicitud y la cabecera del chat identifican al contacto con un punto medio (`·`) y dos dígitos hexadecimales. La marca desaparece al quedar un único nick.
   - ENTER sobre un contacto envía una solicitud, sin mensaje. Sobre un contacto desconectado no abre nada y avisa con «NOMBRE is offline»; un chat ya abierto con él se sigue pudiendo leer. Quien la pide ve si se aceptó, se rechazó, el contacto no está disponible o, a los 60 s, no hubo respuesta.
   - Quien la recibe ve al contacto en `REQUESTS` y responde con Y o N. Durante la edición de NAME, las letras siguen en el borrador. Al cerrar CONFIG vuelve la pregunta si el contacto seleccionado sigue esperando. Sin respuesta, la solicitud se retira a los 55 s. Un contacto ya aceptado enlaza sin volver a preguntar.
 - **Chats e historial**
@@ -40,7 +41,7 @@ El desplazamiento del chat al enviar y el aviso al recibir durante la lectura es
 - **Interfaz**
   - Pantalla compartida: el chat y su editor a la izquierda, la lista de contactos a la derecha y el reloj NTP en la cabecera. El lobby sigue activo mientras se lee o se escribe.
   - Cuatro temas (`SPCTNX`, `TERMNL`, `COMNDR` y `ALTOX`) que se cambian en vivo y conservan el contenido de la pantalla.
-  - Menú inferior con EDIT: `STATUS`, `USER`, `VIEW`, `THEME`, `CONFIG` e `INFO`. `INFO` ofrece `HELP`, con los atajos, y `ABOUT`.
+  - Menú inferior con EDIT: `STATUS`, `USER`, `VIEW`, `THEME`, `CONFIG` e `INFO`. `HELP` alinea los atajos con los separadores. `ABOUT` muestra los créditos y la dirección del repositorio, `github.com/IgnacioMonge/ouija`.
   - Texto de 64 columnas y scroll de los paneles en ensamblador, derivados de SpecTalkZX: una fila de chat solo redibuja los bytes que cambian y los paneles se desplazan sin mover el marco ([§32.9 del dossier](specs/ouijazx.md#329-render-de-texto-y-scroll-frente-a-spectalkzx)).
   - El pie del chat muestra la acción disponible. Las preguntas pendientes se leen en todo momento. Un reflejo blanco en Spectranext, Terminal y Commander, y negro en Alto, recorre las letras sobre el fondo fijo. Las consultas de MATCH se atienden entre pasadas y el chat por UDP sigue activo. La interfaz está en inglés.
 - **Red y arranque**

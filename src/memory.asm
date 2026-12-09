@@ -36,8 +36,12 @@ reserved:          defb 0
 
 SECTION bss_user
 PUBLIC _overlay_slot, _ovl_match_bss
-_overlay_slot:  defs OVL_SLOT_BYTES
 _ovl_match_bss: defs OVL_MATCH_BSS_BYTES
+
+; The dispatcher writes the selected overlay before its first call, after memory_boot
+; has copied the catalogue to SRAM. Leave this slot out of the CRT's startup clear.
+SECTION BSS_UNINITIALIZED
+_overlay_slot:  defs OVL_SLOT_BYTES
 
 SECTION code_user
 ; uint8_t memory_history(uint16_t key, char *row, uint8_t mode) __z88dk_callee

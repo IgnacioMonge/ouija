@@ -240,7 +240,7 @@ def boot():
 
     for present, available in ((False, 0), *((True, n) for n in (0, 1, PAGES - STAGED, NEEDED - 1, NEEDED))):
         m = start(present, available)
-        payload = bytes(m.memory[cold.COLD_LOAD:cold.COLD_LOAD + 4096])
+        payload = bytes(m.memory[cold.COLD_LOAD:cold.COLD_LOAD + len(COLD)])
         staged = STAGED if present else 0
         assert len(m.sram) == m.sram_copies == staged
         if available < NEEDED:
@@ -252,7 +252,7 @@ def boot():
             columns = (len(reason) + 1) // 2
             assert bytes(m.memory[0x5800 + 22 * 32:0x5800 + 22 * 32 + columns]) == b"\x47" * columns, "error text is invisible"
             for _ in range(3):
-                assert bytes(m.memory[cold.COLD_LOAD:cold.COLD_LOAD + 4096]) == payload, "error destroyed retry payload"
+                assert bytes(m.memory[cold.COLD_LOAD:cold.COLD_LOAD + len(COLD)]) == payload, "error destroyed retry payload"
                 held = len(m.sram)
                 finish_wait(m); until(m, "_frame_wait")
                 assert len(m.sram) == held and m.sram_copies == staged, "startup retried without ENTER"
@@ -270,18 +270,18 @@ def boot():
                 continue
         until(m, "_app_init")
         assert len(m.sram) == PAGES + CHATS and m.sram_copies == STAGED + 1, "boot did not copy cold data exactly once"
-        assert bytes(m.memory[cold.COLD_LOAD:cold.COLD_LOAD + 4096]) == payload, "drawing preceded cold copy"
-        assert bytes(region(m, COLD_PAGE)) == payload
+        assert bytes(m.memory[cold.COLD_LOAD:cold.COLD_LOAD + len(COLD)]) == payload, "drawing preceded cold copy"
+        assert bytes(region(m, COLD_PAGE)[:len(COLD)]) == payload
         m.clear_breakpoint(TABLE["_app_init"])
         until(m, "_app_connect")
-        assert bytes(region(m, COLD_PAGE)) == payload, "UI damaged cold SRAM"
+        assert bytes(region(m, COLD_PAGE)[:len(COLD)]) == payload, "UI damaged cold SRAM"
         assert any(m.memory[0x4000:0x4800]), "normal UI did not render"
         assert m.memory[TABLE["_connected"]] == 0
         assert cstring(bytes(m.memory[TABLE["_clock_cache"]:TABLE["_clock_cache"] + 8])) == b"--:--:--"
 
     # The staged pages hold what the loader put there, and BSS no longer holds OuijaStg.
     m = start(True, NEEDED)
-    payload = bytes(m.memory[cold.COLD_LOAD:cold.COLD_LOAD + 4096])
+    payload = bytes(m.memory[cold.COLD_LOAD:cold.COLD_LOAD + len(COLD)])
     until(m, "_app_init")
     assert bytes(m.memory[TABLE["__BSS_head"]:TABLE["__BSS_head"] + 8]) == bytes(8)
     assert len(m.sram) == PAGES + CHATS and m.sram_copies == STAGED + 1, "memory_boot did not keep pre-staged pages"
@@ -290,10 +290,10 @@ def boot():
         raw = (BUILD / f"ovl_{name}.bin").read_bytes()
         assert bytes(page(m, OVERLAY_PAGES + i))[:len(raw)] == raw
         assert bytes(page(m, OVERLAY_PAGES + i))[3840:3842] == len(raw).to_bytes(2, "little"), "the page lacks its overlay's length"
-    assert bytes(region(m, COLD_PAGE)) == payload
+    assert bytes(region(m, COLD_PAGE)[:len(COLD)]) == payload
     m.clear_breakpoint(TABLE["_app_init"])
     until(m, "_app_connect")
-    assert bytes(region(m, COLD_PAGE)) == payload and bytes(region(m, ASSETS_PAGE))[:len(ASSETS)] == ASSETS
+    assert bytes(region(m, COLD_PAGE)[:len(COLD)]) == payload and bytes(region(m, ASSETS_PAGE))[:len(ASSETS)] == ASSETS
 
     # The shared copy gate independently rejects every unreserved region.
     m = z80.Z80Machine(); load_client(m); m.set_breakpoint(0x1003)
@@ -458,7 +458,8 @@ def expect_ikkle(machine, message, col=None, row=2, inverse=False, scan=2):
     expected = {}
     for i, char in enumerate(message):
         code = ord(char)
-        at = font + (code - (64 if code >= 128 else 32)) * 2
+        glyph = 68 if code == 127 else code - (64 if code >= 128 else 32)
+        at = font + glyph * 2
         packed = machine.memory[at:at + 2]
         for y, bits in enumerate(n for byte in packed for n in (byte >> 4, byte & 15)):
             for bit in range(4):
@@ -1825,10 +1826,11 @@ def overlay_switch_test():
     def slot(start, end):
         return bytes(m.memory[TABLE["_overlay_slot"] + start:TABLE["_overlay_slot"] + end])
 
+    tail = slot(len(panels), 3840)  # Scratch can still contain boot-catalogue bytes.
     menu_choose(m, 5, 0)
     assert m.memory[TABLE["_overlay_current"]] == 2
-    assert slot(0, len(panels)) == panels and slot(len(panels), 3840) == bytes(3840 - len(panels)), "the copy ran past the overlay"
-    expect_pixels(m, text_reference("EDIT         OPEN OR CLOSE MENU", 12, 56))
+    assert slot(0, 3840) == panels + tail, "the copy ran past the overlay"
+    expect_pixels(m, text_reference("EDIT         OPEN OR CLOSE MENU", 16, 48))
 
     tail = slot(len(match), 3840)
     call(m, "_match_api_request_buffer")
@@ -1856,7 +1858,7 @@ def overlay_switch_test():
     call(m, "_app_key", 6)  # Help -> About reloads OVL_PANELS and draws the About card
     assert m.memory[TABLE["_overlay_current"]] == 2 and m.memory[TABLE["_saved_list"]] == 4
     assert slot(0, 3840) == panels + tail
-    expect_pixels(m, text_reference("APP MESSENGER FOR SPECTRANEXT", (3 + (41 - 29) // 2) * 4, 64))
+    expect_pixels(m, text_reference("APP MESSENGER FOR SPECTRANEXT", (3 + (41 - 29) // 2) * 4, 56))
 
 
 def title_reference(local, peer_name=None):
@@ -1869,6 +1871,58 @@ def title_reference(local, peer_name=None):
             for i in range(8):
                 result[x + i, y] = (bits >> (7 - i)) & 1
     return result
+
+
+def duplicate_nick_test():
+    from test_v40 import row_slot
+    m = stubbed_client()
+    call(m, "_app_init"); ready(m)
+
+    def shown(slot, text):
+        settle_lobby(m)
+        row = 5 + [row_slot(m, i) for i in range(12)].index(slot)
+        expect_pixels(m, text_reference(text.ljust(12), 200, row * 8))
+
+    peer(m, 0, "Alex")
+    shown(0, "ALEX")
+    peer(m, 1, "aLeX ")
+    shown(0, "ALEX\x7f0A"); shown(1, "ALEX\x7f0B")
+    key(m, 10)
+    assert m.memory[TABLE["_selected"]] == 1
+    # Observe the slot passed by ENTER through the normal application entry.
+    m.set_memory_block(TABLE["_net_request"], bytes.fromhex("7d3200212e01c9"))
+    m.memory[0x2100] = 255
+    key(m, 13)
+    assert m.memory[0x2100] == 1
+    call(m, "_peer_serial", 1)
+    assert bytes(m.memory[m.hl:m.hl + 16]) == b"000000000000000b"
+    link(m, 1)
+    expect_pixels(m, title_reference("Ignacio", "ALEX\x7f0B"))
+    call(m, "_app_request", 0)
+    assert cstring(bytes(m.memory[TABLE["_notif_buf"]:TABLE["_notif_buf"] + 37])) == b"Alex\x7f0A wants to chat"
+    for _ in range(8): call(m, "_ui_tick")
+    expect_footer(m, "ALEX\x7f0A WANTS TO CHAT")
+    tag = TABLE["_ikkle_packed"] + 68 * 2
+    assert bytes(m.memory[tag:tag + 2]) == bytes.fromhex("0200")
+    peer(m, 0, "Ada")
+    shown(0, "ADA"); shown(1, "ALEX")
+    expect_pixels(m, title_reference("Ignacio", "ALEX"))
+    peer(m, 0, "Ignacio")
+    shown(0, "IGNACIO\x7f0A")
+    m.set_memory_block(0x2400, b"Alex" + bytes(1))
+    call(m, "_app_store_name", 0x2400)
+    call(m, "_ui_render", 3)
+    shown(0, "IGNACIO"); shown(1, "ALEX\x7f0B")
+    peer(m, 0, "LongNickname"); peer(m, 1, "LONGNICKNAME")
+    shown(0, "LONGNICKN\x7f0A"); shown(1, "LONGNICKN\x7f0B")
+    call(m, "_contacts_forget", 0)
+    call(m, "_ui_render", 3)
+    shown(1, "LONGNICKNAME")
+    peer(m, 1, "Alex"); peer(m, 0, "ALEX"); peer(m, 2, "Alex.0A")
+    shown(0, "ALEX\x7f0A"); shown(2, "ALEX.0A")
+    assert FONT[-3:] == bytes.fromhex("000400")
+    assert all(FONT[-3:] != FONT[i:i + 3] for i in range(0, len(FONT) - 3, 3))
+    return ["duplicate nicks: distinct lobby pixels, selected request serial, request notice and chat title; local name, rename, forgetting and 12-column limit"]
 
 
 def chat_title_test():
@@ -2800,7 +2854,7 @@ def main():
     boot(); overlay_switch_test(); scroll_test(); lobby_scroll_test(); scroll_mark_test(); draft_cursor_test(); long_draft_test(); draft_wrap_cursor_test(); history_wrap_test(); folded_arrival_test(); covered_chat_test(); session_settings_test(); offline_rows_test(); codec_test(); renamed_history_test(); menu_focus_test(); menu_pixels_test()
     roster_counts = full_roster_test()
     parser_stack, match_timing = match_api_test()
-    checks = neon_loader_test() + send_while_scrolled_test() + reflection_poll_test() + question_reflection_test() + disconnect_any_key_test() + disconnect_prompt_test() + connection_card_test() + chat_focus_restore_test() + check_v40() + chat_title_test() + settings_name_test() + sound_settings_test() + request_notice_test() + request_notice_cache_test() + request_notice_length_test()
+    checks = neon_loader_test() + send_while_scrolled_test() + reflection_poll_test() + question_reflection_test() + disconnect_any_key_test() + disconnect_prompt_test() + connection_card_test() + chat_focus_restore_test() + check_v40() + chat_title_test() + duplicate_nick_test() + settings_name_test() + sound_settings_test() + request_notice_test() + request_notice_cache_test() + request_notice_length_test()
     rows(); short(PAGES + CHATS - 1); short(PAGES)
     checks += [f"{CHATS} chats of {ROWS} packed rows in their own SRAM pages with no XFS call, delivery/recycle and reconnect; a cartridge short of its {PAGES + CHATS} pages refuses to start and keeps what it holds for the retry"]
     machine = stubbed_client()
@@ -2959,6 +3013,9 @@ def main():
     for tab, item in ((4, 0), (5, 0), (5, 1)):
         menu_choose(machine, tab, item)
         assert machine.memory[TABLE["_ui_menu_focus"]] == tab, "closed menu lost focus"
+        if tab == 5:
+            for y in (40, 44, 104, 108):
+                expect_pixels(machine, {(x, y): int(y in (40, 104) and 16 <= x < 168) for x in range(8, 176)})
         if tab == 4:
             assert machine.memory[TABLE["_saved_list"]] == 5
             expect_pixels(machine, text_reference("SETTINGS".ljust(12), 8, 24))
@@ -2973,7 +3030,11 @@ def main():
         elif not item:
             assert machine.memory[TABLE["_saved_list"]] == 3
             expect_pixels(machine, text_reference("HELP".ljust(12), 8, 24))
-            expect_pixels(machine, text_reference("EDIT         OPEN OR CLOSE MENU", 12, 56))
+            help_lines = ("EDIT         OPEN OR CLOSE MENU", "CS+6 / CS+7  SELECT OR SCROLL",
+                          "ENTER        OPEN CHAT OR SEND", "BREAK        RETURN TO CONTACTS",
+                          "CS+5 / CS+8  CURSOR    CS+0 DEL", "CS+ENTER     LATEST MESSAGE")
+            for row, line in enumerate(help_lines):
+                expect_pixels(machine, text_reference(line, 16, 48 + 8 * row))
             assert all(machine.memory[screen_address(x, y)] == 0 for x in range(8, 176, 8) for y in range(14 * 8, 15 * 8))
             hint = "\x82\x83 ABOUT   BREAK: RETURN TO CHAT"
             expect_ikkle(machine, hint, icol(hint), 16)
@@ -2985,13 +3046,13 @@ def main():
             m = machine
             assert m.memory[TABLE["_saved_list"]] == 4
             expect_pixels(m, text_reference("ABOUT".ljust(12), 8, 24))
-            assert all(m.memory[screen_address(x, y)] == 0 for x in range(8, 176, 8) for y in range(6 * 8, 7 * 8))
+            assert all(m.memory[screen_address(x, y)] == 0 for x in range(8, 176, 8) for y in range(8 * 8, 9 * 8))
             about_rows = (
-                (f"OUIJA! V{cold.version().upper()}", 56, 0x46),
-                ("APP MESSENGER FOR SPECTRANEXT", 64, 0x47),
-                ("(C) 2026 M. IGNACIO MONGE GARCIA", 80, 0x47),
-                ("LICENSE: GPL-2.0-ONLY", 88, 0x47),
-                (f"GITHUB: {cold.url().upper()}", 96, 0x45),
+                (f"OUIJA! V{cold.version().upper()}", 48, 0x46),
+                ("APP MESSENGER FOR SPECTRANEXT", 56, 0x47),
+                ("(C) 2026 M. IGNACIO MONGE GARCIA", 72, 0x47),
+                ("LICENSE: GPL-2.0-ONLY", 80, 0x47),
+                ("GITHUB.COM/IGNACIOMONGE/OUIJA", 88, 0x45),
             )
             for line_txt, line_y, line_attr in about_rows:
                 expect_pixels(m, text_reference(line_txt, cx(line_txt), line_y))

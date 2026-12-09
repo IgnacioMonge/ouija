@@ -10,6 +10,9 @@ const ContactProfile *contacts_profile(uint8_t slot) __z88dk_fastcall;
 const ContactProfile *contacts_status(uint8_t slot) __z88dk_fastcall;
 /* Changes whenever any row's name may have changed. */
 uint8_t contacts_names(void);
+void contacts_names_changed(void);
+/* Twelve visible cells. The returned label is borrowed until the next profile or label lookup. */
+const char *contacts_label(uint8_t slot, const char *local) __z88dk_callee;
 /* The slot's packed facts: equal bytes draw the same row, given the same name. 0 if unknown. */
 uint8_t contacts_bits(uint8_t slot) __z88dk_fastcall;
 uint8_t contacts_count(void);   /* known rows, listed or not */

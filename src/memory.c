@@ -110,7 +110,7 @@ uint8_t memory_boot(void)
 {
     if (!memory_init()) return 0;
     overlay_current = 0xFF;
-    memory_write(MEMORY_COLD, 0, (const void *)MEMORY_COLD_LOAD, MEMORY_PAGE_BYTES);
+    memory_write(MEMORY_COLD, 0, (const void *)MEMORY_COLD_LOAD, MEMORY_CATALOG_BYTES);
     return 1;
 }
 /* Without the cold page a reference reads as empty; nothing else may map page 0. */

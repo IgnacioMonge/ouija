@@ -62,7 +62,8 @@
 #define OVL_PANELS 2
 #define OVERLAY_SLOT_BYTES 3840u /* in its page, the overlay's length follows as a word: tools/cold.py */
 #define OVL_MATCH_BSS_BYTES 768u
-#define MEMORY_COLD_LOAD 0xEE00u
+#define MEMORY_STACK_FLOOR 0xFE00u
+#define MEMORY_COLD_LOAD (MEMORY_STACK_FLOOR - MEMORY_CATALOG_BYTES)
 #define MEMORY_REGIONS (MEMORY_OVL_FIRST + MEMORY_OVL_COUNT)
 /* Then one page per chat for its history: HISTORY_ROWS records of HISTORY_ROW_BYTES. */
 #define MEMORY_HISTORY MEMORY_REGIONS

@@ -176,7 +176,7 @@ Entregas verificadas: build/lab y build/native,6ficheros cada una; salida raíz 
 
 ### Fuente y badge T-21
 
-`assets/font64.bin` toma los códigos32..127, filas1..6, de la fuente 4×8 de Bow Commander (`/sys/browser.tap`, bloque `bow1`, desplazamiento `0x752`) en el formato empaquetado de SpecTalkZX: el renderer no cambia. `0`/`O`, `S`/`5` y `Z`/`2` comparten glifo y `\`, `^`, `` ` `` y `~` se dibujan como ✓, ↑, £ y `"`. Procedencia y hashes en [THIRD_PARTY.md](../THIRD_PARTY.md) y `assets/upstream.json`.
+`assets/font64.bin` toma los códigos32..126, filas1..6, de la fuente 4×8 de Bow Commander (`/sys/browser.tap`, bloque `bow1`, desplazamiento `0x752`) en el formato empaquetado de SpecTalkZX: el código 127 contiene el punto medio propio de OuijaZX. `0`/`O`, `S`/`5` y `Z`/`2` comparten glifo y `\`, `^`, `` ` `` y `~` se dibujan como ✓, ↑, £ y `"`. Procedencia y hashes en [THIRD_PARTY.md](../THIRD_PARTY.md) y `assets/upstream.json`.
 
 `draw_badge` sustituye a `draw_badge_dither`: dos bitmaps de celda alternos y diez atributos fijos (rojo, amarillo, verde y cian sobre papel negro); fila0 en celdas22..31 y fila1 en21..30. Desde T-25, una celda más a la derecha: fila0 en celdas23..31 (pierde su décima celda en el borde) y fila1 en22..31. Sólo el tema1 lo dibuja, como antes; los temas2..4 no cambian. `tools/test_ui.py` compara bitmap y atributos con las filas13..14 de `assets/badge-spectranext.scr`.
 
@@ -1714,3 +1714,25 @@ Petición del usuario del 2026-12-07, para cuando se abra el repositorio en GitH
 - **Pendiente del usuario antes de abrir el repositorio.** `OUIJA_URL` vale «github.com (pending)» y cambiarlo altera el binario. `build/lan/OuijaZX.tap` y varios documentos nombran la IP de la LAN de pruebas. El 2026-12-07 `IgnacioMonge/spectalkzx` y `IgnacioMonge/SpectraNext` eran públicos y se enlazan; `IgnacioMonge/netchesszx` era privado y se nombra sin enlace.
 
 Comprobado: los enlaces relativos y las imágenes de los dos README y de la guía existen entre los archivos del árbol, `tools/screenshots.py` se ejecuta sobre el build del perfil público (TAP de 41.923 B) y `git diff --check` no informa de nada. No comprobado: el aspecto final en GitHub, que solo se ve con el repositorio subido; la vista previa local usa otro renderizador de Markdown.
+
+## 34. Nicks repetidos en las solicitudes de chat
+
+El usuario pidió distinguir a quién se envía la solicitud cuando se repite un nick. El lobby compara las 12 celdas que muestra el Spectrum, plegando las letras ASCII a mayúsculas e ignorando los espacios finales. Cuenta los contactos del directorio y el nombre propio. Si hay coincidencia, el nombre remoto lleva un punto medio (`·`) y dos dígitos hexadecimales en su fila, en el aviso de solicitud y en la cabecera del chat. En esas tres vistas caben nueve caracteres de nombre más el distintivo. El glifo 127 de la fuente queda fuera del alfabeto editable. Un nombre único conserva las doce celdas.
+
+Cada cartucho recibe un código local al entrar en el directorio. Se toma una huella de su serial y, si ya está ocupada, el siguiente código libre. La marca se conserva mientras permanezca el contacto, incluso al renombrarlo o cambiar de grupo. Al desaparecer la coincidencia vuelve a mostrarse el nombre completo. MATCH recibe el serial original y el nombre guardado en favoritos conserva su texto.
+
+El catálogo de avisos se carga justo debajo de la reserva de pila y se copia a SRAM por su longitud real. Su zona de carga se puede reutilizar para el overlay después de esa copia. El CRT deja sin inicializar el hueco del overlay y el despachador escribe el código antes de ejecutarlo. El empaquetador verifica por separado el bloque de carga, la BSS que se pone a cero y la reserva de pila.
+
+| Perfil | TAP (B) | Residente (B) | Fin de BSS | Margen hasta la pila (B) | Margen de carga (B) | SHA-256 del TAP |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| LAN | 41.448 | 29.487 | `$F12C` | 3.284 | 171 | `0b75944bd7f9dba7b15ef2e54af15c08c7b48bee550d93111020b6be621c8182` |
+| Público | 41.451 | 29.488 | `$F12D` | 3.283 | 168 | `03172a319fb2c961a3b98559c4cdcf4790974459280244468371256106d33485` |
+| Servicio y STUN máximos | 41.571 | 29.600 | `$F19D` | 3.171 | 48 | `61932d42209e9c0b0b5d1382cdd2e244cba3916a0a41b69d219d1688fed8cc24` |
+
+La BSS ocupa 7.677 B. El margen de carga separa el bloque comprimido de recursos del catálogo durante el arranque en `$EFFB`. En los tres perfiles hay 512 B reservados para la pila, con 110 B ejercitados en la suite y 64 B en el analizador MATCH. Los overlays ocupan match 2.988 B, saved 3.510 B, panels 1.517 B, en una ventana de 3.840 B. La suite Z80 pasa 67 comprobaciones por perfil, además de XFS. Los píxeles distinguen el nick único, los dos homónimos, el aviso y la cabecera. ENTER llega al serial de la fila elegida. En host se distinguen los 128 contactos incluso forzando una misma huella. El usuario confirmó la detección de nicks duplicados en el cartucho con el distintivo anterior. El TAP con punto medio se leyó completo por TNFS. Su aspecto en hardware queda pendiente.
+
+## 35. Alineación de HELP y ABOUT
+
+El 2026-12-09 el usuario pidió alinear el texto de HELP con los separadores, subir una fila el texto de ambas páginas y añadir su dirección de GitHub. Las seis líneas de [HELP](../docs/img/help.png) empiezan en x=16, el mismo píxel que ambos separadores. El bloque de texto de cada panel ocupa las filas de caracteres 6 a 11. Las líneas horizontales ocupan de x=16 a x=167 en las líneas de pantalla 40 y 104. El pie de navegación sigue en su fila. ABOUT muestra `github.com/IgnacioMonge/ouija` completo en una línea. El acceso web anónimo a la dirección indicada devolvió HTTP 404 el día de la prueba.
+
+TAP LAN de 41.447 B, SHA-256 `cad0609b190df0adf6ed9ce3096d20a899e4619f537c027fe654cc39fae15788`. Residente de 29.487 B, BSS de 7.677 B hasta `$F12C`, margen de 3.284 B hasta la pila y 172 B para la carga antes del catálogo. La pila reserva 512 B, con 110 B ejercitados y 64 B en el analizador MATCH. Los overlays ocupan 2.988 B (match), 3.510 B (saved) y 1.517 B (panels) en una ventana de 3.840 B. La suite Z80 pasa 67 comprobaciones, incluidas las coordenadas de las seis filas de ayuda, los separadores, los créditos y la dirección completa. El TAP del perfil de FuseX coincide byte por byte con el verificado. Prueba en cartucho pendiente.

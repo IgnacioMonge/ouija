@@ -28,7 +28,7 @@ La fuente **Ikkle-4**, de **Jack Oatley**, figura como dominio público en el bl
 
 Origen: firmware Spectranext 1.3-f844ddb7 (`1.3-f844ddb7-spectranext.uf2`, SHA256 `d61c634c8cf5b3f9ba7dcd70f5289a7e61f7dfd378018b2c2df2777c4a8b95b0`), sistema de archivos embebido, `/sys/browser.tap` (SHA256 `72141c932823cc9601717285970265f4a4f171a301afca900d5ded9f575f9ace`). Su `authors.txt` lo atribuye a **Bow Commander (ZX Spectrum 128k + EsxDos)**, Shrek / MB Maniax, 2026, <https://shrek128.itch.io/bow-commander>. Bloque `bow1` (CODE 32768), desplazamiento `0x752`: 224 glifos 4×8 para los códigos 32..255 (SHA256 `0b17825ed9326dc24cdc6d018c75edf0cc750b643d5689ecf9e28a3c8d955ae8`).
 
-`assets/font64.bin` toma los códigos 32..127, filas 1..6, nibble alto, empaquetados en el formato SpecTalkZX (288 bytes, SHA256 `16c1f9dc0a93a97d7aa117da4d735ea39b50c8d2b411c313f5e60c94ecf6e373`). Diferencias heredadas: `0`/`O`, `S`/`5` y `Z`/`2` son idénticos; `\`, `^`, `` ` `` y `~` se dibujan como ✓, ↑, £ y `"`; `|` pierde las filas 0 y 7 de su glifo original.
+`assets/font64.bin` toma los códigos 32..126, filas 1..6, nibble alto, y añade el punto medio propio de OuijaZX en el código 127. La fuente usa el formato SpecTalkZX (288 bytes, SHA256 `b280e134eafc18543fe7307a0fd7dd31980356fd20fa554bb284f9fd33941bac`). Diferencias heredadas: `0`/`O`, `S`/`5` y `Z`/`2` son idénticos; `\`, `^`, `` ` `` y `~` se dibujan como ✓, ↑, £ y `"`; `|` pierde las filas 0 y 7 de su glifo original.
 
 Uso solicitado por el usuario propietario del workspace el 2026-11-07 («Vamos a usar esta fuente en OuijaZX»). Licencia: dominio público, según declaración del usuario de la misma fecha («Es de dominio publico»). Se conserva la atribución.
 

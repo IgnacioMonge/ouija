@@ -171,6 +171,8 @@ Open `CONFIG > SETTINGS > NAME` and press <kbd>ENTER</kbd>. Edit the name (up to
 
 **Say hello**
 
+If two contacts share a name, their rows show distinct badges, for example `ALEX·0A` and `ALEX·0B`. A contact who shares your own name also gets a badge. The same badge follows the contact into the request notice and chat title.
+
 1. Wait for the three connection steps. The header turns to `ONLINE` and your name appears below the logo.
 2. Move to a contact with <kbd>CAPS SHIFT</kbd>+<kbd>6</kbd> / <kbd>7</kbd> and press <kbd>ENTER</kbd>. The first time, that sends a chat request.
 3. When the chat opens, the title shows both names, such as `IGNACIO & FELISSA`. Type and press <kbd>ENTER</kbd>.

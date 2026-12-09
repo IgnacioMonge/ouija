@@ -42,6 +42,7 @@ const ContactProfile *view_peer(uint8_t slot) __z88dk_fastcall;
 const ContactProfile *view_status(uint8_t slot) __z88dk_fastcall;
 /* Changes whenever a row's name may have changed. */
 uint8_t view_names(void);
+const char *view_peer_label(uint8_t slot) __z88dk_fastcall;
 /* A byte that changes whenever the slot's view_status would; 0 for an unknown slot. */
 uint8_t view_bits(uint8_t slot) __z88dk_fastcall;
 /* The row asks for a chat: its marker blinks. */

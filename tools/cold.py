@@ -66,13 +66,13 @@ def _slot(name, header=ROOT / "src/memory_map.h"):
     return int(re.search(rf"#define {name} (0x[0-9A-Fa-f]+|\d+)u?\b", header.read_text(encoding="ascii")).group(1), 0)
 
 
-COLD_LOAD = _slot("MEMORY_COLD_LOAD")
-
-
 def messages_block():
     texts, _ = catalog()
     assert len(texts) <= COLD_LIMIT, f"cold page {len(texts)} B exceeds {COLD_LIMIT} B"
     return texts
+
+
+COLD_LOAD = _slot("MEMORY_STACK_FLOOR") - len(messages_block())
 
 
 def assets_block(build):
@@ -190,7 +190,7 @@ def tap(build, stage_addr, overlay_bins, stage_load, stack_floor, name="OuijaZX"
         assert 0 < len(zdata) <= slot_limit, f"{zx0_path} ({len(zdata)} B) invalid"
         staged.append(zdata)
     stage_blob = b"".join(len(part).to_bytes(2, "little") for part in staged) + b"".join(staged)
-    assert COLD_LOAD + COLD_LIMIT <= stack_floor
+    assert COLD_LOAD + len(cold) == stack_floor, "boot catalogue must end at the reserved stack"
     assert stage_load + len(stage_blob) <= COLD_LOAD, (
         f"staged blob ({len(stage_blob)} B at ${stage_load:04X}) overlaps the cold catalogue at ${COLD_LOAD:04X}"
     )

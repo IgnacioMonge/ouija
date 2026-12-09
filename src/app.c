@@ -202,7 +202,7 @@ void app_connect(void)
 uint8_t app_store_name(const char *text) __z88dk_fastcall
 {
     uint8_t result = saved_store_name(text);
-    if (result == 1) net_set_alias(text);
+    if (result == 1) { net_set_alias(text); contacts_names_changed(); }
     return result;
 }
 
@@ -235,6 +235,7 @@ void app_ready(const char *name) __z88dk_fastcall
         return;
     }
     app_facts.connected = 1;
+    contacts_names_changed();   /* Identification can restore another cartridge or saved name. */
     app_facts.lobby_phase = LOBBY_READY;
     ui_menu_hide();
     render_connection(UI_LOBBY);
@@ -723,7 +724,7 @@ void app_request(uint8_t slot) __z88dk_fastcall
     was_req = contacts_asking(slot);
     contacts_request(slot);
     if (!confirm_disconnect) {
-        notify_join_as(contacts_profile(slot)->name, " wants to chat", 1);
+        notify_join_as(view_peer_label(slot), " wants to chat", 1);
         show_question(asking());
     }
     ui_render(UI_LOBBY);
@@ -806,7 +807,7 @@ void app_answer(uint8_t slot, const char *text) __z88dk_callee
 {
     if (app_facts.roster_focus == FOCUS_AWAITING_CHAT && app_facts.selected == slot)
         app_facts.roster_focus = FOCUS_CONTACTS;
-    notify_join(contacts_profile(slot)->name, text);
+    notify_join(view_peer_label(slot), text);
 }
 
 void app_linked(uint8_t slot) __z88dk_fastcall

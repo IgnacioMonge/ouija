@@ -169,6 +169,8 @@ LOAD ""
 
 Abre `CONFIG > SETTINGS > NAME` y pulsa <kbd>ENTER</kbd>. Edita el nombre (hasta 12 caracteres) y pulsa <kbd>ENTER</kbd> para guardarlo o <kbd>BREAK</kbd> para cancelar. El cambio se anuncia al lobby de Ouija mientras sigues conectado. Para volver al nombre del cartucho, borra todos los caracteres y confirma con <kbd>ENTER</kbd>.
 
+Si dos contactos tienen el mismo nombre, verás, por ejemplo, `ALEX·0A` y `ALEX·0B`. El mismo código identifica a cada uno en la lista, el aviso de solicitud y la cabecera del chat. También aparece si un contacto se llama igual que tú.
+
 **Saluda**
 
 1. Espera a los tres pasos de conexión. La cabecera pasa a `ONLINE` y tu nombre aparece bajo el logo.
