@@ -23,9 +23,11 @@ void app_link_event(uint8_t slot, uint8_t event) __z88dk_callee
         "Spectranext cartridge not found",
         MSG(NO_IDENTITY),
         MSG(NO_UDP),
+        MSG(PEER_CLOSED),
+        MSG(PEER_FAVORITE),
     };
     if (event <= NET_EVENT_CHATS_FULL) app_notice(text[event]);
-    else if (event <= NET_EVENT_PEER_TIMEOUT) app_answer(slot, text[event]);
+    else if (event <= NET_EVENT_PEER_TIMEOUT || event >= NET_EVENT_PEER_CLOSED) app_answer(slot, text[event]);
     else if (event <= NET_EVENT_SEND_REJECTED) app_send_failed(text[event]);
     else app_disconnect(text[event]);
 }

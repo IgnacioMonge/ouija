@@ -961,6 +961,7 @@ uint8_t peer_state(uint8_t slot) __z88dk_fastcall { return (facts[slot] & STATE_
 uint8_t peer_presence(uint8_t slot) __z88dk_fastcall
 {
     uint8_t f = facts[slot];
-    return (f & KNOWN ? PEER_KNOWN : 0) | (f & ONLINE ? PEER_ONLINE : 0) |
+    return (f & KNOWN ? PEER_KNOWN : 0) | (f & ONLINE ? PEER_ONLINE : 0) | (f & FAVORITE) |
            (trust_of(slot) == TRUST_ACCEPTED ? PEER_ACCEPTED : 0);
 }
+OUIJA_STATIC_ASSERT(peer_favorite_bit, PEER_FAVORITE == FAVORITE);

@@ -662,7 +662,7 @@ static void chat_request(void)
     reset(); answer_stun(); default_trust = TRUST_NONE; pair_answer(id_a, uuid_a, &peer_a);
     assert(ring_slot == 0 && !LINK(0).stage); n = sent_count; strcpy(old, instance);
     net_reject(0);
-    assert(sent_count == n + 3 && count_type('X') == 3 && sent[n].size == HEADER + 1);
+    assert(sent_count == n + 3 && count_type('X') == 3 && sent[n].size == HEADER + 2);
     assert(!memcmp(sent[n].bytes + 4, token_a, 16) && same_endpoint(&sent[n].endpoint, &peer_a));
     assert(!LINK(0).stage && pair_slot == NO_PEER && strcmp(instance, old) && !answers);
     net_close();
@@ -897,6 +897,102 @@ static void leave_and_quit(void)
     n = count_type('Q'); request = api_request;
     net_close(); /* closed: nothing more is sent */
     assert(count_type('Q') == n && api_request == request);
+}
+
+/* As chat_request: contact 0 listed, asked for and paired, its 'H' carrying these two bytes. */
+static void request_link(const char *control)
+{
+    next_api(); peers_answer(id_a); assert(net_request(0)); next_api();
+    pair_answer(id_a, uuid_a, &peer_a); wire(&peer_a, token_a, 'H', 0, control, 2);
+    assert(LINK(0).stage == 2);
+}
+
+/* Every control carries the sender's favourite byte after the state. The first one a link hears
+   sets the stored value quietly; from then on each step from 0 to 1 tells the user. */
+static void favorite_byte(void)
+{
+    unsigned n;
+    reset(); answer_stun();
+    LINK(0).stage = 2; LINK(0).seen = ticks; LINK(0).endpoint = peer_a; memcpy(LINK(0).token, token_a, 16);
+    contacts[0].peer.favorite = 1; LINK(0).sent = ticks - 249u; n = sent_count; net_poll();
+    assert(sent_count == n + 1 && sent[n].bytes[3] == 'K' && sent[n].size == HEADER + 2 && sent[n].bytes[HEADER + 1] == 1);
+    contacts[0].peer.favorite = 0; LINK(0).sent = ticks - 249u; n = sent_count; net_poll();
+    assert(sent_count == n + 1 && sent[n].bytes[3] == 'K' && sent[n].size == HEADER + 2 && !sent[n].bytes[HEADER + 1]);
+
+    wire(&peer_a, token_a, 'K', 0, "\1\0", 2); assert(LINK(0).peer_fav == 1 && !answers);
+    /* Points 1 and 3: the 'O' of a joined datagram and a control with no byte (an older client)
+       keep the value. This client's own 'K' leaves a 1 in that byte first: only the size guards it. */
+    wire(&peer_a, token_a, 'K', 0, "\1OZ1", 4);
+    contacts[0].peer.favorite = 1; LINK(0).sent = ticks - 249u; net_poll(); assert(packet[HEADER + 1] == 1);
+    wire(&peer_a, token_a, 'K', 0, "\1", 1);
+    assert(LINK(0).peer_fav == 1 && !answers);
+    wire(&peer_a, token_a, 'K', 0, "\1\1", 2);
+    assert(LINK(0).peer_fav == 2 && answers == 1 && !strcmp(answer_text, " added you to favourites"));
+    /* Removing the favourite is silent; adding it again tells again. */
+    wire(&peer_a, token_a, 'K', 0, "\1\0", 2); assert(LINK(0).peer_fav == 1 && answers == 1);
+    wire(&peer_a, token_a, 'K', 0, "\1\1", 2); assert(answers == 2);
+
+    /* 'X' and 'Q' carry the byte too. */
+    n = sent_count; net_reject(0);
+    assert(count_type('X') == 3 && sent[n].size == HEADER + 2 && sent[n].bytes[HEADER + 1] == 1);
+    LINK(0).stage = 2; LINK(0).seen = LINK(0).sent = ticks; LINK(0).endpoint = peer_a; memcpy(LINK(0).token, token_a, 16);
+    n = sent_count; net_close();
+    assert(count_type('Q') == 2 && sent[n].bytes[3] == 'Q' && sent[n].size == HEADER + 2 && sent[n].bytes[HEADER + 1] == 1);
+    app_link_event(0, NET_EVENT_PEER_CLOSED); assert(!strcmp(answer_text, " closed the chat"));
+
+    /* Point 2: a link that drops and pairs again starts unknown, so its first byte never tells,
+       also when the dropped one ended at "not a favourite". */
+    reset(); answer_stun();
+    request_link("\1\1"); assert(LINK(0).peer_fav == 2);
+    wire(&peer_a, token_a, 'Q', 0, "\1\1", 2); assert(!LINK(0).stage);
+    request_link("\1\1"); assert(!answers);
+    wire(&peer_a, token_a, 'K', 0, "\1\0", 2); wire(&peer_a, token_a, 'Q', 0, "\1\0", 2);
+    request_link("\1\1"); assert(LINK(0).peer_fav == 2 && !answers);
+    net_close();
+
+    /* A new PAIR over a link still live is a new link too: its first byte never tells. */
+    reset(); answer_stun(); pair_answer(id_a, uuid_a, &peer_a);
+    wire(&peer_a, token_a, 'H', 0, "\1\0", 2); assert(LINK(0).stage == 2 && LINK(0).peer_fav == 1);
+    next_api();
+    memset(&api_answer, 0, sizeof api_answer); api_answer.status = 200; api_answer.type = MATCH_REPLY_EMPTY;
+    answer_api(); next_api(); pair_answer(id_a, uuid_b, &peer_a);
+    assert(LINK(0).stage == 1 && !LINK(0).peer_fav);
+    wire(&peer_a, token_b, 'H', 0, "\1\1", 2);
+    assert(LINK(0).stage == 2 && LINK(0).peer_fav == 2 && !answers);
+    net_close();
+}
+
+static void close_packet(void)
+{
+    unsigned n, resets, branch;
+    for (branch = 0; branch < 3; ++branch) {
+        reset(); answer_stun(); request_link("\1\0");
+        pair_slot = branch == 2 ? 0 : NO_PEER;
+        n = sent_count;
+        if (branch) net_block(0); else net_forget(0);
+        assert(sent_count == n + 3 && !link_at(0)->stage);
+        for (; n < sent_count; ++n)
+            assert(sent[n].bytes[3] == 'C' && same_endpoint(&sent[n].endpoint, &peer_a) &&
+                   !memcmp(sent[n].bytes + 4, token_a, 16));
+    }
+
+    reset(); answer_stun(); pair_answer(id_a, uuid_a, &peer_a);
+    wire(&peer_a, token_a, 'C', 0, 0, 0);
+    assert(LINK(0).stage == 1 && !answers);
+    net_forget(0); assert(!count_type('C'));
+
+    reset(); answer_stun(); request_link("\1\0");
+    wire(&peer_a, token_b, 'C', 0, 0, 0);
+    assert(LINK(0).stage == 2 && !answers);
+    assert(net_send_message(0, 1, "pending")); net_poll();
+    resets = receive_resets[0];
+    wire(&peer_a, token_a, 'C', 0, 0, 0);
+    assert(!LINK(0).stage && contacts[0].peer.online && receive_resets[0] == resets + 1);
+    assert(communication_slot() == NO_PEER && failed_count == 1);
+    assert(answers == 1 && !strcmp(answer_text, " closed the chat"));
+    wire(&peer_a, token_a, 'C', 0, 0, 0); assert(answers == 1);
+    assert(net_send_message(0, 2, "again") && communication_slot() == 0);
+    net_close();
 }
 
 int main(void)
@@ -1179,6 +1275,8 @@ int main(void)
     complete_refused();
     state_broadcast();
     leave_and_quit();
+    favorite_byte();
+    close_packet();
     chat_request();
     request_outcomes();
     reset(); answer_stun(); pair_answer(id_a, uuid_a, &peer_a);

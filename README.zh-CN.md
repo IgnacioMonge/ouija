@@ -200,7 +200,7 @@ LOAD ""
 | <kbd>BREAK</kbd> | | 返回联系人列表 |
 | <kbd>DELETE</kbd> | | 删除光标前的字符 |
 | <kbd>CS</kbd>+<kbd>ENTER</kbd> | | 跳到最新消息 |
-| <kbd>CS</kbd>+<kbd>2</kbd> | 跳到最后一个有未读消息的联系人，或回到上一个聊天 | 同左 |
+| <kbd>CS</kbd>+<kbd>2</kbd> | 优先选中待处理的聊天请求。没有请求时，跳到最后一个有未读消息的联系人，或回到上一个聊天 | 同左 |
 | <kbd>Y</kbd> / <kbd>N</kbd> | 接受或拒绝所选的聊天请求 | |
 
 也可以用 <kbd>CS</kbd>+<kbd>3</kbd> / <kbd>4</kbd> 或 <kbd>SYMBOL SHIFT</kbd>+<kbd>Q</kbd> / <kbd>W</kbd> 滚动历史记录，<kbd>SYMBOL SHIFT</kbd>+<kbd>I</kbd> 或 <kbd>E</kbd> 返回最新消息。

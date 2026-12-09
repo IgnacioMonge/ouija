@@ -6,6 +6,8 @@ import struct
 def check_resident_ops(machine, table, call):
     check_stun(machine, table, call)
     check_endpoint_and_nonce(machine, table, call)
+    check_links(machine, table, call)
+    check_pair_favorite(machine, table, call)
     clock = 0x2301
     for seconds in (
         0,
@@ -163,6 +165,50 @@ def check_endpoint_and_nonce(machine, table, call):
             assert bytes(
                 machine.memory[table["_random_state"] : table["_random_state"] + 4]
             ) == struct.pack("<I", state)
+
+
+def check_links(machine, table, call):
+    """The link walks step 31 B: a free link is cleared whole and owned, then found again."""
+    links = table["_links"]
+    machine.set_memory_block(links, b"\xa5" * 13 * 31)
+    machine.memory[links + 24] = 1  # links[0]: live, owned by contact 127
+    machine.memory[links + 25] = 128
+    machine.memory[links + 31 + 24] = 0  # links[1]: free
+    call(machine, "_link_take", 5)
+    assert machine.hl == links + 31
+    cleared = bytes(25) + b"\6" + bytes(5)  # owner = slot + 1
+    assert bytes(machine.memory[links + 31 : links + 62]) == cleared
+    assert machine.memory[links + 30] == machine.memory[links + 62] == 0xA5
+    call(machine, "_link_at", 5)
+    assert machine.hl == links + 31
+
+
+def check_pair_favorite(machine, table, call):
+    """The real PAIR handler resets the favourite byte even when it reuses a live link."""
+    call(machine, "_app_init")
+    machine.set_memory_block(table["_serial"], b"00000000000000ab\0")
+    links = table["_links"]
+    machine.set_memory_block(links, bytes(13 * 31))
+    machine.memory[links + 25] = 1  # contact 0 already owns this link
+    reply = bytearray(90)
+    struct.pack_into("<HBB", reply, 0, 200, 2, 0)  # MATCH_REPLY_PAIR
+    reply[4:41] = b"00112233-4455-6677-8899-aabbccddeeff\0"
+    reply[41:49] = bytes.fromhex("cb00710a18790000")
+    reply[49:66] = b"000000000000000a\0"
+    reply[66:73] = b"0|Peer\0"
+    machine.set_memory_block(0x2500, reply)
+    machine.set_memory_block(table["_ticks"], struct.pack("<H", 1000))
+    for favorite in (1, 2):
+        machine.memory[links + 24] = 2
+        machine.memory[links + 30] = favorite
+        for symbol, value in (("_action", 2), ("_select_slot", 0), ("_wanted", 0)):
+            machine.memory[table[symbol]] = value
+        call(machine, "_handle_reply", 0x2500, iff=favorite & 1)
+        assert machine.memory[links + 24] == 1 and machine.memory[links + 30] == 0
+        assert machine.memory[links + 25] == 1 and machine.memory[table["_pair_slot"]] == 0
+        assert bytes(machine.memory[links : links + 8]) == reply[41:49]
+        assert bytes(machine.memory[links + 8 : links + 24]) == bytes.fromhex("00112233445566778899aabbccddeeff")
+        assert bytes(machine.memory[links + 26 : links + 30]) == struct.pack("<HH", 1000, 975)
 
 
 def check_stun(machine, table, call):

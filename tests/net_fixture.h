@@ -231,7 +231,7 @@ const char *peer_serial(uint8_t slot) { return contacts[slot].serial; }
 uint8_t peer_presence(uint8_t slot)
 {
     return (contacts[slot].peer.id ? PEER_KNOWN : 0) | (contacts[slot].peer.online ? PEER_ONLINE : 0)
-           | (trust[slot] == TRUST_ACCEPTED ? PEER_ACCEPTED : 0);
+           | (trust[slot] == TRUST_ACCEPTED ? PEER_ACCEPTED : 0) | (contacts[slot].peer.favorite ? PEER_FAVORITE : 0);
 }
 uint8_t peer_state(uint8_t slot) { return contacts[slot].peer.state; }
 uint8_t peer_local_state(void) { return local_state; }

@@ -356,6 +356,24 @@ static void chat_requests(void) {
     assert(contacts_profile(0)->trust == TRUST_ACCEPTED && view == 0 && notices == n);
 }
 
+/* CS+2 points at a request before changing chats, preserving the current draft. */
+static void request_shortcut(void) {
+    app_init(); ready(); open_chat(0); type("hola");
+    app_request(1);
+    assert(view == 0 && selected == 0 && !asked);
+    app_key(6);
+    assert(selected == 1 && asked && view == 0);
+    app_key('y');
+    assert(view == 1 && !asked && !strcmp(conversation_draft(0), "hola"));
+
+    assert(app_receive(0, 1, "unread") && conversation_state(0)->unread);
+    assert(app_peer("cccccccccccccccc", "Carla", 1) == 2);
+    app_request(1); app_request(2);
+    assert(selected == 1 && asked);
+    app_key(6);
+    assert(selected == 1 && asked && view == 1 && conversation_state(0)->unread);
+}
+
 /* ENTER on an offline row opens nothing new: no chat for an accepted contact, no request for a
    stranger. A chat the contact already has stays readable. */
 static void offline_rows(void) {
@@ -1061,6 +1079,7 @@ int main(void) {
     send_restores_input();
     consent();
     chat_requests();
+    request_shortcut();
     offline_rows();
     favorites_filter();
     saved_management();

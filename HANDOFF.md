@@ -1,6 +1,8 @@
 # Continuación de OuijaZX
 
-Cargador TAP (2026-12-09, `main`). El [TAP público](build/native/OuijaZX.tap) tiene 3.287 B de margen para código residente y está preparado en el perfil local de FuseX. El [TAP LAN](build/lan/OuijaZX.tap) tiene 3.288 B y su lector está en `build/DEV.zx`. Ambos pasan las 69 comprobaciones Z80. Una copia de prueba del público arrancó con la BSS en `$FE00` tras ocupar los 3.287 B. Pendiente de prueba manual en FuseX y en el cartucho. [Medidas y hashes](specs/ouijazx.md#39-margen-del-cargador-tap).
+Avisos y solicitudes (2026-12-09, checkout principal de `main`). El [TAP público](build/native/OuijaZX.tap) usa el servidor oficial y deja 3.104 B para residente. El perfil local de FuseX carga el mismo TAP. El [TAP LAN](build/lan/OuijaZX.tap) es para pruebas en casa y `build/DEV.zx` contiene su lector. Pendiente probar favorito, cierre y `CS+2` entre dos equipos. [Prueba y medidas en §40](specs/ouijazx.md#40-avisos-de-favorito-y-de-cierre-y-salto-a-solicitudes).
+
+Cargador TAP (2026-12-09, `76bf737`). En este commit, el TAP público tenía 3.287 B de margen para código residente y el LAN, 3.288 B. Ambos pasaron las 69 comprobaciones Z80. Una copia de prueba del público arrancó con la BSS en `$FE00` tras ocupar los 3.287 B. [Medidas y hashes](specs/ouijazx.md#39-margen-del-cargador-tap).
 
 Prueba entre dos redes (2026-12-09, `main`). FuseX en la red de casa y el cartucho, con firmware `2.1-9ba5a90d`, en el punto de acceso de un iPhone: lobby, solicitud y mensajes en los dos sentidos, confirmado por el usuario. Mismo TAP público de 41.520 B, SHA-256 `0a59e29d…`, copiado al slot 0 por USB. Un punto de acceso anterior daba IP al cartucho pero no DNS, y el cliente mostraba «Cannot start UDP STUN». [Detalle](specs/ouijazx.md#38-prueba-entre-dos-redes).
 

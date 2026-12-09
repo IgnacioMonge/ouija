@@ -21,6 +21,7 @@ uint8_t view_local_state(void) { return fixture_local_state; }
 const ContactProfile *view_peer(uint8_t slot) __z88dk_fastcall
 { return fixture_populated && slot < 5 ? profiles + slot : &empty_peer; }
 const ContactProfile *view_status(uint8_t slot) __z88dk_fastcall { return view_peer(slot); }
+const char *view_peer_label(uint8_t slot) __z88dk_fastcall { return view_peer(slot)->name; }
 uint8_t view_names(void) { return fixture_populated; }
 /* The fixture's profiles can change under the renderer: no byte stands for them, so rows always redraw. */
 static uint8_t fixture_bits;

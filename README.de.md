@@ -200,7 +200,7 @@ Auf dem 48K mit Gummitastatur ist <kbd>EDIT</kbd> die Kombination <kbd>CAPS SHIF
 | <kbd>BREAK</kbd> | | Zurück zur Kontaktliste |
 | <kbd>DELETE</kbd> | | Zeichen vor dem Cursor löschen |
 | <kbd>CS</kbd>+<kbd>ENTER</kbd> | | Zur neuesten Nachricht springen |
-| <kbd>CS</kbd>+<kbd>2</kbd> | Zum letzten Kontakt mit ungelesenen Nachrichten springen oder zurück zum vorherigen Chat | Ebenso |
+| <kbd>CS</kbd>+<kbd>2</kbd> | Zur offenen Chatanfrage springen, sonst zum letzten Kontakt mit ungelesenen Nachrichten oder zurück zum vorherigen Chat | Ebenso |
 | <kbd>Y</kbd> / <kbd>N</kbd> | Ausgewählte Chat-Anfrage annehmen oder ablehnen | |
 
 Der Verlauf scrollt auch mit <kbd>CS</kbd>+<kbd>3</kbd> / <kbd>4</kbd> oder <kbd>SYMBOL SHIFT</kbd>+<kbd>Q</kbd> / <kbd>W</kbd>, und <kbd>SYMBOL SHIFT</kbd>+<kbd>I</kbd> oder <kbd>E</kbd> springt zur neuesten Nachricht zurück.

@@ -1819,3 +1819,49 @@ El BASIC lee el logo, el residente y `OuijaStg`. Ejecuta la segunda entrada del 
 En ambos perfiles la BSS ocupa 7.677 B, incluida la ventana de overlays de 3.840 B. Los overlays ocupan 2.988 B (match), 3.510 B (saved) y 1.517 B (panels). La pila reserva 512 B, con 110 B ejercitados por la suite Z80 y 64 B en el analizador MATCH.
 
 **Verificación.** Pasan las 69 comprobaciones Z80, XFS y las pruebas de `devloop` en los dos TAP. En la ROM BASIC de 48K, con la lectura de cinta simulada, `LOAD ""` ejecuta el logo y llega al punto de entrada del residente. El perfil local de FuseX contiene el TAP público byte por byte y `build/DEV.zx` contiene el lector del TAP LAN. Pendiente de prueba manual en FuseX y en el cartucho, incluida la recarga sin apagar.
+
+## 40. Avisos de favorito y de cierre, y salto a solicitudes
+
+Petición del usuario del 2026-12-09: «1) Si alguien te añade como favorito durante una conversación, que se notifique al usuario en el área de notificación; 2) Si alguien te bloquea, si hay una conversación en curso, esta se cierra, y se notifica en el área de notificación». Sobre las solicitudes, proponía aceptar desde el propio aviso y preguntaba si sería intrusivo. Decisiones: «Aviso neutro» para el bloqueo y «Sí, adelante» a los tres enfoques recomendados. Implementado en el cliente de 48K.
+
+**Objetivos.** Saber durante un chat que el otro te ha hecho favorito; que un bloqueo corte el chat en los dos lados; responder una solicitud sin recorrer la lista. **Anti-objetivos.** Revelar que hubo un bloqueo, que una Y o una N del borrador respondan una solicitud y romper el enlace con clientes anteriores.
+
+| Enfoque | Motivo |
+| --- | --- |
+| Favorito: segundo byte en cada paquete de control (elegido) | Se repite con cada latido, así que sobrevive a la pérdida UDP. Los clientes anteriores leen solo el primer byte. |
+| Favorito: paquete propio de un solo envío | Si se pierde no hay aviso, y repetirlo obliga a descartar duplicados. |
+| Cierre: paquete `C` compartido por `CLOSE`, `FORGET` y `BLOCK` (elegido) | Un bloqueo no se distingue de un cierre normal, y `CLOSE` empieza a avisar al otro. |
+| Cierre: reutilizar `Q` | Marcaría al contacto fuera de línea mientras MATCH lo sigue anunciando, y no cierra el chat. |
+| Solicitud: `CS+2` salta primero a ella (elegido) | Ya es la tecla de saltar a la actividad pendiente, y no captura letras. |
+| Solicitud: Y/N en el aviso o selección automática | Y y N son letras del borrador: cualquier frase con una «n» rechazaría la solicitud. |
+
+**1. Favorito.** Cada paquete de control (`H`, `R`, `K`, `Q`, `X` y `C`) añade, tras el byte de estado, un segundo byte: 1 si el emisor tiene al destinatario en favoritos y 0 si no. Quien recibe `H`, `R`, `K` o `P` solo lo tiene en cuenta si vale exactamente 0 o 1, porque en un datagrama unido esa posición puede traer la `O` del siguiente. El enlace guarda el último valor. El primer paquete de cada enlace lo fija sin avisar. Después, un paso de 0 a 1 muestra `NAME added you to favourites` en la fila de avisos. Quitar un favorito no avisa. Los clientes anteriores leen solo el primer byte, así que siguen enlazando, pero nunca generan el aviso.
+
+**2. Cierre.** Nuevo paquete `C`. Cuando este cliente suelta un enlace activo (etapa 2) con `CLOSE`, `FORGET` o `BLOCK`, envía `C` tres veces, como hace con `X`, antes de borrar el enlace y una sola vez por cierre. Quien lo recibe en etapa 2 termina el enlace sin marcar al contacto fuera de línea y muestra `NAME closed the chat`. El historial sigue legible; para volver a hablar hace falta una solicitud nueva, que quien bloqueó ignora. Cambia `CLOSE`: hasta ahora el otro solo veía caer el enlace a los 15 s. Los clientes anteriores ignoran `C` y siguen esperando a que el enlace caduque.
+
+**3. Salto a solicitudes.** Si hay una solicitud pendiente y el cursor no está en ella, `CS+2` la selecciona y aparece la pregunta Y/N; Y abre el chat como hoy. Si ya está seleccionada una solicitud, conserva esa selección y el borrador del chat abierto. Si no hay ninguna, `CS+2` salta como siempre al último contacto con mensajes sin leer o vuelve al chat anterior.
+
+**Perfiles.** El perfil público usa el servidor oficial y determina el presupuesto de memoria. El perfil LAN sirve para pruebas en casa. Los 41 B medidos en el worktree correspondían al cargador anterior a §39. Se conservan los límites de `tools/build.py`.
+
+**Pruebas.** Host, en `tests/test_net.c` y `tests/test_client.c`:
+- el byte de favorito en cada paquete de control;
+- el aviso solo en un paso de 0 a 1 posterior al primer paquete;
+- un byte ausente o distinto de 0 y 1 deja el valor guardado y no avisa;
+- `C` tres veces con `CLOSE`, `FORGET` y `BLOCK` sobre un enlace activo, y ninguna en etapa 1;
+- al recibir `C`: el enlace termina, el contacto sigue en línea y aparece el aviso;
+- `CS+2` da prioridad a la solicitud.
+
+El enlace guarda un byte de favorito en el desplazamiento 30. Al aceptar un nuevo `PAIR`, se borra esa referencia tanto en C como en ensamblador, incluso si el contacto mantenía un enlace vivo. Los eventos y los textos nuevos se añaden al final de las tablas para conservar sus índices. Un cierre cancela el mensaje de ese contacto que esperaba ACK; las copias posteriores del cierre se ignoran.
+
+**Medidas de los TAP finales (UTC+0).** El margen residente va desde el fin de la BSS hasta la pila en `$FE00` y es el límite efectivo en ambos perfiles. El margen de carga se cuenta desde el final de `OuijaStg` hasta esa misma dirección, antes de leer el catálogo.
+
+| Perfil | TAP (B) | Residente (B) | BSS (B) | Fin BSS | Margen residente (B) | Margen de carga (B) | SHA-256 del TAP |
+|---|---:|---:|---:|---|---:|---:|---|
+| Público | 41.782 | 29.653 | 7.691 | `$F1E0` | 3.104 | 3.586 | `138ea1583e27185cd9446563d71d152443070a9c17be8e492451d2da79c8359f` |
+| LAN | 41.783 | 29.652 | 7.691 | `$F1DF` | 3.105 | 3.585 | `0af0ef4017128592f8425feb8f4fb3b561ff1770f529b5b50e2a697a7e8215cf` |
+
+Los dos perfiles reservan 512 B de pila. La suite Z80 ejercitó 110 B y el analizador MATCH, 64 B. La ventana de overlays de 3.840 B está incluida en la BSS. Los overlays ocupan 2.988 B (match, con 700 B de BSS), 3.510 B (saved) y 1.517 B (panels).
+
+**Verificación.** Pasan las comprobaciones de `docs/desarrollo.md`, incluida la comparación de tres pantallas completas entre el renderizador y el cliente. Pasan las 69 comprobaciones Z80 en ambos perfiles. El caso nuevo ejecuta el `PAIR` sobre el enlace vivo en el binario enlazado y comprueba el byte de favorito con ambos valores anteriores. Al suprimir en RAM la instrucción que lo borra, la prueba detecta la regresión. Las pruebas de red cubren también el token ajeno, el cierre repetido y la cancelación del envío pendiente. Se verificaron los hashes del archivo público, del TAP del perfil local de FuseX y del paquete LAN con su lector TNFS.
+
+**HW PENDING.** Con el mismo TAP público en dos cartuchos o en un cartucho y FuseX, abrir un chat, añadir al otro usuario a favoritos y volver a emparejar. Comprobar el aviso único. Con el borrador abierto, usar `CS+2` ante una solicitud. Bloquear desde el otro extremo y comprobar el aviso neutro, la presencia en el lobby y el historial.

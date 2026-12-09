@@ -39,6 +39,7 @@ typedef struct {
     struct spxudp_endpoint endpoint;
     uint8_t token[16], stage, owner;
     uint16_t seen, sent;
+    uint8_t peer_fav; /* the peer's last favourite byte: 0 unknown, 1 not a favourite, 2 favourite */
 } Link;
 static Link links[LINKS], no_link;
 #ifdef OUIJA_HOST
@@ -50,8 +51,8 @@ static Link *link_at(uint8_t slot) __z88dk_fastcall
     return &no_link;
 }
 #else
-OUIJA_STATIC_ASSERT(link_layout, sizeof(Link) == 30 && offsetof(Link, stage) == 24 && offsetof(Link, owner) == 25 &&
-    LINKS == 13);
+OUIJA_STATIC_ASSERT(link_layout, sizeof(Link) == 31 && offsetof(Link, stage) == 24 && offsetof(Link, owner) == 25 &&
+    offsetof(Link, peer_fav) == 30 && LINKS == 13);
 /* Also returns Z when the slot has a link: link_take relies on it. */
 static Link *link_at(uint8_t slot) __naked __z88dk_fastcall
 {
@@ -60,7 +61,7 @@ static Link *link_at(uint8_t slot) __naked __z88dk_fastcall
         ld a,l
         inc a
         ld hl,_links+25
-        ld de,30
+        ld de,31
         ld b,13
     la_link:
         cp (hl)
@@ -95,7 +96,7 @@ static Link *link_take(uint8_t slot) __naked __z88dk_fastcall
         call _link_at
         ret z
         ld hl,_links+24
-        ld de,30
+        ld de,31
         ld b,13
     lt_link:
         ld a,(hl)
@@ -109,12 +110,12 @@ static Link *link_take(uint8_t slot) __naked __z88dk_fastcall
         ld de,-24
         add hl,de
         push hl
-        ld b,30
+        ld b,31
     lt_clear:
         ld (hl),a
         inc hl
         djnz lt_clear
-        ld de,-5
+        ld de,-6
         add hl,de
         inc c
         ld (hl),c                   ; owner
@@ -274,9 +275,15 @@ static void fail(uint8_t event) __z88dk_fastcall
     phase = 0; due = POLL * failures;
 }
 
+static uint8_t connection_send_peer(uint8_t slot, uint8_t type, uint16_t id, uint8_t size) __z88dk_callee;
+
 static void clear_peer_link(uint8_t slot) __z88dk_fastcall
 {
-    memset(link_at(slot), 0, sizeof(Link));
+    Link *link = link_at(slot);
+    uint8_t i;
+    if (link->stage == 2)
+        for (i = 0; i < 3; ++i) connection_send_peer(slot, 'C', 0, 0);
+    memset(link, 0, sizeof(Link));
     communication_forget(slot);
 }
 
@@ -302,7 +309,6 @@ void net_block(uint8_t slot) __z88dk_fastcall
 void net_forget_all(void) { communication_forget_all(); }
 void net_cancel_send(void) { communication_cancel(); }
 static int8_t send_request(void);
-static uint8_t connection_send_peer(uint8_t slot, uint8_t type, uint16_t id, uint8_t size) __z88dk_callee;
 /* DISCNT: linked peers hear 'Q' twice and MATCH drops the advert now, not after its TTL. The
    wait for MATCH's answer is bounded to one second. */
 static void leave(void)
@@ -355,7 +361,11 @@ static uint8_t connection_send_peer(uint8_t slot, uint8_t type, uint16_t id, uin
     memcpy(packet, "OZ1", 3); packet[3] = type;
     memcpy(packet + 4, link->token, 16);
     packet[20] = id; packet[21] = id >> 8;
-    if (type != 'M' && type != 'A') packet[HEADER + size++] = peer_local_state();
+    if (type != 'M' && type != 'A') { /* a control has no payload: the state, then the favourite byte */
+        packet[HEADER] = peer_local_state();
+        packet[HEADER + 1] = (peer_presence(slot) & PEER_FAVORITE) != 0; /* older clients read only the state */
+        size = 2;
+    }
     return udp_send(packet, HEADER + size, &link->endpoint) == (int16_t)(HEADER + size);
 }
 #ifdef OUIJA_HOST
@@ -848,7 +858,7 @@ static void handle_reply(const MatchReply *reply) __z88dk_fastcall
         /* A link needs a chat: with all MAX_CHATS taken, MATCH releases the PAIR. */
         if (!app_link_allowed(slot)) { new_instance(); app_link_event(slot, NET_EVENT_CHATS_FULL); return; }
         app_reset_receive(slot);
-        link->stage = 1;
+        link->stage = 1; link->peer_fav = 0; /* a new link starts unknown, also over a live one */
         link->seen = ticks; link->sent = ticks - COMM_RETRY;
         pair_slot = slot; strcpy(pair_id, reply->u.pair.connection);
     }
@@ -858,7 +868,7 @@ OUIJA_STATIC_ASSERT(reply_layout, offsetof(MatchReply, status) == 0 && offsetof(
     offsetof(MatchReply, u.pair.connection) == 4 && offsetof(MatchReply, u.pair.address) == 41 &&
     offsetof(MatchReply, device) == 49 && offsetof(MatchReply, name) == 66 &&
     sizeof(struct spxudp_endpoint) == 8 && offsetof(Link, endpoint) == 0 && offsetof(Link, token) == 8 &&
-    offsetof(Link, seen) == 26 && offsetof(Link, sent) == 28);
+    offsetof(Link, seen) == 26 && offsetof(Link, sent) == 28 && offsetof(Link, peer_fav) == 30);
 OUIJA_STATIC_ASSERT(reply_values, MATCH_REPLY_PEERS == 1 && MATCH_REPLY_PAIR == 2 && MATCH_REPLY_ERROR == 4 &&
     SELECT == 2 && COMPLETE == 3 && NO_PEER == 255 && POLL == 50 && COMM_RETRY == 25 && RING_TIME == 2750 &&
     MAX_CONTACTS == 128 && PEER_ACCEPTED == 4 && NET_EVENT_MATCH_RETRY == 0 && NET_EVENT_SELF_PAIR == 1 &&
@@ -1232,6 +1242,8 @@ static void handle_reply(const MatchReply *reply) __naked __z88dk_fastcall
         ld (hl),e                   ; sent
         inc hl
         ld (hl),d
+        inc hl
+        ld (hl),0                   ; peer_fav: a new link starts unknown, also over a live one
         pop bc
         ld a,c
         ld (_pair_slot),a
@@ -1289,6 +1301,12 @@ static void udp_poll(void)
     /* RECVFROM can join queued datagrams: controls accept the first valid prefix. */
     if ((type == 'H' || type == 'R' || type == 'K' || type == 'P') && size > HEADER && packet[HEADER] <= 2) {
         link->seen = ticks; link->stage = 2;
+        /* The favourite byte follows; a joined datagram may put the next 'O' there instead. */
+        if (size > HEADER + 1 && packet[HEADER + 1] <= 1) {
+            uint8_t fav = packet[HEADER + 1] + 1;
+            if (link->peer_fav == 1 && fav == 2) app_link_event(i, NET_EVENT_PEER_FAVORITE);
+            link->peer_fav = fav;
+        }
         app_peer_state(i, packet[HEADER], 1);
         app_linked(i);
         if (type == 'H') connection_send_peer(i, 'R', 0, 0);
@@ -1307,10 +1325,11 @@ static void udp_poll(void)
     } else if (type == 'Q' && link->stage == 2) {
         /* The peer disconnected: offline now, as its timeout would leave it. */
         connection_end_pair(i); app_peer_state(i, peer_state(i), 0);
-    } else if (type == 'X' && link->stage == 1) {
+    } else if ((type == 'X' && link->stage == 1) || (type == 'C' && link->stage == 2)) {
         connection_end_pair(i);
+        if (type == 'C') app_reset_receive(i);
         if (communication_slot() == i) { net_cancel_send(); app_link_event(i, NET_EVENT_SEND_REJECTED); }
-        app_link_event(i, NET_EVENT_PEER_REJECTED);
+        app_link_event(i, type == 'C' ? NET_EVENT_PEER_CLOSED : NET_EVENT_PEER_REJECTED);
     }
 }
 uint8_t net_hold(uint8_t slot) __z88dk_fastcall

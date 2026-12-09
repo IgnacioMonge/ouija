@@ -200,7 +200,7 @@ Na 48K z gumowymi klawiszami <kbd>EDIT</kbd> to <kbd>CAPS SHIFT</kbd>+<kbd>1</kb
 | <kbd>BREAK</kbd> | | Wróć do listy kontaktów |
 | <kbd>DELETE</kbd> | | Usuń znak przed kursorem |
 | <kbd>CS</kbd>+<kbd>ENTER</kbd> | | Przejdź do najnowszej wiadomości |
-| <kbd>CS</kbd>+<kbd>2</kbd> | Przejdź do ostatniego kontaktu z nieprzeczytanymi wiadomościami albo wróć do poprzedniego czatu | To samo |
+| <kbd>CS</kbd>+<kbd>2</kbd> | Przejdź do oczekującej prośby o czat, a jeśli jej nie ma, do ostatniego kontaktu z nieprzeczytanymi wiadomościami lub poprzedniego czatu | To samo |
 | <kbd>Y</kbd> / <kbd>N</kbd> | Przyjmij lub odrzuć wybrane zaproszenie do czatu | |
 
 Historię można też przewijać klawiszami <kbd>CS</kbd>+<kbd>3</kbd> / <kbd>4</kbd> lub <kbd>SYMBOL SHIFT</kbd>+<kbd>Q</kbd> / <kbd>W</kbd>, a <kbd>SYMBOL SHIFT</kbd>+<kbd>I</kbd> lub <kbd>E</kbd> wraca do najnowszej wiadomości.

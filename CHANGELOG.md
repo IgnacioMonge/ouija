@@ -23,11 +23,13 @@ Chat between two different networks works on the cartridge: FuseX on a home netw
   - 12 chats open at once, with 128 history rows each. The history lives in the cartridge's SRAM and is lost on power-off or reset.
   - The editor shows the whole draft on two lines of 58 and 60 characters. When they are full, it keeps the text and the cursor even if you try to insert in the middle. Messages of up to 120 characters from earlier clients are received. Messages are shown in capitals. Each chat keeps its history, reading position, draft and cursor.
   - A send shows `∧` while it waits for the acknowledgement, `>` once confirmed and `!` if it fails. If no acknowledgement arrives, the text goes back to the editor unless there is already another draft. A retry does not duplicate the message at the other end.
-  - Editor with a movable cursor, insertion and deletion in the middle of the text, and a quick reply with CAPS SHIFT+2 to the last contact with unread messages.
+  - Editor with a movable cursor, insertion and deletion in the middle of the text, and CAPS SHIFT+2 to select a pending request. It keeps the current request selected. With no pending requests, it opens the last contact with unread messages or returns to the previous chat.
   - The history scrolls with ↑/↓ from the editor, with CAPS SHIFT+3/4 or with SYMBOL SHIFT+Q/W. Sending takes the chat back to the latest message, as do CAPS SHIFT+ENTER and SYMBOL SHIFT+I/E. If a message arrives while you read further up, you keep your place and the footer shows the sender's name.
   - Scroll mark: four dots on the right-hand line of the chat frame show the position while the history moves.
   - `USER > CLOSE` frees a chat and `USER > FORGET` also removes the contact from the list.
 - **Friends and blocked**
+  - During a chat, a notice tells you when the other person adds you to favourites. An existing favourite stays silent when the chat reconnects.
+  - Closing, forgetting or blocking a linked contact sends the same neutral notice to the other person. Their history stays readable and their lobby still shows your presence.
   - Favourites and blocked contacts saved on the cartridge, up to 32 in each list, by atomic replacement. If a list cannot be read, the client keeps the file, says "Saved lists unreadable; retry ONLINE" and does not enter the lobby.
   - The lobby and `CONFIG > FRIENDS` remember each favourite's last saved name. FRIENDS also shows it after FORGET or DISCNT. A write error is retried on the favourite's next announcement. Favourites saved by earlier versions learn their name the next time they appear.
   - `USER > BLOCK` stops the contact's messages and requests and keeps them in view, with their history and draft. MATCH does not authenticate identifiers: a block does not stop someone who forges theirs.
@@ -51,6 +53,7 @@ Chat between two different networks works on the cartridge: FuseX on a home netw
   - Start-up needs slot 0 as local XFS and 18 of the 20 SRAM pages that firmware 1.4 leaves free. If it cannot find the cartridge or there is no free SRAM, it stops with a notice instead of carrying on.
   - Loading OUIJA! again without a power cycle first frees the SRAM pages of the previous load, at no cost in resident memory. It does so only on firmware whose page table has been checked (0.8 to 1.6) and never touches other programs' pages ([§36 of the dossier](specs/ouijazx.md#36-recarga-sin-apagar-el-cartucho)).
 - **Development and documentation**
+  - The linked Z80 tests exercise a new MATCH pairing over a live chat. The standalone renderer fixture supplies contact labels for its full-screen comparisons with the client.
   - README in [English](README.md), [Spanish](README.es.md), [French](README.fr.md), [German](README.de.md), [Polish](README.pl.md), [Simplified Chinese](README.zh-CN.md) and [Japanese](README.ja.md), with a logo for light or dark pages, screenshots, quick start, name editing from CONFIG, controls and what's new per version. `tools/screenshots.py` generates the images from the Z80 binary, the start-up animation included.
   - [Development guide](docs/desarrollo.md), in Spanish: build, FuseX, test cycle and verification.
   - `tools/build.py` builds the TAP with the pinned SpectraNext SDK 0.15.0 and records memory and hashes in `build/build.json`. It fails if a memory-map value stops matching between C and assembler.

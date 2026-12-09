@@ -200,7 +200,7 @@ LOAD ""
 | <kbd>BREAK</kbd> | | 連絡先リストに戻る |
 | <kbd>DELETE</kbd> | | カーソルの前を削除 |
 | <kbd>CS</kbd>+<kbd>ENTER</kbd> | | 最新のメッセージへ移動 |
-| <kbd>CS</kbd>+<kbd>2</kbd> | 未読メッセージのある最後の連絡先へ移動、または前のチャットに戻る | 同じ |
+| <kbd>CS</kbd>+<kbd>2</kbd> | 保留中のチャットリクエストへ移動。なければ、未読メッセージのある最後の連絡先か、前のチャットへ戻る | 同じ |
 | <kbd>Y</kbd> / <kbd>N</kbd> | 選択したチャットリクエストを承諾または拒否 | |
 
 履歴は <kbd>CS</kbd>+<kbd>3</kbd> / <kbd>4</kbd> または <kbd>SYMBOL SHIFT</kbd>+<kbd>Q</kbd> / <kbd>W</kbd> でもスクロールでき、<kbd>SYMBOL SHIFT</kbd>+<kbd>I</kbd> または <kbd>E</kbd> で最新のメッセージに戻ります。

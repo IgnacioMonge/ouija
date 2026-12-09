@@ -5,6 +5,7 @@
 #define PEER_KNOWN 1
 #define PEER_ONLINE 2
 #define PEER_ACCEPTED 4
+#define PEER_FAVORITE 16 /* the FAVORITE bit of contacts.c, passed through */
 const char *peer_serial(uint8_t slot) __z88dk_fastcall;
 uint8_t peer_presence(uint8_t slot) __z88dk_fastcall;
 uint8_t peer_state(uint8_t slot) __z88dk_fastcall;

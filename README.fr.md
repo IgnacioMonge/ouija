@@ -200,7 +200,7 @@ Sur le 48K à touches en caoutchouc, <kbd>EDIT</kbd> correspond à <kbd>CAPS SHI
 | <kbd>BREAK</kbd> | | Revenir à la liste de contacts |
 | <kbd>DELETE</kbd> | | Effacer le caractère avant le curseur |
 | <kbd>CS</kbd>+<kbd>ENTER</kbd> | | Aller au dernier message |
-| <kbd>CS</kbd>+<kbd>2</kbd> | Aller au dernier contact ayant des messages non lus, ou revenir à la discussion précédente | Idem |
+| <kbd>CS</kbd>+<kbd>2</kbd> | Sélectionner une demande en attente, sinon aller au dernier contact ayant des messages non lus ou revenir à la discussion précédente | Idem |
 | <kbd>Y</kbd> / <kbd>N</kbd> | Accepter ou refuser la demande de discussion sélectionnée | |
 
 L'historique défile aussi avec <kbd>CS</kbd>+<kbd>3</kbd> / <kbd>4</kbd> ou <kbd>SYMBOL SHIFT</kbd>+<kbd>Q</kbd> / <kbd>W</kbd>, et <kbd>SYMBOL SHIFT</kbd>+<kbd>I</kbd> ou <kbd>E</kbd> revient au dernier message.

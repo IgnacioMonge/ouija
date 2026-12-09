@@ -200,7 +200,7 @@ On the rubber-key 48K, <kbd>EDIT</kbd> is <kbd>CAPS SHIFT</kbd>+<kbd>1</kbd>, th
 | <kbd>BREAK</kbd> | | Go back to the contact list |
 | <kbd>DELETE</kbd> | | Delete before the cursor |
 | <kbd>CS</kbd>+<kbd>ENTER</kbd> | | Jump to the latest message |
-| <kbd>CS</kbd>+<kbd>2</kbd> | Jump to the last contact with unread messages, or back to the previous chat | Same |
+| <kbd>CS</kbd>+<kbd>2</kbd> | Select a pending chat request. If none, jump to the last contact with unread messages or back to the previous chat | Same |
 | <kbd>Y</kbd> / <kbd>N</kbd> | Accept or reject the selected chat request | |
 
 The history also scrolls with <kbd>CS</kbd>+<kbd>3</kbd> / <kbd>4</kbd> or <kbd>SYMBOL SHIFT</kbd>+<kbd>Q</kbd> / <kbd>W</kbd>, and <kbd>SYMBOL SHIFT</kbd>+<kbd>I</kbd> or <kbd>E</kbd> returns to the latest message.

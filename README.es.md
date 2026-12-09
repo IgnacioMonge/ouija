@@ -200,7 +200,7 @@ En el 48K de teclas de goma, <kbd>EDIT</kbd> es <kbd>CAPS SHIFT</kbd>+<kbd>1</kb
 | <kbd>BREAK</kbd> | | Vuelve a la lista de contactos |
 | <kbd>DELETE</kbd> | | Borra antes del cursor |
 | <kbd>CS</kbd>+<kbd>ENTER</kbd> | | Salta al último mensaje |
-| <kbd>CS</kbd>+<kbd>2</kbd> | Salta al último contacto con mensajes sin leer, o vuelve al chat anterior | Igual |
+| <kbd>CS</kbd>+<kbd>2</kbd> | Salta a una solicitud pendiente. Si no hay ninguna, va al último contacto con mensajes sin leer o vuelve al chat anterior | Igual |
 | <kbd>Y</kbd> / <kbd>N</kbd> | Acepta o rechaza la solicitud seleccionada | |
 
 El historial también se recorre con <kbd>CS</kbd>+<kbd>3</kbd> / <kbd>4</kbd> o <kbd>SYMBOL SHIFT</kbd>+<kbd>Q</kbd> / <kbd>W</kbd>, y <kbd>SYMBOL SHIFT</kbd>+<kbd>I</kbd> o <kbd>E</kbd> vuelve al último mensaje.

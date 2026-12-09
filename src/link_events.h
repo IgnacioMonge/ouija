@@ -18,7 +18,9 @@ enum {
     NET_EVENT_SOCKET_LOST,
     NET_EVENT_NO_CARTRIDGE,
     NET_EVENT_NO_IDENTITY,
-    NET_EVENT_UDP_START_FAILED
+    NET_EVENT_UDP_START_FAILED,
+    NET_EVENT_PEER_CLOSED,
+    NET_EVENT_PEER_FAVORITE
 };
 
 /* slot is 255 for outcomes that do not name a peer. */

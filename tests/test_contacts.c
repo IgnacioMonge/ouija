@@ -17,11 +17,11 @@ int main(void)
     assert(peer_presence(slot) == (PEER_KNOWN | PEER_ONLINE));
     assert(contacts_state(slot, 2, 1) && peer_state(slot) == 2);
     contacts_restore(slot, 1, 1);
-    assert(contacts_profile(slot)->favorite && !(peer_presence(slot) & PEER_ACCEPTED));
+    assert(contacts_profile(slot)->favorite && (peer_presence(slot) & PEER_FAVORITE) && !(peer_presence(slot) & PEER_ACCEPTED));
     contacts_block(slot, 0);
     assert(peer_presence(slot) & PEER_ACCEPTED);
     contacts_favorite(slot, 0);
-    assert(!contacts_profile(slot)->favorite && (peer_presence(slot) & PEER_ACCEPTED));
+    assert(!contacts_profile(slot)->favorite && !(peer_presence(slot) & PEER_FAVORITE) && (peer_presence(slot) & PEER_ACCEPTED));
     contacts_offline();
     assert(peer_presence(slot) == (PEER_KNOWN | PEER_ACCEPTED));
     assert(!contacts_state(MAX_CONTACTS, 0, 0));
