@@ -183,7 +183,7 @@ Jeśli dwa kontakty mają tę samą nazwę, ich wiersze dostają różne oznacze
 | Komunikat | Co zrobić |
 |---|---|
 | `No Spectranext. Press ENTER to retry` | Nie znaleziono kartridża. Sprawdź go i naciśnij <kbd>ENTER</kbd>. |
-| `No free SRAM. Power off and reload` | OUIJA! potrzebuje 18 z 20 stron pamięci, które kartridż ma wolne po zimnym starcie. Wyłącz i włącz zasilanie, a potem wczytaj program przed czymkolwiek innym. |
+| `No free SRAM. Power off and reload` | OUIJA! potrzebuje 18 z 20 stron pamięci, które kartridż ma wolne po zimnym starcie. Ponowne wczytanie zwalnia strony poprzedniego wczytania, ale inny program może nadal zajmować część z nich. Wyłącz i włącz zasilanie, a potem wczytaj program przed czymkolwiek innym. |
 | `Firmware has no MATCH identity` | Zaktualizuj firmware kartridża. |
 | `Saved lists unreadable; retry ONLINE` | Znajomi, blokady i ustawienia są przechowywane w lokalnej pamięci kartridża, slot 0. Sprawdź, czy jest dostępna, a potem wybierz `STATUS` > `ONLINE`. |
 

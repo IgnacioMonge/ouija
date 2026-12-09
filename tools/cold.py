@@ -139,7 +139,9 @@ def neon_block(build, origin, stage_addr):
     (build / "neon-caption.bin").write_bytes(caption)
     (build / "neon-pixels.bin").write_bytes(pixels)
     (build / "neon-inks.bin").write_bytes(inks)
-    (build / "neon.asm").write_text(f'org {origin}\ndefc stage_entry = {stage_addr}\nINCLUDE "../src/load_neon.asm"\n', encoding="ascii")
+    (build / "neon.asm").write_text(
+        f'org {origin}\ndefc stage_entry = {stage_addr}\ndefc OWNER = {_slot("MEMORY_OWNER")}\n'
+        'INCLUDE "../src/load_neon.asm"\nINCLUDE "../src/memory_release.asm"\n', encoding="ascii")
     subprocess.run(["z88dk-z80asm", "-b", "-o=neon.bin", "neon.asm"], cwd=build, check=True)
     return _code_tap("OuijaNeon", (build / "neon.bin").read_bytes(), origin)
 

@@ -92,7 +92,7 @@ HEADERS = {
     "storage_scratch.h": {"client_limits.h"},
 }
 # Memoria pages; nothing else may. Its C half reaches its ASM half through these, undeclared.
-MEMORY_UNITS = {"memory.c", "memory.asm", "memory_map.h"}
+MEMORY_UNITS = {"memory.c", "memory.asm", "memory_map.h", "memory_release.asm"}
 MEMORY_ASM = {"memory_page", "memory_writes", "memory_offset", "memory_buffer", "memory_length", "memory_copy", "memory_reserve",
               "memory_pages", "overlay_current"}
 SOUND_ASM = {"sound_beep"}

@@ -4,7 +4,7 @@ Notable changes to OUIJA! (development name OuijaZX). The format follows [Keep a
 
 ## [Unreleased]
 
-Scrolling the chat on send and the notice for a message that arrives while you read further up are checked on the cartridge. The user also confirmed on the cartridge that the shine moves more smoothly. The neon start-up, Alto's black shine, editing the name in CONFIG, the names of offline favourites, the new editor limit and the header with both names await a physical test. The measurements of each build and the test coverage are in the [dossier](specs/ouijazx.md#326-medidas-y-verificación).
+Scrolling the chat on send and the notice for a message that arrives while you read further up are checked on the cartridge. The user also confirmed on the cartridge that the shine moves more smoothly. The neon start-up, Alto's black shine, editing the name in CONFIG, the names of offline favourites, the new editor limit, the header with both names and reloading without a power cycle await a physical test. The measurements of each build and the test coverage are in the [dossier](specs/ouijazx.md#326-medidas-y-verificación).
 
 ### Added
 
@@ -49,12 +49,13 @@ Scrolling the chat on send and the notice for a message that arrives while you r
   - Discovery over HTTPS in MATCH, public address through STUN and direct UDP messages between the two Spectrums, each with its acknowledgement. There is no relay, no encryption between peers and no verified identities.
   - Lobby queries reuse the HTTPS connection and reconnect after a close, an error or unexpected data. The clock keeps counting the frames spent waiting on MATCH and UDP.
   - Start-up needs slot 0 as local XFS and 18 of the 20 SRAM pages that firmware 1.4 leaves free. If it cannot find the cartridge or there is no free SRAM, it stops with a notice instead of carrying on.
+  - Loading OUIJA! again without a power cycle first frees the SRAM pages of the previous load, at no cost in resident memory. It does so only on firmware whose page table has been checked (0.8 to 1.6) and never touches other programs' pages ([§36 of the dossier](specs/ouijazx.md#36-recarga-sin-apagar-el-cartucho)).
 - **Development and documentation**
   - README in [English](README.md), [Spanish](README.es.md), [French](README.fr.md), [German](README.de.md), [Polish](README.pl.md), [Simplified Chinese](README.zh-CN.md) and [Japanese](README.ja.md), with a logo for light or dark pages, screenshots, quick start, name editing from CONFIG, controls and what's new per version. `tools/screenshots.py` generates the images from the Z80 binary, the start-up animation included.
   - [Development guide](docs/desarrollo.md), in Spanish: build, FuseX, test cycle and verification.
   - `tools/build.py` builds the TAP with the pinned SpectraNext SDK 0.15.0 and records memory and hashes in `build/build.json`. It fails if a memory-map value stops matching between C and assembler.
   - The build checks source hashes from resource generation to packaging. The Z80 tests take the service and the time offset from the manifest. The profile accepts whole UTC hours between −12 and +14.
-  - The host tests and the linked Z80 tests also cover the three optimised routines for history, UDP destination and nonce. `tools/test_layers.py` checks the isolation between layers and `tools/archive.py native` requires tests of the same build.
+  - The host tests and the linked Z80 tests also cover the three optimised routines for history, UDP destination and nonce. The cartridge model includes the firmware's page table, `RESERVEPAGE` and `FREEPAGE`, and checks reloading without a power cycle. `tools/test_layers.py` checks the isolation between layers and `tools/archive.py native` requires tests of the same build.
   - The contacts and CONFIG demos are rebuilt with their historical ABI. The T-25 mockup is checked byte for byte against the versioned TAP. [Reproducing the mockups](specs/mockups/README.md).
   - The client uses inline assembler for much of the MATCH parser and the key handling. Modules that are also built on the host keep their C version for the tests. `work/asm-leaves/run.py` compares the screen and state of the Z80 binary with those of a reference build, which is not versioned. Its mutations invert conditional jumps or put a `RET` at a function's entry and record whether any differential notices; [§32.8 of the dossier](specs/ouijazx.md#328-hojas-en-ensamblador) details the ones not detected and what that operator does not cover.
   - `tools/build_fusex.py` prepares FuseX `1.10.0-fusex-0.8` on Windows or macOS with the patches in `tools/fusex` and firmware `1.4-5217bab9`, to test the same TAP that goes to the cartridge.

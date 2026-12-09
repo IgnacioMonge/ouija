@@ -183,7 +183,7 @@ If two contacts share a name, their rows show distinct badges, for example `ALEX
 | Message | What to do |
 |---|---|
 | `No Spectranext. Press ENTER to retry` | The cartridge was not found. Check it and press <kbd>ENTER</kbd>. |
-| `No free SRAM. Power off and reload` | OUIJA! needs 18 of the 20 memory pages the cartridge has free after a cold start. Power-cycle and load it before anything else. |
+| `No free SRAM. Power off and reload` | OUIJA! needs 18 of the 20 memory pages the cartridge has free after a cold start. Loading it again frees the pages of the previous load, but another program may still hold some. Power-cycle and load it before anything else. |
 | `Firmware has no MATCH identity` | Update the cartridge firmware. |
 | `Saved lists unreadable; retry ONLINE` | Friends, blocks and settings live in the cartridge's local storage, slot 0. Check it is available, then choose `STATUS` > `ONLINE`. |
 

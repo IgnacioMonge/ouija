@@ -127,6 +127,7 @@ with_cart:
     and 8
     or $80                      ; keep the cart out, restore only the original tape trap
     push af
+    call memory_release         ; memory_release.asm: the pages an earlier load left
     call read_config
     ld e,a
     pop af

@@ -183,7 +183,7 @@ Si deux contacts portent le même nom, leurs lignes affichent des badges distinc
 | Message | Que faire |
 |---|---|
 | `No Spectranext. Press ENTER to retry` | La cartouche n'a pas été trouvée. Vérifiez-la et appuyez sur <kbd>ENTER</kbd>. |
-| `No free SRAM. Power off and reload` | OUIJA! a besoin de 18 des 20 pages mémoire que la cartouche a de libres après un démarrage à froid. Éteignez puis rallumez, et chargez-le avant toute autre chose. |
+| `No free SRAM. Power off and reload` | OUIJA! a besoin de 18 des 20 pages mémoire que la cartouche a de libres après un démarrage à froid. Le recharger libère les pages du chargement précédent, mais un autre programme peut encore en occuper. Éteignez puis rallumez, et chargez-le avant toute autre chose. |
 | `Firmware has no MATCH identity` | Mettez à jour le firmware de la cartouche. |
 | `Saved lists unreadable; retry ONLINE` | Les amis, les blocages et les réglages se trouvent dans le stockage local de la cartouche, emplacement 0. Vérifiez qu'il est disponible, puis choisissez `STATUS` > `ONLINE`. |
 

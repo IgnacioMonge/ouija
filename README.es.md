@@ -183,7 +183,7 @@ Si dos contactos tienen el mismo nombre, verás, por ejemplo, `ALEX·0A` y `ALEX
 | Mensaje | Qué hacer |
 |---|---|
 | `No Spectranext. Press ENTER to retry` | No se ha encontrado el cartucho. Revísalo y pulsa <kbd>ENTER</kbd>. |
-| `No free SRAM. Power off and reload` | OUIJA! necesita 18 de las 20 páginas de memoria que el cartucho tiene libres tras un arranque en frío. Apaga, enciende y cárgalo antes que nada. |
+| `No free SRAM. Power off and reload` | OUIJA! necesita 18 de las 20 páginas de memoria que el cartucho tiene libres tras un arranque en frío. Volver a cargarlo libera las páginas de la carga anterior, pero otro programa puede retener alguna. Apaga, enciende y cárgalo antes que nada. |
 | `Firmware has no MATCH identity` | Actualiza el firmware del cartucho. |
 | `Saved lists unreadable; retry ONLINE` | Amigos, bloqueos y ajustes viven en el almacenamiento local del cartucho, el slot 0. Comprueba que está disponible y elige `STATUS` > `ONLINE`. |
 

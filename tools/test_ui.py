@@ -211,7 +211,7 @@ def boot():
             m.set_breakpoint(0x1003)
             stage_client(m, zero_bss=False)
             m.clear_breakpoint(0x1003)
-        m.next_page = cart_sram.LAST_PAGE - available + 1
+        m.leave(available)
         m.set_input_callback(lambda port: 0xFF)
         m.pc, m.sp = TABLE["__crt_org_code"], STACK_TOP & 0xFFFF
         m.iff1 = m.iff2 = 0
@@ -259,7 +259,7 @@ def boot():
             # Cartridge inserted / page availability restored, followed by one ENTER.
             m.set_memory_block(TABLE["_net_cartridge"], bytes.fromhex("2e01c9"))
             m.set_input_callback(lambda port: 0xFE if port & 0x40FF == 0x00FE else 0xFF)  # row 6, ENTER
-            m.next_page = cart_sram.FIRST_PAGE + STAGED
+            m.release()
             finish_wait(m)
             if not present:
                 # Nothing staged the assets and overlays, and OuijaStg is gone: blank pages must
@@ -2552,14 +2552,75 @@ def neon_loader_test():
             "TAP reads slot 0 with the tape trap suspended; saved OFF skips all pixels and pulses"]
 
 
-def boot_logo_preference_test():
+def neon_cfg(flags, magic=b"OZC2", tz=1):
+    """/OUIJAZX.CFG as saved_config writes it; flags bit 5 skips the logo."""
     from functools import reduce
     from operator import xor
 
-    def cfg(flags, magic=b"OZC2", tz=1):
-        content = magic + bytes((31, tz, flags))
-        return content + bytes((reduce(xor, content),))
+    content = magic + bytes((31, tz, flags))
+    return content + bytes((reduce(xor, content),))
 
+
+def run_neon(m, data, fault=""):
+    """BASIC's USR into the TAP's first CODE block, with the cartridge present and data as slot 0's
+    /OUIJAZX.CFG (None: no file). Stops at its return or at the logo's first HALT."""
+    origin = TABLE["__crt_org_code"]
+    m.set_memory_block(origin, _TAP[3][1:-1])
+    m.pc, m.sp, m.ix, m.iy, m.alt_hl = origin, 0x5FF0, 0x1234, 0x5C3A, 0x2758
+    m.set_memory_block(m.sp, b"\x00\x10")
+    for addr in (0x3FFD, 0x3FFA, 0x1000):
+        m.set_breakpoint(addr)
+    trap = 0 if fault == "physical tape" else 8
+    control = 0x80 | trap
+    def port_out(port, value):
+        nonlocal control
+        if port == 0x033B:
+            control = value
+    m.set_input_callback(lambda port: control ^ 0x80 if port == 0x033B else 0xff)
+    m.set_output_callback(port_out)
+    pos = opened = closed = 0
+    while True:
+        m.ticks_to_stop = 69888
+        events = m.run()
+        if m.halted or m.pc == 0x1000:
+            break
+        if not events & m._BREAKPOINT_HIT:
+            assert not events & m._TICKS_LIMIT_HIT
+            continue
+        assert not m.iff1 and control == 0x80
+        m.f &= ~1
+        if m.pc == 0x3ffd:
+            assert (m.ix, m.de, m.bc) == (0x3eb1, 1, 0)
+            assert bytes(m.memory[m.hl:m.hl + 15]) == b"0:/OUIJAZX.CFG\0"
+            opened += 1
+            if data is None: m.f |= 1
+            m.a = 3
+        elif m.hl == 0x3ec9:
+            assert m.a == 3 and m.bc == 9 - pos
+            if fault == "read" or pos == len(data):
+                m.f |= 1
+                m.a = 3 if fault == "read" else 0x21
+            else:
+                part = data[pos:pos + (2 if fault == "short" else m.bc)]
+                m.set_memory_block(m.de, part)
+                m.bc = len(part)
+                pos += len(part)
+        else:
+            assert m.hl == 0x3ed2 and m.a == 3
+            closed += 1
+            if fault == "close": m.f |= 1
+        m.ix, m.iy, m.alt_hl = 0, 0, 0
+        m.pc = int.from_bytes(m.memory[m.sp:m.sp + 2], "little")
+        m.sp += 2
+    for addr in (0x3FFD, 0x3FFA, 0x1000):
+        m.clear_breakpoint(addr)
+    assert opened == 1 and closed == int(data is not None)
+    assert control == 0x80 | trap and (m.ix, m.iy, m.alt_hl) == (0x1234, 0x5C3A, 0x2758)
+    assert not m.paged_in and not m.page_stack
+
+
+def boot_logo_preference_test():
+    cfg = neon_cfg
     for data, skip, fault in (
         (cfg(0x20), True, ""), (cfg(0x3f), True, "short"), (cfg(0), False, ""),
         (cfg(0x20, b"OZC1"), False, ""), (cfg(0x20, b"OZC9"), False, ""),
@@ -2569,56 +2630,9 @@ def boot_logo_preference_test():
         (cfg(0x20), False, "close"), (cfg(0x20), True, "physical tape"),
     ):
         m = z80.Z80Machine()
-        origin = TABLE["__crt_org_code"]
-        m.set_memory_block(origin, _TAP[3][1:-1])
-        m.pc, m.sp, m.ix, m.iy, m.alt_hl = origin, 0x5FF0, 0x1234, 0x5C3A, 0x2758
-        m.set_memory_block(m.sp, b"\x00\x10")
-        for addr in (0x3FFD, 0x3FFA, 0x1000):
-            m.set_breakpoint(addr)
-        trap = 0 if fault == "physical tape" else 8
-        control = 0x80 | trap
-        def port_out(port, value):
-            nonlocal control
-            if port == 0x033B:
-                control = value
-        m.set_input_callback(lambda port: control ^ 0x80 if port == 0x033B else 0xff)
-        m.set_output_callback(port_out)
-        pos = opened = closed = 0
-        while True:
-            m.ticks_to_stop = 69888
-            events = m.run()
-            if m.halted or m.pc == 0x1000:
-                break
-            if not events & m._BREAKPOINT_HIT:
-                assert not events & m._TICKS_LIMIT_HIT
-                continue
-            assert not m.iff1 and control == 0x80
-            m.f &= ~1
-            if m.pc == 0x3ffd:
-                assert (m.ix, m.de, m.bc) == (0x3eb1, 1, 0)
-                assert bytes(m.memory[m.hl:m.hl + 15]) == b"0:/OUIJAZX.CFG\0"
-                opened += 1
-                if data is None: m.f |= 1
-                m.a = 3
-            elif m.hl == 0x3ec9:
-                assert m.a == 3 and m.bc == 9 - pos
-                if fault == "read" or pos == len(data):
-                    m.f |= 1
-                    m.a = 3 if fault == "read" else 0x21
-                else:
-                    part = data[pos:pos + (2 if fault == "short" else m.bc)]
-                    m.set_memory_block(m.de, part)
-                    m.bc = len(part)
-                    pos += len(part)
-            else:
-                assert m.hl == 0x3ed2 and m.a == 3
-                closed += 1
-                if fault == "close": m.f |= 1
-            m.ix, m.iy, m.alt_hl = 0, 0, 0
-            m.pc = int.from_bytes(m.memory[m.sp:m.sp + 2], "little")
-            m.sp += 2
-        assert opened == 1 and closed == int(data is not None)
-        assert control == 0x80 | trap and (m.ix, m.iy, m.alt_hl) == (0x1234, 0x5C3A, 0x2758)
+        run_neon(m, data, fault)
+        # Only the firmware holds pages, and nothing under the client's tag: nothing is freed.
+        assert not m.frees and bytes(m.owners) == bytes(cart_sram.FIRMWARE_TAGS) + bytes(20)
         if skip:
             assert m.pc == 0x1000 and not m.halted and m.bc == TABLE["_memory_stage"]
             assert not any(m.memory[0x4000:0x5b00])
@@ -2824,7 +2838,7 @@ def request_notice_length_test():
 def main():
     from test_v40 import check_v40, pixels
     from test_resident_ops import check_resident_ops
-    from test_chat_pages import rows, short
+    from test_chat_pages import reload, rows, short, MISMATCH
 
     report = json.loads((BUILD / "build.json").read_text())
     check_resident_ops(stubbed_client(), TABLE, call)
@@ -2855,8 +2869,9 @@ def main():
     roster_counts = full_roster_test()
     parser_stack, match_timing = match_api_test()
     checks = neon_loader_test() + send_while_scrolled_test() + reflection_poll_test() + question_reflection_test() + disconnect_any_key_test() + disconnect_prompt_test() + connection_card_test() + chat_focus_restore_test() + check_v40() + chat_title_test() + duplicate_nick_test() + settings_name_test() + sound_settings_test() + request_notice_test() + request_notice_cache_test() + request_notice_length_test()
-    rows(); short(PAGES + CHATS - 1); short(PAGES)
-    checks += [f"{CHATS} chats of {ROWS} packed rows in their own SRAM pages with no XFS call, delivery/recycle and reconnect; a cartridge short of its {PAGES + CHATS} pages refuses to start and keeps what it holds for the retry"]
+    rows(); short(PAGES + CHATS - 1); short(PAGES); reload(); reload(MISMATCH)
+    checks += [f"{CHATS} chats of {ROWS} packed rows in their own SRAM pages with no XFS call, delivery/recycle and reconnect; a cartridge short of its {PAGES + CHATS} pages refuses to start, also when loaded again, and keeps what it holds for the retry",
+               f"loading again without a power cycle frees the earlier load's {PAGES + CHATS} pages through FREEPAGE, starts on them and surfaces none of their rows or lists; another program's pages stay, and a firmware whose RESERVEPAGE differs frees nothing"]
     machine = stubbed_client()
     machine.set_memory_block(STACK_FLOOR, b"\xA5" * STACK_BYTES)
     free = TABLE["__BSS_END_tail"]

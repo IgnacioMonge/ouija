@@ -183,7 +183,7 @@ LOAD ""
 | メッセージ | 対処 |
 |---|---|
 | `No Spectranext. Press ENTER to retry` | カートリッジが見つかりません。確認してから <kbd>ENTER</kbd> を押します。 |
-| `No free SRAM. Power off and reload` | OUIJA! には、コールドスタート後にカートリッジで空いている 20 メモリページのうち 18 ページが必要です。電源を入れ直し、ほかの何よりも先に読み込んでください。 |
+| `No free SRAM. Power off and reload` | OUIJA! には、コールドスタート後にカートリッジで空いている 20 メモリページのうち 18 ページが必要です。再読み込みすると前回の読み込みのページは解放されますが、ほかのプログラムが一部を使っている場合があります。電源を入れ直し、ほかの何よりも先に読み込んでください。 |
 | `Firmware has no MATCH identity` | カートリッジのファームウェアを更新します。 |
 | `Saved lists unreadable; retry ONLINE` | フレンド、ブロック、設定はカートリッジのローカルストレージ (スロット 0) に保存されています。利用できるか確認してから、`STATUS` > `ONLINE` を選びます。 |
 

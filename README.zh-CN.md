@@ -183,7 +183,7 @@ LOAD ""
 | 消息 | 处理方法 |
 |---|---|
 | `No Spectranext. Press ENTER to retry` | 未找到卡带。检查卡带后按 <kbd>ENTER</kbd>。 |
-| `No free SRAM. Power off and reload` | OUIJA! 需要卡带冷启动后空闲的 20 个内存页中的 18 个。断电重启，并在加载其他任何程序之前先加载它。 |
+| `No free SRAM. Power off and reload` | OUIJA! 需要卡带冷启动后空闲的 20 个内存页中的 18 个。重新加载会释放上一次加载占用的页，但其他程序可能仍占用部分页。断电重启，并在加载其他任何程序之前先加载它。 |
 | `Firmware has no MATCH identity` | 更新卡带固件。 |
 | `Saved lists unreadable; retry ONLINE` | 好友、屏蔽列表和设置保存在卡带的本地存储（槽位 0）中。确认它可用，然后选择 `STATUS` > `ONLINE`。 |
 
