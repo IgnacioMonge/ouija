@@ -191,6 +191,7 @@ def neon():
         if m.halted:
             frames.append(render(m))
             m.on_handle_active_int()
+    frames.append(render(m))  # the BRIGHT 1 paint that stays comes after the last HALT
     return frames
 
 
