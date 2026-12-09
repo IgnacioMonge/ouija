@@ -1,64 +1,64 @@
 # Changelog
 
-Cambios relevantes de OuijaZX. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). El proyecto todavía no tiene una versión publicada: `Unreleased` describe la primera, tal como está hoy.
+Notable changes to OUIJA! (development name OuijaZX). The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). There is no published version yet: `Unreleased` describes the first one as it stands today.
 
 ## [Unreleased]
 
-El desplazamiento del chat al enviar y el aviso al recibir durante la lectura están comprobados en el cartucho. El usuario también confirmó en el cartucho que el reflejo avanza con más fluidez. El arranque de neón, el reflejo negro de Alto, la edición del nombre en CONFIG, el nombre de los favoritos desconectados, el nuevo límite del editor y la cabecera con los dos nombres esperan prueba física. Las medidas de cada build y la cobertura de las pruebas están en el [dossier](specs/ouijazx.md#326-medidas-y-verificación).
+Scrolling the chat on send and the notice for a message that arrives while you read further up are checked on the cartridge. The user also confirmed on the cartridge that the shine moves more smoothly. The neon start-up, Alto's black shine, editing the name in CONFIG, the names of offline favourites, the new editor limit and the header with both names await a physical test. The measurements of each build and the test coverage are in the [dossier](specs/ouijazx.md#326-medidas-y-verificación).
 
 ### Added
 
-- **Lobby y presencia**
-  - Bajo el logo aparece tu nombre en el lobby. Al abrir un chat se ven ambos nombres, separados por el `&` de la ROM del Spectrum. El título identifica la conversación abierta mientras recorres otros contactos.
-  - Lobby de hasta 128 contactos sobre el servicio público MATCH de Spectranext, sin servidor OuijaZX. La lista se renueva cada segundo.
-  - Grupos `REQUESTS`, `CONNECTED`, `FAVORITES`, `LOBBY` y `BLOCKED` dentro de la lista, con un contador de los contactos conectados: los que se ven sobre el total. Los favoritos y los bloqueados guardados aparecen aunque estén desconectados.
-  - Presencia `ONLINE`, `AWAY`, `BUSY` y `OFFLINE`, con un icono de forma distinta para cada una en los cuatro temas. Cambiar de estado no detiene la interfaz.
-  - `STATUS > DISCNT` mantiene la pregunta pendiente aunque llegue un mensaje. Solo Y cierra la sesión y avisa a los contactos enlazados y a MATCH. Cualquier otra tecla cancela y se consume hasta soltarla. Un enlace sin respuesta cae a los 15 s.
-  - Al conectar, el área del chat muestra el progreso real: identidad, almacenamiento, dirección pública, alta en MATCH y reintentos. El indicador de presencia muestra solo el estado. Un fallo temporal del lobby conserva los enlaces ya abiertos.
-- **Solicitudes de chat**
-  - Cuando un nick coincide con el de otro contacto o con el tuyo, la fila, el aviso de solicitud y la cabecera del chat identifican al contacto con un punto medio (`·`) y dos dígitos hexadecimales. La marca desaparece al quedar un único nick.
-  - ENTER sobre un contacto envía una solicitud, sin mensaje. Sobre un contacto desconectado no abre nada y avisa con «NOMBRE is offline»; un chat ya abierto con él se sigue pudiendo leer. Quien la pide ve si se aceptó, se rechazó, el contacto no está disponible o, a los 60 s, no hubo respuesta.
-  - Quien la recibe ve al contacto en `REQUESTS` y responde con Y o N. Durante la edición de NAME, las letras siguen en el borrador. Al cerrar CONFIG vuelve la pregunta si el contacto seleccionado sigue esperando. Sin respuesta, la solicitud se retira a los 55 s. Un contacto ya aceptado enlaza sin volver a preguntar.
-- **Chats e historial**
-  - 12 chats abiertos a la vez, con 128 filas de historial cada uno. El historial vive en la SRAM del cartucho y se pierde al apagar o reiniciar.
-  - El editor muestra todo el borrador en dos líneas de 58 y 60 caracteres. Al llenarlas, conserva el texto y el cursor aunque se intente insertar en medio. La recepción admite mensajes de hasta 120 caracteres de clientes anteriores. Los mensajes se muestran en mayúsculas. Cada chat conserva su historial, su posición de lectura, su borrador y su cursor.
-  - Un envío muestra `∧` mientras espera el acuse, `>` cuando se confirma y `!` si falla. Si no llega el acuse, el texto vuelve al editor salvo que ya haya otro borrador. Un reintento no duplica el mensaje en el destino.
-  - Editor con cursor desplazable, inserción y borrado en mitad del texto, y respuesta rápida con CAPS SHIFT+2 al último contacto con mensajes sin leer.
-  - El historial se recorre con ↑/↓ desde el editor, con CAPS SHIFT+3/4 o con SYMBOL SHIFT+Q/W. Enviar devuelve el chat al último mensaje, igual que CAPS SHIFT+ENTER o SYMBOL SHIFT+I/E. Si llega un mensaje mientras lees más arriba, conservas la posición y el pie muestra el nombre del remitente.
-  - Marca de scroll: cuatro puntos en la línea derecha del marco del chat señalan la posición mientras el historial se mueve.
-  - `USER > CLOSE` libera un chat y `USER > FORGET` quita además el contacto de la lista.
-- **Amigos y bloqueados**
-  - Favoritos y bloqueados guardados en el cartucho, hasta 32 de cada lista, mediante reemplazo atómico. Si una lista no se puede leer, el cliente conserva el archivo, avisa con «Saved lists unreadable; retry ONLINE» y no entra en el lobby.
-  - El lobby y `CONFIG > FRIENDS` recuerdan el último nombre guardado de cada favorito. FRIENDS lo muestra también tras FORGET o DISCNT. Un error de escritura se reintenta con el próximo anuncio del favorito. Los favoritos guardados con versiones anteriores aprenden el nombre en su próxima aparición.
-  - `USER > BLOCK` corta los mensajes y las solicitudes del contacto y lo deja a la vista, con su historial y su borrador. MATCH no autentica identificadores: un bloqueo no frena a quien falsifique el suyo.
+- **Lobby and presence**
+  - Your lobby name appears under the logo. An open chat shows both names, joined by the Spectrum ROM's `&`. The title names the open conversation while you browse other contacts.
+  - Lobby of up to 128 contacts over Spectranext's public MATCH service, with no OUIJA! server. The list refreshes every second.
+  - `REQUESTS`, `CONNECTED`, `FAVORITES`, `LOBBY` and `BLOCKED` groups inside the list, with a count of connected contacts: those shown over the total. Saved favourites and blocked contacts appear even when offline.
+  - `ONLINE`, `AWAY`, `BUSY` and `OFFLINE` presence, with an icon of a different shape for each in all four themes. Changing presence does not stall the interface.
+  - `STATUS > DISCNT` keeps its question open even when a message arrives. Only Y ends the session and tells the linked contacts and MATCH. Any other key cancels and is swallowed until released. A link with no answer drops after 15 s.
+  - While connecting, the chat area shows the real progress: identity, storage, public address, MATCH registration and retries. The presence indicator shows only the state. A temporary lobby failure keeps the links already open.
+- **Chat requests**
+  - When a nick matches another contact's or yours, the row, the request notice and the chat header tell the contact apart with a middle dot (`·`) and two hex digits. The mark goes away once the nick is unique.
+  - ENTER on a contact sends a request, with no message. On an offline contact it opens nothing and says "NAME is offline"; a chat already open with them can still be read. The sender sees whether it was accepted, declined, the contact was unavailable or, after 60 s, there was no answer.
+  - The receiver sees the contact under `REQUESTS` and answers with Y or N. While NAME is being edited, letters go to the draft. Closing CONFIG brings the question back if the selected contact is still waiting. Unanswered, the request is withdrawn after 55 s. A contact already accepted links without asking again.
+- **Chats and history**
+  - 12 chats open at once, with 128 history rows each. The history lives in the cartridge's SRAM and is lost on power-off or reset.
+  - The editor shows the whole draft on two lines of 58 and 60 characters. When they are full, it keeps the text and the cursor even if you try to insert in the middle. Messages of up to 120 characters from earlier clients are received. Messages are shown in capitals. Each chat keeps its history, reading position, draft and cursor.
+  - A send shows `∧` while it waits for the acknowledgement, `>` once confirmed and `!` if it fails. If no acknowledgement arrives, the text goes back to the editor unless there is already another draft. A retry does not duplicate the message at the other end.
+  - Editor with a movable cursor, insertion and deletion in the middle of the text, and a quick reply with CAPS SHIFT+2 to the last contact with unread messages.
+  - The history scrolls with ↑/↓ from the editor, with CAPS SHIFT+3/4 or with SYMBOL SHIFT+Q/W. Sending takes the chat back to the latest message, as do CAPS SHIFT+ENTER and SYMBOL SHIFT+I/E. If a message arrives while you read further up, you keep your place and the footer shows the sender's name.
+  - Scroll mark: four dots on the right-hand line of the chat frame show the position while the history moves.
+  - `USER > CLOSE` frees a chat and `USER > FORGET` also removes the contact from the list.
+- **Friends and blocked**
+  - Favourites and blocked contacts saved on the cartridge, up to 32 in each list, by atomic replacement. If a list cannot be read, the client keeps the file, says "Saved lists unreadable; retry ONLINE" and does not enter the lobby.
+  - The lobby and `CONFIG > FRIENDS` remember each favourite's last saved name. FRIENDS also shows it after FORGET or DISCNT. A write error is retried on the favourite's next announcement. Favourites saved by earlier versions learn their name the next time they appear.
+  - `USER > BLOCK` stops the contact's messages and requests and keeps them in view, with their history and draft. MATCH does not authenticate identifiers: a block does not stop someone who forges theirs.
 - **CONFIG**
-  - Cuatro pestañas: `SETTINGS`, `SOUNDS`, `FRIENDS` y `BLOCKED`.
-  - `SETTINGS` ajusta la zona horaria (UTC-12 a UTC+14), el tema, el estado inicial y el filtro de la lista. Todos los valores empiezan en la misma columna. El ajuste `LOGO` controla la animación en la siguiente carga. `SAVE` guarda los ajustes en el cartucho. El tema y el filtro que muestra son los que están en uso, también si se cambiaron desde los menús `THEME` y `VIEW`.
-  - `NAME` permite guardar un nombre propio de Ouija de hasta 12 caracteres. ENTER confirma, BREAK cancela y guardar el campo vacío recupera el nombre del cartucho. Al editar, dos líneas de ayuda bajo `SERVICE` explican cómo recuperar el nombre y cómo guardar o cancelar. Escribir y borrar solo actualizan la fila `NAME`. El lobby recibe el cambio en el siguiente anuncio, con los chats abiertos.
-  - Tras un error al guardar NAME o los ajustes, el cliente comprueba el archivo publicado. Si la lectura tampoco se puede verificar, conserva la edición y permite reintentar. El filtro ALL/FAVS sigue activo al desconectar y volver a ONLINE.
-  - `SOUNDS` activa, juntos o por categoría, los avisos del altavoz: conexión y desconexión, solicitud entrante, favorito que se conecta y mensaje nuevo.
-  - `FRIENDS` y `BLOCKED` recorren las listas guardadas, también los contactos ausentes, y permiten quitar entradas.
-- **Interfaz**
-  - Pantalla compartida: el chat y su editor a la izquierda, la lista de contactos a la derecha y el reloj NTP en la cabecera. El lobby sigue activo mientras se lee o se escribe.
-  - Cuatro temas (`SPCTNX`, `TERMNL`, `COMNDR` y `ALTOX`) que se cambian en vivo y conservan el contenido de la pantalla.
-  - Menú inferior con EDIT: `STATUS`, `USER`, `VIEW`, `THEME`, `CONFIG` e `INFO`. `HELP` alinea los atajos con los separadores. `ABOUT` muestra los créditos y la dirección del repositorio, `github.com/IgnacioMonge/ouija`.
-  - Texto de 64 columnas y scroll de los paneles en ensamblador, derivados de SpecTalkZX: una fila de chat solo redibuja los bytes que cambian y los paneles se desplazan sin mover el marco ([§32.9 del dossier](specs/ouijazx.md#329-render-de-texto-y-scroll-frente-a-spectalkzx)).
-  - El pie del chat muestra la acción disponible. Las preguntas pendientes se leen en todo momento. Un reflejo blanco en Spectranext, Terminal y Commander, y negro en Alto, recorre las letras sobre el fondo fijo. Las consultas de MATCH se atienden entre pasadas y el chat por UDP sigue activo. La interfaz está en inglés.
-- **Red y arranque**
-  - Al cargar por TNFS con `DEV.zx`, el borde y el papel pasan a negro antes de abrir el TAP. Cada destello cambia el BRIGHT del logo. En el último aparece «IS ANYONE THERE?» y el logo permanece en pantalla mientras se carga el cliente. La versión `1.0.0dev` figura bajo la A en el banner de la aplicación. Con `LOGO` en `OFF` y guardado se omite la animación. Al terminar la carga se abre el cliente inmediatamente y conecta al lobby si el estado inicial lo permite.
-  - Descubrimiento por HTTPS en MATCH, dirección pública por STUN y mensajes directos por UDP entre los dos Spectrum, cada uno con su acuse. No hay relay, cifrado entre pares ni identidades verificadas.
-  - Las consultas del lobby reutilizan la conexión HTTPS y reconectan ante un cierre, un error o datos inesperados. El reloj sigue contando los fotogramas de espera de MATCH y UDP.
-  - El arranque necesita el slot 0 como XFS local y 18 de las 20 páginas SRAM que deja libres el firmware 1.4. Si no encuentra el cartucho o no hay SRAM libre, se detiene con un aviso en lugar de continuar.
-- **Desarrollo y documentación**
-  - README en [inglés](README.md), [español](README.es.md), [francés](README.fr.md), [alemán](README.de.md), [polaco](README.pl.md), [chino simplificado](README.zh-CN.md) y [japonés](README.ja.md), con logo para página clara u oscura, capturas, inicio rápido, edición del nombre desde CONFIG, controles y novedades por versión. `tools/screenshots.py` genera desde el binario Z80 las imágenes, incluida la animación de arranque.
-  - [Guía de desarrollo](docs/desarrollo.md): compilación, FuseX, ciclo de prueba y verificación.
-  - `tools/build.py` compila el TAP con el SDK SpectraNext 0.15.0 fijado y registra memoria y hashes en `build/build.json`. Falla si un valor del mapa de memoria deja de coincidir entre C y ensamblador.
-  - La compilación comprueba los hashes de las fuentes desde la generación de recursos hasta el empaquetado. Las pruebas Z80 toman del manifiesto el servicio y el desfase horario. El perfil admite horas UTC enteras entre −12 y +14.
-  - Las pruebas de host y del Z80 enlazado cubren también las tres rutinas optimizadas de historial, destino UDP y nonce. `tools/test_layers.py` comprueba el aislamiento entre las capas y `tools/archive.py native` exige pruebas del mismo build.
-  - Las demos de contactos y CONFIG se reconstruyen con su ABI histórica. La maqueta T-25 se comprueba byte a byte contra el TAP versionado. [Reproducción de las maquetas](specs/mockups/README.md).
-  - El cliente usa ensamblador en línea para gran parte del analizador de MATCH y del manejo de teclas. Los módulos que también se compilan en host conservan su versión C para las pruebas. `work/asm-leaves/run.py` compara la pantalla y el estado del binario Z80 con los de un build de referencia, que no está versionado. Sus mutaciones invierten saltos condicionales o ponen un `RET` en la entrada de una función y anotan si algún diferencial lo nota; [§32.8 del dossier](specs/ouijazx.md#328-hojas-en-ensamblador) detalla las que no se detectan y lo que ese operador no cubre.
-  - `tools/build_fusex.py` prepara FuseX `1.10.0-fusex-0.8` en Windows o macOS con los parches de `tools/fusex` y el firmware `1.4-5217bab9`, para probar el mismo TAP que va al cartucho.
-  - `tools/devloop.py` carga el TAP en FuseX o en el cartucho sin teclear. `tools/devpeer.py` y `tools/devcrowd.py` publican contactos de prueba en la red local. En `devcrowd.py`, `--call-device SERIAL` limita las solicitudes de LLAMA al cartucho indicado.
-  - [Dossier de producto](specs/ouijazx.md) con requisitos, decisiones y medidas, y [procedencia y licencias](THIRD_PARTY.md) del código derivado de SpecTalkZX y NetChessZX, las fuentes Bow Commander e Ikkle-4 y ZX0.
+  - Four tabs: `SETTINGS`, `SOUNDS`, `FRIENDS` and `BLOCKED`.
+  - `SETTINGS` sets the time zone (UTC-12 to UTC+14), the theme, the startup presence and the list filter. All values start in the same column. The `LOGO` setting controls the animation on the next load. `SAVE` stores the settings on the cartridge. The theme and filter it shows are the ones in use, also when they were changed from the `THEME` and `VIEW` menus.
+  - `NAME` saves your own OUIJA! name of up to 12 characters. ENTER confirms, BREAK cancels and saving an empty field brings back the cartridge's name. While editing, two help lines under `SERVICE` explain how to bring back the name and how to save or cancel. Typing and deleting update only the `NAME` row. The lobby gets the change on the next announcement, with chats still open.
+  - After an error saving NAME or the settings, the client checks the published file. If that read cannot be verified either, it keeps the edit and allows a retry. The ALL/FAVS filter stays on after going offline and back ONLINE.
+  - `SOUNDS` switches the beeper cues on, all together or by category: connecting and disconnecting, incoming request, favourite coming online and new message.
+  - `FRIENDS` and `BLOCKED` browse the saved lists, absent contacts included, and remove entries.
+- **Interface**
+  - Shared screen: the chat and its editor on the left, the contact list on the right and the NTP clock in the header. The lobby keeps running while you read or type.
+  - Four themes (`SPCTNX`, `TERMNL`, `COMNDR` and `ALTOX`) that switch live and keep the screen's content.
+  - Bottom menu on EDIT: `STATUS`, `USER`, `VIEW`, `THEME`, `CONFIG` and `INFO`. `HELP` aligns the shortcuts with the separators. `ABOUT` shows the credits and the repository address, `github.com/IgnacioMonge/ouija`.
+  - 64-column text and panel scrolling in assembler, derived from SpecTalkZX: a chat row redraws only the bytes that change and the panels scroll without moving the frame ([§32.9 of the dossier](specs/ouijazx.md#329-render-de-texto-y-scroll-frente-a-spectalkzx)).
+  - The chat footer shows the action available. Pending questions can be read at any time. A shine, white in Spectranext, Terminal and Commander and black in Alto, runs over the letters on the fixed background. MATCH queries are served between passes and the UDP chat stays active. The interface is in English.
+- **Network and start-up**
+  - When loading over TNFS with `DEV.zx`, the border and paper turn black before the TAP opens. Each flash changes the logo's BRIGHT. On the last one "IS ANYONE THERE?" appears and the logo stays on screen while the client loads. The version `1.0.0dev` sits under the A in the application banner. With `LOGO` set to `OFF` and saved, the animation is skipped. When loading ends, the client opens at once and connects to the lobby if the startup presence allows it.
+  - Discovery over HTTPS in MATCH, public address through STUN and direct UDP messages between the two Spectrums, each with its acknowledgement. There is no relay, no encryption between peers and no verified identities.
+  - Lobby queries reuse the HTTPS connection and reconnect after a close, an error or unexpected data. The clock keeps counting the frames spent waiting on MATCH and UDP.
+  - Start-up needs slot 0 as local XFS and 18 of the 20 SRAM pages that firmware 1.4 leaves free. If it cannot find the cartridge or there is no free SRAM, it stops with a notice instead of carrying on.
+- **Development and documentation**
+  - README in [English](README.md), [Spanish](README.es.md), [French](README.fr.md), [German](README.de.md), [Polish](README.pl.md), [Simplified Chinese](README.zh-CN.md) and [Japanese](README.ja.md), with a logo for light or dark pages, screenshots, quick start, name editing from CONFIG, controls and what's new per version. `tools/screenshots.py` generates the images from the Z80 binary, the start-up animation included.
+  - [Development guide](docs/desarrollo.md), in Spanish: build, FuseX, test cycle and verification.
+  - `tools/build.py` builds the TAP with the pinned SpectraNext SDK 0.15.0 and records memory and hashes in `build/build.json`. It fails if a memory-map value stops matching between C and assembler.
+  - The build checks source hashes from resource generation to packaging. The Z80 tests take the service and the time offset from the manifest. The profile accepts whole UTC hours between −12 and +14.
+  - The host tests and the linked Z80 tests also cover the three optimised routines for history, UDP destination and nonce. `tools/test_layers.py` checks the isolation between layers and `tools/archive.py native` requires tests of the same build.
+  - The contacts and CONFIG demos are rebuilt with their historical ABI. The T-25 mockup is checked byte for byte against the versioned TAP. [Reproducing the mockups](specs/mockups/README.md).
+  - The client uses inline assembler for much of the MATCH parser and the key handling. Modules that are also built on the host keep their C version for the tests. `work/asm-leaves/run.py` compares the screen and state of the Z80 binary with those of a reference build, which is not versioned. Its mutations invert conditional jumps or put a `RET` at a function's entry and record whether any differential notices; [§32.8 of the dossier](specs/ouijazx.md#328-hojas-en-ensamblador) details the ones not detected and what that operator does not cover.
+  - `tools/build_fusex.py` prepares FuseX `1.10.0-fusex-0.8` on Windows or macOS with the patches in `tools/fusex` and firmware `1.4-5217bab9`, to test the same TAP that goes to the cartridge.
+  - `tools/devloop.py` loads the TAP in FuseX or on the cartridge without typing. `tools/devpeer.py` and `tools/devcrowd.py` publish test contacts on the local network. In `devcrowd.py`, `--call-device SERIAL` limits LLAMA's requests to the given cartridge.
+  - [Product dossier](specs/ouijazx.md), in Spanish, with requirements, decisions and measurements, and [provenance and licences](THIRD_PARTY.md) of the code derived from SpecTalkZX and Shatranj (NetChessZX), the Bow Commander and Ikkle-4 fonts and ZX0.
 
 [Unreleased]: https://github.com/IgnacioMonge/ouija/commits/main/

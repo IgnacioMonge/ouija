@@ -1,7 +1,7 @@
 <div align="center">
 
-<img src="docs/img/logo-light.svg#gh-light-mode-only" alt="OUI-JA!" width="484">
-<img src="docs/img/logo-dark.svg#gh-dark-mode-only" alt="OUI-JA!" width="484">
+<img src="docs/img/logo-light.svg#gh-light-mode-only" alt="OUIJA!" width="484">
+<img src="docs/img/logo-dark.svg#gh-dark-mode-only" alt="OUIJA!" width="484">
 
 <br><br>
 
@@ -15,13 +15,13 @@ Spectranext カートリッジで、ロビー、リアルタイムの在席状�
 
 <br>
 
-<img src="docs/img/hero.gif" alt="OUI-JA! のチャット。メッセージを入力して送信し、受信確認が付き、返信が届く" width="768">
+<img src="docs/img/hero.gif" alt="OUIJA! のチャット。メッセージを入力して送信し、受信確認が付き、返信が届く" width="768">
 
 </div>
 
 <br>
 
-OUI-JA! は、Spectrum がこれまで持たなかったインスタントメッセンジャーです。90 年代末のバディリストの雰囲気を 48K に収めました。テープファイルを 1 つ読み込むと、同じことをした全員がいるロビーに入ります。誰がいるかを見て、相手にチャットを申し込み、12 件の会話を同時に進められます。
+OUIJA! は、Spectrum がこれまで持たなかったインスタントメッセンジャーです。90 年代末のバディリストの雰囲気を 48K に収めました。テープファイルを 1 つ読み込むと、同じことをした全員がいるロビーに入ります。誰がいるかを見て、相手にチャットを申し込み、12 件の会話を同時に進められます。
 
 [Spectranext](https://docs.spectranext.net) カートリッジが Wi-Fi と TLS を担います。それ以外のすべて、HTTP パーサーから最後の 1 ピクセルまでが Z80 上で動きます。
 
@@ -57,7 +57,7 @@ OUI-JA! は、Spectrum がこれまで持たなかったインスタントメッ
 
 <table>
 <tr>
-<td valign="middle"><b>動き続けるロビー</b><br><br>読んだり入力したりしている間にも、人が現れ、在席状況を変え、去っていきます。オフラインのお気に入りは、最後に確認された表示名を保持します。Spectrum の電源を切って OUI-JA! を読み込み直した後でも同じです。<br><br>緑はオンライン、半円は離席中、横棒の入った円は取り込み中、中空のリングはオフラインです。角の点はお気に入り、封筒は未読メッセージ、バツ印はブロックした連絡先を示します。</td>
+<td valign="middle"><b>動き続けるロビー</b><br><br>読んだり入力したりしている間にも、人が現れ、在席状況を変え、去っていきます。オフラインのお気に入りは、最後に確認された表示名を保持します。Spectrum の電源を切って OUIJA! を読み込み直した後でも同じです。<br><br>緑はオンライン、半円は離席中、横棒の入った円は取り込み中、中空のリングはオフラインです。角の点はお気に入り、封筒は未読メッセージ、バツ印はブロックした連絡先を示します。</td>
 <td width="528"><img src="docs/img/lobby.png" alt="ロビーとブロックのグループまでスクロールした連絡先リスト" width="512"></td>
 </tr>
 </table>
@@ -143,7 +143,7 @@ OUI-JA! は、Spectrum がこれまで持たなかったインスタントメッ
 
 **必要なもの**
 
-- Wi-Fi に接続設定済みの Spectranext カートリッジを挿した ZX Spectrum 48K、128K、+2、+3 のいずれか。カートリッジはどの機種も 48K モードで起動し、OUI-JA! に必要なのはそれだけです。
+- Wi-Fi に接続設定済みの Spectranext カートリッジを挿した ZX Spectrum 48K、128K、+2、+3 のいずれか。カートリッジはどの機種も 48K モードで起動し、OUIJA! に必要なのはそれだけです。
 - MATCH ID を持つファームウェア。基準は `1.4-5217bab9` です。
 - `OuijaZX.tap`。最初のリリースが公開されるまでは、[自分でビルドしてください](#ソースからビルド)。コマンド 1 つで済みます。
 
@@ -168,7 +168,7 @@ LOAD ""
 
 **ロビーでの名前を設定する**
 
-`CONFIG > SETTINGS > NAME` を開き、<kbd>ENTER</kbd> を押します。名前を編集し (最大 12 文字)、<kbd>ENTER</kbd> で保存、<kbd>BREAK</kbd> でキャンセルします。接続したまま、OUI-JA! がロビーに変更を知らせます。カートリッジ名に戻すには、欄を空にして <kbd>ENTER</kbd> を押します。
+`CONFIG > SETTINGS > NAME` を開き、<kbd>ENTER</kbd> を押します。名前を編集し (最大 12 文字)、<kbd>ENTER</kbd> で保存、<kbd>BREAK</kbd> でキャンセルします。接続したまま、OUIJA! がロビーに変更を知らせます。カートリッジ名に戻すには、欄を空にして <kbd>ENTER</kbd> を押します。
 
 2 人の連絡先が同じ名前の場合、それぞれの行に `ALEX·0A`、`ALEX·0B` のような異なるバッジが付きます。あなたと同じ名前の連絡先にもバッジが付きます。同じバッジは、リクエストの通知やチャットのタイトルでもその連絡先に付きます。
 
@@ -183,7 +183,7 @@ LOAD ""
 | メッセージ | 対処 |
 |---|---|
 | `No Spectranext. Press ENTER to retry` | カートリッジが見つかりません。確認してから <kbd>ENTER</kbd> を押します。 |
-| `No free SRAM. Power off and reload` | OUI-JA! には、コールドスタート後にカートリッジで空いている 20 メモリページのうち 18 ページが必要です。電源を入れ直し、ほかの何よりも先に読み込んでください。 |
+| `No free SRAM. Power off and reload` | OUIJA! には、コールドスタート後にカートリッジで空いている 20 メモリページのうち 18 ページが必要です。電源を入れ直し、ほかの何よりも先に読み込んでください。 |
 | `Firmware has no MATCH identity` | カートリッジのファームウェアを更新します。 |
 | `Saved lists unreadable; retry ONLINE` | フレンド、ブロック、設定はカートリッジのローカルストレージ (スロット 0) に保存されています。利用できるか確認してから、`STATUS` > `ONLINE` を選びます。 |
 
@@ -222,7 +222,7 @@ LOAD ""
 
 ## 更新内容
 
-リリースごとにここに項目を設けます。全項目は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) 形式の [変更履歴](CHANGELOG.md) (スペイン語) にあります。
+リリースごとにここに項目を設けます。全項目は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) 形式の [変更履歴](CHANGELOG.md) (英語) にあります。
 
 ### 1.0.0dev · 未リリース
 
@@ -245,8 +245,8 @@ LOAD ""
 
 ```mermaid
 flowchart LR
-    A["ZX Spectrum<br/>Spectranext + OUI-JA!"]
-    B["ZX Spectrum<br/>Spectranext + OUI-JA!"]
+    A["ZX Spectrum<br/>Spectranext + OUIJA!"]
+    B["ZX Spectrum<br/>Spectranext + OUIJA!"]
     M[("Spectranext MATCH<br/>公開サービス")]
     A -->|"HTTPS: ロビー、在席状況、ペアリング"| M
     B -->|"HTTPS"| M
@@ -279,7 +279,7 @@ python tools/build.py --spectranext ../SpectraNext
 
 | ドキュメント | 内容 |
 |---|---|
-| [変更履歴](CHANGELOG.md) | 各バージョンの変更点。Keep a Changelog 形式。スペイン語。 |
+| [変更履歴](CHANGELOG.md) | 各バージョンの変更点。Keep a Changelog 形式。英語。 |
 | [開発ガイド](docs/desarrollo.md) | ビルド、エミュレーター、テストループ、検証。スペイン語。 |
 | [製品資料](specs/ouijazx.md) | 要件、決定事項、測定値、カバレッジ。スペイン語。 |
 | [Spectranext バックエンドのメモ](docs/spectranext-backend.md) | カートリッジが何をするか、どの呼び出しがブロックするか。英語。 |
@@ -287,7 +287,7 @@ python tools/build.py --spectranext ../SpectraNext
 
 ## クレジット
 
-OUI-JA! は先行する成果の上に成り立っています。
+OUIJA! は先行する成果の上に成り立っています。
 
 - **[SpecTalkZX](https://github.com/IgnacioMonge/spectalkzx)**: 画面レンダラー、通知バー、キーボード読み取り。
 - **[Shatranj](https://github.com/IgnacioMonge/shatranj)**: 下部メニューのエンジンとロビーの選択画面。
@@ -303,9 +303,9 @@ OUI-JA! は先行する成果の上に成り立っています。
 
 Copyright © 2026 M. Ignacio Monge García.
 
-OUI-JA! は [GNU General Public License バージョン 2](LICENSE) のもとで配布されるフリーソフトウェアです。
+OUIJA! は [GNU General Public License バージョン 2](LICENSE) のもとで配布されるフリーソフトウェアです。
 
 <div align="center">
 <br>
-<sub>OUI-JA! はバナーに表示される名前です。OuijaZX は開発名で、バイナリーやファイルで使われます。</sub>
+<sub>OUIJA! はバナーに表示される名前です。OuijaZX は開発名で、バイナリーやファイルで使われます。</sub>
 </div>

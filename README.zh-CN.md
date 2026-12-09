@@ -1,7 +1,7 @@
 <div align="center">
 
-<img src="docs/img/logo-light.svg#gh-light-mode-only" alt="OUI-JA!" width="484">
-<img src="docs/img/logo-dark.svg#gh-dark-mode-only" alt="OUI-JA!" width="484">
+<img src="docs/img/logo-light.svg#gh-light-mode-only" alt="OUIJA!" width="484">
+<img src="docs/img/logo-dark.svg#gh-dark-mode-only" alt="OUIJA!" width="484">
 
 <br><br>
 
@@ -15,13 +15,13 @@
 
 <br>
 
-<img src="docs/img/hero.gif" alt="OUI-JA! 中的一段聊天：输入一条消息，发送，收到确认，然后得到回复" width="768">
+<img src="docs/img/hero.gif" alt="OUIJA! 中的一段聊天：输入一条消息，发送，收到确认，然后得到回复" width="768">
 
 </div>
 
 <br>
 
-OUI-JA! 是 Spectrum 从未有过的即时通讯软件：九十年代末好友列表的感觉，装进 48K。加载一个磁带文件，你就会进入大厅，和所有做了同样事情的人在一起。看看谁在，邀请别人聊天，同时进行 12 个对话。
+OUIJA! 是 Spectrum 从未有过的即时通讯软件：九十年代末好友列表的感觉，装进 48K。加载一个磁带文件，你就会进入大厅，和所有做了同样事情的人在一起。看看谁在，邀请别人聊天，同时进行 12 个对话。
 
 [Spectranext](https://docs.spectranext.net) 卡带提供 Wi-Fi 和 TLS。其余一切，从 HTTP 解析器到最后一个像素，都在 Z80 上运行。
 
@@ -57,7 +57,7 @@ OUI-JA! 是 Spectrum 从未有过的即时通讯软件：九十年代末好友�
 
 <table>
 <tr>
-<td valign="middle"><b>始终在变化的大厅</b><br><br>在你阅读或输入时，有人出现、改变状态、离开。离线的收藏联系人会保留最后已知的显示名称，即使你关掉 Spectrum 再重新加载 OUI-JA! 也是如此。<br><br>绿色表示在线，半圆表示离开，带横杠的圆表示忙碌，空心圆环表示离线。角上的圆点标记收藏，信封表示未读消息，叉号表示已屏蔽的联系人。</td>
+<td valign="middle"><b>始终在变化的大厅</b><br><br>在你阅读或输入时，有人出现、改变状态、离开。离线的收藏联系人会保留最后已知的显示名称，即使你关掉 Spectrum 再重新加载 OUIJA! 也是如此。<br><br>绿色表示在线，半圆表示离开，带横杠的圆表示忙碌，空心圆环表示离线。角上的圆点标记收藏，信封表示未读消息，叉号表示已屏蔽的联系人。</td>
 <td width="528"><img src="docs/img/lobby.png" alt="联系人列表滚动到大厅组和已屏蔽组" width="512"></td>
 </tr>
 </table>
@@ -143,7 +143,7 @@ OUI-JA! 是 Spectrum 从未有过的即时通讯软件：九十年代末好友�
 
 **你需要**
 
-- 一台 ZX Spectrum 48K、128K、+2 或 +3，插有已连上你的 Wi-Fi 的 Spectranext 卡带。卡带会让每种机型都以 48K 模式启动，OUI-JA! 只需要这个模式。
+- 一台 ZX Spectrum 48K、128K、+2 或 +3，插有已连上你的 Wi-Fi 的 Spectranext 卡带。卡带会让每种机型都以 48K 模式启动，OUIJA! 只需要这个模式。
 - 带有 MATCH 身份的固件。参考版本为 `1.4-5217bab9`。
 - `OuijaZX.tap`。在首个版本发布之前，请[自行构建](#从源码构建)：只需一条命令。
 
@@ -168,7 +168,7 @@ LOAD ""
 
 **设置你在大厅中的名字**
 
-打开 `CONFIG > SETTINGS > NAME` 并按 <kbd>ENTER</kbd>。编辑名字（最多 12 个字符），按 <kbd>ENTER</kbd> 保存，或按 <kbd>BREAK</kbd> 取消。OUI-JA! 会在你保持连接的同时向大厅公布这一更改。要重新使用卡带名称，清空该字段并按 <kbd>ENTER</kbd>。
+打开 `CONFIG > SETTINGS > NAME` 并按 <kbd>ENTER</kbd>。编辑名字（最多 12 个字符），按 <kbd>ENTER</kbd> 保存，或按 <kbd>BREAK</kbd> 取消。OUIJA! 会在你保持连接的同时向大厅公布这一更改。要重新使用卡带名称，清空该字段并按 <kbd>ENTER</kbd>。
 
 如果两个联系人同名，他们的行会显示不同的标记，例如 `ALEX·0A` 和 `ALEX·0B`。与你同名的联系人也会得到标记。同一个标记会跟随该联系人出现在请求通知和聊天标题中。
 
@@ -183,7 +183,7 @@ LOAD ""
 | 消息 | 处理方法 |
 |---|---|
 | `No Spectranext. Press ENTER to retry` | 未找到卡带。检查卡带后按 <kbd>ENTER</kbd>。 |
-| `No free SRAM. Power off and reload` | OUI-JA! 需要卡带冷启动后空闲的 20 个内存页中的 18 个。断电重启，并在加载其他任何程序之前先加载它。 |
+| `No free SRAM. Power off and reload` | OUIJA! 需要卡带冷启动后空闲的 20 个内存页中的 18 个。断电重启，并在加载其他任何程序之前先加载它。 |
 | `Firmware has no MATCH identity` | 更新卡带固件。 |
 | `Saved lists unreadable; retry ONLINE` | 好友、屏蔽列表和设置保存在卡带的本地存储（槽位 0）中。确认它可用，然后选择 `STATUS` > `ONLINE`。 |
 
@@ -222,7 +222,7 @@ LOAD ""
 
 ## 更新内容
 
-每个版本都会在这里有自己的条目。完整列表采用 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，见[更新日志](CHANGELOG.md)（西班牙语）。
+每个版本都会在这里有自己的条目。完整列表采用 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，见[更新日志](CHANGELOG.md)（英语）。
 
 ### 1.0.0dev · 未发布
 
@@ -245,8 +245,8 @@ LOAD ""
 
 ```mermaid
 flowchart LR
-    A["ZX Spectrum<br/>Spectranext + OUI-JA!"]
-    B["ZX Spectrum<br/>Spectranext + OUI-JA!"]
+    A["ZX Spectrum<br/>Spectranext + OUIJA!"]
+    B["ZX Spectrum<br/>Spectranext + OUIJA!"]
     M[("Spectranext MATCH<br/>公共服务")]
     A -->|"HTTPS: 大厅、在线状态、配对"| M
     B -->|"HTTPS"| M
@@ -279,7 +279,7 @@ python tools/build.py --spectranext ../SpectraNext
 
 | 文档 | 内容 |
 |---|---|
-| [更新日志](CHANGELOG.md) | 每个版本带来的变化，采用 Keep a Changelog 格式。西班牙语。 |
+| [更新日志](CHANGELOG.md) | 每个版本带来的变化，采用 Keep a Changelog 格式。英语。 |
 | [开发指南](docs/desarrollo.md) | 构建、模拟器、测试循环和验证。西班牙语。 |
 | [产品档案](specs/ouijazx.md) | 需求、决策、测量数据和覆盖情况。西班牙语。 |
 | [Spectranext 后端说明](docs/spectranext-backend.md) | 卡带做什么，以及哪些调用会阻塞。英语。 |
@@ -287,7 +287,7 @@ python tools/build.py --spectranext ../SpectraNext
 
 ## 致谢
 
-OUI-JA! 建立在前人的工作之上：
+OUIJA! 建立在前人的工作之上：
 
 - **[SpecTalkZX](https://github.com/IgnacioMonge/spectalkzx)**：屏幕渲染器、通知栏和键盘读取。
 - **[Shatranj](https://github.com/IgnacioMonge/shatranj)**：底部菜单引擎和大厅选择器。
@@ -303,9 +303,9 @@ OUI-JA! 建立在前人的工作之上：
 
 Copyright © 2026 M. Ignacio Monge García.
 
-OUI-JA! 是自由软件，依据 [GNU 通用公共许可证第 2 版](LICENSE) 发布。
+OUIJA! 是自由软件，依据 [GNU 通用公共许可证第 2 版](LICENSE) 发布。
 
 <div align="center">
 <br>
-<sub>OUI-JA! 是横幅上的名字。OuijaZX 是开发名称，用于二进制文件和各类文件。</sub>
+<sub>OUIJA! 是横幅上的名字。OuijaZX 是开发名称，用于二进制文件和各类文件。</sub>
 </div>

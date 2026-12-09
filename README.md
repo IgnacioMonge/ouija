@@ -1,7 +1,7 @@
 <div align="center">
 
-<img src="docs/img/logo-light.svg#gh-light-mode-only" alt="OUI-JA!" width="484">
-<img src="docs/img/logo-dark.svg#gh-dark-mode-only" alt="OUI-JA!" width="484">
+<img src="docs/img/logo-light.svg#gh-light-mode-only" alt="OUIJA!" width="484">
+<img src="docs/img/logo-dark.svg#gh-dark-mode-only" alt="OUIJA!" width="484">
 
 <br><br>
 
@@ -15,13 +15,13 @@ Peer to peer. No account. No server of your own to run.
 
 <br>
 
-<img src="docs/img/hero.gif" alt="A chat in OUI-JA!: a message is typed, sent, acknowledged and answered" width="768">
+<img src="docs/img/hero.gif" alt="A chat in OUIJA!: a message is typed, sent, acknowledged and answered" width="768">
 
 </div>
 
 <br>
 
-OUI-JA! is the instant messenger the Spectrum never had: the feel of a late-nineties buddy list, in 48K. Load one tape file and you land in a lobby with everyone else who did the same. See who is around, ask someone to chat, keep a dozen conversations going at once.
+OUIJA! is the instant messenger the Spectrum never had: the feel of a late-nineties buddy list, in 48K. Load one tape file and you land in a lobby with everyone else who did the same. See who is around, ask someone to chat, keep a dozen conversations going at once.
 
 The [Spectranext](https://docs.spectranext.net) cartridge brings the Wi-Fi and the TLS. Everything else, from the HTTP parser to the last pixel, runs on the Z80.
 
@@ -57,7 +57,7 @@ The [Spectranext](https://docs.spectranext.net) cartridge brings the Wi-Fi and t
 
 <table>
 <tr>
-<td valign="middle"><b>A lobby that keeps moving</b><br><br>People appear, change presence and leave while you read or type. Offline favourites keep their last known display name, even after you turn the Spectrum off and load OUI-JA! again.<br><br>Green is online, a half disc is away, a barred disc is busy, a hollow ring is offline. A dot on the corner marks a favourite, an envelope an unread message and a cross a blocked contact.</td>
+<td valign="middle"><b>A lobby that keeps moving</b><br><br>People appear, change presence and leave while you read or type. Offline favourites keep their last known display name, even after you turn the Spectrum off and load OUIJA! again.<br><br>Green is online, a half disc is away, a barred disc is busy, a hollow ring is offline. A dot on the corner marks a favourite, an envelope an unread message and a cross a blocked contact.</td>
 <td width="528"><img src="docs/img/lobby.png" alt="Contact list scrolled to the lobby and blocked groups" width="512"></td>
 </tr>
 </table>
@@ -143,7 +143,7 @@ The [Spectranext](https://docs.spectranext.net) cartridge brings the Wi-Fi and t
 
 **You need**
 
-- A ZX Spectrum 48K, 128K, +2 or +3 with a Spectranext cartridge, set up on your Wi-Fi. The cartridge starts every model in 48K mode, which is all OUI-JA! needs.
+- A ZX Spectrum 48K, 128K, +2 or +3 with a Spectranext cartridge, set up on your Wi-Fi. The cartridge starts every model in 48K mode, which is all OUIJA! needs.
 - Firmware with a MATCH identity. The reference is `1.4-5217bab9`.
 - `OuijaZX.tap`. Until the first release is published, [build it](#build-from-source): it is one command.
 
@@ -168,7 +168,7 @@ LOAD ""
 
 **Set your lobby name**
 
-Open `CONFIG > SETTINGS > NAME` and press <kbd>ENTER</kbd>. Edit the name (up to 12 characters) and press <kbd>ENTER</kbd> to save or <kbd>BREAK</kbd> to cancel. OUI-JA! announces the change in the lobby while you stay connected. To use the cartridge name again, clear the field and press <kbd>ENTER</kbd>.
+Open `CONFIG > SETTINGS > NAME` and press <kbd>ENTER</kbd>. Edit the name (up to 12 characters) and press <kbd>ENTER</kbd> to save or <kbd>BREAK</kbd> to cancel. OUIJA! announces the change in the lobby while you stay connected. To use the cartridge name again, clear the field and press <kbd>ENTER</kbd>.
 
 If two contacts share a name, their rows show distinct badges, for example `ALEX·0A` and `ALEX·0B`. A contact who shares your own name also gets a badge. The same badge follows the contact into the request notice and chat title.
 
@@ -183,7 +183,7 @@ If two contacts share a name, their rows show distinct badges, for example `ALEX
 | Message | What to do |
 |---|---|
 | `No Spectranext. Press ENTER to retry` | The cartridge was not found. Check it and press <kbd>ENTER</kbd>. |
-| `No free SRAM. Power off and reload` | OUI-JA! needs 18 of the 20 memory pages the cartridge has free after a cold start. Power-cycle and load it before anything else. |
+| `No free SRAM. Power off and reload` | OUIJA! needs 18 of the 20 memory pages the cartridge has free after a cold start. Power-cycle and load it before anything else. |
 | `Firmware has no MATCH identity` | Update the cartridge firmware. |
 | `Saved lists unreadable; retry ONLINE` | Friends, blocks and settings live in the cartridge's local storage, slot 0. Check it is available, then choose `STATUS` > `ONLINE`. |
 
@@ -222,7 +222,7 @@ The history also scrolls with <kbd>CS</kbd>+<kbd>3</kbd> / <kbd>4</kbd> or <kbd>
 
 ## What's new
 
-Each release gets its own entry here. The full list, in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format, is in the [changelog](CHANGELOG.md) (in Spanish).
+Each release gets its own entry here. The full list, in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format, is in the [changelog](CHANGELOG.md).
 
 ### 1.0.0dev · unreleased
 
@@ -245,8 +245,8 @@ The first version, still in development.
 
 ```mermaid
 flowchart LR
-    A["ZX Spectrum<br/>Spectranext + OUI-JA!"]
-    B["ZX Spectrum<br/>Spectranext + OUI-JA!"]
+    A["ZX Spectrum<br/>Spectranext + OUIJA!"]
+    B["ZX Spectrum<br/>Spectranext + OUIJA!"]
     M[("Spectranext MATCH<br/>public service")]
     A -->|"HTTPS: lobby, presence, pairing"| M
     B -->|"HTTPS"| M
@@ -279,7 +279,7 @@ The [development guide](docs/desarrollo.md) (in Spanish) covers the patched Fuse
 
 | Document | What it covers |
 |---|---|
-| [Changelog](CHANGELOG.md) | What each version brings, in Keep a Changelog format. Spanish. |
+| [Changelog](CHANGELOG.md) | What each version brings, in Keep a Changelog format. |
 | [Development guide](docs/desarrollo.md) | Build, emulator, test loop and verification. Spanish. |
 | [Product dossier](specs/ouijazx.md) | Requirements, decisions, measurements and coverage. Spanish. |
 | [Spectranext backend notes](docs/spectranext-backend.md) | What the cartridge does and which calls block. English. |
@@ -287,7 +287,7 @@ The [development guide](docs/desarrollo.md) (in Spanish) covers the patched Fuse
 
 ## Credits
 
-OUI-JA! stands on earlier work:
+OUIJA! stands on earlier work:
 
 - **[SpecTalkZX](https://github.com/IgnacioMonge/spectalkzx)**: the screen renderer, the notice bar and the keyboard reader.
 - **[Shatranj](https://github.com/IgnacioMonge/shatranj)**: the bottom menu engine and the lobby picker.
@@ -303,9 +303,9 @@ Revisions, licences and what was adapted are in [THIRD_PARTY.md](THIRD_PARTY.md)
 
 Copyright © 2026 M. Ignacio Monge García.
 
-OUI-JA! is free software under the [GNU General Public License, version 2](LICENSE).
+OUIJA! is free software under the [GNU General Public License, version 2](LICENSE).
 
 <div align="center">
 <br>
-<sub>OUI-JA! is the name on the banner. OuijaZX is the development name, used by the binaries and the files.</sub>
+<sub>OUIJA! is the name on the banner. OuijaZX is the development name, used by the binaries and the files.</sub>
 </div>

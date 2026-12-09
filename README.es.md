@@ -1,7 +1,7 @@
 <div align="center">
 
-<img src="docs/img/logo-light.svg#gh-light-mode-only" alt="OUI-JA!" width="484">
-<img src="docs/img/logo-dark.svg#gh-dark-mode-only" alt="OUI-JA!" width="484">
+<img src="docs/img/logo-light.svg#gh-light-mode-only" alt="OUIJA!" width="484">
+<img src="docs/img/logo-dark.svg#gh-dark-mode-only" alt="OUIJA!" width="484">
 
 <br><br>
 
@@ -15,13 +15,13 @@ De Spectrum a Spectrum. Sin cuentas. Sin servidor propio que mantener.
 
 <br>
 
-<img src="docs/img/hero.gif" alt="Un chat en OUI-JA!: se escribe un mensaje, se envía, se confirma y llega la respuesta" width="768">
+<img src="docs/img/hero.gif" alt="Un chat en OUIJA!: se escribe un mensaje, se envía, se confirma y llega la respuesta" width="768">
 
 </div>
 
 <br>
 
-OUI-JA! es el programa de mensajería que el Spectrum nunca tuvo: el aire de una lista de contactos de finales de los noventa, en 48K. Cargas un archivo de cinta y apareces en un lobby con todos los que han hecho lo mismo. Ves quién está, pides hablar con alguien y mantienes una docena de conversaciones a la vez.
+OUIJA! es el programa de mensajería que el Spectrum nunca tuvo: el aire de una lista de contactos de finales de los noventa, en 48K. Cargas un archivo de cinta y apareces en un lobby con todos los que han hecho lo mismo. Ves quién está, pides hablar con alguien y mantienes una docena de conversaciones a la vez.
 
 El cartucho [Spectranext](https://docs.spectranext.net) pone el Wi-Fi y el TLS. Todo lo demás, desde el analizador HTTP hasta el último píxel, lo hace el Z80.
 
@@ -57,7 +57,7 @@ El cartucho [Spectranext](https://docs.spectranext.net) pone el Wi-Fi y el TLS. 
 
 <table>
 <tr>
-<td valign="middle"><b>Un lobby que no se detiene</b><br><br>La gente aparece, cambia de estado y se va mientras lees o escribes. Los favoritos desconectados conservan su último nombre conocido, incluso después de apagar y volver a cargar OUI-JA!.<br><br>El verde es disponible, el medio disco ausente, el disco con barra ocupado y el aro hueco desconectado. Un punto en la esquina señala un favorito, un sobre un mensaje sin leer y un aspa un contacto bloqueado.</td>
+<td valign="middle"><b>Un lobby que no se detiene</b><br><br>La gente aparece, cambia de estado y se va mientras lees o escribes. Los favoritos desconectados conservan su último nombre conocido, incluso después de apagar y volver a cargar OUIJA!.<br><br>El verde es disponible, el medio disco ausente, el disco con barra ocupado y el aro hueco desconectado. Un punto en la esquina señala un favorito, un sobre un mensaje sin leer y un aspa un contacto bloqueado.</td>
 <td width="528"><img src="docs/img/lobby.png" alt="Lista de contactos desplazada hasta los grupos del lobby y de bloqueados" width="512"></td>
 </tr>
 </table>
@@ -143,7 +143,7 @@ El cartucho [Spectranext](https://docs.spectranext.net) pone el Wi-Fi y el TLS. 
 
 **Qué necesitas**
 
-- Un ZX Spectrum 48K, 128K, +2 o +3 con un cartucho Spectranext, configurado en tu Wi-Fi. El cartucho arranca cualquier modelo en modo 48K, que es todo lo que necesita OUI-JA!.
+- Un ZX Spectrum 48K, 128K, +2 o +3 con un cartucho Spectranext, configurado en tu Wi-Fi. El cartucho arranca cualquier modelo en modo 48K, que es todo lo que necesita OUIJA!.
 - Firmware con identidad MATCH. La referencia es `1.4-5217bab9`.
 - `OuijaZX.tap`. Hasta que se publique la primera versión, [compílalo](#compilar-desde-el-código): es un solo comando.
 
@@ -183,7 +183,7 @@ Si dos contactos tienen el mismo nombre, verás, por ejemplo, `ALEX·0A` y `ALEX
 | Mensaje | Qué hacer |
 |---|---|
 | `No Spectranext. Press ENTER to retry` | No se ha encontrado el cartucho. Revísalo y pulsa <kbd>ENTER</kbd>. |
-| `No free SRAM. Power off and reload` | OUI-JA! necesita 18 de las 20 páginas de memoria que el cartucho tiene libres tras un arranque en frío. Apaga, enciende y cárgalo antes que nada. |
+| `No free SRAM. Power off and reload` | OUIJA! necesita 18 de las 20 páginas de memoria que el cartucho tiene libres tras un arranque en frío. Apaga, enciende y cárgalo antes que nada. |
 | `Firmware has no MATCH identity` | Actualiza el firmware del cartucho. |
 | `Saved lists unreadable; retry ONLINE` | Amigos, bloqueos y ajustes viven en el almacenamiento local del cartucho, el slot 0. Comprueba que está disponible y elige `STATUS` > `ONLINE`. |
 
@@ -222,7 +222,7 @@ El historial también se recorre con <kbd>CS</kbd>+<kbd>3</kbd> / <kbd>4</kbd> o
 
 ## Novedades
 
-Cada versión tendrá aquí su apartado. La lista completa, en formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/), está en el [changelog](CHANGELOG.md).
+Cada versión tendrá aquí su apartado. La lista completa, en formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/), está en el [changelog](CHANGELOG.md), en inglés.
 
 ### 1.0.0dev · sin publicar
 
@@ -245,8 +245,8 @@ La primera versión, todavía en desarrollo.
 
 ```mermaid
 flowchart LR
-    A["ZX Spectrum<br/>Spectranext + OUI-JA!"]
-    B["ZX Spectrum<br/>Spectranext + OUI-JA!"]
+    A["ZX Spectrum<br/>Spectranext + OUIJA!"]
+    B["ZX Spectrum<br/>Spectranext + OUIJA!"]
     M[("Spectranext MATCH<br/>servicio público")]
     A -->|"HTTPS: lobby, presencia, emparejamiento"| M
     B -->|"HTTPS"| M
@@ -279,7 +279,7 @@ La [guía de desarrollo](docs/desarrollo.md) explica el emulador FuseX parcheado
 
 | Documento | Qué cubre |
 |---|---|
-| [Changelog](CHANGELOG.md) | Lo que trae cada versión, en formato Keep a Changelog. |
+| [Changelog](CHANGELOG.md) | Lo que trae cada versión, en formato Keep a Changelog. En inglés. |
 | [Guía de desarrollo](docs/desarrollo.md) | Compilación, emulador, ciclo de prueba y verificación. |
 | [Dossier de producto](specs/ouijazx.md) | Requisitos, decisiones, medidas y cobertura. |
 | [Notas del backend Spectranext](docs/spectranext-backend.md) | Qué hace el cartucho y qué llamadas bloquean. En inglés. |
@@ -287,7 +287,7 @@ La [guía de desarrollo](docs/desarrollo.md) explica el emulador FuseX parcheado
 
 ## Créditos
 
-OUI-JA! se apoya en trabajo anterior:
+OUIJA! se apoya en trabajo anterior:
 
 - **[SpecTalkZX](https://github.com/IgnacioMonge/spectalkzx)**: el renderizador de pantalla, la barra de avisos y el lector de teclado.
 - **[Shatranj](https://github.com/IgnacioMonge/shatranj)**: el motor del menú inferior y el selector del lobby.
@@ -303,9 +303,9 @@ Las revisiones, las licencias y lo que se adaptó están en [THIRD_PARTY.md](THI
 
 Copyright © 2026 M. Ignacio Monge García.
 
-OUI-JA! es software libre bajo la [Licencia Pública General de GNU, versión 2](LICENSE).
+OUIJA! es software libre bajo la [Licencia Pública General de GNU, versión 2](LICENSE).
 
 <div align="center">
 <br>
-<sub>OUI-JA! es el nombre que muestra el banner. OuijaZX es el nombre de desarrollo, que usan los binarios y los archivos.</sub>
+<sub>OUIJA! es el nombre que muestra el banner. OuijaZX es el nombre de desarrollo, que usan los binarios y los archivos.</sub>
 </div>

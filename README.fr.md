@@ -1,7 +1,7 @@
 <div align="center">
 
-<img src="docs/img/logo-light.svg#gh-light-mode-only" alt="OUI-JA!" width="484">
-<img src="docs/img/logo-dark.svg#gh-dark-mode-only" alt="OUI-JA!" width="484">
+<img src="docs/img/logo-light.svg#gh-light-mode-only" alt="OUIJA!" width="484">
+<img src="docs/img/logo-dark.svg#gh-dark-mode-only" alt="OUIJA!" width="484">
 
 <br><br>
 
@@ -15,13 +15,13 @@ Pair à pair. Aucun compte. Aucun serveur à faire tourner vous-même.
 
 <br>
 
-<img src="docs/img/hero.gif" alt="Une discussion dans OUI-JA! : un message est tapé, envoyé, confirmé, puis reçoit une réponse" width="768">
+<img src="docs/img/hero.gif" alt="Une discussion dans OUIJA! : un message est tapé, envoyé, confirmé, puis reçoit une réponse" width="768">
 
 </div>
 
 <br>
 
-OUI-JA! est la messagerie instantanée que le Spectrum n'a jamais eue : l'ambiance d'une liste de contacts de la fin des années 90, en 48K. Chargez un seul fichier de cassette et vous arrivez dans un lobby avec tous ceux qui ont fait de même. Voyez qui est là, proposez une discussion à quelqu'un, menez une douzaine de conversations à la fois.
+OUIJA! est la messagerie instantanée que le Spectrum n'a jamais eue : l'ambiance d'une liste de contacts de la fin des années 90, en 48K. Chargez un seul fichier de cassette et vous arrivez dans un lobby avec tous ceux qui ont fait de même. Voyez qui est là, proposez une discussion à quelqu'un, menez une douzaine de conversations à la fois.
 
 La cartouche [Spectranext](https://docs.spectranext.net) apporte le Wi-Fi et le TLS. Tout le reste, de l'analyseur HTTP au dernier pixel, tourne sur le Z80.
 
@@ -57,7 +57,7 @@ La cartouche [Spectranext](https://docs.spectranext.net) apporte le Wi-Fi et le 
 
 <table>
 <tr>
-<td valign="middle"><b>Un lobby toujours en mouvement</b><br><br>Des gens apparaissent, changent de présence et partent pendant que vous lisez ou tapez. Les favoris hors ligne gardent leur dernier nom affiché connu, même si vous éteignez le Spectrum et rechargez OUI-JA!.<br><br>Le vert signifie en ligne, un demi-disque absent, un disque barré occupé, un anneau vide hors ligne. Un point dans le coin signale un favori, une enveloppe un message non lu et une croix un contact bloqué.</td>
+<td valign="middle"><b>Un lobby toujours en mouvement</b><br><br>Des gens apparaissent, changent de présence et partent pendant que vous lisez ou tapez. Les favoris hors ligne gardent leur dernier nom affiché connu, même si vous éteignez le Spectrum et rechargez OUIJA!.<br><br>Le vert signifie en ligne, un demi-disque absent, un disque barré occupé, un anneau vide hors ligne. Un point dans le coin signale un favori, une enveloppe un message non lu et une croix un contact bloqué.</td>
 <td width="528"><img src="docs/img/lobby.png" alt="Liste de contacts déroulée jusqu'aux groupes du lobby et des bloqués" width="512"></td>
 </tr>
 </table>
@@ -143,7 +143,7 @@ La cartouche [Spectranext](https://docs.spectranext.net) apporte le Wi-Fi et le 
 
 **Il vous faut**
 
-- Un ZX Spectrum 48K, 128K, +2 ou +3 avec une cartouche Spectranext, configurée sur votre Wi-Fi. La cartouche démarre chaque modèle en mode 48K, le seul dont OUI-JA! a besoin.
+- Un ZX Spectrum 48K, 128K, +2 ou +3 avec une cartouche Spectranext, configurée sur votre Wi-Fi. La cartouche démarre chaque modèle en mode 48K, le seul dont OUIJA! a besoin.
 - Un firmware avec une identité MATCH. La référence est `1.4-5217bab9`.
 - `OuijaZX.tap`. Tant que la première version n'est pas publiée, [compilez-le](#compiler-depuis-les-sources) : c'est une seule commande.
 
@@ -168,7 +168,7 @@ LOAD ""
 
 **Choisir votre nom dans le lobby**
 
-Ouvrez `CONFIG > SETTINGS > NAME` et appuyez sur <kbd>ENTER</kbd>. Modifiez le nom (jusqu'à 12 caractères) et appuyez sur <kbd>ENTER</kbd> pour enregistrer ou sur <kbd>BREAK</kbd> pour annuler. OUI-JA! annonce le changement dans le lobby pendant que vous restez connecté. Pour reprendre le nom de la cartouche, videz le champ et appuyez sur <kbd>ENTER</kbd>.
+Ouvrez `CONFIG > SETTINGS > NAME` et appuyez sur <kbd>ENTER</kbd>. Modifiez le nom (jusqu'à 12 caractères) et appuyez sur <kbd>ENTER</kbd> pour enregistrer ou sur <kbd>BREAK</kbd> pour annuler. OUIJA! annonce le changement dans le lobby pendant que vous restez connecté. Pour reprendre le nom de la cartouche, videz le champ et appuyez sur <kbd>ENTER</kbd>.
 
 Si deux contacts portent le même nom, leurs lignes affichent des badges distincts, par exemple `ALEX·0A` et `ALEX·0B`. Un contact qui porte votre propre nom reçoit aussi un badge. Le même badge suit le contact dans la notification de demande et dans le titre de la discussion.
 
@@ -183,7 +183,7 @@ Si deux contacts portent le même nom, leurs lignes affichent des badges distinc
 | Message | Que faire |
 |---|---|
 | `No Spectranext. Press ENTER to retry` | La cartouche n'a pas été trouvée. Vérifiez-la et appuyez sur <kbd>ENTER</kbd>. |
-| `No free SRAM. Power off and reload` | OUI-JA! a besoin de 18 des 20 pages mémoire que la cartouche a de libres après un démarrage à froid. Éteignez puis rallumez, et chargez-le avant toute autre chose. |
+| `No free SRAM. Power off and reload` | OUIJA! a besoin de 18 des 20 pages mémoire que la cartouche a de libres après un démarrage à froid. Éteignez puis rallumez, et chargez-le avant toute autre chose. |
 | `Firmware has no MATCH identity` | Mettez à jour le firmware de la cartouche. |
 | `Saved lists unreadable; retry ONLINE` | Les amis, les blocages et les réglages se trouvent dans le stockage local de la cartouche, emplacement 0. Vérifiez qu'il est disponible, puis choisissez `STATUS` > `ONLINE`. |
 
@@ -222,7 +222,7 @@ L'historique défile aussi avec <kbd>CS</kbd>+<kbd>3</kbd> / <kbd>4</kbd> ou <kb
 
 ## Nouveautés
 
-Chaque version a ici sa propre entrée. La liste complète, au format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), se trouve dans le [journal des modifications](CHANGELOG.md) (en espagnol).
+Chaque version a ici sa propre entrée. La liste complète, au format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), se trouve dans le [journal des modifications](CHANGELOG.md) (en anglais).
 
 ### 1.0.0dev · non publiée
 
@@ -245,8 +245,8 @@ La première version, encore en développement.
 
 ```mermaid
 flowchart LR
-    A["ZX Spectrum<br/>Spectranext + OUI-JA!"]
-    B["ZX Spectrum<br/>Spectranext + OUI-JA!"]
+    A["ZX Spectrum<br/>Spectranext + OUIJA!"]
+    B["ZX Spectrum<br/>Spectranext + OUIJA!"]
     M[("Spectranext MATCH<br/>service public")]
     A -->|"HTTPS : lobby, présence, mise en relation"| M
     B -->|"HTTPS"| M
@@ -279,7 +279,7 @@ Le [guide de développement](docs/desarrollo.md) (en espagnol) couvre l'émulate
 
 | Document | Contenu |
 |---|---|
-| [Journal des modifications](CHANGELOG.md) | Ce qu'apporte chaque version, au format Keep a Changelog. En espagnol. |
+| [Journal des modifications](CHANGELOG.md) | Ce qu'apporte chaque version, au format Keep a Changelog. En anglais. |
 | [Guide de développement](docs/desarrollo.md) | Compilation, émulateur, boucle de test et vérification. En espagnol. |
 | [Dossier produit](specs/ouijazx.md) | Exigences, décisions, mesures et couverture. En espagnol. |
 | [Notes sur le backend Spectranext](docs/spectranext-backend.md) | Ce que fait la cartouche et quels appels sont bloquants. En anglais. |
@@ -287,7 +287,7 @@ Le [guide de développement](docs/desarrollo.md) (en espagnol) couvre l'émulate
 
 ## Crédits
 
-OUI-JA! s'appuie sur des travaux antérieurs :
+OUIJA! s'appuie sur des travaux antérieurs :
 
 - **[SpecTalkZX](https://github.com/IgnacioMonge/spectalkzx)** : le moteur de rendu de l'écran, la barre de notifications et le lecteur de clavier.
 - **[Shatranj](https://github.com/IgnacioMonge/shatranj)** : le moteur du menu du bas et le sélecteur du lobby.
@@ -303,9 +303,9 @@ Les révisions, les licences et ce qui a été adapté figurent dans [THIRD_PART
 
 Copyright © 2026 M. Ignacio Monge García.
 
-OUI-JA! est un logiciel libre sous la [licence publique générale GNU, version 2](LICENSE).
+OUIJA! est un logiciel libre sous la [licence publique générale GNU, version 2](LICENSE).
 
 <div align="center">
 <br>
-<sub>OUI-JA! est le nom sur la bannière. OuijaZX est le nom de développement, utilisé par les binaires et les fichiers.</sub>
+<sub>OUIJA! est le nom sur la bannière. OuijaZX est le nom de développement, utilisé par les binaires et les fichiers.</sub>
 </div>

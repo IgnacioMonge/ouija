@@ -1,7 +1,7 @@
 <div align="center">
 
-<img src="docs/img/logo-light.svg#gh-light-mode-only" alt="OUI-JA!" width="484">
-<img src="docs/img/logo-dark.svg#gh-dark-mode-only" alt="OUI-JA!" width="484">
+<img src="docs/img/logo-light.svg#gh-light-mode-only" alt="OUIJA!" width="484">
+<img src="docs/img/logo-dark.svg#gh-dark-mode-only" alt="OUIJA!" width="484">
 
 <br><br>
 
@@ -15,13 +15,13 @@ Peer-to-peer. Bez konta. Bez własnego serwera do utrzymania.
 
 <br>
 
-<img src="docs/img/hero.gif" alt="Czat w OUI-JA!: wiadomość zostaje wpisana, wysłana, potwierdzona i dostaje odpowiedź" width="768">
+<img src="docs/img/hero.gif" alt="Czat w OUIJA!: wiadomość zostaje wpisana, wysłana, potwierdzona i dostaje odpowiedź" width="768">
 
 </div>
 
 <br>
 
-OUI-JA! to komunikator, którego Spectrum nigdy nie miał: klimat listy kontaktów z końca lat dziewięćdziesiątych, w 48K. Wczytaj jeden plik taśmy i trafisz do lobby ze wszystkimi, którzy zrobili to samo. Zobacz, kto jest obecny, zaproś kogoś do czatu, prowadź naraz tuzin rozmów.
+OUIJA! to komunikator, którego Spectrum nigdy nie miał: klimat listy kontaktów z końca lat dziewięćdziesiątych, w 48K. Wczytaj jeden plik taśmy i trafisz do lobby ze wszystkimi, którzy zrobili to samo. Zobacz, kto jest obecny, zaproś kogoś do czatu, prowadź naraz tuzin rozmów.
 
 Kartridż [Spectranext](https://docs.spectranext.net) zapewnia Wi-Fi i TLS. Wszystko inne, od parsera HTTP po ostatni piksel, działa na Z80.
 
@@ -57,7 +57,7 @@ Kartridż [Spectranext](https://docs.spectranext.net) zapewnia Wi-Fi i TLS. Wszy
 
 <table>
 <tr>
-<td valign="middle"><b>Lobby w ciągłym ruchu</b><br><br>Ludzie pojawiają się, zmieniają status i wychodzą, gdy czytasz lub piszesz. Niedostępni ulubieni zachowują ostatnią znaną nazwę wyświetlaną, nawet po wyłączeniu Spectrum i ponownym wczytaniu OUI-JA!.<br><br>Zielony oznacza dostępny, półkole nieobecny, przekreślone koło zajęty, a puste kółko niedostępny. Kropka w rogu oznacza ulubionego, koperta nieprzeczytaną wiadomość, a krzyżyk zablokowany kontakt.</td>
+<td valign="middle"><b>Lobby w ciągłym ruchu</b><br><br>Ludzie pojawiają się, zmieniają status i wychodzą, gdy czytasz lub piszesz. Niedostępni ulubieni zachowują ostatnią znaną nazwę wyświetlaną, nawet po wyłączeniu Spectrum i ponownym wczytaniu OUIJA!.<br><br>Zielony oznacza dostępny, półkole nieobecny, przekreślone koło zajęty, a puste kółko niedostępny. Kropka w rogu oznacza ulubionego, koperta nieprzeczytaną wiadomość, a krzyżyk zablokowany kontakt.</td>
 <td width="528"><img src="docs/img/lobby.png" alt="Lista kontaktów przewinięta do grup lobby i zablokowanych" width="512"></td>
 </tr>
 </table>
@@ -143,7 +143,7 @@ Kartridż [Spectranext](https://docs.spectranext.net) zapewnia Wi-Fi i TLS. Wszy
 
 **Potrzebujesz**
 
-- ZX Spectrum 48K, 128K, +2 lub +3 z kartridżem Spectranext skonfigurowanym do twojej sieci Wi-Fi. Kartridż uruchamia każdy model w trybie 48K, a OUI-JA! więcej nie potrzebuje.
+- ZX Spectrum 48K, 128K, +2 lub +3 z kartridżem Spectranext skonfigurowanym do twojej sieci Wi-Fi. Kartridż uruchamia każdy model w trybie 48K, a OUIJA! więcej nie potrzebuje.
 - Firmware z tożsamością MATCH. Wersja referencyjna to `1.4-5217bab9`.
 - `OuijaZX.tap`. Do czasu opublikowania pierwszego wydania [skompiluj go](#kompilacja-ze-źródeł): to jedno polecenie.
 
@@ -168,7 +168,7 @@ LOAD ""
 
 **Ustaw swoją nazwę w lobby**
 
-Otwórz `CONFIG > SETTINGS > NAME` i naciśnij <kbd>ENTER</kbd>. Zmień nazwę (do 12 znaków) i naciśnij <kbd>ENTER</kbd>, aby zapisać, albo <kbd>BREAK</kbd>, aby anulować. OUI-JA! ogłasza zmianę w lobby bez zrywania połączenia. Aby wrócić do nazwy kartridża, wyczyść pole i naciśnij <kbd>ENTER</kbd>.
+Otwórz `CONFIG > SETTINGS > NAME` i naciśnij <kbd>ENTER</kbd>. Zmień nazwę (do 12 znaków) i naciśnij <kbd>ENTER</kbd>, aby zapisać, albo <kbd>BREAK</kbd>, aby anulować. OUIJA! ogłasza zmianę w lobby bez zrywania połączenia. Aby wrócić do nazwy kartridża, wyczyść pole i naciśnij <kbd>ENTER</kbd>.
 
 Jeśli dwa kontakty mają tę samą nazwę, ich wiersze dostają różne oznaczenia, na przykład `ALEX·0A` i `ALEX·0B`. Kontakt o takiej samej nazwie jak twoja również dostaje oznaczenie. To samo oznaczenie towarzyszy kontaktowi w powiadomieniu o zaproszeniu i w tytule czatu.
 
@@ -183,7 +183,7 @@ Jeśli dwa kontakty mają tę samą nazwę, ich wiersze dostają różne oznacze
 | Komunikat | Co zrobić |
 |---|---|
 | `No Spectranext. Press ENTER to retry` | Nie znaleziono kartridża. Sprawdź go i naciśnij <kbd>ENTER</kbd>. |
-| `No free SRAM. Power off and reload` | OUI-JA! potrzebuje 18 z 20 stron pamięci, które kartridż ma wolne po zimnym starcie. Wyłącz i włącz zasilanie, a potem wczytaj program przed czymkolwiek innym. |
+| `No free SRAM. Power off and reload` | OUIJA! potrzebuje 18 z 20 stron pamięci, które kartridż ma wolne po zimnym starcie. Wyłącz i włącz zasilanie, a potem wczytaj program przed czymkolwiek innym. |
 | `Firmware has no MATCH identity` | Zaktualizuj firmware kartridża. |
 | `Saved lists unreadable; retry ONLINE` | Znajomi, blokady i ustawienia są przechowywane w lokalnej pamięci kartridża, slot 0. Sprawdź, czy jest dostępna, a potem wybierz `STATUS` > `ONLINE`. |
 
@@ -222,7 +222,7 @@ Historię można też przewijać klawiszami <kbd>CS</kbd>+<kbd>3</kbd> / <kbd>4<
 
 ## Co nowego
 
-Każde wydanie dostaje tu własny wpis. Pełna lista, w formacie [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), znajduje się w [dzienniku zmian](CHANGELOG.md) (po hiszpańsku).
+Każde wydanie dostaje tu własny wpis. Pełna lista, w formacie [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), znajduje się w [dzienniku zmian](CHANGELOG.md) (po angielsku).
 
 ### 1.0.0dev · niewydana
 
@@ -245,8 +245,8 @@ Pierwsza wersja, wciąż w trakcie rozwoju.
 
 ```mermaid
 flowchart LR
-    A["ZX Spectrum<br/>Spectranext + OUI-JA!"]
-    B["ZX Spectrum<br/>Spectranext + OUI-JA!"]
+    A["ZX Spectrum<br/>Spectranext + OUIJA!"]
+    B["ZX Spectrum<br/>Spectranext + OUIJA!"]
     M[("Spectranext MATCH<br/>usługa publiczna")]
     A -->|"HTTPS: lobby, dostępność, parowanie"| M
     B -->|"HTTPS"| M
@@ -279,7 +279,7 @@ Wynikiem jest `build/OuijaZX.tap`, ten sam plik dla kartridża i dla emulatora. 
 
 | Dokument | Zawartość |
 |---|---|
-| [Dziennik zmian](CHANGELOG.md) | Co wnosi każda wersja, w formacie Keep a Changelog. Po hiszpańsku. |
+| [Dziennik zmian](CHANGELOG.md) | Co wnosi każda wersja, w formacie Keep a Changelog. Po angielsku. |
 | [Przewodnik dla deweloperów](docs/desarrollo.md) | Kompilacja, emulator, pętla testowa i weryfikacja. Po hiszpańsku. |
 | [Dossier produktu](specs/ouijazx.md) | Wymagania, decyzje, pomiary i pokrycie. Po hiszpańsku. |
 | [Notatki o backendzie Spectranext](docs/spectranext-backend.md) | Co robi kartridż i które wywołania blokują. Po angielsku. |
@@ -287,7 +287,7 @@ Wynikiem jest `build/OuijaZX.tap`, ten sam plik dla kartridża i dla emulatora. 
 
 ## Podziękowania
 
-OUI-JA! opiera się na wcześniejszych pracach:
+OUIJA! opiera się na wcześniejszych pracach:
 
 - **[SpecTalkZX](https://github.com/IgnacioMonge/spectalkzx)**: renderer ekranu, pasek powiadomień i obsługa klawiatury.
 - **[Shatranj](https://github.com/IgnacioMonge/shatranj)**: silnik dolnego menu i selektor w lobby.
@@ -303,9 +303,9 @@ Rewizje, licencje i to, co zostało zaadaptowane, opisano w [THIRD_PARTY.md](THI
 
 Copyright © 2026 M. Ignacio Monge García.
 
-OUI-JA! jest wolnym oprogramowaniem na licencji [GNU General Public License, wersja 2](LICENSE).
+OUIJA! jest wolnym oprogramowaniem na licencji [GNU General Public License, wersja 2](LICENSE).
 
 <div align="center">
 <br>
-<sub>OUI-JA! to nazwa na banerze. OuijaZX to nazwa robocza, używana przez pliki binarne i pozostałe pliki.</sub>
+<sub>OUIJA! to nazwa na banerze. OuijaZX to nazwa robocza, używana przez pliki binarne i pozostałe pliki.</sub>
 </div>

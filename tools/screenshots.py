@@ -357,7 +357,7 @@ def logo():
         inks = {"dot-i": dot_i, "dot-j": dot_j}
         (OUT / (name + ".svg")).write_text(
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{left} {top} {width} {height}" '
-            f'width="{width // 2}" height="{height // 2}" role="img" aria-label="OUI-JA!">'
+            f'width="{width // 2}" height="{height // 2}" role="img" aria-label="OUIJA!">'
             + "".join(
                 f'\n<path fill="{inks.get(path, letters)}" fill-rule="evenodd" d="{d}"/>'
                 for path, d in paths
