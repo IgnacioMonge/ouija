@@ -4,6 +4,8 @@ The cast and the conversation are those of the approved v40 scene in tools/test_
 with a second Alex to show the badge that tells twin names apart.
 """
 
+import re
+
 import z80
 from PIL import Image
 
@@ -325,54 +327,46 @@ def panels():
 
 
 def logo():
-    """The wordmark and its caption as the last neon frame draws them, without the banner's version
-    label, as pixel rectangles: one SVG for a dark page and one for a light page."""
-    last = neon()[-1].crop((64, 88, 192, 112))  # where the loader centres the mark
-    picture = Image.eval(
-        last, lambda level: 255 if level else 0
-    )  # the frame is not BRIGHT
-    left, top, right, bottom = picture.getbbox()
-    for name, inks in (
-        (
-            "logo-dark",
-            {
-                (255, 255, 255): "#f0f3f6",
-                (0, 255, 255): "#00e5ff",
-                (255, 255, 0): "#ffe600",
-            },
-        ),
+    """The approved vector logo, assets/ouija.svg (T-40), without its black background and cropped
+    to the artwork: its own inks for a dark page, darker ones for a light page."""
+    source = (ROOT / "assets/ouija.svg").read_text(encoding="utf-8")
+    paths = re.findall(r'<path id="([\w-]+)"(?: fill="#\w+")? d="([^"]+)"', source)
+    assert [name for name, _ in paths] == [
+        "letter-o",
+        "letter-u",
+        "letter-i",
+        "letter-j",
+        "letter-a",
+        "dot-i",
+        "dot-j",
+    ]
+    # Every command is absolute and takes x,y pairs, so the control points bound the artwork.
+    points = [float(n) for _, d in paths for n in re.findall(r"-?\d+(?:\.\d+)?", d)]
+    left, right = int(min(points[0::2])) - 8, int(max(points[0::2])) + 9
+    top, bottom = int(min(points[1::2])) - 8, int(max(points[1::2])) + 9
+    width, height = right - left, bottom - top
+    for name, letters, dot_i, dot_j in (
+        ("logo-dark", "#E7E7E7", "#00FFFF", "#FFFF00"),  # the source's inks
         (
             "logo-light",
-            {
-                (255, 255, 255): "#1f2328",
-                (0, 255, 255): "#0097b2",
-                (255, 255, 0): "#e09b00",
-            },
-        ),
+            "#1F2328",
+            "#0097B2",
+            "#E09B00",
+        ),  # pure cyan and yellow vanish on white
     ):
-        rects = []
-        for y in range(top, bottom):
-            x = left
-            while x < right:
-                colour = picture.getpixel((x, y))
-                run = x
-                while run < right and picture.getpixel((run, y)) == colour:
-                    run += 1
-                if colour != (0, 0, 0):
-                    rects.append(
-                        f'<rect x="{x - left}" y="{y - top}" width="{run - x}" height="1" fill="{inks[colour]}"/>'
-                    )
-                x = run
-        width, height = right - left, bottom - top
+        inks = {"dot-i": dot_i, "dot-j": dot_j}
         (OUT / (name + ".svg")).write_text(
-            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width * 4}" '
-            f'height="{height * 4}" shape-rendering="crispEdges" role="img" aria-label="OUI-JA! Is anyone there?">'
-            + "".join("\n" + rect for rect in rects)
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{left} {top} {width} {height}" '
+            f'width="{width // 2}" height="{height // 2}" role="img" aria-label="OUI-JA!">'
+            + "".join(
+                f'\n<path fill="{inks.get(path, letters)}" fill-rule="evenodd" d="{d}"/>'
+                for path, d in paths
+            )
             + "\n</svg>\n",
             encoding="utf-8",
             newline="\n",
         )
-        print(name + ".svg", width, "x", height, len(rects), "rects")
+        print(name + ".svg", width, "x", height)
 
 
 def main():

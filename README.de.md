@@ -1,10 +1,7 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/logo-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="docs/img/logo-light.svg">
-  <img src="docs/img/logo-light.svg" alt="OUI-JA! Is anyone there?" width="484">
-</picture>
+<img src="docs/img/logo-light.svg#gh-light-mode-only" alt="OUI-JA!" width="484">
+<img src="docs/img/logo-dark.svg#gh-dark-mode-only" alt="OUI-JA!" width="484">
 
 <br><br>
 
@@ -14,7 +11,7 @@ Peer-to-Peer. Kein Konto. Kein eigener Server, den du betreiben musst.
 
 [English](README.md) · [Español](README.es.md) · [Français](README.fr.md) · **Deutsch** · [Polski](README.pl.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
 
-<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum 48K + Spectranext &nbsp;·&nbsp; GPL-2.0</sub>
+<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum + Spectranext &nbsp;·&nbsp; GPL-2.0</sub>
 
 <br>
 
@@ -33,9 +30,6 @@ Die Cartridge [Spectranext](https://docs.spectranext.net) bringt das WLAN und da
 [Rundgang](#rundgang) &nbsp;·&nbsp; [Schnellstart](#schnellstart) &nbsp;·&nbsp; [Steuerung](#steuerung) &nbsp;·&nbsp; [Neuigkeiten](#neuigkeiten) &nbsp;·&nbsp; [Funktionsweise](#funktionsweise) &nbsp;·&nbsp; [Bauen](#aus-dem-quellcode-bauen) &nbsp;·&nbsp; [Danksagungen](#danksagungen)
 
 </div>
-
-> [!NOTE]
-> OUI-JA! ist in Entwicklung und hat noch kein veröffentlichtes Release. Frühere Builds liefen auf der echten Cartridge. Der aktuelle Build besteht seine Z80-Testsuites und wartet darauf, im Emulator und auf der Hardware an die Reihe zu kommen.
 
 ## Auf einen Blick
 
@@ -149,7 +143,7 @@ Die Cartridge [Spectranext](https://docs.spectranext.net) bringt das WLAN und da
 
 **Du brauchst**
 
-- Einen ZX Spectrum 48K mit einer Spectranext-Cartridge, eingerichtet für dein WLAN.
+- Einen ZX Spectrum 48K, 128K, +2 oder +3 mit einer Spectranext-Cartridge, eingerichtet für dein WLAN. Die Cartridge startet jedes Modell im 48K-Modus, und mehr braucht OUI-JA! nicht.
 - Eine Firmware mit MATCH-Identität. Die Referenz ist `1.4-5217bab9`.
 - `OuijaZX.tap`. Bis das erste Release erscheint, [baue die Datei selbst](#aus-dem-quellcode-bauen): Es ist ein einziger Befehl.
 

@@ -1,10 +1,7 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/logo-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="docs/img/logo-light.svg">
-  <img src="docs/img/logo-light.svg" alt="OUI-JA! Is anyone there?" width="484">
-</picture>
+<img src="docs/img/logo-light.svg#gh-light-mode-only" alt="OUI-JA!" width="484">
+<img src="docs/img/logo-dark.svg#gh-dark-mode-only" alt="OUI-JA!" width="484">
 
 <br><br>
 
@@ -14,7 +11,7 @@ Spectranext カートリッジで、ロビー、リアルタイムの在席状�
 
 [English](README.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Polski](README.pl.md) · [简体中文](README.zh-CN.md) · **日本語**
 
-<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum 48K + Spectranext &nbsp;·&nbsp; GPL-2.0</sub>
+<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum + Spectranext &nbsp;·&nbsp; GPL-2.0</sub>
 
 <br>
 
@@ -33,9 +30,6 @@ OUI-JA! は、Spectrum がこれまで持たなかったインスタントメッ
 [ツアー](#ツアー) &nbsp;·&nbsp; [クイックスタート](#クイックスタート) &nbsp;·&nbsp; [操作方法](#操作方法) &nbsp;·&nbsp; [更新内容](#更新内容) &nbsp;·&nbsp; [仕組み](#仕組み) &nbsp;·&nbsp; [ビルド](#ソースからビルド) &nbsp;·&nbsp; [クレジット](#クレジット)
 
 </div>
-
-> [!NOTE]
-> OUI-JA! は開発中で、公開リリースはまだありません。以前のビルドは実機のカートリッジで動作しました。現在のビルドは Z80 のテストスイートに合格しており、エミュレーターと実機での確認を待っています。
 
 ## 概要
 
@@ -149,7 +143,7 @@ OUI-JA! は、Spectrum がこれまで持たなかったインスタントメッ
 
 **必要なもの**
 
-- Wi-Fi に接続設定済みの Spectranext カートリッジを挿した ZX Spectrum 48K。
+- Wi-Fi に接続設定済みの Spectranext カートリッジを挿した ZX Spectrum 48K、128K、+2、+3 のいずれか。カートリッジはどの機種も 48K モードで起動し、OUI-JA! に必要なのはそれだけです。
 - MATCH ID を持つファームウェア。基準は `1.4-5217bab9` です。
 - `OuijaZX.tap`。最初のリリースが公開されるまでは、[自分でビルドしてください](#ソースからビルド)。コマンド 1 つで済みます。
 

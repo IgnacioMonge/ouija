@@ -1,10 +1,7 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/logo-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="docs/img/logo-light.svg">
-  <img src="docs/img/logo-light.svg" alt="OUI-JA! Is anyone there?" width="484">
-</picture>
+<img src="docs/img/logo-light.svg#gh-light-mode-only" alt="OUI-JA!" width="484">
+<img src="docs/img/logo-dark.svg#gh-dark-mode-only" alt="OUI-JA!" width="484">
 
 <br><br>
 
@@ -14,7 +11,7 @@ Peer-to-peer. Bez konta. Bez własnego serwera do utrzymania.
 
 [English](README.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · **Polski** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
 
-<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum 48K + Spectranext &nbsp;·&nbsp; GPL-2.0</sub>
+<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum + Spectranext &nbsp;·&nbsp; GPL-2.0</sub>
 
 <br>
 
@@ -33,9 +30,6 @@ Kartridż [Spectranext](https://docs.spectranext.net) zapewnia Wi-Fi i TLS. Wszy
 [Przegląd](#przegląd) &nbsp;·&nbsp; [Szybki start](#szybki-start) &nbsp;·&nbsp; [Sterowanie](#sterowanie) &nbsp;·&nbsp; [Co nowego](#co-nowego) &nbsp;·&nbsp; [Jak to działa](#jak-to-działa) &nbsp;·&nbsp; [Kompilacja](#kompilacja-ze-źródeł) &nbsp;·&nbsp; [Podziękowania](#podziękowania)
 
 </div>
-
-> [!NOTE]
-> OUI-JA! jest w trakcie rozwoju i nie ma jeszcze opublikowanego wydania. Wcześniejsze kompilacje działały na prawdziwym kartridżu. Obecna przechodzi swoje zestawy testów Z80 i czeka na swoją kolej w emulatorze i na sprzęcie.
 
 ## W skrócie
 
@@ -149,7 +143,7 @@ Kartridż [Spectranext](https://docs.spectranext.net) zapewnia Wi-Fi i TLS. Wszy
 
 **Potrzebujesz**
 
-- ZX Spectrum 48K z kartridżem Spectranext skonfigurowanym do twojej sieci Wi-Fi.
+- ZX Spectrum 48K, 128K, +2 lub +3 z kartridżem Spectranext skonfigurowanym do twojej sieci Wi-Fi. Kartridż uruchamia każdy model w trybie 48K, a OUI-JA! więcej nie potrzebuje.
 - Firmware z tożsamością MATCH. Wersja referencyjna to `1.4-5217bab9`.
 - `OuijaZX.tap`. Do czasu opublikowania pierwszego wydania [skompiluj go](#kompilacja-ze-źródeł): to jedno polecenie.
 

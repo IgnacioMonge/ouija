@@ -1,10 +1,7 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/logo-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="docs/img/logo-light.svg">
-  <img src="docs/img/logo-light.svg" alt="OUI-JA! Is anyone there?" width="484">
-</picture>
+<img src="docs/img/logo-light.svg#gh-light-mode-only" alt="OUI-JA!" width="484">
+<img src="docs/img/logo-dark.svg#gh-dark-mode-only" alt="OUI-JA!" width="484">
 
 <br><br>
 
@@ -14,7 +11,7 @@ Pair à pair. Aucun compte. Aucun serveur à faire tourner vous-même.
 
 [English](README.md) · [Español](README.es.md) · **Français** · [Deutsch](README.de.md) · [Polski](README.pl.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
 
-<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum 48K + Spectranext &nbsp;·&nbsp; GPL-2.0</sub>
+<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum + Spectranext &nbsp;·&nbsp; GPL-2.0</sub>
 
 <br>
 
@@ -33,9 +30,6 @@ La cartouche [Spectranext](https://docs.spectranext.net) apporte le Wi-Fi et le 
 [Visite guidée](#visite-guidée) &nbsp;·&nbsp; [Démarrage rapide](#démarrage-rapide) &nbsp;·&nbsp; [Commandes](#commandes) &nbsp;·&nbsp; [Nouveautés](#nouveautés) &nbsp;·&nbsp; [Fonctionnement](#fonctionnement) &nbsp;·&nbsp; [Compiler](#compiler-depuis-les-sources) &nbsp;·&nbsp; [Crédits](#crédits)
 
 </div>
-
-> [!NOTE]
-> OUI-JA! est en développement et n'a encore aucune version publiée. Les compilations précédentes ont fonctionné sur la vraie cartouche. L'actuelle passe ses suites de tests Z80 et attend son tour sur l'émulateur et sur le matériel.
 
 ## En bref
 
@@ -149,7 +143,7 @@ La cartouche [Spectranext](https://docs.spectranext.net) apporte le Wi-Fi et le 
 
 **Il vous faut**
 
-- Un ZX Spectrum 48K avec une cartouche Spectranext, configurée sur votre Wi-Fi.
+- Un ZX Spectrum 48K, 128K, +2 ou +3 avec une cartouche Spectranext, configurée sur votre Wi-Fi. La cartouche démarre chaque modèle en mode 48K, le seul dont OUI-JA! a besoin.
 - Un firmware avec une identité MATCH. La référence est `1.4-5217bab9`.
 - `OuijaZX.tap`. Tant que la première version n'est pas publiée, [compilez-le](#compiler-depuis-les-sources) : c'est une seule commande.
 

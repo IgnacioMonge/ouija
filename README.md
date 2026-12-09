@@ -1,10 +1,7 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/logo-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="docs/img/logo-light.svg">
-  <img src="docs/img/logo-light.svg" alt="OUI-JA! Is anyone there?" width="484">
-</picture>
+<img src="docs/img/logo-light.svg#gh-light-mode-only" alt="OUI-JA!" width="484">
+<img src="docs/img/logo-dark.svg#gh-dark-mode-only" alt="OUI-JA!" width="484">
 
 <br><br>
 
@@ -14,7 +11,7 @@ Peer to peer. No account. No server of your own to run.
 
 **English** · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Polski](README.pl.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
 
-<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum 48K + Spectranext &nbsp;·&nbsp; GPL-2.0</sub>
+<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum + Spectranext &nbsp;·&nbsp; GPL-2.0</sub>
 
 <br>
 
@@ -33,9 +30,6 @@ The [Spectranext](https://docs.spectranext.net) cartridge brings the Wi-Fi and t
 [Tour](#tour) &nbsp;·&nbsp; [Quick start](#quick-start) &nbsp;·&nbsp; [Controls](#controls) &nbsp;·&nbsp; [What's new](#whats-new) &nbsp;·&nbsp; [How it works](#how-it-works) &nbsp;·&nbsp; [Build](#build-from-source) &nbsp;·&nbsp; [Credits](#credits)
 
 </div>
-
-> [!NOTE]
-> OUI-JA! is in development and has no published release yet. Earlier builds ran on the real cartridge. The current one passes its Z80 test suites and is waiting for its turn on the emulator and on hardware.
 
 ## At a glance
 
@@ -149,7 +143,7 @@ The [Spectranext](https://docs.spectranext.net) cartridge brings the Wi-Fi and t
 
 **You need**
 
-- A ZX Spectrum 48K with a Spectranext cartridge, set up on your Wi-Fi.
+- A ZX Spectrum 48K, 128K, +2 or +3 with a Spectranext cartridge, set up on your Wi-Fi. The cartridge starts every model in 48K mode, which is all OUI-JA! needs.
 - Firmware with a MATCH identity. The reference is `1.4-5217bab9`.
 - `OuijaZX.tap`. Until the first release is published, [build it](#build-from-source): it is one command.
 

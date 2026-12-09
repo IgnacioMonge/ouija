@@ -1,10 +1,7 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/logo-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="docs/img/logo-light.svg">
-  <img src="docs/img/logo-light.svg" alt="OUI-JA! Is anyone there?" width="484">
-</picture>
+<img src="docs/img/logo-light.svg#gh-light-mode-only" alt="OUI-JA!" width="484">
+<img src="docs/img/logo-dark.svg#gh-dark-mode-only" alt="OUI-JA!" width="484">
 
 <br><br>
 
@@ -14,7 +11,7 @@
 
 [English](README.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Polski](README.pl.md) · **简体中文** · [日本語](README.ja.md)
 
-<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum 48K + Spectranext &nbsp;·&nbsp; GPL-2.0</sub>
+<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum + Spectranext &nbsp;·&nbsp; GPL-2.0</sub>
 
 <br>
 
@@ -33,9 +30,6 @@ OUI-JA! 是 Spectrum 从未有过的即时通讯软件：九十年代末好友�
 [导览](#导览) &nbsp;·&nbsp; [快速上手](#快速上手) &nbsp;·&nbsp; [操作](#操作) &nbsp;·&nbsp; [更新内容](#更新内容) &nbsp;·&nbsp; [工作原理](#工作原理) &nbsp;·&nbsp; [构建](#从源码构建) &nbsp;·&nbsp; [致谢](#致谢)
 
 </div>
-
-> [!NOTE]
-> OUI-JA! 仍在开发中，尚未发布任何版本。早期构建曾在真实卡带上运行。当前构建已通过其 Z80 测试套件，正在等待轮到在模拟器和硬件上测试。
 
 ## 概览
 
@@ -149,7 +143,7 @@ OUI-JA! 是 Spectrum 从未有过的即时通讯软件：九十年代末好友�
 
 **你需要**
 
-- 一台 ZX Spectrum 48K，插有已连上你的 Wi-Fi 的 Spectranext 卡带。
+- 一台 ZX Spectrum 48K、128K、+2 或 +3，插有已连上你的 Wi-Fi 的 Spectranext 卡带。卡带会让每种机型都以 48K 模式启动，OUI-JA! 只需要这个模式。
 - 带有 MATCH 身份的固件。参考版本为 `1.4-5217bab9`。
 - `OuijaZX.tap`。在首个版本发布之前，请[自行构建](#从源码构建)：只需一条命令。
 

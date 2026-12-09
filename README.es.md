@@ -1,10 +1,7 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/logo-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="docs/img/logo-light.svg">
-  <img src="docs/img/logo-light.svg" alt="OUI-JA! Is anyone there?" width="484">
-</picture>
+<img src="docs/img/logo-light.svg#gh-light-mode-only" alt="OUI-JA!" width="484">
+<img src="docs/img/logo-dark.svg#gh-dark-mode-only" alt="OUI-JA!" width="484">
 
 <br><br>
 
@@ -14,7 +11,7 @@ De Spectrum a Spectrum. Sin cuentas. Sin servidor propio que mantener.
 
 [English](README.md) · **Español** · [Français](README.fr.md) · [Deutsch](README.de.md) · [Polski](README.pl.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
 
-<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum 48K + Spectranext &nbsp;·&nbsp; GPL-2.0</sub>
+<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum + Spectranext &nbsp;·&nbsp; GPL-2.0</sub>
 
 <br>
 
@@ -33,9 +30,6 @@ El cartucho [Spectranext](https://docs.spectranext.net) pone el Wi-Fi y el TLS. 
 [Recorrido](#recorrido) &nbsp;·&nbsp; [Inicio rápido](#inicio-rápido) &nbsp;·&nbsp; [Controles](#controles) &nbsp;·&nbsp; [Novedades](#novedades) &nbsp;·&nbsp; [Cómo funciona](#cómo-funciona) &nbsp;·&nbsp; [Compilar](#compilar-desde-el-código) &nbsp;·&nbsp; [Créditos](#créditos)
 
 </div>
-
-> [!NOTE]
-> OUI-JA! está en desarrollo y todavía no tiene ninguna versión publicada. Las compilaciones anteriores funcionaron en el cartucho real. La actual pasa sus pruebas en Z80 y espera su turno en el emulador y en el hardware.
 
 ## De un vistazo
 
@@ -149,7 +143,7 @@ El cartucho [Spectranext](https://docs.spectranext.net) pone el Wi-Fi y el TLS. 
 
 **Qué necesitas**
 
-- Un ZX Spectrum 48K con un cartucho Spectranext, configurado en tu Wi-Fi.
+- Un ZX Spectrum 48K, 128K, +2 o +3 con un cartucho Spectranext, configurado en tu Wi-Fi. El cartucho arranca cualquier modelo en modo 48K, que es todo lo que necesita OUI-JA!.
 - Firmware con identidad MATCH. La referencia es `1.4-5217bab9`.
 - `OuijaZX.tap`. Hasta que se publique la primera versión, [compílalo](#compilar-desde-el-código): es un solo comando.
 
