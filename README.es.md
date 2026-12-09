@@ -12,7 +12,7 @@
 Lobby, presencia en vivo y chats privados con un cartucho Spectranext.<br>
 De Spectrum a Spectrum. Sin cuentas. Sin servidor propio que mantener.
 
-[English](README.md) · **Español**
+[English](README.md) · **Español** · [Français](README.fr.md) · [Deutsch](README.de.md) · [Polski](README.pl.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
 
 <sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum 48K + Spectranext &nbsp;·&nbsp; GPL-2.0</sub>
 
@@ -56,14 +56,14 @@ El cartucho [Spectranext](https://docs.spectranext.net) pone el Wi-Fi y el TLS. 
 
 <table>
 <tr>
-<td width="528"><img src="docs/img/connect.png" alt="Bienvenida en el paso 3 de 3, entrando al lobby" width="512"></td>
-<td valign="middle"><b>Enciende y entra</b><br><br>Tres pasos y estás dentro: el cartucho se identifica, averigua su dirección pública y entra al lobby.<br><br>No hay que registrarse en nada. Tu identidad es el número de serie del cartucho y el nombre que le pusiste.</td>
+<td width="528"><img src="docs/img/startup.gif" alt="El logo de neón se enciende y la bienvenida recorre los tres pasos de conexión" width="512"></td>
+<td valign="middle"><b>Enciende y entra</b><br><br>El logo parpadea como un letrero de neón mientras se carga el programa. Luego, tres pasos y estás dentro: el cartucho se identifica, averigua su dirección pública y entra al lobby.<br><br>No hay que registrarse en nada. Tu identidad es el número de serie del cartucho y el nombre que le pusiste.</td>
 </tr>
 </table>
 
 <table>
 <tr>
-<td valign="middle"><b>Un lobby que no se detiene</b><br><br>La gente aparece, cambia de estado y se va mientras lees o escribes. Los favoritos desconectados conservan su último nombre conocido, incluso después de apagar y volver a cargar Ouija.<br><br>El verde es disponible, el medio disco ausente, el disco con barra ocupado y el aro hueco desconectado. Un punto en la esquina señala un favorito, un sobre un mensaje sin leer y un aspa un contacto bloqueado.</td>
+<td valign="middle"><b>Un lobby que no se detiene</b><br><br>La gente aparece, cambia de estado y se va mientras lees o escribes. Los favoritos desconectados conservan su último nombre conocido, incluso después de apagar y volver a cargar OUI-JA!.<br><br>El verde es disponible, el medio disco ausente, el disco con barra ocupado y el aro hueco desconectado. Un punto en la esquina señala un favorito, un sobre un mensaje sin leer y un aspa un contacto bloqueado.</td>
 <td width="528"><img src="docs/img/lobby.png" alt="Lista de contactos desplazada hasta los grupos del lobby y de bloqueados" width="512"></td>
 </tr>
 </table>
@@ -77,7 +77,7 @@ El cartucho [Spectranext](https://docs.spectranext.net) pone el Wi-Fi y el TLS. 
 
 <table>
 <tr>
-<td valign="middle"><b>Chats con memoria</b><br><br>Deja un chat a medio escribir, contesta a otra persona y vuelve: el borrador, el cursor y la línea que estabas leyendo siguen donde los dejaste.<br><br>Cada mensaje muestra su destino. <code>&gt;</code> llegó, <code>?</code> sigue en camino y <code>!</code> falló; un mensaje fallido vuelve al editor.</td>
+<td valign="middle"><b>Chats con memoria</b><br><br>Deja un chat a medio escribir, contesta a otra persona y vuelve: el borrador, el cursor y la línea que estabas leyendo siguen donde los dejaste.<br><br>Cada mensaje muestra su destino. <code>∧</code> sigue en camino, <code>&gt;</code> llegó y <code>!</code> falló; un mensaje fallido vuelve al editor.</td>
 <td width="528"><img src="docs/img/chat.png" alt="Un chat abierto con Felissa y un borrador en el editor" width="512"></td>
 </tr>
 </table>
@@ -99,7 +99,7 @@ El cartucho [Spectranext](https://docs.spectranext.net) pone el Wi-Fi y el TLS. 
 <table>
 <tr>
 <td width="528"><img src="docs/img/config-settings.png" alt="CONFIG, pestaña de ajustes" width="512"></td>
-<td valign="middle"><b>Ajustes</b><br><br>La zona horaria, el tema, la presencia inicial y el filtro de contactos se aplican durante la sesión. Para saltar la animación de entrada, pon <code>LOGO</code> en <code>OFF</code> y elige <code>SAVE</code>.</td>
+<td valign="middle"><b>Ajustes</b><br><br>La zona horaria, el tema, la presencia inicial y el filtro de contactos se aplican durante la sesión. <code>NAME</code> fija el nombre que ve el lobby. Para saltar la animación de entrada, pon <code>LOGO</code> en <code>OFF</code> y elige <code>SAVE</code>.</td>
 </tr>
 </table>
 
@@ -121,6 +121,13 @@ El cartucho [Spectranext](https://docs.spectranext.net) pone el Wi-Fi y el TLS. 
 <tr>
 <td valign="middle"><b>Ayuda a bordo</b><br><br>Las teclas que necesitas están a un menú de distancia, en la propia máquina.</td>
 <td width="528"><img src="docs/img/help.png" alt="Panel HELP con las teclas principales" width="512"></td>
+</tr>
+</table>
+
+<table>
+<tr>
+<td width="528"><img src="docs/img/about.png" alt="Panel ABOUT con la versión, los créditos, la licencia y la dirección del repositorio" width="512"></td>
+<td valign="middle"><b>Créditos</b><br><br>La versión, los créditos, la licencia y la dirección de este repositorio.</td>
 </tr>
 </table>
 
@@ -188,7 +195,7 @@ Si dos contactos tienen el mismo nombre, verás, por ejemplo, `ALEX·0A` y `ALEX
 
 ## Controles
 
-En el 48K de teclas de goma, <kbd>EDIT</kbd> es <kbd>CAPS SHIFT</kbd>+<kbd>1</kbd>, las flechas <kbd>←</kbd> <kbd>↓</kbd> <kbd>↑</kbd> <kbd>→</kbd> son <kbd>CAPS SHIFT</kbd>+<kbd>5</kbd> <kbd>6</kbd> <kbd>7</kbd> <kbd>8</kbd>, <kbd>BREAK</kbd> es <kbd>CAPS SHIFT</kbd>+<kbd>ESPACIO</kbd> y <kbd>DELETE</kbd> es <kbd>CAPS SHIFT</kbd>+<kbd>0</kbd>. En la tabla, <kbd>CS</kbd> significa <kbd>CAPS SHIFT</kbd>.
+En el 48K de teclas de goma, <kbd>EDIT</kbd> es <kbd>CAPS SHIFT</kbd>+<kbd>1</kbd>, las flechas <kbd>←</kbd> <kbd>↓</kbd> <kbd>↑</kbd> <kbd>→</kbd> son <kbd>CAPS SHIFT</kbd>+<kbd>5</kbd> <kbd>6</kbd> <kbd>7</kbd> <kbd>8</kbd>, <kbd>BREAK</kbd> es <kbd>CAPS SHIFT</kbd>+<kbd>SPACE</kbd> y <kbd>DELETE</kbd> es <kbd>CAPS SHIFT</kbd>+<kbd>0</kbd>. En la tabla, <kbd>CS</kbd> significa <kbd>CAPS SHIFT</kbd>.
 
 | Tecla | En la lista de contactos | En el editor del chat |
 |---|---|---|
@@ -231,7 +238,10 @@ La primera versión, todavía en desarrollo.
 - **Solicitudes de chat.** Un chat solo empieza cuando ambos lados quieren. Las solicitudes esperan hasta un minuto y siempre reciben respuesta.
 - **12 chats de 128 líneas.** El historial vive en la memoria del cartucho y cada chat recupera su borrador y su posición de lectura.
 - **Amigos y bloqueados** guardados en el cartucho, 32 de cada.
+- **Tu propio nombre.** Hasta 12 caracteres, se fija en CONFIG y se anuncia al lobby. El título del chat muestra los dos nombres.
+- **Nombres repetidos, distinguidos.** Los contactos que comparten nombre llevan un distintivo como `ALEX·0A`.
 - **CONFIG.** Zona horaria, estado inicial, filtro, tema, sonidos y logo de arranque opcional. Guarda los ajustes para la siguiente carga.
+- **Arranque de neón.** El logo se enciende a destellos mientras se carga el cliente.
 - **Sonidos.** Avisos por el altavoz para conexión, solicitudes, favoritos y mensajes.
 - **Cuatro temas**, que se cambian en vivo.
 - **Marca de scroll.** Cuatro puntos en el marco del chat indican tu posición mientras se mueve el historial.
@@ -303,5 +313,5 @@ OUI-JA! es software libre bajo la [Licencia Pública General de GNU, versión 2]
 
 <div align="center">
 <br>
-<sub>OUI-JA! es el nombre que muestra el banner. OuijaZX es el nombre de desarrollo, que conservan el repositorio, los binarios y los archivos.</sub>
+<sub>OUI-JA! es el nombre que muestra el banner. OuijaZX es el nombre de desarrollo, que usan los binarios y los archivos.</sub>
 </div>

@@ -1,11 +1,14 @@
 """README screenshots, taken from the linked Z80 client: no emulator window, no host redraw.
 Needs the build in build/ (tools/build.py). Writes the logo, the PNGs and the GIFs of docs/img.
-The cast and the conversation are those of the approved v40 scene in tools/test_v40.py.
+The cast and the conversation are those of the approved v40 scene in tools/test_v40.py,
+with a second Alex to show the badge that tells twin names apart.
 """
 
+import z80
 from PIL import Image
 
 from test_ui import (
+    _TAP,
     LIST,
     LISTS,
     ROOT,
@@ -43,7 +46,7 @@ CAST = (
     ("Nora", 0, 1),
     ("Teo", 0, 0),
     ("Luna", 1, 0),
-    ("Sol", 0, 0),
+    ("Alex", 0, 0),  # a second Alex: the lobby tells twins apart with a badge
     ("Alex", 1, 0),
     ("Noa", 2, 0),
     ("Max", 0, 1),
@@ -169,14 +172,50 @@ def saved_lists(m):
         sram_write(m, LISTS, at, data)
 
 
+def neon():
+    """The TAP's own loader, frame by frame, as test_ui.neon_loader_test runs it."""
+    origin = TABLE["__crt_org_code"]
+    m = z80.Z80Machine()
+    m.set_memory_block(origin, _TAP[3][1:-1])
+    m.set_memory_block(0x0038, b"\xfb\xc9")  # EI; RET for each ROM frame
+    m.set_memory_block(0x5FF0, b"\x00\x10")
+    m.pc, m.sp, m.iy = origin, 0x5FF0, 0x5C3A
+    m.set_breakpoint(0x1000)
+    frames = []
+    while m.pc != 0x1000:
+        assert len(frames) < 500, "the loader never handed over"
+        m.ticks_to_stop = 69888
+        m.run()
+        if m.halted:
+            frames.append(render(m))
+            m.on_handle_active_int()
+    return frames
+
+
 def connecting():
+    """Neon start-up at its own pace, then the three steps of the connection card."""
+    frames = []
+    for image in neon():
+        if frames and frames[-1][0].tobytes() == image.tobytes():
+            frames[-1] = (image, frames[-1][1] + 20)
+        else:
+            frames.append((image, 20))
+    frames[-1] = (frames[-1][0], 1500)
     m = stubbed_client()
     call(m, "_app_init")
-    m.sdk_stubs = {TABLE["_net_identify"]: (lambda: setattr(m, "hl", 0x2400), 2)}
+    shots = []
+    m.sdk_stubs = {
+        TABLE["_net_identify"]: (
+            lambda: (shots.append(render(m)), setattr(m, "hl", 0x2400)),
+            2,
+        )
+    }
     m.set_breakpoint(TABLE["_net_identify"])
     call(m, "_app_connect")
-    call(m, "_app_lobby_phase", 3)
-    save(render(m), "connect")
+    for phase in (2, 3):
+        call(m, "_app_lobby_phase", phase)
+        shots.append(render(m))
+    animate(frames + [(s, 1300) for s in shots[:-1]] + [(shots[-1], 2500)], "startup")
 
 
 def chat():
@@ -281,14 +320,17 @@ def panels():
     key(m, 3)
     menu_choose(m, 5, 0)
     save(render(m), "help")
+    key(m, 6)
+    save(render(m), "about")
 
 
 def logo():
-    """The wordmark and its caption as the client draws them, as pixel rectangles: one SVG for a
-    dark page and one for a light page."""
-    m = stubbed_client()
-    call(m, "_app_init")
-    picture = render(m).crop((0, 0, 160, 24))
+    """The wordmark and its caption as the last neon frame draws them, without the banner's version
+    label, as pixel rectangles: one SVG for a dark page and one for a light page."""
+    last = neon()[-1].crop((64, 88, 192, 112))  # where the loader centres the mark
+    picture = Image.eval(
+        last, lambda level: 255 if level else 0
+    )  # the frame is not BRIGHT
     left, top, right, bottom = picture.getbbox()
     for name, inks in (
         (

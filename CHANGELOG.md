@@ -50,7 +50,7 @@ El desplazamiento del chat al enviar y el aviso al recibir durante la lectura es
   - Las consultas del lobby reutilizan la conexión HTTPS y reconectan ante un cierre, un error o datos inesperados. El reloj sigue contando los fotogramas de espera de MATCH y UDP.
   - El arranque necesita el slot 0 como XFS local y 18 de las 20 páginas SRAM que deja libres el firmware 1.4. Si no encuentra el cartucho o no hay SRAM libre, se detiene con un aviso en lugar de continuar.
 - **Desarrollo y documentación**
-  - README en [inglés](README.md) y en [español](README.es.md) con logo para página clara u oscura, capturas, inicio rápido, edición del nombre desde CONFIG, controles y novedades por versión. `tools/screenshots.py` genera las imágenes desde el binario Z80.
+  - README en [inglés](README.md), [español](README.es.md), [francés](README.fr.md), [alemán](README.de.md), [polaco](README.pl.md), [chino simplificado](README.zh-CN.md) y [japonés](README.ja.md), con logo para página clara u oscura, capturas, inicio rápido, edición del nombre desde CONFIG, controles y novedades por versión. `tools/screenshots.py` genera desde el binario Z80 las imágenes, incluida la animación de arranque.
   - [Guía de desarrollo](docs/desarrollo.md): compilación, FuseX, ciclo de prueba y verificación.
   - `tools/build.py` compila el TAP con el SDK SpectraNext 0.15.0 fijado y registra memoria y hashes en `build/build.json`. Falla si un valor del mapa de memoria deja de coincidir entre C y ensamblador.
   - La compilación comprueba los hashes de las fuentes desde la generación de recursos hasta el empaquetado. Las pruebas Z80 toman del manifiesto el servicio y el desfase horario. El perfil admite horas UTC enteras entre −12 y +14.
@@ -61,4 +61,4 @@ El desplazamiento del chat al enviar y el aviso al recibir durante la lectura es
   - `tools/devloop.py` carga el TAP en FuseX o en el cartucho sin teclear. `tools/devpeer.py` y `tools/devcrowd.py` publican contactos de prueba en la red local. En `devcrowd.py`, `--call-device SERIAL` limita las solicitudes de LLAMA al cartucho indicado.
   - [Dossier de producto](specs/ouijazx.md) con requisitos, decisiones y medidas, y [procedencia y licencias](THIRD_PARTY.md) del código derivado de SpecTalkZX y NetChessZX, las fuentes Bow Commander e Ikkle-4 y ZX0.
 
-[Unreleased]: https://github.com/IgnacioMonge/OuijaZX/commits/main/
+[Unreleased]: https://github.com/IgnacioMonge/ouija/commits/main/

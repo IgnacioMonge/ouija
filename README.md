@@ -12,7 +12,7 @@
 A lobby, live presence and private chats over a Spectranext cartridge.<br>
 Peer to peer. No account. No server of your own to run.
 
-**English** · [Español](README.es.md)
+**English** · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Polski](README.pl.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
 
 <sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum 48K + Spectranext &nbsp;·&nbsp; GPL-2.0</sub>
 
@@ -56,14 +56,14 @@ The [Spectranext](https://docs.spectranext.net) cartridge brings the Wi-Fi and t
 
 <table>
 <tr>
-<td width="528"><img src="docs/img/connect.png" alt="Welcome card showing step 3 of 3, joining the lobby" width="512"></td>
-<td valign="middle"><b>Switch on, join in</b><br><br>Three steps and you are in: the cartridge identifies itself, finds its public address and joins the lobby.<br><br>There is nothing to sign up for. Your identity is the cartridge's serial and the name you gave it.</td>
+<td width="528"><img src="docs/img/startup.gif" alt="The neon logo flickers on, then the welcome card walks through its three connection steps" width="512"></td>
+<td valign="middle"><b>Switch on, join in</b><br><br>The logo flickers on like a neon sign while the program loads. Then three steps and you are in: the cartridge identifies itself, finds its public address and joins the lobby.<br><br>There is nothing to sign up for. Your identity is the cartridge's serial and the name you gave it.</td>
 </tr>
 </table>
 
 <table>
 <tr>
-<td valign="middle"><b>A lobby that keeps moving</b><br><br>People appear, change presence and leave while you read or type. Offline favourites keep their last known display name, even after you turn the Spectrum off and load Ouija again.<br><br>Green is online, a half disc is away, a barred disc is busy, a hollow ring is offline. A dot on the corner marks a favourite, an envelope an unread message and a cross a blocked contact.</td>
+<td valign="middle"><b>A lobby that keeps moving</b><br><br>People appear, change presence and leave while you read or type. Offline favourites keep their last known display name, even after you turn the Spectrum off and load OUI-JA! again.<br><br>Green is online, a half disc is away, a barred disc is busy, a hollow ring is offline. A dot on the corner marks a favourite, an envelope an unread message and a cross a blocked contact.</td>
 <td width="528"><img src="docs/img/lobby.png" alt="Contact list scrolled to the lobby and blocked groups" width="512"></td>
 </tr>
 </table>
@@ -77,7 +77,7 @@ The [Spectranext](https://docs.spectranext.net) cartridge brings the Wi-Fi and t
 
 <table>
 <tr>
-<td valign="middle"><b>Chats that remember</b><br><br>Leave a chat half-typed, answer someone else and come back: the draft, the cursor and the line you were reading are where you left them.<br><br>Every message shows its fate. <code>&gt;</code> was delivered, <code>?</code> is still on its way and <code>!</code> failed, and a failed message goes back to the editor.</td>
+<td valign="middle"><b>Chats that remember</b><br><br>Leave a chat half-typed, answer someone else and come back: the draft, the cursor and the line you were reading are where you left them.<br><br>Every message shows its fate. <code>∧</code> is still on its way, <code>&gt;</code> was delivered and <code>!</code> failed, and a failed message goes back to the editor.</td>
 <td width="528"><img src="docs/img/chat.png" alt="An open chat with Felissa and a draft in the editor" width="512"></td>
 </tr>
 </table>
@@ -99,7 +99,7 @@ The [Spectranext](https://docs.spectranext.net) cartridge brings the Wi-Fi and t
 <table>
 <tr>
 <td width="528"><img src="docs/img/config-settings.png" alt="CONFIG, settings tab" width="512"></td>
-<td valign="middle"><b>Settings</b><br><br>Time zone, theme, startup presence and contact filter apply during the session. To skip the opening animation, set <code>LOGO</code> to <code>OFF</code> and choose <code>SAVE</code>.</td>
+<td valign="middle"><b>Settings</b><br><br>Time zone, theme, startup presence and contact filter apply during the session. <code>NAME</code> sets the name the lobby sees. To skip the opening animation, set <code>LOGO</code> to <code>OFF</code> and choose <code>SAVE</code>.</td>
 </tr>
 </table>
 
@@ -121,6 +121,13 @@ The [Spectranext](https://docs.spectranext.net) cartridge brings the Wi-Fi and t
 <tr>
 <td valign="middle"><b>Help on board</b><br><br>The keys you need are one menu away, on the machine itself.</td>
 <td width="528"><img src="docs/img/help.png" alt="HELP panel listing the main keys" width="512"></td>
+</tr>
+</table>
+
+<table>
+<tr>
+<td width="528"><img src="docs/img/about.png" alt="ABOUT panel with the version, the credits, the licence and the repository address" width="512"></td>
+<td valign="middle"><b>About</b><br><br>The version, the credits, the licence and the address of this repository.</td>
 </tr>
 </table>
 
@@ -167,11 +174,11 @@ LOAD ""
 
 **Set your lobby name**
 
-Open `CONFIG > SETTINGS > NAME` and press <kbd>ENTER</kbd>. Edit the name (up to 12 characters) and press <kbd>ENTER</kbd> to save or <kbd>BREAK</kbd> to cancel. Ouija announces the change in the lobby while you stay connected. To use the cartridge name again, clear the field and press <kbd>ENTER</kbd>.
-
-**Say hello**
+Open `CONFIG > SETTINGS > NAME` and press <kbd>ENTER</kbd>. Edit the name (up to 12 characters) and press <kbd>ENTER</kbd> to save or <kbd>BREAK</kbd> to cancel. OUI-JA! announces the change in the lobby while you stay connected. To use the cartridge name again, clear the field and press <kbd>ENTER</kbd>.
 
 If two contacts share a name, their rows show distinct badges, for example `ALEX·0A` and `ALEX·0B`. A contact who shares your own name also gets a badge. The same badge follows the contact into the request notice and chat title.
+
+**Say hello**
 
 1. Wait for the three connection steps. The header turns to `ONLINE` and your name appears below the logo.
 2. Move to a contact with <kbd>CAPS SHIFT</kbd>+<kbd>6</kbd> / <kbd>7</kbd> and press <kbd>ENTER</kbd>. The first time, that sends a chat request.
@@ -231,7 +238,10 @@ The first version, still in development.
 - **Chat requests.** A chat starts only when both sides agree. Requests wait up to a minute and always get an answer.
 - **12 chats, 128 lines each.** History lives in the cartridge's memory and each chat restores its draft and reading position.
 - **Friends and blocks** saved on the cartridge, 32 of each.
+- **Your own name.** Up to 12 characters, set from CONFIG and announced to the lobby. The chat title shows both names.
+- **Twin names told apart.** Contacts who share a name get a badge such as `ALEX·0A`.
 - **CONFIG.** Time zone, startup presence, filter, theme, sounds and optional startup logo. Save settings to reuse them on the next launch.
+- **Neon start-up.** The logo flickers on while the client loads.
 - **Sounds.** Beeper cues for connection, requests, favourites and messages.
 - **Four themes**, switched live.
 - **Scroll mark.** Four dots on the chat frame show your position while the history moves.
@@ -303,5 +313,5 @@ OUI-JA! is free software under the [GNU General Public License, version 2](LICEN
 
 <div align="center">
 <br>
-<sub>OUI-JA! is the name on the banner. OuijaZX is the development name, kept by the repository, the binaries and the files.</sub>
+<sub>OUI-JA! is the name on the banner. OuijaZX is the development name, used by the binaries and the files.</sub>
 </div>
