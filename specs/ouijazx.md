@@ -1367,13 +1367,13 @@ Memoria es la única capa que pagina. El firmware 1.4 entrega 20 páginas de 4 K
 | 0 | 0 | Directorio: 128 × 21 B | 2.688 | `memory_boot` reserva; Contactos escribe |
 | 0 | 0, desde 2.688 | Listas guardadas: 2 × 261 B | 522 | Persistencia |
 | 0 | 0, desde 3.210 | Nombres validados de favoritos, 32 × 13 B | 416 | Persistencia |
-| 1 | 1 | Catálogo de avisos | 3.589 | El cargador lo deja en `$EE00`; `memory_boot` lo copia |
+| 1 | 1 | Catálogo de avisos | 3.589 | El cargador lo deja en `$EFFB`; `memory_boot` lo copia |
 | 2 | 2 | Assets: marco v40, cuatro temas y tira del menú | 1.016 | Cargador |
 | 2 | 2, desde 1.016 | Borradores: 12 × 121 B | 1.452 | Conversaciones |
 | 3 a 5 | 3 a 5 | Overlays `match`, `saved` y `panels`, expandidos, con su longitud en el desplazamiento 3.840 | 2.988, 3.510 y 1.517 | Cargador |
 | 6 a 17 | 6 a 17 | Historial: una página por chat, 128 registros de 32 B | 4.096 | `memory_boot` reserva; Persistencia escribe |
 
-**Carga.** El TAP lleva cuatro bloques CODE. El primero, `OuijaNeon`, ocupa 926 B temporales en `$6000`. El residente lo sobrescribe al terminar la animación. Si detecta el cartucho, antes de leer CONFIG libera con `FREEPAGE` las páginas que una carga anterior dejó con la marca `$4F` (§36). El lector conserva el descriptor de bloque en `$FE00-$FE10` hasta que el CRT toma su pila. `OuijaStg` contiene los assets en bruto y los tres overlays en ZX0, y se carga sobre el futuro BSS. `memory_stage` reserva las páginas 2 a 5 y expande cada overlay dentro de la suya. `OuijaCold` se carga en `$EE00` sin escribir en la pantalla. Ya en el cliente, `memory_boot` reserva las otras 14 páginas y copia el catálogo.
+**Carga.** El TAP lleva cuatro bloques CODE. El primero, `OuijaNeon`, ocupa temporalmente `$6000`. El residente lo sobrescribe al terminar la animación. Si detecta el cartucho, antes de leer CONFIG libera con `FREEPAGE` las páginas que una carga anterior dejó con la marca `$4F` (§36). El lector conserva el descriptor de bloque en `$FE00-$FE10` hasta que el CRT toma su pila. `OuijaStg` contiene los assets en bruto y los tres overlays en ZX0, y se carga sobre la futura BSS. Antes de leer el último bloque, `memory_stage` reserva las páginas 2 a 5 y expande cada overlay dentro de la suya. El lector restaura el estado de la cinta y carga `OuijaCold` en `$EFFB`. Ya en el cliente, `memory_boot` reserva las otras 14 páginas y copia el catálogo. Las medidas del nuevo cargador están en [§39](#39-margen-del-cargador-tap).
 
 **Arranque sin páginas.** Si el cartucho no tiene 18 páginas libres, el cliente muestra «No free SRAM. Power off and reload» antes de inicializar el lobby (hasta §31.14 decía «Press ENTER to retry», que no podía cumplir). ENTER reintenta y conserva las páginas ya obtenidas y lo que el cargador dejó en ellas. La tabla de páginas del firmware solo se borra en el arranque del cartucho. Desde §36, cada carga libera antes las páginas de la anterior. El aviso queda para cuando otro programa retiene páginas o el firmware no es uno de los comprobados. Si BASIC abre *streams* antes de cargar, la ROM reserva páginas propias y pueden faltar. Si el cartucho real dejara menos de 18 por la ruta de carga habitual, la alternativa es reservar la página de cada chat al abrirlo.
 
@@ -1802,3 +1802,20 @@ Resultado confirmado por el usuario («Sí, funciona»): los dos se ven en el lo
 **Carga sin TNFS.** El TAP se copió al slot 0 por USB con el protocolo de `device.spectranext.net`: RSP sobre el puerto CDC, con `vFile:open`, `vFile:pwrite`, `vFile:close` y `vFile:commit`. Quedó en flash y su SHA-256, leído de vuelta, coincide. Fuera de casa, el `boot.zx` del cartucho no alcanza `tnfs://192.168.0.211/`; la carga manual es `%fs 0`, `%tapein "OuijaZX.tap"` y `LOAD ""`.
 
 HW: la mensajería entre redes queda verificada en el cartucho. Siguen pendientes las pruebas físicas que enumera el changelog.
+
+## 39. Margen del cargador TAP
+
+El 2026-12-09 el usuario pidió poder dedicar al código residente los 3.283 B que quedaban hasta la reserva de pila. En el TAP público de §37 solo cabían 170 B más de residente porque los recursos comprimidos y el catálogo de avisos coincidían en RAM durante la carga.
+
+El BASIC lee el logo, el residente y `OuijaStg`. Ejecuta la segunda entrada del lector del REM para copiar los recursos a las cuatro páginas de SRAM. Solo entonces lee `OuijaCold` y arranca el residente. El REM guarda el bit 3 de `CTRLREG` antes de llamar a `memory_stage`. Si se detectó un Spectranext, restaura ese bit con el cartucho desactivado, incluso si faltaron páginas. Así la ROM puede leer el último bloque por la cinta que estaba seleccionada. El empaquetador admite que los dos bloques temporales se solapen y comprueba que cada uno termine como máximo en `$FE00`, donde empieza el descriptor de cinta. El enlace sigue protegiendo el catálogo frente al borrado de la BSS por el CRT.
+
+**Prueba del límite.** En una copia temporal del perfil público se añadieron 3.287 B de relleno a `rodata_user` y se volvieron a enlazar el residente y los overlays. La BSS terminó exactamente en `$FE00`. El bloque de recursos terminó en `$FC2B` y el catálogo sobrescribió 3.120 B ya copiados a SRAM. En Z80 pasaron la última lectura, la comparación de los recursos y los tres overlays, y el arranque por el CRT. El relleno pertenece únicamente a esa prueba.
+
+| Perfil (UTC+0) | TAP (B) | Residente (B) | Fin de BSS | Margen residente (B) | SHA-256 del TAP |
+|---|---:|---:|---|---:|---|
+| Público | 41.531 | 29.484 | `$F129` | 3.287 | `edbc8b69dae558265ecd77d40cb64ef16b28f7d848126a53aea47297dbcebad9` |
+| LAN | 41.526 | 29.483 | `$F128` | 3.288 | `abf9028e4315185e94bf199fc6d690a0308bebb35d499c2d8f4aabf409abb665` |
+
+En ambos perfiles la BSS ocupa 7.677 B, incluida la ventana de overlays de 3.840 B. Los overlays ocupan 2.988 B (match), 3.510 B (saved) y 1.517 B (panels). La pila reserva 512 B, con 110 B ejercitados por la suite Z80 y 64 B en el analizador MATCH.
+
+**Verificación.** Pasan las 69 comprobaciones Z80, XFS y las pruebas de `devloop` en los dos TAP. En la ROM BASIC de 48K, con la lectura de cinta simulada, `LOAD ""` ejecuta el logo y llega al punto de entrada del residente. El perfil local de FuseX contiene el TAP público byte por byte y `build/DEV.zx` contiene el lector del TAP LAN. Pendiente de prueba manual en FuseX y en el cartucho, incluida la recarga sin apagar.

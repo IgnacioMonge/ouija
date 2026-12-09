@@ -396,9 +396,8 @@ reserve_ok:
     ld   l, a
     ret
 
-; Called once from BASIC USR after all LOAD ""CODE blocks finish, before CRT startup,
-; to stage assets and overlays from OuijaStg (__BSS_head) into SRAM regions 2..5.
-; Preserves IX, IY, and HL' for ZX Spectrum BASIC.
+; The REM calls before the catalogue load. Carry set on a detected Spectranext, even
+; when pages run out: the caller must restore its tape trap. Preserve IX, IY and HL'.
 _memory_stage:
     push ix
     push iy
@@ -413,14 +412,9 @@ _memory_stage:
     ld   ix, __BSS_head
     ld   de, __BSS_head + 8
     ld   hl, _memory_pages + STAGE_BASE
+    ld   a, 1                     ; copy assets, then expand each overlay (mode 5)
 stage_loop:
     push bc
-    ld   a, b
-    cp   4
-    ld   a, 1
-    jr   z, stage_mode
-    ld   a, 5
-stage_mode:
     ld   (_memory_writes), a
     ld   c, (ix + 0)
     inc  ix
@@ -453,7 +447,10 @@ stage_mode:
 stage_next:
     inc  hl
     pop  bc
+    ld   a, 5
     djnz stage_loop
+stage_present:
+    scf
 stage_done:
     exx
     pop  hl
@@ -463,7 +460,7 @@ stage_done:
     ret
 stage_pop_done:
     pop  bc
-    jr   stage_done
+    jr   stage_present
 
 ; Overlay dispatcher called from 8-byte stubs: call _overlay_enter / defb ovl_id, fn_offset.
 ; Swaps caller HL and descriptor on stack cleanly without clobbering any register or stack arg.

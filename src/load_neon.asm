@@ -99,7 +99,6 @@ caption_byte:
     ld c,$47
     call paint_inks
 done:
-    ld bc,stage_entry           ; BASIC receives the staging address for this build
     ret
 
 ; Read the slot-0 preference before touching the screen, including when the tape

@@ -118,7 +118,7 @@ def _code_tap(name, payload, load=COLD_LOAD):
     return _tap_block(header) + _tap_block(b"\xff" + payload)
 
 
-def neon_block(build, origin, stage_addr):
+def neon_block(build, origin):
     """Use the live banner for the captions and the original wordmark for the first pulses."""
     from v40_assets import offset
     screen = (ROOT / "assets/ui-v40.screen").read_bytes()
@@ -140,7 +140,7 @@ def neon_block(build, origin, stage_addr):
     (build / "neon-pixels.bin").write_bytes(pixels)
     (build / "neon-inks.bin").write_bytes(inks)
     (build / "neon.asm").write_text(
-        f'org {origin}\ndefc stage_entry = {stage_addr}\ndefc OWNER = {_slot("MEMORY_OWNER")}\n'
+        f'org {origin}\ndefc OWNER = {_slot("MEMORY_OWNER")}\n'
         'INCLUDE "../src/load_neon.asm"\nINCLUDE "../src/memory_release.asm"\n', encoding="ascii")
     subprocess.run(["z88dk-z80asm", "-b", "-o=neon.bin", "neon.asm"], cwd=build, check=True)
     return _code_tap("OuijaNeon", (build / "neon.bin").read_bytes(), origin)
@@ -155,17 +155,21 @@ def tap(build, stage_addr, overlay_bins, stage_load, stack_floor, name="OuijaZX"
     slot_limit = _slot("OVERLAY_SLOT_BYTES")
     origin = int.from_bytes(code_header[14:16], "little")
     build = Path(build)
-    (build / "read-code.asm").write_text('INCLUDE "../src/load_block.asm"\n', encoding="ascii")
+    (build / "read-code.asm").write_text(
+        f'defc stage_entry = {stage_addr}\n'
+        'INCLUDE "../src/load_block.asm"\n', encoding="ascii")
     subprocess.run(["z88dk-z80asm", "-b", "-o=read-code.bin", "read-code.asm"], cwd=build, check=True)
     rem = b"\xea" + (build / "read-code.bin").read_bytes() + b"\r"
     # PROG is movable. The first REM holds the reader, five bytes from PROG.
     peek, let = bytes((0xBE,)), bytes((0xF1,))
-    reader = peek + _number(23635) + b"+" + _number(256) + b"*" + peek + _number(23636) + b"+" + _number(5)
+    # A single VAL keeps the long-path TNFS loader below the BASIC stack limit.
+    reader = bytes((VAL,)) + b'"' + peek + b'23635+256*' + peek + b'23636+5"'
     load_code = bytes((RANDOMIZE, USR)) + b"l"
     usr = bytes((USR,)) + _number(origin)
+    run_client = bytes((RANDOMIZE,)) + usr  # logo first, then the resident at the same origin
+    stage = bytes((RANDOMIZE, USR)) + b"(l+" + _number(2) + b")"
     line = b":".join((BLACK_SCREEN, bytes((CLEAR,)) + _number(origin - 1), let + b"l=" + reader,
-                      load_code, let + b"s=" + usr, load_code, load_code, load_code,
-                      bytes((RANDOMIZE, USR)) + b"s", bytes((RANDOMIZE,)) + usr)) + b"\r"
+                      load_code, run_client, load_code, load_code, stage, load_code, run_client)) + b"\r"
     program = (b"\x00\x01" + len(rem).to_bytes(2, "little") + rem
                + b"\x00\x0a" + len(line).to_bytes(2, "little") + line)
     assert origin - 1 - (23755 + len(program)) >= 512, (
@@ -193,11 +197,11 @@ def tap(build, stage_addr, overlay_bins, stage_load, stack_floor, name="OuijaZX"
         staged.append(zdata)
     stage_blob = b"".join(len(part).to_bytes(2, "little") for part in staged) + b"".join(staged)
     assert COLD_LOAD + len(cold) == stack_floor, "boot catalogue must end at the reserved stack"
-    assert stage_load + len(stage_blob) <= COLD_LOAD, (
-        f"staged blob ({len(stage_blob)} B at ${stage_load:04X}) overlaps the cold catalogue at ${COLD_LOAD:04X}"
+    assert stage_load + len(stage_blob) <= stack_floor, (
+        f"staged blob ({len(stage_blob)} B at ${stage_load:04X}) overlaps the tape descriptor at ${stack_floor:04X}"
     )
     tap_bytes = bytearray(_tap_block(basic) + _tap_block(b"\xff" + program)
-                          + neon_block(build, origin, stage_addr) + _tap_block(code_header[:-1]) + _tap_block(code[:-1]))
+                          + neon_block(build, origin) + _tap_block(code_header[:-1]) + _tap_block(code[:-1]))
     tap_bytes += _code_tap("OuijaStg", stage_blob, load=stage_load)
     tap_bytes += _code_tap("OuijaCold", cold)
     path.write_bytes(tap_bytes)

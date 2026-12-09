@@ -1,5 +1,7 @@
 # Continuación de OuijaZX
 
+Cargador TAP (2026-12-09, `main`). El [TAP público](build/native/OuijaZX.tap) tiene 3.287 B de margen para código residente y está preparado en el perfil local de FuseX. El [TAP LAN](build/lan/OuijaZX.tap) tiene 3.288 B y su lector está en `build/DEV.zx`. Ambos pasan las 69 comprobaciones Z80. Una copia de prueba del público arrancó con la BSS en `$FE00` tras ocupar los 3.287 B. Pendiente de prueba manual en FuseX y en el cartucho. [Medidas y hashes](specs/ouijazx.md#39-margen-del-cargador-tap).
+
 Prueba entre dos redes (2026-12-09, `main`). FuseX en la red de casa y el cartucho, con firmware `2.1-9ba5a90d`, en el punto de acceso de un iPhone: lobby, solicitud y mensajes en los dos sentidos, confirmado por el usuario. Mismo TAP público de 41.520 B, SHA-256 `0a59e29d…`, copiado al slot 0 por USB. Un punto de acceso anterior daba IP al cartucho pero no DNS, y el cliente mostraba «Cannot start UDP STUN». [Detalle](specs/ouijazx.md#38-prueba-entre-dos-redes).
 
 UTC+0 por defecto (2026-12-09, rama `claude/ouija-share-oleksandr-06764b` sobre `5d42afe`, integrada en `main` y subida a `origin` el mismo día, «Sí, súbelo»). `tools/build.py` compila en UTC+0 salvo que se indique `--utc-offset`. La zona se sigue cambiando en `CONFIG > SETTINGS`. TAP público de 41.520 B, SHA-256 `0a59e29d…`. Siguiente prueba: FuseX en la red de casa y el cartucho en el punto de acceso del móvil, los dos con el TAP público. HW PENDING. [Detalle](specs/ouijazx.md#37-huso-horario-por-defecto).

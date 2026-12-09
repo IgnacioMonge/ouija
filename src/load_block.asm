@@ -9,6 +9,21 @@ MACRO read_tape
     call $055e                  ; ROM pushes SA/LD-RET and reaches the normal tape entry
 ENDM
 defc descriptor = $fe00         ; unused until CRT takes its stack; above every loaded block
+    jr read_block               ; USR l reads one CODE block
+; USR (l+2) copies OuijaStg to SRAM before OuijaCold reuses its RAM.
+    ld bc,$033b
+    in a,(c)
+    and 8                       ; keep the tape trap as selected by BASIC
+    or $80                      ; page the cart out on return
+    push bc
+    push af
+    call stage_entry
+    pop hl                      ; H = saved control, carry = Spectranext detected
+    pop bc
+    ret nc                      ; on a miss the SDK already restored the port
+    out (c),h
+    ret
+read_block:
     push ix
 header:
     ld ix,descriptor

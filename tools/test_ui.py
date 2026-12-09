@@ -203,14 +203,14 @@ def boot():
         m.set_memory_block(0x4000, b"\xA5" * (65536 - 0x4000))
         m.set_memory_block(TABLE["__crt_org_code"], (BUILD / "OuijaZX_CODE.bin").read_bytes())
         m.set_memory_block(0x4000, bytes(6912))
-        m.set_memory_block(cold.COLD_LOAD, COLD)
         if present:
             m.set_memory_block(TABLE["_net_cartridge"], bytes.fromhex("2e01c9"))
-            # BASIC loaded OuijaStg at __BSS_head and ran USR _memory_stage once: four pages,
-            # four copies. The CRT then zeroes BSS (OuijaStg included) and keeps those pages.
+            # BASIC stages four pages, loads COLD, then hands off to the CRT.
             m.set_breakpoint(0x1003)
             stage_client(m, zero_bss=False)
             m.clear_breakpoint(0x1003)
+        else:
+            m.set_memory_block(cold.COLD_LOAD, COLD)
         m.leave(available)
         m.set_input_callback(lambda port: 0xFF)
         m.pc, m.sp = TABLE["__crt_org_code"], STACK_TOP & 0xFFFF
@@ -2469,22 +2469,39 @@ def neon_loader_test():
     end = 4 + int.from_bytes(program[2:4], "little")
     assert program[:2] == b"\0\1" and program[4] == 0xEA  # never execute the REM as BASIC
     assert program[end:end+2] == b"\0\x0a" and program[end+4:].startswith(cold.BLACK_SCREEN)
-    assert program[end+4:].count(bytes((cold.RANDOMIZE, cold.USR)) + b"l") == 4
+    usr = bytes((cold.RANDOMIZE, cold.USR))
+    read, run = usr + b"l", usr + cold._number(origin)
+    stage = usr + b"(l+" + cold._number(2) + b")"
+    assert program[end+4:].split(b":")[-7:] == [read, run, read, read, stage, read, run + b"\r"]
     reader = program[5:end-1]
+    reader_addr = 0x5D10  # relocated along with PROG
     # Exercise both tape positions: BASIC has consumed its own pair, or DEV has just opened the TAP.
-    for blocks in (_TAP[2:], _TAP):
+    for blocks, trap, present, available in (
+        (_TAP[2:], 8, True, 20), (_TAP, 8, True, 20), (_TAP[2:], 0, True, 20),
+        (_TAP[2:], 8, True, 1), (_TAP[2:], 8, False, 0),
+    ):
         tape = iter(blocks)
         m = z80.Z80Machine()
-        m.set_memory_block(0x5D10, reader)  # relocated along with PROG
+        m.leave(available)
+        initial = (0x80 if present else 0) | trap
+        control = initial
+        def port_out(port, value):
+            nonlocal control
+            if port == 0x033B:
+                control = value
+        m.set_input_callback(lambda port: (control ^ (0x80 if present else 0)) if port == 0x033B else 0xff)
+        m.set_output_callback(port_out)
+        m.set_memory_block(reader_addr, reader)
         m.set_breakpoint(0x055E)             # after the ROM's white OUT ($FE),A
         m.set_breakpoint(0x1000)
         for header, data in zip(_TAP[2::2], _TAP[3::2]):
             m.set_memory_block(0x5FF0, b"\x00\x10")
-            m.pc, m.sp = 0x5D10, 0x5FF0
+            m.pc, m.sp = reader_addr, 0x5FF0
             while m.pc != 0x1000:
                 m.ticks_to_stop = 69888
                 assert m.run() & m._BREAKPOINT_HIT
                 if m.pc == 0x055E:
+                    assert control == initial, "last read lost the original tape trap"
                     block = next(tape)
                     assert m.alt_af >> 8 == block[0] and m.alt_af & 1 and m.de == len(block) - 2
                     m.set_memory_block(m.ix, block[1:-1])
@@ -2495,9 +2512,23 @@ def neon_loader_test():
             dest = int.from_bytes(header[14:16], "little")
             assert bytes(m.memory[dest:dest+len(data)-2]) == data[1:-1]
             assert m.sp == 0x5FF2 and m.bc == 0
+            if header[2:12].rstrip() == b"OuijaStg":
+                m.pc, m.sp = reader_addr + 2, 0x5FF0
+                m.ix, m.iy, m.alt_hl = 0x1234, 0x5C3A, 0x2758
+                m.iff1 = m.iff2 = 1
+                m.ticks_to_stop = 5_000_000
+                while m.pc != 0x1000:
+                    assert not m.run() & m._TICKS_LIMIT_HIT, hex(m.pc)
+                assert (m.ix, m.iy, m.alt_hl, m.sp, m.iff1) == (0x1234, 0x5C3A, 0x2758, 0x5FF2, 1)
+                assert not m.paged_in and not m.page_stack and len(m.sram) == min(available, STAGED)
         assert next(tape, None) is None
+        if available >= STAGED:
+            assert bytes(region(m, ASSETS_PAGE)[:len(ASSETS)]) == ASSETS
+            for i, name in enumerate(("match", "saved", "panels")):
+                overlay = (BUILD / f"ovl_{name}.bin").read_bytes()
+                assert bytes(page(m, OVERLAY_PAGES + i)[:len(overlay)]) == overlay
     # A missing next block returns BASIC's tape error, never a jump into partial data.
-    m.pc, m.sp = 0x5D10, 0x5FF0
+    m.pc, m.sp = reader_addr, 0x5FF0
     m.ticks_to_stop = 69888
     assert m.run() & m._BREAKPOINT_HIT and m.pc == 0x055E
     m.pc = int.from_bytes(m.memory[m.sp:m.sp+2], "little")
@@ -2544,10 +2575,11 @@ def neon_loader_test():
     m.run()
     assert m.pc == 0x1000 and m.sp == 0x5FF2 and m.iy == 0x5C3A and not m.sram
     screen = bytes(m.memory[0x4000:0x5B00])
-    assert pixels(screen) == captioned and m.bc == TABLE["_memory_stage"]
+    assert pixels(screen) == captioned
     neon_handoff_test(screen)
     boot_logo_preference_test()
-    return ["TAP pulses all 48 BRIGHT attributes, adds only the subtitle on the last ignition",
+    return ["TAP stages before reading the catalogue and restores virtual/physical tape on full or partial reservation",
+            "TAP pulses all 48 BRIGHT attributes, adds only the subtitle on the last ignition",
             "Lobby renders the saved theme and applies online/offline startup before the first frame wait",
             "TAP reads slot 0 with the tape trap suspended; saved OFF skips all pixels and pulses"]
 
@@ -2634,7 +2666,7 @@ def boot_logo_preference_test():
         # Only the firmware holds pages, and nothing under the client's tag: nothing is freed.
         assert not m.frees and bytes(m.owners) == bytes(cart_sram.FIRMWARE_TAGS) + bytes(20)
         if skip:
-            assert m.pc == 0x1000 and not m.halted and m.bc == TABLE["_memory_stage"]
+            assert m.pc == 0x1000 and not m.halted
             assert not any(m.memory[0x4000:0x5b00])
         else:
             assert m.halted and any(m.memory[0x4000:0x5800])
