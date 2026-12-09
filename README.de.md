@@ -290,11 +290,11 @@ Der [Entwicklerleitfaden](docs/desarrollo.md) (auf Spanisch) behandelt den gepat
 OUI-JA! baut auf früheren Arbeiten auf:
 
 - **[SpecTalkZX](https://github.com/IgnacioMonge/spectalkzx)**: der Bildschirm-Renderer, die Hinweisleiste und die Tastaturabfrage.
-- **NetChessZX**: die Engine des unteren Menüs und die Auswahl in der Lobby.
+- **[Shatranj](https://github.com/IgnacioMonge/shatranj)**: die Engine des unteren Menüs und die Auswahl in der Lobby.
 - **Bow Commander** von Shrek / MB Maniax: die Schrift mit 64 Spalten.
 - **Ikkle-4** von Jack Oatley: die 4-Pixel-Schrift des Menüs und der Hinweise.
 - **ZX0** von Einar Saukas: Kompression des Bildschirmrahmens und der Code-Overlays.
-- **Spectranext**: die Cartridge, ihre Firmware und ihr SDK sowie der öffentliche MATCH-Dienst. Die Scroll-Markierung übernimmt die Idee vom SPX Browser der Firmware.
+- **Spectranext**: die Cartridge, ihre Firmware und ihr SDK sowie der öffentliche MATCH-Dienst.
 - **[FuseX](https://github.com/speccytools/fusex)**: der Emulator für die Tests.
 
 Revisionen, Lizenzen und was angepasst wurde, stehen in [THIRD_PARTY.md](THIRD_PARTY.md).

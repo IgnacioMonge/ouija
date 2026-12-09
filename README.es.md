@@ -290,11 +290,11 @@ La [guía de desarrollo](docs/desarrollo.md) explica el emulador FuseX parcheado
 OUI-JA! se apoya en trabajo anterior:
 
 - **[SpecTalkZX](https://github.com/IgnacioMonge/spectalkzx)**: el renderizador de pantalla, la barra de avisos y el lector de teclado.
-- **NetChessZX**: el motor del menú inferior y el selector del lobby.
+- **[Shatranj](https://github.com/IgnacioMonge/shatranj)**: el motor del menú inferior y el selector del lobby.
 - **Bow Commander**, de Shrek / MB Maniax: la fuente de 64 columnas.
 - **Ikkle-4**, de Jack Oatley: la fuente de 4 píxeles del menú y los avisos.
 - **ZX0**, de Einar Saukas: la compresión del marco de pantalla y de los overlays de código.
-- **Spectranext**: el cartucho, su firmware y su SDK, y el servicio público MATCH. La marca de scroll toma la idea del SPX Browser del firmware.
+- **Spectranext**: el cartucho, su firmware y su SDK, y el servicio público MATCH.
 - **[FuseX](https://github.com/speccytools/fusex)**: el emulador usado en las pruebas.
 
 Las revisiones, las licencias y lo que se adaptó están en [THIRD_PARTY.md](THIRD_PARTY.md).

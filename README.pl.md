@@ -290,11 +290,11 @@ Wynikiem jest `build/OuijaZX.tap`, ten sam plik dla kartridża i dla emulatora. 
 OUI-JA! opiera się na wcześniejszych pracach:
 
 - **[SpecTalkZX](https://github.com/IgnacioMonge/spectalkzx)**: renderer ekranu, pasek powiadomień i obsługa klawiatury.
-- **NetChessZX**: silnik dolnego menu i selektor w lobby.
+- **[Shatranj](https://github.com/IgnacioMonge/shatranj)**: silnik dolnego menu i selektor w lobby.
 - **Bow Commander** autorstwa Shrek / MB Maniax: czcionka 64-kolumnowa.
 - **Ikkle-4** autorstwa Jacka Oatleya: 4-pikselowa czcionka menu i powiadomień.
 - **ZX0** autorstwa Einara Saukasa: kompresja ramki ekranu i nakładek kodu (overlayów).
-- **Spectranext**: kartridż, jego firmware i SDK oraz publiczna usługa MATCH. Pomysł na znacznik przewijania pochodzi z SPX Browser w firmware.
+- **Spectranext**: kartridż, jego firmware i SDK oraz publiczna usługa MATCH.
 - **[FuseX](https://github.com/speccytools/fusex)**: emulator używany do testów.
 
 Rewizje, licencje i to, co zostało zaadaptowane, opisano w [THIRD_PARTY.md](THIRD_PARTY.md).

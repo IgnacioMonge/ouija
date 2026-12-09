@@ -290,11 +290,11 @@ python tools/build.py --spectranext ../SpectraNext
 OUI-JA! は先行する成果の上に成り立っています。
 
 - **[SpecTalkZX](https://github.com/IgnacioMonge/spectalkzx)**: 画面レンダラー、通知バー、キーボード読み取り。
-- **NetChessZX**: 下部メニューのエンジンとロビーの選択画面。
+- **[Shatranj](https://github.com/IgnacioMonge/shatranj)**: 下部メニューのエンジンとロビーの選択画面。
 - **Bow Commander** (Shrek / MB Maniax): 64 桁フォント。
 - **Ikkle-4** (Jack Oatley): メニューと通知の 4 ピクセルフォント。
 - **ZX0** (Einar Saukas): 画面フレームとコードオーバーレイの圧縮。
-- **Spectranext**: カートリッジ、そのファームウェアと SDK、公開 MATCH サービス。スクロールマークのアイデアはファームウェアの SPX Browser から借りています。
+- **Spectranext**: カートリッジ、そのファームウェアと SDK、公開 MATCH サービス。
 - **[FuseX](https://github.com/speccytools/fusex)**: テストに使うエミュレーター。
 
 リビジョン、ライセンス、改変内容は [THIRD_PARTY.md](THIRD_PARTY.md) にあります。

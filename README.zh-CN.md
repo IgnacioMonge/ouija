@@ -290,11 +290,11 @@ python tools/build.py --spectranext ../SpectraNext
 OUI-JA! 建立在前人的工作之上：
 
 - **[SpecTalkZX](https://github.com/IgnacioMonge/spectalkzx)**：屏幕渲染器、通知栏和键盘读取。
-- **NetChessZX**：底部菜单引擎和大厅选择器。
+- **[Shatranj](https://github.com/IgnacioMonge/shatranj)**：底部菜单引擎和大厅选择器。
 - **Bow Commander**，作者 Shrek / MB Maniax：64 列字体。
 - **Ikkle-4**，作者 Jack Oatley：菜单和通知使用的 4 像素字体。
 - **ZX0**，作者 Einar Saukas：屏幕边框和代码覆盖层（overlay）的压缩。
-- **Spectranext**：卡带、其固件和 SDK，以及公共 MATCH 服务。滚动标记的想法借鉴自固件中的 SPX Browser。
+- **Spectranext**：卡带、其固件和 SDK，以及公共 MATCH 服务。
 - **[FuseX](https://github.com/speccytools/fusex)**：用于测试的模拟器。
 
 各组件的修订版本、许可证以及改编内容见 [THIRD_PARTY.md](THIRD_PARTY.md)。

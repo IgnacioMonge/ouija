@@ -290,11 +290,11 @@ The [development guide](docs/desarrollo.md) (in Spanish) covers the patched Fuse
 OUI-JA! stands on earlier work:
 
 - **[SpecTalkZX](https://github.com/IgnacioMonge/spectalkzx)**: the screen renderer, the notice bar and the keyboard reader.
-- **NetChessZX**: the bottom menu engine and the lobby picker.
+- **[Shatranj](https://github.com/IgnacioMonge/shatranj)**: the bottom menu engine and the lobby picker.
 - **Bow Commander** by Shrek / MB Maniax: the 64-column font.
 - **Ikkle-4** by Jack Oatley: the 4-pixel font of the menu and the notices.
 - **ZX0** by Einar Saukas: compression of the screen frame and the code overlays.
-- **Spectranext**: the cartridge, its firmware and SDK, and the public MATCH service. The scroll mark borrows its idea from the firmware's SPX Browser.
+- **Spectranext**: the cartridge, its firmware and SDK, and the public MATCH service.
 - **[FuseX](https://github.com/speccytools/fusex)**: the emulator used for testing.
 
 Revisions, licences and what was adapted are in [THIRD_PARTY.md](THIRD_PARTY.md).

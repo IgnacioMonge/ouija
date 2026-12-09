@@ -290,11 +290,11 @@ Le [guide de développement](docs/desarrollo.md) (en espagnol) couvre l'émulate
 OUI-JA! s'appuie sur des travaux antérieurs :
 
 - **[SpecTalkZX](https://github.com/IgnacioMonge/spectalkzx)** : le moteur de rendu de l'écran, la barre de notifications et le lecteur de clavier.
-- **NetChessZX** : le moteur du menu du bas et le sélecteur du lobby.
+- **[Shatranj](https://github.com/IgnacioMonge/shatranj)** : le moteur du menu du bas et le sélecteur du lobby.
 - **Bow Commander** par Shrek / MB Maniax : la police de 64 colonnes.
 - **Ikkle-4** par Jack Oatley : la police de 4 pixels du menu et des notifications.
 - **ZX0** par Einar Saukas : la compression du cadre de l'écran et des overlays de code.
-- **Spectranext** : la cartouche, son firmware et son SDK, et le service public MATCH. Le repère de défilement emprunte son idée au SPX Browser du firmware.
+- **Spectranext** : la cartouche, son firmware et son SDK, et le service public MATCH.
 - **[FuseX](https://github.com/speccytools/fusex)** : l'émulateur utilisé pour les tests.
 
 Les révisions, les licences et ce qui a été adapté figurent dans [THIRD_PARTY.md](THIRD_PARTY.md).
