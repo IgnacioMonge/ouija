@@ -10,7 +10,7 @@ Fecha de inicio: 2026-11-04.
 Decisión T-19 (2026-11-06): aplicar el lote de hallazgos X-1..3, A-1..2, P-1 y C-1..7 aportado por el usuario; A-1 resuelto mediante «Añadir Olvidar contacto al menú». A-3 (un envío global) y P-2 (medidas físicas antes de optimizar selección/primera escritura) quedan como observaciones, sin cambios. Base `072305f`, rama de implementación `codex/ui-editor`. Original y disposición por hallazgo en [registro T-19](../work/external-audits/t19/registro.md).
 Decisión T-20 (2026-11-07): «lo del mensaje en la barra del user input debes arreglarlo». Al enviar se vacía la línea de entrada y el texto pasa a una copia de retransmisión de121B; si el envío falla, agota los30s sin ACK o se pierde la conexión, el texto vuelve a la línea salvo que ya haya otro borrador. Se puede escribir durante el envío pendiente; el siguiente sólo sale tras ese ACK (A-3 sin cambios). Rama `codex/send-clears-input` desde `063c087`. Medidas: laboratorio TAP36.396B, residente36.316B, final$EB9C, margen2.404B; nativa TAP36.076B, residente35.996B, final$EA5C, margen2.724B (+187B frente a T-19). Host PASS, CPU PASS34checks en ambos TAP, pila144B; HW PENDING.
 
-Prueba real 2026-11-07 (TAP nativo T-19 en cartucho, FuseX con STUN público y `ouijazx.v1` en la misma LAN): ambos se ven en el lobby, pero no hay entrega en ningún sentido. El router comparte una IP pública y no reenvía UDP hairpin (sonda STUN local: FAIL, puertos conservados, firewall local permitido). MATCH sólo intercambia la dirección pública, así que dos clientes detrás del mismo NAT sin hairpin no pueden enlazarse. Siguiente prueba: un extremo en otra red.
+Prueba real 2026-11-07 (TAP nativo T-19 en cartucho, FuseX con STUN público y `ouijazx.v1` en la misma LAN): ambos se ven en el lobby, pero no hay entrega en ningún sentido. El router comparte una IP pública y no reenvía UDP hairpin (sonda STUN local: FAIL, puertos conservados, firewall local permitido). MATCH sólo intercambia la dirección pública, así que dos clientes detrás del mismo NAT sin hairpin no pueden enlazarse. Siguiente prueba: un extremo en otra red. Hecha el 2026-12-09 ([§38](#38-prueba-entre-dos-redes)).
 
 Decisión T-21 del usuario (2026-11-07): «Vamos a usar esta fuente en OuijaZX. Además, quiero que sustituyas el badge de la derecha por este». Sustituye la fuente de64columnas por la de Bow Commander extraída del firmware Spectranext1.3-f844ddb7 y el badge del banner por el SCREEN$ aportado (`assets/badge-spectranext.scr`). Rama `codex/spectranext-font-badge` sobre `063c087`. Fuente de dominio público según el usuario (2026-11-07). Commit `4f49119`, integrado en `main` sobre T-20 el2026-11-07 por indicación del usuario («Sí, fusiona»); se renumera de T-20 a T-21 porque T-20 ya estaba publicado.
 
@@ -1787,3 +1787,18 @@ Decisión del usuario del 2026-12-09: «La aplicación debe compilar con UTC+0 p
 **Medidas.** Perfil público (`ouijazx.v1`, `stun.l.google.com:19302`, UTC+0): TAP de 41.520 B, SHA-256 `0a59e29d96729c3d6b4c14aeb0919480b5f88629e7367f78459c028d30506ba7`. Residente de 29.488 B y BSS de 7.677 B hasta `$F12D`. Quedan 3.283 B hasta la pila, con 512 B reservados. Página fría de 3.589 B y tres overlays: match 2.988 B, saved 3.510 B y panels 1.517 B. HW PENDING.
 
 **Verificación.** `tools/test_build.py` comprueba que sin `--utc-offset` el build pasa la validación y que los valores fuera de horas enteras o del rango se rechazan. Pasan también `test_net.py`, `test_client.py`, `test_saved_io.py`, `test_chat_pages.py` y las 68 comprobaciones Z80 de `test_ui.py` sobre este build.
+
+## 38. Prueba entre dos redes
+
+Prueba física del 2026-12-09, pendiente desde la del 2026-11-07 en una sola LAN (inicio del dossier). Los dos extremos cargan el TAP público de §37: 41.520 B, SHA-256 `0a59e29d…`, servicio `ouijazx.v1` y STUN `stun.l.google.com:19302`.
+
+- FuseX `1.10.0-fusex-0.8-sni`, con la ROM `1.4-5217bab9`, en el PC de la red de casa.
+- El cartucho, con firmware `2.1-9ba5a90d` (2026-12-06), conectado al punto de acceso de un iPhone. Carga el TAP desde su slot 0.
+
+Resultado confirmado por el usuario («Sí, funciona»): los dos se ven en el lobby, la solicitud se acepta y los mensajes llegan en los dos sentidos. Es la ruta real. MATCH intercambia las direcciones públicas obtenidas con STUN y los mensajes van por UDP directo entre dos NAT distintos, sin relay. Es también la primera ejecución documentada de OUIJA! con firmware 2.x.
+
+**Intento previo en otra red.** Con el cartucho en otro punto de acceso, el cliente se detenía en «Cannot start UDP STUN». La consola USB del cartucho (`wifi-status`, `resolve`) mostró la IP `192.168.202.26` y la puerta de enlace `192.168.202.89`, pero ningún nombre se resolvía, ni siquiera `google.com` (error 250). El firmware tampoco pudo resolver `ota.spectranext.net` al arrancar. El fallo era de esa red: con el iPhone, el mismo TAP conectó sin cambios. El aviso nombra el paso que falla en `src/net.c`, `spxn_resolve` del STUN o `spxudp_open`, y no distingue la falta de DNS.
+
+**Carga sin TNFS.** El TAP se copió al slot 0 por USB con el protocolo de `device.spectranext.net`: RSP sobre el puerto CDC, con `vFile:open`, `vFile:pwrite`, `vFile:close` y `vFile:commit`. Quedó en flash y su SHA-256, leído de vuelta, coincide. Fuera de casa, el `boot.zx` del cartucho no alcanza `tnfs://192.168.0.211/`; la carga manual es `%fs 0`, `%tapein "OuijaZX.tap"` y `LOAD ""`.
+
+HW: la mensajería entre redes queda verificada en el cartucho. Siguen pendientes las pruebas físicas que enumera el changelog.
