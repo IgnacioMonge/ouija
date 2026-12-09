@@ -1777,3 +1777,13 @@ Riesgo restante: un programa que conserve páginas con la marca `$4F` entre carg
 1. Cargar el TAP, volver a cargarlo sin apagar y comprobar que llega al lobby y conecta, también con un chat abierto en la primera carga. El reset conserva `$3000-$3FFF`, así que hay que comprobar que la primera carga no deja sockets abiertos. El reset del Spectrum, el menú NMI y `DEV.zx` deben dar el mismo resultado.
 2. `PAGEIN` y `PAGEOUT` dentro de la ventana de `OuijaNeon` con CTRLREG en `$80`. Hoy esa ventana solo usa IXCALL y HLCALL.
 3. Con el logo activo y con `LOGO` en `OFF`.
+
+## 37. Huso horario por defecto
+
+Decisión del usuario del 2026-12-09: «La aplicación debe compilar con UTC+0 por defecto, e incluir la opción de compilar para otra zona». Rama `claude/ouija-share-oleksandr-06764b`, sobre `main` `5d42afe`, integrada en `main` y subida a `origin` el mismo día («Sí, súbelo»).
+
+`tools/build.py` ya no toma el desfase del ordenador que compila. Sin `--utc-offset`, el TAP arranca en UTC+0. La opción sigue admitiendo horas enteras de −720 a +840 minutos. El valor solo fija la zona de partida: cada usuario la cambia en `CONFIG > SETTINGS` y la conserva con `SAVE`, así que un mismo TAP sirve en cualquier zona. El respaldo de `src/saved_io.c` para un desfase fuera de rango pasa también de UTC+1 a UTC+0.
+
+**Medidas.** Perfil público (`ouijazx.v1`, `stun.l.google.com:19302`, UTC+0): TAP de 41.520 B, SHA-256 `0a59e29d96729c3d6b4c14aeb0919480b5f88629e7367f78459c028d30506ba7`. Residente de 29.488 B y BSS de 7.677 B hasta `$F12D`. Quedan 3.283 B hasta la pila, con 512 B reservados. Página fría de 3.589 B y tres overlays: match 2.988 B, saved 3.510 B y panels 1.517 B. HW PENDING.
+
+**Verificación.** `tools/test_build.py` comprueba que sin `--utc-offset` el build pasa la validación y que los valores fuera de horas enteras o del rango se rechazan. Pasan también `test_net.py`, `test_client.py`, `test_saved_io.py`, `test_chat_pages.py` y las 68 comprobaciones Z80 de `test_ui.py` sobre este build.

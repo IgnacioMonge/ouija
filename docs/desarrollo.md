@@ -17,7 +17,7 @@ Resultado: `build/OuijaZX.tap`, para el cartucho y para FuseX. Un nuevo build lo
 | `--name NOMBRE` | Nombre de partida si no hay alias en CONFIG, hasta 12 letras, dígitos o guiones bajos | El nombre MATCH del cartucho |
 | `--service NOMBRE` | Separa un grupo de clientes compatibles | `ouijazx.v1` |
 | `--stun HOST`, `--stun-port N` | Servidor STUN | `stun.l.google.com:19302` |
-| `--utc-offset MINUTOS` | Desfase del reloj NTP en múltiplos de 60, de −720 a +840 | Desfase local al compilar. En zonas con fracción de hora, indicar un valor admitido. |
+| `--utc-offset MINUTOS` | Desfase del reloj NTP en múltiplos de 60, de −720 a +840 | `0` (UTC+0). Cada usuario puede cambiarlo en `CONFIG > SETTINGS` y guardarlo con `SAVE`. |
 
 El serial del cartucho identifica al dispositivo. La API de MATCH es `https://match.spectranext.net/match`. Se exige firmware con identidad MATCH; referencia: `1.4-5217bab9`. No hay cuentas ni tokens compilados.
 

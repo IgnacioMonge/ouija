@@ -26,7 +26,7 @@ OUIJA_STATIC_ASSERT(saved_io_search_slots, SAVED_LIMIT == 32u);
 #if (OUIJA_UTC_OFFSET / 60) >= -12 && (OUIJA_UTC_OFFSET / 60) <= 14
 #define DEFAULT_UTC_HOURS (OUIJA_UTC_OFFSET / 60)
 #else
-#define DEFAULT_UTC_HOURS 1
+#define DEFAULT_UTC_HOURS 0
 #endif
 
 /* The host tests compile the C below; the cartridge runs the ASM after it, routine by routine. */

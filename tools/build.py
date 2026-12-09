@@ -11,7 +11,6 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-from datetime import datetime
 
 from v40_assets import prepare as prepare_v40
 import cold as cold_page
@@ -201,9 +200,8 @@ def main():
     parser.add_argument("--service", default="ouijazx.v1")
     parser.add_argument("--stun", default="stun.l.google.com", help="STUN host")
     parser.add_argument("--stun-port", type=int, default=19302)
-    parser.add_argument("--utc-offset", type=int,
-                        default=int(datetime.now().astimezone().utcoffset().total_seconds() // 60),
-                        help="UTC offset in minutes, -720..840 in multiples of 60; default local offset (fractional-hour zones require an explicit whole-hour override)")
+    parser.add_argument("--utc-offset", type=int, default=0,
+                        help="UTC offset in minutes, -720..840 in multiples of 60; default 0 (UTC)")
     args = parser.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9_]{0,12}", args.name):
         parser.error("name must contain at most 12 letters, digits or underscores")

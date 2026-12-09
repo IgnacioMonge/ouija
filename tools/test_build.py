@@ -1,6 +1,5 @@
 """Fast build guards: source changes across all stages and whole-hour UTC settings."""
 import contextlib
-from datetime import timedelta
 import io
 from pathlib import Path
 import tempfile
@@ -59,21 +58,17 @@ class BuildGuards(unittest.TestCase):
                         build.main()
 
     def test_utc_offsets(self):
-        class FractionalZone:
-            @staticmethod
-            def now():
-                return SimpleNamespace(astimezone=lambda: SimpleNamespace(
-                    utcoffset=lambda: timedelta(minutes=330)))
-
-        for args in ([], ["--utc-offset", "330"], ["--utc-offset", "-750"], ["--utc-offset", "900"]):
-            with self.subTest(args=args), patch.object(build, "datetime", FractionalZone), \
-                    patch("sys.argv", ["build.py", *args]), contextlib.redirect_stderr(io.StringIO()) as stderr:
+        for args in (["--utc-offset", "330"], ["--utc-offset", "-750"], ["--utc-offset", "900"]):
+            with self.subTest(args=args), patch("sys.argv", ["build.py", *args]), \
+                    contextlib.redirect_stderr(io.StringIO()) as stderr:
                 with self.assertRaises(SystemExit) as result:
                     build.main()
                 self.assertEqual(result.exception.code, 2)
                 self.assertIn("multiples of 60", stderr.getvalue())
-        for minutes in (-720, 0, 60, 840):
-            with self.subTest(minutes=minutes), patch("sys.argv", ["build.py", "--utc-offset", str(minutes)]), \
+        # No --utc-offset means UTC+0, whatever the zone of the machine that builds.
+        for minutes in (None, -720, 0, 60, 840):
+            argv = ["build.py"] if minutes is None else ["build.py", "--utc-offset", str(minutes)]
+            with self.subTest(minutes=minutes), patch("sys.argv", argv), \
                     patch.object(build.subprocess, "check_output", side_effect=RuntimeError("validated")):
                 with self.assertRaisesRegex(RuntimeError, "validated"):
                     build.main()
