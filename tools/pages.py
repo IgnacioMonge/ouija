@@ -42,6 +42,9 @@ def main():
         )
     if not TAP.is_file():
         sys.exit(f"missing {TAP}: run tools/build.py and tools/archive.py native")
+    built = json.loads((TAP.parent / "build.json").read_text(encoding="utf-8"))
+    if (built["version"], built["service"]) != (version(), "ouijazx.v1"):
+        sys.exit(f"build/native holds {built['version']} for {built['service']}: rebuild the public TAP")
     if args.out.exists() and any(args.out.iterdir()):
         sys.exit(f"{args.out} must be new or empty")
 
@@ -80,6 +83,10 @@ def main():
         ROOT / "build/installer-preview.png",
     )
     shutil.copyfile(LANDING, args.out / "index.html")
+    # Licences ride along as host extras, outside index.txt and the SPXI package.
+    for folder in (args.out, args.out / "install"):
+        shutil.copyfile(ROOT / "LICENSE", folder / "LICENSE")
+        shutil.copyfile(sdk_tools.parent / "LICENSE", folder / "SpectraNext-LICENSE.txt")
     print(f"site staged in {args.out}")
 
 

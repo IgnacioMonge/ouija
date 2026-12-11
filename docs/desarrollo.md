@@ -117,7 +117,7 @@ El script toma `build/native/OuijaZX.tap`, así que antes hay que ejecutar `tool
 - **Raíz.** Es un recurso de carga directa: un `boot.zx` remoto que hace `%tapein "OUIJA.TAP"` y `LOAD ""` desde el montaje, junto con `OUIJA.TAP`, `index.txt` y `package.json` (`tools/package_resource.py` del SDK). La página de aterrizaje (`packaging/pages/index.html`) sustituye al `index.html` que genera el SDK.
 - **`install/`.** Es el instalador guiado del SDK (`tools/build_installer.py`). Copia `OUIJA.TAP`, `OUIJA.ZX` y `OUIJA.VER` al slot 0 y no toca `/OUIJAZX.*` ni `boot.zx`. Antes de arrancar el programa libera las páginas de SRAM en las que preparó el paquete. `build/installer-preview.png` muestra la pantalla con el panel del instalador.
 
-El contenido de `build/pages` se publica en la rama `gh-pages`. Direcciones: `https://ignaciomonge.github.io/ouija/` y `https://ignaciomonge.github.io/ouija/install/`.
+El script se niega a seguir si `build/native/build.json` no es del perfil público y de la versión actual. Añade `LICENSE` y `SpectraNext-LICENSE.txt` a la raíz y a `install/`, fuera de `index.txt`. El contenido de `build/pages` se publica en la rama `gh-pages`. Direcciones: `https://ignaciomonge.github.io/ouija/` y `https://ignaciomonge.github.io/ouija/install/`.
 
 ## Más documentación
 

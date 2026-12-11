@@ -54,6 +54,10 @@ OuijaZX aplica `tools/spectranext-save.patch` a esa copia de `driver/spxf_replac
 
 Copyright (c) 2026 M. Ignacio Monge García. El commit fijado declara licencia MIT para el código original del SDK. El conjunto `build/native` conserva el texto de esa revisión en `SpectraNext-LICENSE.txt`.
 
+### Recursos web de Spectranext
+
+`tools/pages.py` usa `tools/package_resource.py` y `tools/build_installer.py` de [IgnacioMonge/SpectraNext](https://github.com/IgnacioMonge/SpectraNext), revisión `fd0eb45`, para generar el sitio de GitHub Pages. El `boot.zx` remoto, `OUIJA.ZX`, `OUIJA.INS` y el formato `SPXI` de `OUIJA.PKG` son código generado por el SDK, con la licencia MIT de esa revisión, cuyo texto no cambia desde `7b5440e`. Las letras del panel del instalador son glifos de Ikkle-4 de Jack Oatley, ya atribuida arriba. La raíz del sitio y `install/` llevan `LICENSE` (GPL-2.0) y `SpectraNext-LICENSE.txt` (MIT) fuera de `index.txt`.
+
 ## NetChessZX / Shatranj
 
 Origen: repositorio de desarrollo privado `IgnacioMonge/NetChessZX`, revisión `66150ddd79244ec2b909ad75013b63ff0fb5de6b`, GPL v2 según README y LICENSE. Esa revisión no está en el repositorio público [IgnacioMonge/shatranj](https://github.com/IgnacioMonge/shatranj), del mismo autor y con la misma licencia. Los archivos reutilizados coinciden con esa revisión; hay cambios ajenos en otras partes del checkout que OuijaZX no modifica.
