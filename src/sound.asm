@@ -5,10 +5,7 @@ PUBLIC _sound_beep
 EXTERN asm_z80_push_di, asm_z80_pop_ei, _GLOBAL_ZX_PORT_FE
 
 _sound_beep:
-    ld   a, l
-    cp   5
-    ret  nc
-    ld   e, a
+    ld   e, l
     call asm_z80_push_di
     ld   d, 0
     ld   hl, sound_table

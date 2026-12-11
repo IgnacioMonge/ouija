@@ -144,6 +144,24 @@ static void bounded_reads(void)
     after_read_poll = SPXN_POLLHUP;
     assert(match_api_poll() == 1 && recv_calls == 1 && poll_calls == 2 && closes == 1);
 
+    /* A-07: POLLIN | POLLHUP with spxn_recv() == 0 handles HUP in the same poll (no 1500-tick stall). */
+    reset(); hangup = 0; fragment = 64;
+    length = (unsigned)sprintf(incoming, "HTTP/1.1 200 OK\r\n\r\n{}");
+    after_read_poll = SPXN_POLLIN | SPXN_POLLHUP;
+    zero_recv = 2;
+    assert(match_api_poll() == 1 && recv_calls == 2 && poll_calls == 2 && closes == 1);
+
+    reset(); hangup = 0; fragment = 64;
+    length = (unsigned)sprintf(incoming, "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n{}");
+    after_read_poll = SPXN_POLLIN | SPXN_POLLHUP;
+    zero_recv = 2;
+    assert(match_api_poll() == -1 && recv_calls == 2 && poll_calls == 2);
+
+    reset(); hangup = 1; fragment = 64;
+    strcpy(incoming, "HTTP/1.1"); length = 8;
+    zero_recv = 1;
+    assert(match_api_poll() == -1 && recv_calls == 1 && poll_calls == 1);
+
     /* One idle tick per call, even when the previous call made two reads. */
     reset(); hangup = 0; fragment = 1;
     strcpy(incoming, "HT"); length = 2;
@@ -576,6 +594,62 @@ int main(void)
     n = (unsigned)strlen(incoming);
     memset(incoming + n, 'x', 130);
     length = n + 130;
+    assert(run() == -1);
+    /* A-06: ignored headers >127 B succeed once terminated; oversized known or colonless headers fail. */
+    reset();
+    n = (unsigned)sprintf(incoming, "HTTP/1.1 200 OK\r\nX-Long: ");
+    memset(incoming + n, 'X', 200); n += 200;
+    n += (unsigned)sprintf(incoming + n, "\r\nX-Second:\t");
+    memset(incoming + n, 'y', 140); n += 140;
+    n += (unsigned)sprintf(incoming + n, "\r\nContent-Length: 2\r\n\r\n{}");
+    length = n;
+    assert(run() == 1 && match_api_reply()->type == MATCH_REPLY_EMPTY);
+    /* Known headers up to 127 B work; >=128 B fail even when only trailing spaces overflow. */
+    reset();
+    n = (unsigned)sprintf(incoming, "HTTP/1.1 200 OK\r\nContent-Length: 2");
+    {
+        unsigned pad = 127u - (unsigned)strlen("Content-Length: 2");
+        memset(incoming + n, ' ', pad); n += pad;
+    }
+    n += (unsigned)sprintf(incoming + n, "\r\n\r\n{}");
+    length = n;
+    assert(run() == 1 && match_api_reply()->type == MATCH_REPLY_EMPTY);
+    reset();
+    n = (unsigned)sprintf(incoming, "HTTP/1.1 200 OK\r\nContent-Length: 2");
+    memset(incoming + n, ' ', 120); n += 120;
+    n += (unsigned)sprintf(incoming + n, "\r\n\r\n{}");
+    length = n;
+    assert(run() == -1);
+    reset();
+    n = (unsigned)sprintf(incoming, "HTTP/1.1 200 OK\r\nConnection: keep-alive");
+    memset(incoming + n, ' ', 120); n += 120;
+    n += (unsigned)sprintf(incoming + n, "\r\nContent-Length: 2\r\n\r\n{}");
+    length = n;
+    assert(run() == -1);
+    reset();
+    n = (unsigned)sprintf(incoming, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked");
+    memset(incoming + n, ' ', 120); n += 120;
+    n += (unsigned)sprintf(incoming + n, "\r\n\r\n2\r\n{}\r\n0\r\n\r\n");
+    length = n;
+    assert(run() == -1);
+    reset();
+    n = (unsigned)sprintf(incoming, "HTTP/1.1 200 OK\r\n");
+    memset(incoming + n, 'x', 130); n += 130;
+    n += (unsigned)sprintf(incoming + n, ": value\r\nContent-Length: 2\r\n\r\n{}");
+    length = n;
+    assert(run() == -1);
+    reset();
+    n = (unsigned)sprintf(incoming, "HTTP/1.1 200 OK\r\nX-Long: ");
+    memset(incoming + n, 'x', 130); n += 130;
+    incoming[n++] = '\x01';
+    n += (unsigned)sprintf(incoming + n, "\r\nContent-Length: 2\r\n\r\n{}");
+    length = n;
+    assert(run() == -1);
+    reset();
+    n = (unsigned)sprintf(incoming, "HTTP/1.1 200 ");
+    memset(incoming + n, 'O', 130); n += 130;
+    n += (unsigned)sprintf(incoming + n, "\r\nContent-Length: 2\r\n\r\n{}");
+    length = n;
     assert(run() == -1);
     reset();
     strcpy(incoming, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n700\r\n{}");

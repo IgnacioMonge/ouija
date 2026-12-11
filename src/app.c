@@ -751,7 +751,7 @@ void app_request_gone(uint8_t slot) __z88dk_fastcall
 void conversation_arrived(uint8_t slot) __z88dk_fastcall
 {
     last_unread = slot;
-    notify_join(MSG(MESSAGE_FROM), conversation_peer_name(slot));
+    notify_join(MSG(MESSAGE_FROM), view_peer_label(slot));
     ui_render(UI_LOBBY | UI_STATUS);
 }
 
@@ -788,11 +788,16 @@ static void select_contact(uint8_t slot) __z88dk_fastcall
    its link comes up behind it; anyone else's chat opens when they accept. */
 static void activate(uint8_t slot) __z88dk_fastcall
 {
-    uint8_t t = trust_of(slot);
+    uint8_t t;
+    if (slot >= MAX_CONTACTS) return;
+    t = trust_of(slot);
     point(slot, UI_LOBBY);
     if (t == TRUST_BLOCKED) ui_notify(blocked_notice);
     /* An offline contact opens nothing new; the chat it already has stays readable. */
-    else if (!contacts_status(slot)->online && !conversation_has(slot)) app_answer(slot, MSG(OFFLINE));
+    else if (!contacts_status(slot)->online) {
+        if (conversation_has(slot)) select_contact(slot);
+        else app_answer(slot, MSG(OFFLINE));
+    }
     /* A chat is taken when its link comes up; a request needs one free now. */
     else if (t != TRUST_REQUEST && !conversation_available(slot)) ui_notify(chats_full);
     else if (t == TRUST_ACCEPTED) { (void)conversation_open(slot); select_contact(slot); net_request(slot); }
@@ -1138,12 +1143,15 @@ static void cfg_name_key(uint8_t key) __z88dk_fastcall
             return;
         }
         if (key == 13) {
+            uint8_t i, result;
+            for (i = 0; i < len && name_edit[i] == ' '; ++i) {}
+            if (i == len) len = 0;
             name_edit[len] = 0;
-            uint8_t result = app_store_name(name_edit);
+            result = app_store_name(name_edit);
             if (result == 1) {
                 app_facts.cfg_name_edit = 0;
                 ui_notify_now(MSG(NAME_SAVED));
-                ui_render(UI_CHAT);
+                ui_render(UI_CHAT | UI_STATUS | UI_LOBBY);
                 return;
             }
             ui_notify_now(MSG_IF(result == SAVED_LIST_UNVERIFIED, SAVE_UNVERIFIED, NAME_UNSAVED));
@@ -1616,7 +1624,9 @@ void app_key(uint8_t key) __z88dk_fastcall
         if ((key | 32) == 'y') {
             ui_consume_confirmation(key);
             if (!conversation_open(app_facts.selected)) { ui_notify(chats_full); return; }
-            contacts_answer(app_facts.selected, 1); select_contact(app_facts.selected); net_request(app_facts.selected); ui_notify(MSG(ACCEPTED));
+            contacts_answer(app_facts.selected, 1);
+            if (!contact_listed(app_facts.selected)) contacts_toggle_favorites();
+            select_contact(app_facts.selected); net_request(app_facts.selected); ui_notify(MSG(ACCEPTED));
             return;
         }
         if ((key | 32) == 'n') {
@@ -1670,8 +1680,10 @@ void app_key(uint8_t key) __z88dk_fastcall
     if (key == 129 || key == 132) { scroll_chat(1); return; }
     if (key == 130 || key == 133) { app_menu_open(); return; }
     if (key == 13 && (app_facts.roster_focus || app_facts.selected != app_facts.open)) {
-        if (app_facts.selected == app_facts.open) select_contact(app_facts.open);
-        else activate(app_facts.selected);
+        if (app_facts.selected < MAX_CONTACTS) {
+            if (app_facts.selected == app_facts.open) select_contact(app_facts.open);
+            else activate(app_facts.selected);
+        }
         return;
     }
     if (app_facts.roster_focus) return;
@@ -1793,6 +1805,11 @@ void app_key(uint8_t key) __naked __z88dk_fastcall
         ld h,1
         push hl
         call _contacts_answer
+        ld hl,(_app_facts+1)
+        call _contact_listed
+        ld a,l
+        or a
+        call z,_contacts_toggle_favorites
         ld hl,(_app_facts+1)
         call _select_contact
         ld hl,(_app_facts+1)
@@ -1961,6 +1978,8 @@ void app_key(uint8_t key) __naked __z88dk_fastcall
         jr z,ak_type
         ld hl,(_app_facts+1)        ; L = selected, H = open
         ld a,l
+        cp 128
+        ret nc
         cp h
         jp nz,_activate
         jp _select_contact
@@ -2167,7 +2186,7 @@ static void app_menu_block(void)
         suspend_chat(slot);
     }
     ui_notify_now(MSG_IF(on, BLOCKED, UNBLOCKED));
-    ui_render(UI_LOBBY);
+    settle();
 }
 
 /* Offline, any state connects and is announced with it (net.c sends local_state). */

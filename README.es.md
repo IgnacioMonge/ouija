@@ -11,7 +11,7 @@ De Spectrum a Spectrum. Sin cuentas. Sin servidor propio que mantener.
 
 [English](README.md) · **Español** · [Français](README.fr.md) · [Deutsch](README.de.md) · [Polski](README.pl.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
 
-<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum + Spectranext &nbsp;·&nbsp; GPL-2.0</sub>
+<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum + Spectranext &nbsp;·&nbsp; GPL-2.0-only</sub>
 
 <br>
 
@@ -185,7 +185,7 @@ Si dos contactos tienen el mismo nombre, verás, por ejemplo, `ALEX·0A` y `ALEX
 | `No Spectranext. Press ENTER to retry` | No se ha encontrado el cartucho. Revísalo y pulsa <kbd>ENTER</kbd>. |
 | `No free SRAM. Power off and reload` | OUIJA! necesita 18 de las 20 páginas de memoria que el cartucho tiene libres tras un arranque en frío. Volver a cargarlo libera las páginas de la carga anterior, pero otro programa puede retener alguna. Apaga, enciende y cárgalo antes que nada. |
 | `Firmware has no MATCH identity` | Actualiza el firmware del cartucho. |
-| `Saved lists unreadable; retry ONLINE` | Amigos, bloqueos y ajustes viven en el almacenamiento local del cartucho, el slot 0. Comprueba que está disponible y elige `STATUS` > `ONLINE`. |
+| `Saved lists unreadable; retry ONLINE` | Amigos, bloqueos, ajustes y nombres guardados viven en el almacenamiento XFS del cartucho, slot 0 (`/OUIJAZX.FAV`, `/OUIJAZX.BLK`, `/OUIJAZX.CFG`, `/OUIJAZX.NAM`, `/OZFR00.NAM`..`/OZFR1F.NAM`). Comprueba que el slot 0 esté disponible, o haz copia de seguridad y borra los archivos dañados, y elige `STATUS` > `ONLINE`. |
 
 ## Controles
 
@@ -253,13 +253,13 @@ flowchart LR
     A <-->|"UDP: mensajes, acuses, keep-alives"| B
 ```
 
-Cada máquina se anuncia por HTTPS en el servicio público MATCH de Spectranext y lee quién más está. Cuando dos personas aceptan hablar, MATCH entrega a cada una la dirección pública de la otra, obtenida con STUN. A partir de ahí los mensajes van directos de un Spectrum al otro por UDP, y cada uno se confirma con un acuse.
+Cada máquina se anuncia por HTTPS en el servicio público MATCH de Spectranext y lee quién más está. Cuando alguien solicita un chat, MATCH devuelve de inmediato a ambas partes la dirección IP pública y el puerto UDP de la otra (obtenidos con STUN) —antes del permiso con Y/N e incluso si quien llama está bloqueado—, mientras que el cliente solo abre el chat y acepta mensajes cuando pulsas Y. A partir de ahí los mensajes van directos de un Spectrum al otro por UDP, y cada uno se confirma con un acuse.
 
 No existe un servidor OuijaZX. Eso lo mantiene sencillo, y marca los límites:
 
-- **Sin cifrado entre pares y sin identidades verificadas.** MATCH encamina; no autentica. Un bloqueo no frena a quien falsifique su identificador.
+- **Sin cifrado entre pares y sin identidades verificadas.** MATCH encamina; no autentica. Un bloqueo frena las solicitudes normales, pero no a quien falsifique su número de serie, y un favorito suplantado puede sobrescribir su nombre en caché en XFS.
 - **Hace falta una ruta UDP directa.** No hay relay. Dos máquinas detrás del mismo router solo se enlazan si el router admite UDP hairpin.
-- **El historial dura lo que la sesión.** Vive en la RAM del cartucho y se pierde al apagar o reiniciar. Amigos, bloqueos y ajustes sí se guardan.
+- **El historial dura lo que la sesión.** Vive en la RAM del cartucho y se pierde al apagar o reiniciar. Amigos, bloqueos, ajustes y nombres guardados sí persisten en el slot 0 de XFS.
 - **Sin buzón offline.** Los dos lados deben estar conectados.
 - **Puedes escribir 118 caracteres** entre las dos líneas del editor. Cuando se llenan, borra un carácter para hacer sitio. Los mensajes recibidos admiten hasta 120 caracteres. Los mensajes se muestran en mayúsculas y la interfaz está en inglés.
 
@@ -303,7 +303,7 @@ Las revisiones, las licencias y lo que se adaptó están en [THIRD_PARTY.md](THI
 
 Copyright © 2026 M. Ignacio Monge García.
 
-OUIJA! es software libre bajo la [Licencia Pública General de GNU, versión 2](LICENSE).
+OUIJA! es software libre bajo la [Licencia Pública General de GNU, versión 2](LICENSE) (GPL-2.0-only).
 
 <div align="center">
 <br>

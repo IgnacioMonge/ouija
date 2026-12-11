@@ -14,7 +14,7 @@
     pop ix
     ei
     or a
-    jp nz,done
+    ret nz
     ld hl,logo_pixels
     ld de,$4868                 ; row 11, column 8
 scan:
@@ -106,6 +106,7 @@ done:
 boot_preference:
     ld bc,$033b
     in a,(c)
+    and $f8
     ld d,a
     and 8
     out (c),a

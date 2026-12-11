@@ -80,7 +80,10 @@ lobby in about 240k T, a cursor move took about 154k T, and a blink took up to 1
 
 ## Memory (cartridge SRAM)
 
-See `src/memory.asm` and the `spectranext-paging` notes. In brief: `RESERVEPAGE $3E9F` gives
-4 KB pages, accessed through Page B (`$2000`–`$2FFF`) between `PAGEIN $3FF9` and
-`PAGEOUT $007C`, with `PUSHPAGEB`/`POPPAGEB` under DI. There is no free call. Only
-`memory.c`/`memory.asm` page (`tools/test_layers.py`).
+See `src/memory.asm`, `src/memory_release.asm` and the `spectranext-paging` notes. In brief:
+`RESERVEPAGE $3E9F` gives 4 KB pages, accessed through Page B (`$2000`–`$2FFF`) between
+`PAGEIN $3FF9` and `PAGEOUT $007C`, with `PUSHPAGEB`/`POPPAGEB` under DI. `FREEPAGE $3EA2`
+exists, and `src/memory_release.asm` (in the discardable `OuijaNeon` loader block) uses it on
+boot to free prior `0x4F`-tagged pages when `RESERVEPAGE`'s routine matches verified firmwares
+(`0.8`–`1.6`; `2.1` pending verification), leaving runtime code free of `FREEPAGE`. Only
+`memory.c`/`memory.asm` (and boot-only `memory_release.asm`) touch paging (`tools/test_layers.py`).

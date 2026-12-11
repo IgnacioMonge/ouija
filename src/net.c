@@ -296,7 +296,7 @@ void net_forget(uint8_t slot) __z88dk_fastcall
     /* A pending discovery reply may name this contact before the slot is reused. */
     match_api_close(); phase = due = 0; select_slot = NO_PEER;
     if (ring_slot == slot) ring_slot = NO_PEER;
-    if (ring_slot == NO_PEER) new_instance(); /* a new instance would release another contact's ringing PAIR */
+    if (ring_slot == NO_PEER && pair_slot == NO_PEER) new_instance(); /* a new instance would release another contact's ringing or pending PAIR */
     action = ADVERTISE;
 }
 void net_block(uint8_t slot) __z88dk_fastcall
@@ -1310,7 +1310,7 @@ static void udp_poll(void)
         app_peer_state(i, packet[HEADER], 1);
         app_linked(i);
         if (type == 'H') connection_send_peer(i, 'R', 0, 0);
-    } else if (type == 'M') {
+    } else if (type == 'M' && link->stage == 2) {
         received = communication_accept(i, id, packet + HEADER, size - HEADER);
         if (received == COMM_REJECT) return;
         if (received == COMM_DELIVER) {
@@ -1347,7 +1347,9 @@ uint8_t net_request(uint8_t slot) __z88dk_fastcall
 void net_reject(uint8_t slot) __z88dk_fastcall
 {
     uint8_t i;
-    Link *link = link_at(slot);
+    Link *link;
+    if (slot >= MAX_CONTACTS) return;
+    link = link_at(slot);
     /* The requester is calling this address: it hears the answer through its own hole. */
     if (link != &no_link) {
         link->stage = 1;
@@ -1450,8 +1452,10 @@ static void poll_frame(uint8_t peers_only) __z88dk_fastcall
             /* Only the PAIR this client opened can have a question ringing at the other end:
                the silent handshake of any other ends at DEADLINE, like a live link. */
             if (elapsed(link->seen) >= (link->stage == 1 && pair_mine ? ASK_DEADLINE : DEADLINE)) {
-                if (link->stage == 1) app_link_event(i, NET_EVENT_PEER_TIMEOUT);
-                connection_end_pair(i); app_peer_state(i, peer_state(i), 0);
+                uint8_t linked = link->stage == 2;
+                if (!linked) app_link_event(i, NET_EVENT_PEER_TIMEOUT);
+                connection_end_pair(i);
+                if (linked) app_peer_state(i, peer_state(i), 0);
             } else if (elapsed(link->sent) >= (link->stage == 1 ? COMM_RETRY : 250)) {
                 connection_send_peer(i, link->stage == 1 ? 'H' : 'K', 0, 0); link->sent = ticks;
             }

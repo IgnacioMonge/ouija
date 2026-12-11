@@ -50,7 +50,7 @@ El build extrae los archivos del commit y ejecuta el objetivo `library` del SDK 
 
 OuijaZX aplica `tools/spectranext-save.patch` a esa copia de `driver/spxf_replace.asm`. El verificador usa la ventana de historial que el cliente cede durante el guardado. El parche conserva la licencia MIT del SDK y su SHA256 figura en `build.json`.
 
-`src/match_api.c` implementa el framing HTTP/JSON acotado sobre esos drivers; `src/net.c` utiliza la API pública ya existente, sin copiar el controlador MATCH ni crear otro servicio. El socket UDP propio conserva las conversaciones durante el reanuncio. `src/history.c` usa XFS temporal para evitar reservar 16KB de historial en el Spectrum; favoritos usan el reemplazo atómico del SDK. Slot0 debe corresponder a XFS local. No se atribuyen autenticación de identidad, cifrado P2P ni RAM física al servicio o a esa selección de slot.
+`src/match_api.c` implementa el framing HTTP/JSON acotado sobre esos drivers; `src/net.c` utiliza la API pública ya existente, sin copiar el controlador MATCH ni crear otro servicio. El socket UDP propio conserva las conversaciones durante el reanuncio. `src/history.c` guarda el historial de sesión (12 chats × 128 filas empaquetadas a 6 bits, una página de 4 KiB en la SRAM del cartucho por chat) sin escribirlo en XFS; favoritos, bloqueados, ajustes y nombres persisten en el slot 0 de XFS mediante `spxf_replace_atomic`. Slot 0 debe corresponder a XFS local. No se atribuyen autenticación de identidad, cifrado P2P ni RAM física al servicio o a esa selección de slot.
 
 Copyright (c) 2026 M. Ignacio Monge García. El commit fijado declara licencia MIT para el código original del SDK. El conjunto `build/native` conserva el texto de esa revisión en `SpectraNext-LICENSE.txt`.
 
@@ -66,7 +66,7 @@ Las adaptaciones están en `src/ui.c`, `src/ui_render.asm` y callbacks de `src/a
 
 ## Scroll y sesión
 
-`_scroll_main_zone` de SpecTalkZX se adapta al chat en filas 5..19, columnas físicas 11..31: copia por fila y scanline, incluidos cruces de tercios, y atributos. Desde T-26 desplaza en ambos sentidos, mueve con el panel la caché de texto del chat y no limpia la fila que entra: su texto y su caché siguen coincidiendo y el código C sólo reescribe lo que cambia. Desde T-36 sube de una vez las filas que pide (1..14), para que un mensaje de varias filas desplace el panel una sola vez. No toca lista, banner, contexto ni entrada; conserva IX/IY/SP e IFF. La regla de ajuste de texto conserva corte por último espacio y corte duro para palabras largas, ahora a40caracteres. Framing y bombeo siguen el patrón del backend existente, con parser propio acotado; no se importa IRC.
+`_scroll_main_zone` de SpecTalkZX se adapta en v40 al chat en filas 5..16, columnas físicas (bytes) 1..21 (21 celdas interiores; columnas de 64 caracteres 3..43): copia por fila y scanline, incluidos cruces de tercios, y atributos. Desde T-26 desplaza en ambos sentidos, mueve con el panel la caché de texto del chat y no limpia la fila que entra: su texto y su caché siguen coincidiendo y el código C sólo reescribe lo que cambia. Desde T-36 sube de una vez las filas que pide (1..11 en las 12 filas de v40), para que un mensaje de varias filas desplace el panel una sola vez. No toca lista, banner, contexto ni entrada; conserva IX/IY/SP e IFF. La regla de ajuste de texto conserva corte por último espacio y corte duro para palabras largas, ahora a 40 caracteres. Framing y bombeo siguen el patrón del backend existente, con parser propio acotado; no se importa IRC.
 
 ## Herramientas
 

@@ -995,6 +995,63 @@ static void close_packet(void)
     net_close();
 }
 
+static void prerelease_regressions(void)
+{
+    char old[65];
+    uint8_t state_byte = 1;
+    unsigned n;
+
+    /* A-01: forgetting another contact preserves outgoing PAIR (pair_slot) and MATCH instance. */
+    reset(); answer_stun();
+    app_peer(id_a, "Ada", 1); app_peer(id_b, "Bruno", 1);
+    pair_answer(id_b, uuid_b, &peer_b);
+    assert(pair_slot == 1 && LINK(1).stage == 1);
+    strcpy(old, instance);
+    net_forget(0);
+    assert(pair_slot == 1 && LINK(1).stage == 1 && !strcmp(instance, old));
+    net_forget(1);
+    assert(pair_slot == NO_PEER && strcmp(instance, old));
+    net_close();
+
+    /* A-05: 'M' arriving at stage 1 is ignored until 'R' completes the handshake. */
+    reset(); answer_stun(); pair_answer(id_a, uuid_a, &peer_a);
+    assert(LINK(0).stage == 1);
+    wire(&peer_a, token_a, 'M', 1, "early", 5);
+    assert(!received_count && !count_type('A') && LINK(0).stage == 1);
+    wire(&peer_a, token_a, 'R', 0, &state_byte, 1);
+    assert(LINK(0).stage == 2);
+    wire(&peer_a, token_a, 'M', 1, "early", 5);
+    assert(received_count == 1 && !strcmp(received_text, "early") && count_type('A') == 1);
+    net_close();
+
+    /* A-10: ASK_DEADLINE timeout keeps an online lobby contact online; DEADLINE drops a live link offline. */
+    reset(); answer_stun(); peers_answer(id_a);
+    assert(contacts[0].peer.online && net_request(0));
+    next_api(); pair_answer(id_a, uuid_a, &peer_a);
+    assert(LINK(0).stage == 1 && contacts[0].peer.online);
+    ticks = (uint16_t)(LINK(0).seen + ASK_DEADLINE - 1u); net_poll();
+    assert(!LINK(0).stage && answers == 1 && !strcmp(answer_text, " did not answer") && contacts[0].peer.online);
+    next_api(); peers_answer(id_a);
+    next_api(); pair_answer(id_a, uuid_a, &peer_a);
+    wire(&peer_a, token_a, 'H', 0, &state_byte, 1);
+    assert(LINK(0).stage == 2 && contacts[0].peer.online);
+    ticks = (uint16_t)(LINK(0).seen + DEADLINE - 1u); net_poll();
+    assert(!LINK(0).stage && !contacts[0].peer.online);
+    net_close();
+
+    /* A-14.5: net_reject(NO_PEER / >= MAX_CONTACTS) is a safe no-op without link_at(255) aliasing. */
+    reset(); answer_stun(); default_trust = TRUST_NONE;
+    pair_answer(id_a, uuid_a, &peer_a);
+    assert(ring_slot == 0 && !LINK(0).stage);
+    n = sent_count; strcpy(old, instance);
+    net_reject(NO_PEER);
+    net_reject(MAX_CONTACTS);
+    assert(sent_count == n && !count_type('X') && ring_slot == 0 && !strcmp(instance, old));
+    for (n = 0; n < LINKS; ++n) assert(!links[n].stage || links[n].owner);
+    default_trust = TRUST_ACCEPTED;
+    net_close();
+}
+
 int main(void)
 {
     uint8_t response[48], bad_token[16], state_byte = 1;
@@ -1279,6 +1336,7 @@ int main(void)
     close_packet();
     chat_request();
     request_outcomes();
+    prerelease_regressions();
     reset(); answer_stun(); pair_answer(id_a, uuid_a, &peer_a);
     wire(&peer_a, token_a, 'H', 0, &state_byte, 1);
     run_receive_transcript(transcript_datagram);

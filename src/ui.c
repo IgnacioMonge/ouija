@@ -291,11 +291,15 @@ static uint8_t compose_notice(const char *keys) __naked __z88dk_fastcall
         ld de,_chat_text
         ld a,(_ask_on)
         rrca
-        ld bc,0x2800                ; questions and hints use all 40 columns
+        ld bc,0x2800                ; questions use all 40 columns
         jr c,notice_count
         ld a,(_notif_timeout)
         or a
-        jr z,notice_count
+        jr nz,ns_active
+        ld a,(_notice_width)
+        ld b,a                      ; idle hints fit within notice_width
+        jr notice_count
+    ns_active:
         ld a,(_notif_slide_pos)
         ld b,a                      ; the slide grows the prefix shown
         ld hl,_notif_buf
@@ -597,6 +601,7 @@ void ui_ask(uint8_t question) __naked __z88dk_fastcall
         ld (_ask_on),a
         xor a                       ; start at the first letter
         ld (_question_ticks),a
+        call _draw_input
         jp _notice_text
     __endasm;
 }
@@ -739,7 +744,16 @@ uint8_t ui_menu_shown(void) __naked
         ret
     __endasm;
 }
-void ui_menu_hide(void) { taboption_hide(); }
+void ui_menu_hide(void) __naked
+{
+    __asm
+        ld a,(_ui_menu_visible)
+        or a
+        ret z
+        call _taboption_hide
+        jp _draw_input
+    __endasm;
+}
 
 /* The cursor keys and their digits, each with the code taboption_key takes: up, down, left, right. */
 static const uint8_t menu_keys[] = {11, 0x81, '7', 0x81, 10, 0x82, '6', 0x82, 8, 0x83, '5', 0x83, 9, 0x84, '8', 0x84};
@@ -754,6 +768,8 @@ uint8_t ui_menu_key(uint8_t key) __naked __z88dk_fastcall
         jr nz,mk_other
         ld l,0x90
         call _taboption_key
+    mk_input:
+        call _draw_input
     mk_used:
         ld l,255
         ret
@@ -789,14 +805,17 @@ uint8_t ui_menu_key(uint8_t key) __naked __z88dk_fastcall
         ld l,a
         call _taboption_key
         ld a,l
+        or a
+        jr z,mk_used
+        push af
+        call _draw_input
+        pop af
         cp 10
         jr c,mk_act
         cp 14
         jr c,mk_theme
         sub 4                       ; the actions after the themes
     mk_act:
-        or a
-        jr z,mk_used
         ld l,a
         ret
     mk_theme:
@@ -806,7 +825,7 @@ uint8_t ui_menu_key(uint8_t key) __naked __z88dk_fastcall
         jr mk_used
     mk_hide:
         call _taboption_hide
-        jr mk_used
+        jr mk_input
     __endasm;
 }
 
@@ -2833,8 +2852,12 @@ static void draw_input(void) __naked
         inc hl
         ld b,(hl)                   ; cursor
         ld a,(_view_facts+10)
-        or a
+        ld hl,_ui_menu_visible
+        or (hl)
         jr nz,di_off
+        ld a,(_ask_on)
+        rrca
+        jr c,di_off
         ld a,(_caret_ticks)
         cp 25
         jr c,di_on
@@ -3090,6 +3113,7 @@ void ui_init(void) __naked
 }
 
 OUIJA_STATIC_ASSERT(notice_buffer, NOTICE_COLS == 40 && sizeof notif_buf == 41);
+OUIJA_STATIC_ASSERT(notice_hint_width, MESSAGE_BYTES <= 37);
 /* The three notices share one body, entered with HL = message and A = flags: bit 1 marks a
    request, bit 0 makes a synchronous notice immediately readable. */
 /* A synchronous cartridge operation can take several frames without a ui_tick. */
@@ -3133,6 +3157,8 @@ void ui_notify(const char *message) __naked __z88dk_fastcall
         or a
         jr nz,nf_same
         pop hl
+        ld a,250
+        ld (_notif_timeout),a
         bit 0,b                     ; the text on show: only a synchronous notice goes on
         ret z
         jr nf_now
@@ -3287,6 +3313,9 @@ void ui_tick(void) __naked
         ld hl,_view_facts+10
         or (hl)
         jr nz,ut_notice
+        ld a,(_ask_on)
+        rrca
+        jr c,ut_notice
         ld a,(_view_facts+2)
         cp 128
         call c,_draw_input

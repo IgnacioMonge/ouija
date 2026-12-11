@@ -210,6 +210,14 @@ int main(void)
         assert(saved_save_config(&want) == SAVED_LIST_UNVERIFIED && saved_config()->sound_mask == 1);
         close_failure = 0;
         assert(saved_load_config() && saved_config()->sound_mask == 0x0D);
+        /* A-14.5: post-failure OZC2 readback with invalid tz or flags returns SAVED_LIST_UNVERIFIED;
+           valid flags with filter/hide_logo bits (0x3A) remain verified. */
+        atomic_failure = 1;
+        assert(saved_save_config(&bad_cfg) == 0 && saved_config()->sound_mask == 0x0D);
+        saved_cfg[5] = (uint8_t)15; checksum(saved_cfg, 8);
+        assert(saved_save_config(&bad_cfg) == SAVED_LIST_UNVERIFIED && saved_config()->sound_mask == 0x0D);
+        saved_cfg[5] = (uint8_t)-5; saved_cfg[6] = 0x40; checksum(saved_cfg, 8);
+        assert(saved_save_config(&bad_cfg) == SAVED_LIST_UNVERIFIED && saved_config()->sound_mask == 0x0D);
         atomic_failure = 0;
     }
     empty_lists();
@@ -223,7 +231,24 @@ int main(void)
     assert(!strcmp(saved_cached_friend(id_a), "Ada renamed"));
     atomic_failure = 1;
     assert(!saved_store_friend(id_a, "No write") && !strcmp(saved_friend_name(0), "Ada renamed"));
+    assert(!strcmp(saved_cached_friend(id_a), "Ada renamed"));
+    /* A-14.5: post-RENAME failure recovers cache and returns 1 when readback matches expected;
+       close error or truncated readback returns 0 and preserves existing cache. */
+    memset(friend_files[0], 0, 22);
+    memset(friend_files[0], 0x11, 8);
+    strcpy(friend_files[0] + 8, "Published");
+    checksum(friend_files[0], 22);
+    friend_sizes[0] = 22;
+    assert(saved_store_friend(id_a, "Published") == 1 && !strcmp(saved_cached_friend(id_a), "Published"));
+    strcpy(friend_files[0] + 8, "LostClose");
+    checksum(friend_files[0], 22);
+    close_failure = 1;
+    assert(saved_store_friend(id_a, "LostClose") == 0 && !strcmp(saved_cached_friend(id_a), "Published"));
+    close_failure = 0;
+    friend_sizes[0] = 5;
+    assert(saved_store_friend(id_a, "ShortRead") == 0 && !strcmp(saved_cached_friend(id_a), "Published"));
     atomic_failure = 0;
+    assert(saved_store_friend(id_a, "Ada renamed"));
     assert(saved_remove(0, 0) && !friend_sizes[0] && !saved_friend_name(0));
     assert(!saved_cached_friend(id_a));
     assert(saved_set_favorite(id_b, 1) && !saved_cached_friend(id_b));

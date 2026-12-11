@@ -11,7 +11,7 @@ Pair à pair. Aucun compte. Aucun serveur à faire tourner vous-même.
 
 [English](README.md) · [Español](README.es.md) · **Français** · [Deutsch](README.de.md) · [Polski](README.pl.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
 
-<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum + Spectranext &nbsp;·&nbsp; GPL-2.0</sub>
+<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum + Spectranext &nbsp;·&nbsp; GPL-2.0-only</sub>
 
 <br>
 
@@ -185,7 +185,7 @@ Si deux contacts portent le même nom, leurs lignes affichent des badges distinc
 | `No Spectranext. Press ENTER to retry` | La cartouche n'a pas été trouvée. Vérifiez-la et appuyez sur <kbd>ENTER</kbd>. |
 | `No free SRAM. Power off and reload` | OUIJA! a besoin de 18 des 20 pages mémoire que la cartouche a de libres après un démarrage à froid. Le recharger libère les pages du chargement précédent, mais un autre programme peut encore en occuper. Éteignez puis rallumez, et chargez-le avant toute autre chose. |
 | `Firmware has no MATCH identity` | Mettez à jour le firmware de la cartouche. |
-| `Saved lists unreadable; retry ONLINE` | Les amis, les blocages et les réglages se trouvent dans le stockage local de la cartouche, emplacement 0. Vérifiez qu'il est disponible, puis choisissez `STATUS` > `ONLINE`. |
+| `Saved lists unreadable; retry ONLINE` | Les amis, les blocages, les réglages et les noms enregistrés résident dans le stockage XFS de la cartouche, emplacement 0 (`/OUIJAZX.FAV`, `/OUIJAZX.BLK`, `/OUIJAZX.CFG`, `/OUIJAZX.NAM`, `/OZFR00.NAM`..`/OZFR1F.NAM`). Vérifiez qu'il est disponible, ou sauvegardez puis supprimez les fichiers corrompus, et choisissez `STATUS` > `ONLINE`. |
 
 ## Commandes
 
@@ -253,13 +253,13 @@ flowchart LR
     A <-->|"UDP : messages, accusés de réception, keep-alives"| B
 ```
 
-Chaque machine s'annonce au service public MATCH de Spectranext en HTTPS et récupère la liste des autres présents. Quand deux personnes acceptent de discuter, MATCH donne à chacune l'adresse publique de l'autre, trouvée avec STUN. Dès lors, les messages vont directement d'un Spectrum à l'autre en UDP, chacun confirmé par un accusé de réception.
+Chaque machine s'annonce au service public MATCH de Spectranext en HTTPS et récupère la liste des autres présents. Dès que quelqu'un demande une discussion, MATCH renvoie immédiatement aux deux pairs l'adresse IP publique et le port UDP de l'autre (trouvés avec STUN) — avant tout accord par Y/N et même si le demandeur est bloqué —, tandis que le client n'ouvre la discussion et n'accepte les messages qu'une fois que vous appuyez sur Y. Dès lors, les messages vont directement d'un Spectrum à l'autre en UDP, chacun confirmé par un accusé de réception.
 
 Il n'y a pas de serveur OuijaZX. Cela garde les choses simples, et cela fixe les limites :
 
-- **Pas de chiffrement entre pairs, ni d'identités vérifiées.** MATCH achemine ; il n'authentifie pas. Un blocage n'arrête pas quelqu'un qui falsifie son identifiant.
+- **Pas de chiffrement entre pairs, ni d'identités vérifiées.** MATCH achemine ; il n'authentifie pas. Un blocage arrête les demandes normales, pas quelqu'un qui falsifie son numéro de série, et un favori usurpé peut réécrire son nom en cache dans XFS.
 - **Un chemin UDP direct est nécessaire.** Il n'y a pas de relais. Deux machines derrière le même routeur ne se connectent que si le routeur prend en charge le hairpinning UDP.
-- **L'historique dure le temps de la session.** Il réside dans la RAM de la cartouche et disparaît après une extinction ou une réinitialisation. Les amis, les blocages et les réglages sont enregistrés.
+- **L'historique dure le temps de la session.** Il réside dans la RAM de la cartouche et disparaît après une extinction ou une réinitialisation. Les amis, les blocages, les réglages et les noms enregistrés restent sur l'emplacement 0 XFS.
 - **Pas de boîte aux lettres hors ligne.** Les deux côtés doivent être en ligne.
 - **Vous pouvez taper 118 caractères** sur les deux lignes de saisie. Une fois qu'elles sont pleines, effacez un caractère pour faire de la place. Les messages reçus peuvent contenir jusqu'à 120 caractères. Les messages s'affichent en majuscules et l'interface est en anglais.
 
@@ -303,7 +303,7 @@ Les révisions, les licences et ce qui a été adapté figurent dans [THIRD_PART
 
 Copyright © 2026 M. Ignacio Monge García.
 
-OUIJA! est un logiciel libre sous la [licence publique générale GNU, version 2](LICENSE).
+OUIJA! est un logiciel libre sous la [licence publique générale GNU, version 2](LICENSE) (GPL-2.0-only).
 
 <div align="center">
 <br>

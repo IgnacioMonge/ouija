@@ -1386,7 +1386,10 @@ static uint8_t store_config_record(const uint8_t *record) __z88dk_fastcall
     if (i != CFG_BYTES) return SAVED_LIST_UNVERIFIED;
     published = storage_scratch();
     for (i = 0; i < CFG_BYTES; ++i) sum ^= published[i];
-    if (sum || memcmp(published, cfg_magic, 3) || (published[3] != '1' && published[3] != '2'))
+    if (sum || memcmp(published, cfg_magic, 3) ||
+        (published[3] != '1' &&
+         (published[3] != '2' || (published[6] & 0xC0u) ||
+          (int8_t)published[5] < -12 || (int8_t)published[5] > 14)))
         return SAVED_LIST_UNVERIFIED;
     return !memcmp(published, expected, CFG_BYTES);
 }
@@ -1454,7 +1457,7 @@ const char *saved_friend_name(uint8_t index) __z88dk_fastcall
 
 uint8_t saved_store_friend(const char *serial, const char *name) __z88dk_callee
 {
-    uint8_t *record = storage_scratch(), index;
+    uint8_t *record = storage_scratch(), expected[FRIEND_BYTES], index;
     char path[12];
     if (saved_ready(0) != 1 || !serial_pack(serial, record) || !memcmp(record, no_serial, 8) ||
         !name || !*name) return 0;
@@ -1464,7 +1467,10 @@ uint8_t saved_store_friend(const char *serial, const char *name) __z88dk_callee
     strncpy((char *)record + 8, name, 12);
     record[20] = 0;
     record[21] = friend_sum(record);
-    if (spxf_replace_atomic(path, "/OZFR.TMP", record, FRIEND_BYTES) != SPXN_OK) return 0;
-    saved_cache_friend(index, (char *)record + 8);
+    memcpy(expected, record, FRIEND_BYTES);
+    if (spxf_replace_atomic(path, "/OZFR.TMP", record, FRIEND_BYTES) != SPXN_OK &&
+        (read_record(path, FRIEND_BYTES) != FRIEND_BYTES || memcmp(record, expected, FRIEND_BYTES)))
+        return 0;
+    saved_cache_friend(index, (char *)expected + 8);
     return 1;
 }

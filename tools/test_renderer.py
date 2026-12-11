@@ -46,7 +46,7 @@ def address(x, y):
 
 
 def invoke(machine, table, name, arg=0):
-    spans = [(table["_fixture_view"], 11), (table["_fixture_local_state"], 1)]  # AppView and local state
+    spans = [(table["_fixture_view"], 18), (table["_fixture_local_state"], 1)]  # AppView and local state
     before = [bytes(machine.memory[start:start + size]) for start, size in spans]
     machine.set_memory_block(0x1000, b"\xcd" + table[name].to_bytes(2, "little"))
     machine.pc, machine.sp, machine.hl = 0x1000, STACK_TOP & 0xFFFF, arg

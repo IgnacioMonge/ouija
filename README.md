@@ -11,7 +11,7 @@ Peer to peer. No account. No server of your own to run.
 
 **English** · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Polski](README.pl.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
 
-<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum + Spectranext &nbsp;·&nbsp; GPL-2.0</sub>
+<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum + Spectranext &nbsp;·&nbsp; GPL-2.0-only</sub>
 
 <br>
 
@@ -185,7 +185,7 @@ If two contacts share a name, their rows show distinct badges, for example `ALEX
 | `No Spectranext. Press ENTER to retry` | The cartridge was not found. Check it and press <kbd>ENTER</kbd>. |
 | `No free SRAM. Power off and reload` | OUIJA! needs 18 of the 20 memory pages the cartridge has free after a cold start. Loading it again frees the pages of the previous load, but another program may still hold some. Power-cycle and load it before anything else. |
 | `Firmware has no MATCH identity` | Update the cartridge firmware. |
-| `Saved lists unreadable; retry ONLINE` | Friends, blocks and settings live in the cartridge's local storage, slot 0. Check it is available, then choose `STATUS` > `ONLINE`. |
+| `Saved lists unreadable; retry ONLINE` | Friends, blocks, settings and saved names live in the cartridge's slot 0 XFS (`/OUIJAZX.FAV`, `/OUIJAZX.BLK`, `/OUIJAZX.CFG`, `/OUIJAZX.NAM`, `/OZFR00.NAM`..`/OZFR1F.NAM`). Check slot 0 is available, or back up and remove any corrupted file there, then choose `STATUS` > `ONLINE`. |
 
 ## Controls
 
@@ -253,13 +253,13 @@ flowchart LR
     A <-->|"UDP: messages, receipts, keep-alives"| B
 ```
 
-Each machine announces itself to the public MATCH service of Spectranext over HTTPS and reads back who else is there. When two people agree to chat, MATCH hands each one the other's public address, found with STUN. From then on the messages go straight from one Spectrum to the other over UDP, each confirmed by a receipt.
+Each machine announces itself to the public MATCH service of Spectranext over HTTPS and reads back who else is there. When someone requests a chat, MATCH immediately returns both peers' public IP addresses and UDP ports (found with STUN) — before any Y/N consent and even if the requester is blocked — while the client only opens the chat and accepts messages once you press Y. From then on, messages go straight from one Spectrum to the other over UDP, each confirmed by a receipt.
 
 There is no OuijaZX server. That keeps it simple, and it sets the limits:
 
-- **No encryption between peers, and no verified identities.** MATCH routes; it does not authenticate. A block does not stop someone who forges their identifier.
+- **No encryption between peers, and no verified identities.** MATCH routes; it does not authenticate. Blocking stops normal requests, not someone who forges their serial, and a spoofed favourite can rewrite its cached name on XFS.
 - **A direct UDP path is required.** There is no relay. Two machines behind the same router only connect if the router supports UDP hairpinning.
-- **History lasts for the session.** It lives in the cartridge's RAM and is gone after a power-off or reset. Friends, blocks and settings are saved.
+- **History lasts for the session.** It lives in the cartridge's RAM and is gone after a power-off or reset. Friends, blocks, settings and saved names persist in slot 0 XFS.
 - **No offline mailbox.** Both sides must be online.
 - **You can type 118 characters** across the two input lines. Once they are full, delete a character to make room. Incoming messages can contain up to 120 characters. Messages appear in capitals and the interface is in English.
 
@@ -303,7 +303,7 @@ Revisions, licences and what was adapted are in [THIRD_PARTY.md](THIRD_PARTY.md)
 
 Copyright © 2026 M. Ignacio Monge García.
 
-OUIJA! is free software under the [GNU General Public License, version 2](LICENSE).
+OUIJA! is free software under the [GNU General Public License, version 2](LICENSE) (GPL-2.0-only).
 
 <div align="center">
 <br>

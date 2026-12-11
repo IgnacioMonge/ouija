@@ -184,9 +184,38 @@ static void chat_limit(void)
     assert(!conversation_open(MAX_CONTACTS));
 }
 
+/* Out-of-range slots (notably VIEW_LOBBY = 255) never match free owner entries. */
+static void invalid_slots(void)
+{
+    uint8_t bad[2] = {MAX_CONTACTS, 255}, i;
+    ConversationState empty = {0};
+    reset();
+    type(0, "keep");
+    conversation_send(0);
+    for (i = 0; i < 2; ++i) {
+        uint8_t s = bad[i];
+        assert(!conversation_has(s) && !conversation_available(s) && !conversation_open(s));
+        assert(!conversation_edit(s, 'x') && !conversation_receive(s, 1, "none"));
+        assert(!*conversation_line(s, 0) && !*conversation_draft(s));
+        assert(!conversation_scroll(s, 0) && !conversation_scroll(s, 1) && !conversation_busy(s));
+        conversation_send(s);
+        assert(sends == 1);
+        conversation_read(s);
+        conversation_clear(s);
+        conversation_forget(s);
+        conversation_reset_receive(s);
+        assert(!memcmp(conversation_state(s), &empty, sizeof empty));
+    }
+    assert(conversation_busy(0) && conversation_has(0) && conversation_has(15));
+    conversation_receipt(0, sent_id);
+    assert(marks == 1 && !conversation_busy(0));
+    assert(conversation_open(1));
+}
+
 int main(void)
 {
     chat_limit();
+    invalid_slots();
     storing_without_ux(); partial_retry(); acknowledgements(); failures_restore_drafts(); edits_and_clear();
     unread_and_scroll();
     puts("conversation headless: storage, retry, ACK, drafts, timeout and the chat limit PASS");

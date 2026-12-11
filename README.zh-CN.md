@@ -11,7 +11,7 @@
 
 [English](README.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Polski](README.pl.md) · **简体中文** · [日本語](README.ja.md)
 
-<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum + Spectranext &nbsp;·&nbsp; GPL-2.0</sub>
+<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum + Spectranext &nbsp;·&nbsp; GPL-2.0-only</sub>
 
 <br>
 
@@ -185,7 +185,7 @@ LOAD ""
 | `No Spectranext. Press ENTER to retry` | 未找到卡带。检查卡带后按 <kbd>ENTER</kbd>。 |
 | `No free SRAM. Power off and reload` | OUIJA! 需要卡带冷启动后空闲的 20 个内存页中的 18 个。重新加载会释放上一次加载占用的页，但其他程序可能仍占用部分页。断电重启，并在加载其他任何程序之前先加载它。 |
 | `Firmware has no MATCH identity` | 更新卡带固件。 |
-| `Saved lists unreadable; retry ONLINE` | 好友、屏蔽列表和设置保存在卡带的本地存储（槽位 0）中。确认它可用，然后选择 `STATUS` > `ONLINE`。 |
+| `Saved lists unreadable; retry ONLINE` | 好友、屏蔽列表、设置和已保存的名字存放在卡带的本地 XFS（槽位 0：`/OUIJAZX.FAV`、`/OUIJAZX.BLK`、`/OUIJAZX.CFG`、`/OUIJAZX.NAM`、`/OZFR00.NAM`..`/OZFR1F.NAM`）。确认槽位 0 可用，或备份并删除其中损坏的文件，然后选择 `STATUS` > `ONLINE`。 |
 
 ## 操作
 
@@ -253,13 +253,13 @@ flowchart LR
     A <-->|"UDP: 消息、回执、保活"| B
 ```
 
-每台机器通过 HTTPS 向 Spectranext 的公共 MATCH 服务报到，并读回还有谁在。当两个人同意聊天时，MATCH 把对方的公网地址（通过 STUN 获得）交给每一方。从那以后，消息通过 UDP 直接从一台 Spectrum 发往另一台，每条都由回执确认。
+每台机器通过 HTTPS 向 Spectranext 的公共 MATCH 服务报到，并读回还有谁在。只要有人发起聊天请求，MATCH 就会立即把双方的公网 IP 地址和 UDP 端口（通过 STUN 获得）返回给彼此——这发生在按 Y/N 同意之前，即使对方已被屏蔽也不例外——而客户端只会在你按下 Y 后才打开聊天并接收消息。从那以后，消息通过 UDP 直接从一台 Spectrum 发往另一台，每条都由回执确认。
 
 没有 OuijaZX 服务器。这让它保持简单，也决定了它的限制：
 
-- **对等端之间没有加密，也没有经过验证的身份。** MATCH 只负责路由，不做认证。屏蔽无法阻止伪造自己标识符的人。
+- **对等端之间没有加密，也没有经过验证的身份。** MATCH 只负责路由，不做认证。屏蔽可以拦住正常请求，但无法阻止伪造自己序列号的人；冒充收藏联系人还能改写其缓存在 XFS 上的名字。
 - **需要一条直接的 UDP 路径。** 没有中继。同一路由器后面的两台机器，只有在路由器支持 UDP hairpinning（回环）时才能连接。
-- **历史记录只保留到会话结束。** 它保存在卡带的 RAM 中，断电或复位后就会消失。好友、屏蔽列表和设置会被保存。
+- **历史记录只保留到会话结束。** 它保存在卡带的 RAM 中，断电或复位后就会消失。好友、屏蔽列表、设置和已保存的名字保存在 XFS 槽位 0 中。
 - **没有离线信箱。** 双方都必须在线。
 - **你可以输入 118 个字符**，分布在两行输入行中。写满后，删除一个字符才能腾出空间。收到的消息最多可包含 120 个字符。消息以大写字母显示，界面为英文。
 
@@ -303,7 +303,7 @@ OUIJA! 建立在前人的工作之上：
 
 Copyright © 2026 M. Ignacio Monge García.
 
-OUIJA! 是自由软件，依据 [GNU 通用公共许可证第 2 版](LICENSE) 发布。
+OUIJA! 是自由软件，依据 [GNU 通用公共许可证第 2 版](LICENSE)（GPL-2.0-only）发布。
 
 <div align="center">
 <br>

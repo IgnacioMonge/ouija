@@ -21,7 +21,7 @@ const SavedConfig *saved_config(void) { return &cfg; }
 
 void saved_cache_friend(uint8_t index, const char *name) __z88dk_callee
 {
-    char blank[13] = {0};
+    static const char blank[13];
     memory_write(MEMORY_LISTS, MEMORY_FRIEND_NAMES_AT + index * 13u, name ? name : blank, 13);
 }
 

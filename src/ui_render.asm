@@ -606,11 +606,11 @@ ikkle_row_base:
 id_char_loop:
     ld a, c
     cp 64
-    jr nc, id_done
+    ret nc
 
     ld a, (hl)
     or a
-    jr z, id_done
+    ret z
 
     push hl
 
@@ -658,9 +658,6 @@ id_set_attr_drawn:
     inc hl
     inc c
     jr id_char_loop
-
-id_done:
-    ret
 
 ; Draw one packed Ikkle-4 glyph.
 ; Input: HL = screen byte for scanline 2, DE = packed glyph, C = 64-col x.
@@ -1064,8 +1061,7 @@ _taboption_key:
     pop hl
     ld a,l
     cp 0x90
-    jr nz,taboption_key_visible
-    jr taboption_key_toggle
+    jr z,taboption_key_toggle
 taboption_key_visible:
     ld a,(taboption_visible_addr)
     or a
@@ -1146,7 +1142,6 @@ taboption_key_roll:
     dec c
     jr z,taboption_key_zero
     ld a,(taboption_item_addr)
-    ld b,a
     bit 1,h
     jr z,taboption_key_roll_ud
     cp d
@@ -1294,11 +1289,9 @@ tfi_next:
     ld c,(hl)
     ret
 
-; Input: A = tab index
-; Output: Carry = 1 if A < tab_count, B = len, C = start_col
+; Input: A = tab index (0..5)
+; Output: B = len, C = start_col
 taboption_find_tab:
-    cp 6
-    ret nc
     add a,a                 ; BOWL/Ikkle columns: 4 + tab*10
     ld c,a
     add a,a
@@ -1307,7 +1300,6 @@ taboption_find_tab:
     add a,4
     ld c,a
     ld b,TABOPTION_WIDTH
-    scf
     ret
 
 tr_start:
@@ -1609,7 +1601,7 @@ ik_keytable:
     defb 'A','S','D','F','G'       ; row 1
     defb 'Q','W','E','R','T'       ; row 2
     defb   7,  6,128,129,  8       ; row 3 (EDIT,CAPSLOCK,TRUEVID,INVVID,LEFT)
-    defb  12,  8,  9, 11, 10       ; row 4 (DELETE,RIGHT,TAB,UP,DOWN)
+    defb  12,  0,  9, 11, 10       ; row 4 (DELETE,GRAPH,RIGHT,UP,DOWN)
     defb 'P','O','I','U','Y'       ; row 5
     defb 134, 'L','K','J','H'      ; row 6 (134=CS+ENTER: LIVE in the chat editor, else ENTER)
     defb   3,0xFF,'M','N','B'      ; row 7 (3=BREAK=CS+SPACE)

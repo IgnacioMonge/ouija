@@ -888,19 +888,118 @@ static void settings_name(void) {
     assert(!strcmp(last_notice, "Name not saved. ENTER retries"));
     name_save_failure = 2; app_key(13);
     assert(!strcmp(net_name(), "Ignacio") && view_app()->cfg_name_edit == 13 && !strcmp(last_notice, "Save unverified. Retry to confirm"));
-    name_save_failure = 0; app_key(13);
+    name_save_failure = 0; render_flags = 0; app_key(13);
     assert(!view_app()->cfg_name_edit && saved_list == PANEL_SETTINGS && name_saves == 1 && config_saves == cfg_writes);
+    assert((render_flags & (UI_CHAT | UI_STATUS | UI_LOBBY)) == (UI_CHAT | UI_STATUS | UI_LOBBY));
     assert(!strcmp(saved_alias, "ABCDEFGHIJKL") && !strcmp(net_name(), saved_alias) && view_app()->cfg_dirty);
     app_key(13);
     for (i = 0; i < 12; ++i) app_key(12);
     app_key(13); /* An empty alias restores the cartridge name. */
     assert(!view_app()->cfg_name_edit && name_saves == 2 && !saved_alias[0] && !strcmp(net_name(), "Ignacio"));
     assert(view_app()->cfg_dirty && config_saves == cfg_writes);
+    app_key(13); /* An all-spaces alias also restores the cartridge name instead of saving blank. */
+    for (i = 0; i < 7; ++i) app_key(12);
+    app_key(' '); app_key(' '); app_key(' ');
+    name_save_failure = 1; app_key(13);
+    assert(view_app()->cfg_name_edit == 1 && !strcmp(view_name_edit(), "_") && name_saves == 2);
+    name_save_failure = 0; render_flags = 0; app_key(13);
+    assert(!view_app()->cfg_name_edit && name_saves == 3 && !saved_alias[0] && !strcmp(net_name(), "Ignacio"));
+    assert((render_flags & (UI_CHAT | UI_STATUS | UI_LOBBY)) == (UI_CHAT | UI_STATUS | UI_LOBBY));
+    app_key(13); /* Mixed spaces with visible text stay intact. */
+    for (i = 0; i < 7; ++i) app_key(12);
+    app_key(' '); app_key('A'); app_key(' '); app_key(13);
+    assert(!strcmp(saved_alias, " A ") && !strcmp(net_name(), " A ") && name_saves == 4);
+    app_key(13); app_key(12); app_key(12); app_key(12); app_key(13);
+    assert(!saved_alias[0] && !strcmp(net_name(), "Ignacio") && name_saves == 5);
     app_key(13); app_key(27);
     assert(saved_list == PANEL_SETTINGS && !view_app()->cfg_name_edit);
     nav(10); assert(saved_index == 6); app_key(13);
-    assert(config_saves == cfg_writes + 1 && !view_app()->cfg_dirty && saved_index == 5 && name_saves == 2);
+    assert(config_saves == cfg_writes + 1 && !view_app()->cfg_dirty && saved_index == 5 && name_saves == 5);
     app_key(3);
+}
+
+static void prerelease_regressions(void) {
+    unsigned n;
+    /* A-03: Y on a non-favourite requester under VIEW > FAVS switches to VIEW > ALL so the chat survives settle(). */
+    favorite_serial[0] = blocked_serial[0] = 0;
+    app_init(); app_connect(); app_ready("Ignacio");
+    assert(app_peer(ada, "Ada", 1) == 0 && app_peer(bruno, "Bruno", 1) == 1);
+    assert(app_peer("cccccccccccccccc", "Carla", 1) == 2);
+    app_action(UI_ACTION_FAVORITE); /* Ada is a favourite */
+    app_action(UI_ACTION_VIEW_FAVS);
+    assert(favorites_only && contact_listed(0) && !contact_listed(1));
+    app_request(1); assert(contact_listed(1));
+    seek(1); assert(asked && view == VIEW_LOBBY);
+    app_key('y');
+    assert(!favorites_only && contact_listed(1) && view == 1 && selected == 1 && !asked);
+    assert(contacts_profile(1)->trust == TRUST_ACCEPTED && !strcmp(last_notice, "Chat request accepted"));
+    seek(2); app_action(UI_ACTION_FAVORITE); /* toggle favorite triggers settle(): Bruno's new chat stays open and listed */
+    assert(view == 1 && contact_listed(1));
+    app_action(UI_ACTION_VIEW_FAVS); app_request(0); seek(0); app_key('y');
+    assert(favorites_only && view == 0 && contact_listed(0)); /* favourite requester keeps FAVS */
+    app_action(UI_ACTION_VIEW_ALL);
+
+    /* A-04: CS+2 -> BREAK -> ENTER with no chat open (and stale roster_focus / selected == VIEW_LOBBY) is a safe no-op. */
+    favorite_serial[0] = blocked_serial[0] = 0;
+    app_init(); app_connect(); app_ready("Ignacio");
+    assert(app_peer(ada, "Ada", 1) == 0 && app_peer(bruno, "Bruno", 1) == 1);
+    app_request(1); app_key(6); assert(selected == 1 && asked && view == VIEW_LOBBY);
+    app_key(3); assert(!asked && selected == VIEW_LOBBY && view == VIEW_LOBBY);
+    n = net_requests;
+    app_key(13);
+    assert(view == VIEW_LOBBY && selected == VIEW_LOBBY && net_requests == n && !conversation_has(0) && !conversation_has(1));
+    app_key(134);
+    assert(view == VIEW_LOBBY && selected == VIEW_LOBBY && net_requests == n && !conversation_has(1));
+    app_test_session()->roster_focus = 1;
+    app_key(13);
+    assert(view == VIEW_LOBBY && selected == VIEW_LOBBY && net_requests == n && !conversation_has(0) && !conversation_has(1));
+    app_test_session()->roster_focus = 0;
+    open_chat(0); selected = VIEW_LOBBY; n = net_requests;
+    app_key(13);
+    assert(view == 0 && selected == VIEW_LOBBY && net_requests == n);
+
+    /* A-08: BLOCK under VIEW > FAVS settles unlisted non-favourite targets off the cursor. */
+    favorite_serial[0] = blocked_serial[0] = 0;
+    app_init(); app_connect(); app_ready("Ignacio");
+    assert(app_peer(ada, "Ada", 1) == 0 && app_peer(bruno, "Bruno", 1) == 1);
+    app_action(UI_ACTION_FAVORITE); app_action(UI_ACTION_VIEW_FAVS);
+    app_request(1); seek(1); assert(asked && contact_listed(1));
+    app_action(UI_ACTION_BLOCK);
+    assert(contacts_profile(1)->trust == TRUST_BLOCKED && !contact_listed(1) && selected == 0 && !asked);
+    assert(!strcmp(last_notice, "Blocked (USER > UNBLCK)"));
+    seek(0); app_action(UI_ACTION_FAVORITE); assert(selected == VIEW_LOBBY);
+    assert(app_peer("cccccccccccccccc", "Carla", 1) == 2);
+    app_request(2); seek(2); assert(asked);
+    app_action(UI_ACTION_BLOCK);
+    assert(contacts_profile(2)->trust == TRUST_BLOCKED && !contact_listed(2) && selected == VIEW_LOBBY && !asked);
+    assert(!strcmp(last_notice, "Blocked (USER > UNBLCK)"));
+    app_action(UI_ACTION_VIEW_ALL);
+
+    /* A-11: unblocked non-favourite offline contact with retained chat opens instead of requesting. */
+    favorite_serial[0] = blocked_serial[0] = 0;
+    app_init(); ready();
+    open_chat(1); type("retained"); assert(app_receive(1, 1, "from bruno"));
+    app_action(UI_ACTION_BLOCK);
+    assert(contacts_profile(1)->trust == TRUST_BLOCKED && view == VIEW_LOBBY && conversation_has(1));
+    app_action(UI_ACTION_BLOCK);
+    assert(contacts_profile(1)->trust == TRUST_NONE && conversation_has(1));
+    app_peer_state(1, 0, 0);
+    open_chat(0); seek(1); n = net_requests; app_key(13);
+    assert(view == 1 && !view_app()->roster_focus && net_requests == n && !strcmp(conversation_draft(1), "retained"));
+    assert(app_peer("cccccccccccccccc", "Carla", 0) == 2);
+    seek(2); n = net_requests; app_key(13);
+    assert(view == 1 && net_requests == n && !strcmp(last_notice, "Carla is offline"));
+
+    /* A-14.1: unread arrival notice includes the disambiguating badge for homonyms. */
+    favorite_serial[0] = blocked_serial[0] = 0;
+    app_init(); app_connect(); app_ready("Ignacio");
+    assert(app_peer(ada, "Sam", 1) == 0 && app_peer(bruno, "Sam", 1) == 1);
+    open_chat(0); link_up(1);
+    assert(app_receive(1, 1, "hi"));
+    assert(!strncmp(last_notice, "New message from ", 17));
+    assert(!strcmp(last_notice + 17, view_peer_label(1)));
+    assert(strcmp(last_notice + 17, contacts_profile(1)->name) != 0);
+    assert(!strncmp(last_notice + 17, "Sam\x7f", 4));
 }
 
 int main(void) {
@@ -1204,6 +1303,7 @@ int main(void) {
     }
 
     settings_name();
+    prerelease_regressions();
     printf("PASS: %u contacts and %u chats (limit, CLOSE, lobby sweep), slot63 drafts/receipts/history, saved lists, name editor, events/retries/requests/clock/idle\n", MAX_CONTACTS, MAX_CHATS);
     return 0;
 }

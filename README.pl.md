@@ -11,7 +11,7 @@ Peer-to-peer. Bez konta. Bez własnego serwera do utrzymania.
 
 [English](README.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · **Polski** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
 
-<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum + Spectranext &nbsp;·&nbsp; GPL-2.0</sub>
+<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum + Spectranext &nbsp;·&nbsp; GPL-2.0-only</sub>
 
 <br>
 
@@ -185,7 +185,7 @@ Jeśli dwa kontakty mają tę samą nazwę, ich wiersze dostają różne oznacze
 | `No Spectranext. Press ENTER to retry` | Nie znaleziono kartridża. Sprawdź go i naciśnij <kbd>ENTER</kbd>. |
 | `No free SRAM. Power off and reload` | OUIJA! potrzebuje 18 z 20 stron pamięci, które kartridż ma wolne po zimnym starcie. Ponowne wczytanie zwalnia strony poprzedniego wczytania, ale inny program może nadal zajmować część z nich. Wyłącz i włącz zasilanie, a potem wczytaj program przed czymkolwiek innym. |
 | `Firmware has no MATCH identity` | Zaktualizuj firmware kartridża. |
-| `Saved lists unreadable; retry ONLINE` | Znajomi, blokady i ustawienia są przechowywane w lokalnej pamięci kartridża, slot 0. Sprawdź, czy jest dostępna, a potem wybierz `STATUS` > `ONLINE`. |
+| `Saved lists unreadable; retry ONLINE` | Znajomi, blokady, ustawienia i zapisane nazwy są przechowywane w pamięci XFS kartridża, w slocie 0 (`/OUIJAZX.FAV`, `/OUIJAZX.BLK`, `/OUIJAZX.CFG`, `/OUIJAZX.NAM`, `/OZFR00.NAM`..`/OZFR1F.NAM`). Sprawdź, czy slot 0 jest dostępny, albo wykonaj kopię zapasową i usuń uszkodzone pliki, a potem wybierz `STATUS` > `ONLINE`. |
 
 ## Sterowanie
 
@@ -253,13 +253,13 @@ flowchart LR
     A <-->|"UDP: wiadomości, potwierdzenia, keep-alive"| B
 ```
 
-Każdy komputer zgłasza się przez HTTPS do publicznej usługi MATCH od Spectranext i odczytuje, kto jeszcze jest obecny. Gdy dwie osoby zgodzą się na czat, MATCH przekazuje każdej z nich adres publiczny drugiej, ustalony przez STUN. Od tej chwili wiadomości idą bezpośrednio z jednego Spectrum do drugiego przez UDP, a odbiór każdej z nich jest potwierdzany.
+Każdy komputer zgłasza się przez HTTPS do publicznej usługi MATCH od Spectranext i odczytuje, kto jeszcze jest obecny. Gdy ktoś wyśle prośbę o czat, MATCH od razu zwraca obu stronom publiczny adres IP i port UDP drugiej strony (ustalone przez STUN) — przed zgodą Y/N, a nawet jeśli proszący jest zablokowany — natomiast klient otwiera czat i przyjmuje wiadomości dopiero po naciśnięciu Y. Od tej chwili wiadomości idą bezpośrednio z jednego Spectrum do drugiego przez UDP, a odbiór każdej z nich jest potwierdzany.
 
 Nie ma serwera OuijaZX. Dzięki temu wszystko jest proste, ale to też wyznacza ograniczenia:
 
-- **Brak szyfrowania między stronami i brak zweryfikowanych tożsamości.** MATCH tylko kieruje ruchem; nie uwierzytelnia. Blokada nie powstrzyma kogoś, kto podrobi swój identyfikator.
+- **Brak szyfrowania między stronami i brak zweryfikowanych tożsamości.** MATCH tylko kieruje ruchem; nie uwierzytelnia. Blokada zatrzymuje zwykłe prośby, ale nie kogoś, kto podrobi swój numer seryjny, a podszycie się pod ulubiony kontakt pozwala nadpisać jego zapamiętaną nazwę w XFS.
 - **Wymagana jest bezpośrednia ścieżka UDP.** Nie ma serwera pośredniczącego (relay). Dwa komputery za tym samym routerem połączą się tylko wtedy, gdy router obsługuje UDP hairpinning.
-- **Historia trwa tylko przez sesję.** Jest w pamięci RAM kartridża i znika po wyłączeniu lub resecie. Znajomi, blokady i ustawienia są zapisywane.
+- **Historia trwa tylko przez sesję.** Jest w pamięci RAM kartridża i znika po wyłączeniu lub resecie. Znajomi, blokady, ustawienia i zapisane nazwy pozostają w slocie 0 XFS.
 - **Brak skrzynki offline.** Obie strony muszą być online.
 - **Możesz wpisać 118 znaków** w dwóch liniach wprowadzania. Gdy się zapełnią, usuń znak, aby zrobić miejsce. Wiadomości przychodzące mogą mieć do 120 znaków. Wiadomości są wyświetlane wielkimi literami, a interfejs jest po angielsku.
 
@@ -303,7 +303,7 @@ Rewizje, licencje i to, co zostało zaadaptowane, opisano w [THIRD_PARTY.md](THI
 
 Copyright © 2026 M. Ignacio Monge García.
 
-OUIJA! jest wolnym oprogramowaniem na licencji [GNU General Public License, wersja 2](LICENSE).
+OUIJA! jest wolnym oprogramowaniem na licencji [GNU General Public License, wersja 2](LICENSE) (GPL-2.0-only).
 
 <div align="center">
 <br>

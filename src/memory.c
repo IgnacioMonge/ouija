@@ -118,6 +118,7 @@ const char *memory_text(const char *text) __z88dk_fastcall
 {
     uint16_t ref = (uint16_t)text;
     if (!ref || ref >= MESSAGE_REFERENCE_END) return text;
+    if (ref > MESSAGE_COUNT) return "";
     if (memory_pages[MEMORY_COLD]) memory_read(MEMORY_COLD, (ref - 1) * MESSAGE_BYTES, line, MESSAGE_BYTES);
     return line;
 }

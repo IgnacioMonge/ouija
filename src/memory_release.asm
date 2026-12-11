@@ -42,8 +42,14 @@ release_check:
 release_slot:
     ld   a,(de)
     cp   OWNER
+    jr   nz,release_next
+    push bc
+    push de
     ld   a,c
-    call z,FREEPAGE
+    call FREEPAGE
+    pop  de
+    pop  bc
+release_next:
     inc  e
     inc  c
     djnz release_slot

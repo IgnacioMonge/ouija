@@ -38,17 +38,22 @@ static Receiving receiving[MAX_CHATS], no_receive;
 #ifdef OUIJA_HOST
 static uint8_t chat_of(uint8_t slot) __z88dk_fastcall
 {
-    const uint8_t *at = memchr(owners, (uint8_t)(slot + 1), MAX_CHATS);
+    const uint8_t *at;
+    if (slot >= MAX_CONTACTS) return MAX_CHATS;
+    at = memchr(owners, (uint8_t)(slot + 1), MAX_CHATS);
     return at ? (uint8_t)(at - owners) : MAX_CHATS;
 }
 #else
-OUIJA_STATIC_ASSERT(owner_scan_size, MAX_CHATS == 12);
+OUIJA_STATIC_ASSERT(owner_scan_size, MAX_CHATS == 12 && MAX_CONTACTS == 128);
 static uint8_t chat_of(uint8_t slot) __naked __z88dk_fastcall
 {
     (void)slot;
     __asm
         ld a,l
-        inc a                       ; owner 0 finds a free chat
+        cp 128
+        ld l,12
+        ret nc
+        inc a
         ld hl,_owners
         ld bc,12
         cpir
@@ -65,8 +70,8 @@ uint8_t conversation_has(uint8_t slot) __z88dk_fastcall { return chat_of(slot) !
 
 uint8_t conversation_available(uint8_t slot) __z88dk_fastcall
 {
-    /* chat_of(255) looks for owner 0: a free chat. */
-    return conversation_has(slot) || chat_of(255) != MAX_CHATS;
+    if (slot >= MAX_CONTACTS) return 0;
+    return conversation_has(slot) || memchr(owners, 0, MAX_CHATS) != 0;
 }
 
 #define DRAFT_AT(chat) (MEMORY_DRAFTS_AT + (uint16_t)(chat) * MEMORY_DRAFT_BYTES)

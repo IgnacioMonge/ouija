@@ -1002,6 +1002,11 @@ static void header(void)
     p = v + 1;
     ws();
     id = lookup();
+    if (id == K_CONNECTION || id == K_LENGTH || id == K_ENCODING) {
+        if (x.length == 128) goto failed;
+    } else {
+        return;
+    }
     if (id == K_CONNECTION) {
         if (strcmp(p, word_keep)) keep = 0;
         return;
@@ -1013,11 +1018,9 @@ static void header(void)
         digits();
         if (over) bad();
         if (!num) x.framing = ST_DONE;
-    } else if (id == K_ENCODING) {
+    } else {
         frame(ST_CHUNK_SIZE);
         word(word_chunked);
-    } else {
-        return;
     }
     ws();
     end_or(0);
@@ -1085,15 +1088,19 @@ static void feed(uint8_t c) SPXN_FASTCALL
         if (c != '\n') bad();
         x.cr = 0;
         line_done();
+    } else if (c == '\r') {
+        x.cr = 1;
+        line[x.length < 128 ? x.length : 127] = 0;
     } else {
-        if (c == '\r') {
-            x.cr = 1;
-            c = 0;
+        if ((uint8_t)(c - 32) > 94 && c != '\t') goto failed;
+        if (x.length >= 127) {
+            if (state != ST_HEADER) goto failed;
+            x.length = 128;
+            line[127] = 0;
         } else {
-            if (x.length == 127 || ((uint8_t)(c - 32) > 94 && c != '\t')) goto failed;
             if (state != ST_STATUS && (uint8_t)(c - 'A') < 26) c += 32;
+            line[x.length++] = (char)c;
         }
-        line[x.length++] = (char)c;
     }
     /* Counts down from 65536: the high byte drops below 0xE0 on byte 8193. */
     --x.control;
@@ -1396,11 +1403,20 @@ static void header(void) __naked
         call _lookup
         ld a,l
         dec a
+        jr z,hd_known
+        sub 4
+        jr z,hd_known
+        dec a
+        ret nz
+    hd_known:
+        ld a,(_x+101)
+        cp 128
+        jr z,hd_bad
+        ld a,l
+        dec a
         jr z,hd_connection
         sub 4
         jr z,hd_length
-        dec a
-        ret nz
         ld l,4                      ; Transfer-Encoding: chunk sizes follow the headers
         call _frame
         ld hl,_word_chunked
@@ -1561,19 +1577,34 @@ static void feed(uint8_t c) __naked SPXN_FASTCALL
         cp 13
         jr nz,fd_plain
         inc (hl)
-        xor a
-        jr fd_store
-    fd_plain:
         inc hl
-        ld a,(hl)                   ; x.length
-        cp 127
-        jr z,fd_bad
+        ld a,(hl)
+        cp 128
+        jr c,fd_cr_at
+        ld a,127
+    fd_cr_at:
+        ld e,a
+        xor a
+        jr fd_put
+    fd_plain:
         ld a,e
         cp 9
-        jr z,fd_case
+        jr z,fd_valid
         sub 32
         cp 95
         jr nc,fd_bad
+    fd_valid:
+        inc hl
+        ld a,(hl)                   ; x.length
+        cp 127
+        jr c,fd_case
+        ld a,c
+        cp 3                        ; ST_HEADER
+        jr nz,fd_bad
+        ld (hl),128
+        ld e,127
+        xor a
+        jr fd_put
     fd_case:
         ld a,c
         cp 2
@@ -1585,9 +1616,9 @@ static void feed(uint8_t c) __naked SPXN_FASTCALL
         jr nc,fd_store
         or 32
     fd_store:
-        ld hl,_x+101
         ld e,(hl)
         inc (hl)
+    fd_put:
         ld d,0
         ld hl,_line
         add hl,de
@@ -1862,15 +1893,16 @@ static uint8_t drain_rx(void)
     /* Bit 7 is POLLNVAL and is also set in every negative SPXN_* code. */
     if (flags & SPXN_POLLNVAL) {
         bad();
-    } else if (x.rx_left) {
-        /* what the window could not take last time goes first */
-    } else if (flags & SPXN_POLLIN) {
-        n = spxn_recv(rx, 64);
-        if (n < 0) bad();
-        else { x.rx_left = (uint8_t)n; x.rx_at = 0; }
-    } else if (flags & SPXN_POLLHUP) {
-        if (state == ST_RAW && !x.framing) state = ST_DONE;
-        else bad();
+    } else if (!x.rx_left) {
+        if (flags & SPXN_POLLIN) {
+            n = spxn_recv(rx, 64);
+            if (n < 0) bad();
+            else { x.rx_left = (uint8_t)n; x.rx_at = 0; }
+        }
+        if (!x.failed && !x.rx_left && (flags & SPXN_POLLHUP)) {
+            if (state == ST_RAW && !x.framing) state = ST_DONE;
+            else bad();
+        }
     }
     if (x.rx_left) x.idle = 0;
     for (q = rx + x.rx_at; x.rx_left; ) {
@@ -2048,7 +2080,11 @@ static uint8_t drain_rx(void) __naked
         ld h,l
         ld l,0
         ld (_x+107),hl              ; rx_at = 0, rx_left = the bytes received
-        jr dr_have
+        ld a,h
+        or a
+        jr nz,dr_have
+        pop hl
+        push hl
     dr_hup:
         bit 1,l
         jr z,dr_have

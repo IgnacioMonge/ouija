@@ -522,6 +522,7 @@ def keyboard_tests(machine):
         ("CS+3 ScrollUp", ((0, 0), (3, 2)), 128),
         ("CS+4 ScrollDown", ((0, 0), (3, 3)), 129),
         ("CS+0 Delete", ((0, 0), (4, 0)), 12),
+        ("CS+9 Graph", ((0, 0), (4, 1)), 0),
         ("CS+6 Down", ((0, 0), (4, 4)), 10),
         ("CS+7 Up", ((0, 0), (4, 3)), 11),
         ("CS+8 Right", ((0, 0), (4, 2)), 9),
@@ -542,6 +543,7 @@ def keyboard_tests(machine):
         return machine.hl & 255
 
     machine.set_memory_block(TABLE["_last_k"], bytes(6))
+    assert read((0, 0), (4, 1)) == 0, "CS+9 Graph must return 0"
     assert read((0, 0), (1, 0)) == ord("A")
     assert read((1, 0)) == 0, "releasing Shift repeated the letter"
     assert read() == 0
@@ -553,7 +555,7 @@ def keyboard_tests(machine):
     for _ in range(8): read()
     assert read((4, 0)) == ord("0")
 
-    shortcuts = [((0, 0), (3, bit)) for bit in range(5)] + [((0, 0), (4, bit)) for bit in range(5)]
+    shortcuts = [((0, 0), (3, bit)) for bit in range(5)] + [((0, 0), (4, bit)) for bit in (0, 2, 3, 4)]
     shortcuts += [((0, 0), (7, 0)), ((7, 1), (2, 0)), ((7, 1), (2, 1)), ((7, 1), (2, 2)), ((7, 1), (5, 2))]
     shortcuts += [((0, 0), (6, 0))]
     for modifier, base in shortcuts:
@@ -1618,7 +1620,7 @@ def match_api_test():
     stage_client(machine)
     call(machine, "_memory_boot")
     machine.set_memory_block(0x2000, b"{}\0safe\0")
-    wire = {"data": b"", "at": 0}
+    wire = {"data": b"", "at": 0, "eof_flags": 0}
 
     def word(at):
         return machine.memory[at] | machine.memory[at + 1] << 8
@@ -1627,7 +1629,7 @@ def match_api_test():
         return bytes(machine.memory[at:at + size]).split(b"\0")[0]
 
     def poll():
-        machine.hl = 4 if wire["at"] < len(wire["data"]) else 0  # SPXN_POLLIN
+        machine.hl = 4 if wire["at"] < len(wire["data"]) else wire["eof_flags"]  # SPXN_POLLIN
 
     def recv():
         chunk = wire["data"][wire["at"]:wire["at"] + min(64, word(machine.sp + 4))]
@@ -1748,6 +1750,25 @@ def match_api_test():
         wire["data"], wire["at"] = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" + body, 0
         assert run("_match_api_start", struct.pack("<HHH", 0x2000, 0x2003, 42)) == 0
         assert poll_reply()[0] == expected, ("chunk size", body)
+    # A-06: ignored HTTP headers > 127 bytes do not break subsequent headers or body.
+    run("_match_api_close")
+    wire["data"], wire["at"] = b"HTTP/1.1 200 OK\r\nX-Ignored: " + b"x" * 160 + b"\r\nContent-Length: 2\r\n\r\n{}", 0
+    assert run("_match_api_start", struct.pack("<HHH", 0x2000, 0x2003, 42)) == 0
+    result, reply = poll_reply()
+    assert result == 1 and word(reply) == 200 and machine.memory[reply + 2] == 3
+    # A-07: POLLIN | POLLHUP with spxn_recv == 0 finishes raw-until-close and fails truncated Content-Length.
+    wire["eof_flags"] = 6  # SPXN_POLLIN | SPXN_POLLHUP
+    for wire_data, expected_result, expected_type in (
+        (b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{}", 1, 3),
+        (b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n" + b" " * 40 + b"{}", 1, 3),
+        (b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n{}", 255, 4),
+    ):
+        run("_match_api_close")
+        wire["data"], wire["at"] = wire_data, 0
+        assert run("_match_api_start", struct.pack("<HHH", 0x2000, 0x2003, 42)) == 0
+        result, reply = poll_reply()
+        assert result == expected_result and machine.memory[reply + 2] == expected_type, (wire_data, result)
+    wire["eof_flags"] = 0
     touched = [i for i, byte in enumerate(machine.memory[STACK_FLOOR:STACK_TOP]) if byte != 0xA5]
     stack = STACK_BYTES - min(touched)
     assert stack < 256, ("parser stack", stack)
@@ -2422,9 +2443,10 @@ def request_notice_test():
     m.set_memory_block(0x2200, b"Bob wants to chat\0")
     before = bytes(m.memory[0x4000:0x5B00])
     timer = m.memory[TABLE["_notif_timeout"]]
+    assert 0 < timer < 250
     call(m, "_ui_request", 0x2200)
     assert bytes(m.memory[0x4000:0x5B00]) == before, "repeated request repainted"
-    assert m.memory[TABLE["_notif_timeout"]] == timer
+    assert m.memory[TABLE["_notif_timeout"]] == 250
     key(m, 11)  # REQUESTS leads: Bob is above Alice
     assert expect_footer(m, "ACCEPT CHAT REQUEST? Y/N", pinned=True) == 0
     ticks(250)
@@ -2836,8 +2858,11 @@ def request_notice_cache_test():
             redraw()
         writes.clear()
         call(m, "_ui_request", 0x2200)
-        assert not writes, "repeated request repainted ULA"
+        assert not writes and m.memory[TABLE["_notif_timeout"]] == 250, "repeated request repainted ULA or kept old timer"
         for _ in range(244):
+            call(m, "_app_pump")
+        assert m.memory[TABLE["_notif_timeout"]] == 6 and m.memory[TABLE["_ask_on"]] == 2
+        for _ in range(6):
             call(m, "_app_pump")
         assert m.memory[TABLE["_ask_on"]] == 0, (
             "expired unselected request flag survived"
@@ -2882,6 +2907,127 @@ def request_notice_length_test():
     ]
 
 
+def caret_overlay_test():
+    """The insertion caret hides while the menu or a Y/N question is active, and restores on close."""
+    m = stubbed_client()
+    call(m, "_app_init"); ready(m)
+    peer(m, 0, "Ada", favorite=1); key(m, 13)
+    key(m, "a"); key(m, "b")
+    cache = TABLE["_input_cache"]
+
+    def expect_caret(visible):
+        if visible:
+            assert m.memory[cache + 2] == 0xA0, "caret missing from input cache"
+        else:
+            assert all(v < 128 for v in m.memory[cache:cache + 118]), "caret remained in input cache"
+        expected = text_reference("AB ", 16, 160)
+        if visible:
+            for dx in range(3):
+                for dy in range(1, 7):
+                    expected[24 + dx, 160 + dy] ^= 1
+        expect_pixels(m, expected)
+
+    expect_caret(True)
+    key(m, 7)
+    assert m.memory[TABLE["_ui_menu_visible"]] == 1
+    expect_caret(False)
+    frozen = rows(m, 20, 21)
+    for _ in range(50):
+        call(m, "_ui_tick")
+    assert rows(m, 20, 21) == frozen
+    expect_caret(False)
+    key(m, 3)
+    assert not m.memory[TABLE["_ui_menu_visible"]]
+    expect_caret(True)
+
+    # Closing the menu via an action that does not pass UI_INPUT restores the caret immediately.
+    for tab, item in ((0, 1), (0, 0), (3, 1), (3, 0)):
+        menu_open(m, tab)
+        expect_caret(False)
+        key(m, 13)
+        for _ in range(item):
+            key(m, "6")
+        key(m, 13)
+        expect_caret(True)
+
+    # Opening and closing with EDIT also toggles the caret immediately.
+    key(m, 7); expect_caret(False)
+    key(m, 7); expect_caret(True)
+
+    # UI_ASK_DISCONNECT hides the caret immediately, suppresses blink updates, and restores on cancel.
+    menu_choose(m, 0, 0)
+    assert m.memory[TABLE["_ask_on"]] == 5
+    expect_caret(False)
+    frozen = rows(m, 20, 21)
+    for _ in range(50):
+        call(m, "_app_pump")
+    assert rows(m, 20, 21) == frozen
+    expect_caret(False)
+    key(m, "n")
+    assert not (m.memory[TABLE["_ask_on"]] & 1)
+    expect_caret(True)
+    return ["caret hides immediately while menu or UI_ASK_DISCONNECT is active, stays off across blinks and restores on close"]
+
+
+def favs_filter_requests_test():
+    """VIEW > FAVS keeps requests actionable: Y on non-favourite switches to ALL and BLOCK settles off them."""
+    # A-03: VIEW > FAVS + Y on non-favourite requester switches back to ALL and keeps the chat listed.
+    m = stubbed_client()
+    call(m, "_app_init"); ready(m)
+    peer(m, 0, "Ada", favorite=1); peer(m, 1, "Bruno", favorite=0)
+    menu_choose(m, 2, 1)  # VIEW > FAVS
+    assert m.memory[TABLE["_favorites_only"]] == 1
+    assert [s for s in lobby_rows(m) if s < CONTACTS] == [0]
+    call(m, "_app_request", 1)
+    assert [s for s in lobby_rows(m) if s < CONTACTS] == [1, 0]
+    key(m, 11)
+    assert m.memory[TABLE["_selected"]] == 1 and (m.memory[TABLE["_ask_on"]] & 1)
+    key(m, "y")
+    assert m.memory[TABLE["_favorites_only"]] == 0
+    assert trust(m, 1) == 2 and m.memory[TABLE["_view"]] == 1 and m.memory[TABLE["_selected"]] == 1
+    assert not (m.memory[TABLE["_ask_on"]] & 1)
+    assert [s for s in lobby_rows(m) if s < CONTACTS] == [0, 1]
+    assert cstring(bytes(m.memory[TABLE["_notif_buf"]:TABLE["_notif_buf"] + 37])) == b"Chat request accepted"
+    settle_lobby(m)
+    before = bytes(m.memory[0x4000:0x5B00]); call(m, "_ui_render", 16)
+    assert bytes(m.memory[0x4000:0x5B00]) == before
+
+    # Accepting a favourite requester keeps VIEW > FAVS active.
+    menu_choose(m, 2, 1)
+    assert m.memory[TABLE["_favorites_only"]] == 1
+    call(m, "_app_request", 0)
+    assert m.memory[TABLE["_selected"]] == 0 and (m.memory[TABLE["_ask_on"]] & 1)
+    key(m, "y")
+    assert m.memory[TABLE["_favorites_only"]] == 1 and m.memory[TABLE["_view"]] == 0 and trust(m, 0) == 2
+
+    # A-08: BLOCK under VIEW > FAVS settles cursor off unlisted non-favourite targets.
+    m = stubbed_client()
+    call(m, "_app_init"); ready(m)
+    peer(m, 0, "Ada", favorite=1); peer(m, 1, "Bruno", favorite=0)
+    menu_choose(m, 2, 1)  # VIEW > FAVS
+    call(m, "_app_request", 1)
+    key(m, 11)
+    assert m.memory[TABLE["_selected"]] == 1 and (m.memory[TABLE["_ask_on"]] & 1)
+    menu_choose(m, 1, 1)  # USER > BLOCK
+    assert trust(m, 1) == 3 and m.memory[TABLE["_selected"]] == 0 and not (m.memory[TABLE["_ask_on"]] & 1)
+    assert [s for s in lobby_rows(m) if s < CONTACTS] == [0]
+    assert cstring(bytes(m.memory[TABLE["_notif_buf"]:TABLE["_notif_buf"] + 37])) == b"Blocked (USER > UNBLCK)"
+    settle_lobby(m)
+    before = bytes(m.memory[0x4000:0x5B00]); call(m, "_ui_render", 16)
+    assert bytes(m.memory[0x4000:0x5B00]) == before
+
+    # Blocking the only visible contact under VIEW > FAVS resets selection to VIEW_LOBBY.
+    menu_choose(m, 1, 0)  # USER > REMFAV on Ada
+    assert m.memory[TABLE["_selected"]] == 255
+    peer(m, 2, "Carla", favorite=0); call(m, "_app_request", 2)
+    key(m, 10)
+    assert m.memory[TABLE["_selected"]] == 2 and (m.memory[TABLE["_ask_on"]] & 1)
+    menu_choose(m, 1, 1)  # USER > BLOCK on Carla
+    assert trust(m, 2) == 3 and m.memory[TABLE["_selected"]] == 255 and not (m.memory[TABLE["_ask_on"]] & 1)
+    assert not [s for s in lobby_rows(m) if s < CONTACTS]
+    return ["VIEW > FAVS keeps requests actionable: Y on non-favourite switches to ALL and BLOCK settles off unlisted contacts"]
+
+
 def main():
     from test_v40 import check_v40, pixels
     from test_resident_ops import check_resident_ops
@@ -2915,7 +3061,7 @@ def main():
     boot(); overlay_switch_test(); scroll_test(); lobby_scroll_test(); scroll_mark_test(); draft_cursor_test(); long_draft_test(); draft_wrap_cursor_test(); history_wrap_test(); folded_arrival_test(); covered_chat_test(); session_settings_test(); offline_rows_test(); codec_test(); renamed_history_test(); menu_focus_test(); menu_pixels_test()
     roster_counts = full_roster_test()
     parser_stack, match_timing = match_api_test()
-    checks = neon_loader_test() + send_while_scrolled_test() + reflection_poll_test() + question_reflection_test() + disconnect_any_key_test() + disconnect_prompt_test() + connection_card_test() + chat_focus_restore_test() + check_v40() + chat_title_test() + duplicate_nick_test() + settings_name_test() + sound_settings_test() + request_notice_test() + request_notice_cache_test() + request_notice_length_test()
+    checks = neon_loader_test() + send_while_scrolled_test() + reflection_poll_test() + question_reflection_test() + disconnect_any_key_test() + disconnect_prompt_test() + connection_card_test() + chat_focus_restore_test() + check_v40() + chat_title_test() + duplicate_nick_test() + settings_name_test() + sound_settings_test() + request_notice_test() + request_notice_cache_test() + request_notice_length_test() + caret_overlay_test() + favs_filter_requests_test()
     rows(); short(PAGES + CHATS - 1); short(PAGES); reload(); reload(MISMATCH)
     checks += [f"{CHATS} chats of {ROWS} packed rows in their own SRAM pages with no XFS call, delivery/recycle and reconnect; a cartridge short of its {PAGES + CHATS} pages refuses to start, also when loaded again, and keeps what it holds for the retry",
                f"loading again without a power cycle frees the earlier load's {PAGES + CHATS} pages through FREEPAGE, starts on them and surfaces none of their rows or lists; another program's pages stay, and a firmware whose RESERVEPAGE differs frees nothing"]
@@ -3022,9 +3168,10 @@ def main():
         call(machine, "_ui_notify", 0x2220)
         measured("notification", lambda: tick(8), notice | lobby | editor)
         preserved = bytes(machine.memory[a] for a in sorted(chat | editor | context | top))
-        measured("menu open", lambda: key(machine, 7), rail)
+        measured("menu open", lambda: key(machine, 7), rail | editor)
         assert machine.memory[TABLE["_ui_menu_visible"]] == 1
-        measured("menu close", lambda: key(machine, 3), rail)
+        assert all(v < 128 for v in machine.memory[TABLE["_input_cache"]:TABLE["_input_cache"] + 118])
+        measured("menu close", lambda: key(machine, 3), rail | editor)
         assert not machine.memory[TABLE["_ui_menu_visible"]]
         colours = pixels(bytes(machine.memory[0x4000:0x5B00]))
         assert set(colours[184 * 256:]) == {colours[183 * 256]}, f"menu still visible in theme {theme}"
@@ -3064,7 +3211,7 @@ def main():
     assert cstring(contact(machine, 0, 19, 121)) == b"Hi Ada" and cstring(contact(machine, 1, 19, 121)) == b"Draft to Ben"
     tick(250)
     pumps = machine.memory[0x2100]
-    measured("menu roll", lambda: (menu_open(machine, 0), key(machine, "6", frame="_app_pump"), key(machine, "8", frame="_app_pump"), key(machine, "6", frame="_app_pump"), key(machine, "7", frame="_app_pump")), rail)
+    measured("menu roll", lambda: (menu_open(machine, 0), key(machine, "6", frame="_app_pump"), key(machine, "8", frame="_app_pump"), key(machine, "6", frame="_app_pump"), key(machine, "7", frame="_app_pump")), rail | editor)
     assert machine.memory[0x2100] != pumps, "menu animation stopped pumping network"
     key(machine, 3)
     key(machine, 6); assert machine.memory[TABLE["_view"]] == 1
@@ -3287,6 +3434,15 @@ def main():
     for value in (b"one", b"two", b"three"):
         machine.set_memory_block(0x2000, value + b"\0"); call(machine, "_ui_notify", 0x2000)
     assert cstring(bytes(machine.memory[start:start + 37])) == b"three"
+    tick(20)
+    assert machine.memory[TABLE["_notif_timeout"]] == 230
+    before = bytes(machine.memory[0x4000:0x5B00])
+    call(machine, "_ui_notify", 0x2000)
+    assert machine.memory[TABLE["_notif_timeout"]] == 250 and bytes(machine.memory[0x4000:0x5B00]) == before
+    tick(249)
+    assert machine.memory[TABLE["_notif_timeout"]] == 1
+    tick(1)
+    assert machine.memory[TABLE["_notif_timeout"]] == 0
     menu_choose(machine, 0, 1); assert machine.memory[TABLE["_local_state"]] == 1
     menu_choose(machine, 0, 2); assert machine.memory[TABLE["_local_state"]] == 2
     menu_choose(machine, 0, 0); assert machine.memory[TABLE["_local_state"]] == 0 and machine.memory[TABLE["_connected"]] == 1
