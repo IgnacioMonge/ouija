@@ -7,7 +7,7 @@
 #define OUIJA_MESSAGES_H
 #include <stdint.h>
 
-#define OUIJA_VERSION "1.0.0dev"
+#define OUIJA_VERSION "1.0.0"
 #define OUIJA_URL "github.com/IgnacioMonge/ouija"
 #define ARR_UP "\x80"
 #define ARR_DN "\x81"

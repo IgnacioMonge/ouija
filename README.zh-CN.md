@@ -11,7 +11,7 @@
 
 [English](README.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Polski](README.pl.md) · **简体中文** · [日本語](README.ja.md)
 
-<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum + Spectranext &nbsp;·&nbsp; GPL-2.0-only</sub>
+<sub>`1.0.0` &nbsp;·&nbsp; ZX Spectrum + Spectranext &nbsp;·&nbsp; GPL-2.0-only</sub>
 
 <br>
 
@@ -145,7 +145,7 @@ OUIJA! 是 Spectrum 从未有过的即时通讯软件：九十年代末好友列
 
 - 一台 ZX Spectrum 48K、128K、+2 或 +3，插有已连上你的 Wi-Fi 的 Spectranext 卡带。卡带会让每种机型都以 48K 模式启动，OUIJA! 只需要这个模式。
 - 带有 MATCH 身份的固件。参考版本为 `1.4-5217bab9`。
-- `OuijaZX.tap`。在首个版本发布之前，请[自行构建](#从源码构建)：只需一条命令。
+- `OuijaZX.tap`：从[最新版本](https://github.com/IgnacioMonge/ouija/releases/latest)下载，或[自行构建](#从源码构建)。
 
 **加载**
 
@@ -224,9 +224,9 @@ LOAD ""
 
 每个版本都会在这里有自己的条目。完整列表采用 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，见[更新日志](CHANGELOG.md)（英语）。
 
-### 1.0.0dev · 未发布
+### 1.0.0 · 2026-12-11
 
-第一个版本，仍在开发中。
+第一个公开版本。
 
 - **大厅与在线状态。** 最多 128 个联系人，分组并实时更新。在线、离开和忙碌。
 - **聊天请求。** 只有双方都同意，聊天才会开始。请求最多等待一分钟，并且总会得到答复。

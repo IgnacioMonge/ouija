@@ -1,10 +1,12 @@
 # Changelog
 
-Notable changes to OUIJA! (development name OuijaZX). The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). There is no published version yet: `Unreleased` describes the first one as it stands today.
+Notable changes to OUIJA! (development name OuijaZX). The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-The first version, in development. Chat between two different networks has been tested on a real cartridge: one machine on a home network and the other on a phone hotspot saw each other in the lobby and exchanged messages in both directions. Some recent changes, such as the neon start-up, editing the name in CONFIG and reloading without a power cycle, still await a test on real hardware. The measurements of each build and the test coverage are in the [dossier](specs/ouijazx.md#326-medidas-y-verificación).
+## [1.0.0] - 2026-12-11
+
+The first public release. Chat between two different networks has been tested on a real cartridge: one machine on a home network and the other on a phone hotspot saw each other in the lobby and exchanged messages in both directions. Some recent changes, such as the neon start-up, editing the name in CONFIG and reloading without a power cycle, still await a test on real hardware. The measurements of each build and the test coverage are in the [dossier](specs/ouijazx.md#326-medidas-y-verificación).
 
 ### Added
 
@@ -47,7 +49,7 @@ The first version, in development. Chat between two different networks has been 
   - 64-column text and panel scrolling in assembler, derived from SpecTalkZX: a chat row redraws only the bytes that change and the panels scroll without moving the frame ([§32.9 of the dossier](specs/ouijazx.md#329-render-de-texto-y-scroll-frente-a-spectalkzx)).
   - The chat footer shows the action available and resets the display timer when the same notice repeats. Pending questions can be read at any time. A shine, white in Spectranext, Terminal and Commander and black in Alto, runs over the letters on the fixed background. MATCH queries are served between passes and the UDP chat stays active. The interface is in English.
 - **Network and start-up**
-  - When loading over TNFS with `DEV.zx`, the border and paper turn black before the TAP opens. Each flash changes the logo's BRIGHT. On the last one "IS ANYONE THERE?" appears and the logo stays on screen while the client loads. The version `1.0.0dev` sits under the A in the application banner. With `LOGO` set to `OFF` and saved, the animation is skipped. When loading ends, the client opens at once and connects to the lobby if the startup presence allows it.
+  - When loading over TNFS with `DEV.zx`, the border and paper turn black before the TAP opens. Each flash changes the logo's BRIGHT. On the last one "IS ANYONE THERE?" appears and the logo stays on screen while the client loads. The version `1.0.0` sits under the A in the application banner. With `LOGO` set to `OFF` and saved, the animation is skipped. When loading ends, the client opens at once and connects to the lobby if the startup presence allows it.
   - Discovery over HTTPS in MATCH, public address through STUN and direct UDP messages between the two Spectrums, each with its acknowledgement. There is no relay, no encryption between peers and no verified identities.
   - Lobby queries reuse the HTTPS connection, ignore unknown HTTP headers of 128 bytes or more, close raw responses promptly on `POLLIN | POLLHUP`, and reconnect after a close, an error or unexpected data. The clock keeps counting the frames spent waiting on MATCH and UDP.
   - Start-up needs slot 0 as local XFS and 18 of the 20 SRAM pages that firmware 1.4 leaves free. If it cannot find the cartridge or there is no free SRAM, it stops with a notice instead of carrying on.
@@ -67,4 +69,5 @@ The first version, in development. Chat between two different networks has been 
   - `tools/devloop.py` loads the TAP in FuseX or on the cartridge without typing. `tools/devpeer.py` and `tools/devcrowd.py` publish test contacts on the local network. In `devcrowd.py`, `--call-device SERIAL` limits LLAMA's requests to the given cartridge.
   - [Product dossier](specs/ouijazx.md), in Spanish, with requirements, decisions and measurements, and [provenance and licences](THIRD_PARTY.md) of the code derived from SpecTalkZX and Shatranj (NetChessZX), the Bow Commander and Ikkle-4 fonts and ZX0.
 
-[Unreleased]: https://github.com/IgnacioMonge/ouija/commits/main/
+[Unreleased]: https://github.com/IgnacioMonge/ouija/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/IgnacioMonge/ouija/releases/tag/v1.0.0

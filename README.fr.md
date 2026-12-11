@@ -11,7 +11,7 @@ Pair à pair. Aucun compte. Aucun serveur à faire tourner vous-même.
 
 [English](README.md) · [Español](README.es.md) · **Français** · [Deutsch](README.de.md) · [Polski](README.pl.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
 
-<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum + Spectranext &nbsp;·&nbsp; GPL-2.0-only</sub>
+<sub>`1.0.0` &nbsp;·&nbsp; ZX Spectrum + Spectranext &nbsp;·&nbsp; GPL-2.0-only</sub>
 
 <br>
 
@@ -145,7 +145,7 @@ La cartouche [Spectranext](https://docs.spectranext.net) apporte le Wi-Fi et le 
 
 - Un ZX Spectrum 48K, 128K, +2 ou +3 avec une cartouche Spectranext, configurée sur votre Wi-Fi. La cartouche démarre chaque modèle en mode 48K, le seul dont OUIJA! a besoin.
 - Un firmware avec une identité MATCH. La référence est `1.4-5217bab9`.
-- `OuijaZX.tap`. Tant que la première version n'est pas publiée, [compilez-le](#compiler-depuis-les-sources) : c'est une seule commande.
+- `OuijaZX.tap`, depuis la [dernière version publiée](https://github.com/IgnacioMonge/ouija/releases/latest), ou [compilez-le](#compiler-depuis-les-sources) vous-même.
 
 **Le charger**
 
@@ -224,9 +224,9 @@ L'historique défile aussi avec <kbd>CS</kbd>+<kbd>3</kbd> / <kbd>4</kbd> ou <kb
 
 Chaque version a ici sa propre entrée. La liste complète, au format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), se trouve dans le [journal des modifications](CHANGELOG.md) (en anglais).
 
-### 1.0.0dev · non publiée
+### 1.0.0 · 2026-12-11
 
-La première version, encore en développement.
+La première version publiée.
 
 - **Lobby et présence.** Jusqu'à 128 contacts, groupés et mis à jour en direct. En ligne, absent et occupé.
 - **Demandes de discussion.** Une discussion ne commence que si les deux côtés sont d'accord. Les demandes attendent jusqu'à une minute et obtiennent toujours une réponse.

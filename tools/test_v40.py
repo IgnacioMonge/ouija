@@ -32,7 +32,6 @@ def design_with_subtitle(reference, font):
     design = pixels(reference)
     from cold import version
     label = version()
-    assert label.endswith("dev")
     lowercase = {"d": (1, 3, 5, 7), "e": (0, 3, 6, 3), "v": (0, 5, 5, 2)}
     for index, ch in enumerate(label):
         at = 2 * (ord(ch) - 32)

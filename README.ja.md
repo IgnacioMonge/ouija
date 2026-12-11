@@ -11,7 +11,7 @@ Spectranext カートリッジで、ロビー、リアルタイムの在席状�
 
 [English](README.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Polski](README.pl.md) · [简体中文](README.zh-CN.md) · **日本語**
 
-<sub>`1.0.0dev` &nbsp;·&nbsp; ZX Spectrum + Spectranext &nbsp;·&nbsp; GPL-2.0-only</sub>
+<sub>`1.0.0` &nbsp;·&nbsp; ZX Spectrum + Spectranext &nbsp;·&nbsp; GPL-2.0-only</sub>
 
 <br>
 
@@ -145,7 +145,7 @@ OUIJA! は、Spectrum がこれまで持たなかったインスタントメッ�
 
 - Wi-Fi に接続設定済みの Spectranext カートリッジを挿した ZX Spectrum 48K、128K、+2、+3 のいずれか。カートリッジはどの機種も 48K モードで起動し、OUIJA! に必要なのはそれだけです。
 - MATCH ID を持つファームウェア。基準は `1.4-5217bab9` です。
-- `OuijaZX.tap`。最初のリリースが公開されるまでは、[自分でビルドしてください](#ソースからビルド)。コマンド 1 つで済みます。
+- `OuijaZX.tap`。[最新リリース](https://github.com/IgnacioMonge/ouija/releases/latest)から入手するか、[自分でビルドしてください](#ソースからビルド)。
 
 **読み込む**
 
@@ -224,9 +224,9 @@ LOAD ""
 
 リリースごとにここに項目を設けます。全項目は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) 形式の [変更履歴](CHANGELOG.md) (英語) にあります。
 
-### 1.0.0dev · 未リリース
+### 1.0.0 · 2026-12-11
 
-最初のバージョンで、まだ開発中です。
+最初の公開リリースです。
 
 - **ロビーと在席状況。** 最大 128 件の連絡先を、グループ分けしてリアルタイムに更新。オンライン、離席中、取り込み中。
 - **チャットリクエスト。** チャットは双方が同意したときだけ始まります。リクエストは最大 1 分待ち、必ず応答が返ります。

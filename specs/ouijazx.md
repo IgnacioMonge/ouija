@@ -2012,3 +2012,15 @@ Petición del usuario del 2026-12-11: «Prepara el repo para la release. Revisa 
 5. Pasar las comprobaciones de [docs/desarrollo.md](../docs/desarrollo.md#verificar) y `git diff --check`.
 6. Commit en `main`, push, etiqueta y release con notas sacadas del changelog.
 7. Cambiar la visibilidad a pública, como último paso.
+
+### 44.4 Publicación de la 1.0.0
+
+Petición del usuario del 2026-12-11, tras leer la revisión: «Revisa el repo remoto (veo texto en español en la descripción del repo). Asegúrate que la información está actualizada. Crea los artefactos y publica la versión y hazla pública.» Con ella se publica el estado revisado. No hubo respuesta a cada punto de §44.2, así que se resolvieron así:
+
+- **Versión.** `1.0.0`, sucesora directa de `1.0.0dev`, con fecha 2026-12-11. Se cambian `OUIJA_VERSION`, la cabecera y «What's new» de los 7 README, y el changelog pasa `Unreleased` a `[1.0.0] - 2026-12-11`. El inicio rápido de los 7 README enlaza ahora la última release.
+- **TAP LAN.** Se aplica la recomendación: `build/lan/OuijaZX.tap` deja de versionarse y sale su regla de `.gitattributes`. Sigue en el historial. En el checkout principal se vuelve a compilar con el perfil LAN para que `DEV.zx` siga cargándolo por TNFS.
+- **Material interno, historial y licencias por confirmar.** Se publican sin cambios, tal como los describe §44.2.
+- **Prueba.** `tools/test_v40.py` exigía que la versión terminase en `dev`. Esa guardia era solo de la prueba, porque `tools/v40_assets.py` admite cualquier versión de hasta 8 caracteres, y se retira. Se conserva la comprobación de que la versión no pisa el logo.
+- **Medidas del TAP público.** 41.992 B, residente 29.764 B, fin de BSS `$F24F`, 2.993 B hasta la pila y SHA-256 `c9e1b1ef2336e97c178a102c35e3bf0e0cd042966feeb84397a3866ae27c38bf`. Pasan todas las comprobaciones de [docs/desarrollo.md](../docs/desarrollo.md#verificar), entre ellas las 72 comprobaciones Z80 de `test_ui.py`, además de `test_resident_ops.py` y `tools/archive.py native`. `tools/screenshots.py` regenera las capturas con la versión nueva.
+- **Release.** Etiqueta `v1.0.0` sobre `main`. Los assets son `OuijaZX.tap`, su SHA-256 y `SpectraNext-LICENSE.txt` (MIT del SDK enlazado). La descripción del repositorio pasa al inglés, se añaden topics y la visibilidad cambia a pública.
+- **HW PENDING.** Lo que §43 deja pendiente de prueba física sigue pendiente.
