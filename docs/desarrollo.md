@@ -7,7 +7,7 @@ Compilación, emulador, ciclo de prueba y verificación. El uso del programa est
 Requisitos: Python 3.11, GNU make y z88dk en PATH. El checkout de SpectraNext debe contener el commit `7b5440e` del SDK 0.15.0; `--spectranext RUTA` indica su ubicación (por defecto, `../SpectraNext`).
 
 ```powershell
-& 'C:/Program Files/Python311/python.exe' tools/build.py
+python tools/build.py
 ```
 
 Resultado: `build/OuijaZX.tap`, para el cartucho y para FuseX. Un nuevo build lo sobrescribe.
@@ -32,7 +32,7 @@ El cliente reutiliza HTTPS entre respuestas HTTP/1.1 delimitadas, para no abrir 
 Se prueba el mismo `build/OuijaZX.tap` que va al cartucho. FuseX `1.10.0-fusex-0.8` resuelve los nombres del controlador Spectranext sin rellenar su caché SNI, y el HTTPS a MATCH falla en el emulador. Se corrige en el emulador, no en el cliente: `tools/build_fusex.py` aplica `tools/fusex/*.patch` a esa etiqueta y compila con MSYS2 UCRT64 (`C:\msys64`). Además instala en sus `roms/` la parte Z80 del firmware `1.4-5217bab9`, en lugar de la `1.2-f844ddb7` de esa versión; necesita que `tools/firmware_ref.py` de SpectraNext la haya desempaquetado. `--roms-only` no recompila.
 
 ```powershell
-& 'C:/Program Files/Python311/python.exe' tools/build_fusex.py
+python tools/build_fusex.py
 ```
 
 Resultado: `build/fusex/1.10.0-fusex-0.8-sni/fuse.exe`. Esta compilación no usa libxml2, zlib ni libpng: guarda `fuse.cfg` en INI y no hace capturas PNG. MATCH sólo intercambia direcciones públicas: dos extremos detrás del mismo NAT sólo se enlazan si el router reenvía UDP hairpin.
@@ -75,16 +75,16 @@ Para la prueba manual, abrir esa `FuseX.app`. La validación automática sólo e
 ## Verificar
 
 ```powershell
-& 'C:/Program Files/Python311/python.exe' tools/test_layers.py --require-sdk --cartridge
-& 'C:/Program Files/Python311/python.exe' tools/test_client.py
-& 'C:/Program Files/Python311/python.exe' tools/test_net.py
-& 'C:/Program Files/Python311/python.exe' tools/test_build.py
-& 'C:/Program Files/Python311/python.exe' tools/test_renderer.py --compare-client
-& 'C:/Program Files/Python311/python.exe' tools/test_v40.py
-& 'C:/Program Files/Python311/python.exe' tools/test_ui.py
-& 'C:/Program Files/Python311/python.exe' tools/test_saved_io.py
-& 'C:/Program Files/Python311/python.exe' tools/test_chat_pages.py
-& 'C:/Program Files/Python311/python.exe' tools/test_archive.py
+python tools/test_layers.py --require-sdk --cartridge
+python tools/test_client.py
+python tools/test_net.py
+python tools/test_build.py
+python tools/test_renderer.py --compare-client
+python tools/test_v40.py
+python tools/test_ui.py
+python tools/test_saved_io.py
+python tools/test_chat_pages.py
+python tools/test_archive.py
 git diff --check
 ```
 
@@ -99,7 +99,7 @@ MATCH aporta encaminamiento, no identidades autenticadas ni cifrado del tráfico
 `tools/screenshots.py` genera el logo, las capturas y los GIF de `docs/img` desde el mismo binario Z80, con la escena de `tools/test_v40.py`. No abre el emulador. Requiere el build en `build/`.
 
 ```powershell
-& 'C:/Program Files/Python311/python.exe' tools/screenshots.py
+python tools/screenshots.py
 ```
 
 Las capturas que acompañan a un texto se exportan a 2× y las de ancho completo a 3×: GitHub no escala pixel art sin emborronarlo.

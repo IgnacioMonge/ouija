@@ -4,7 +4,7 @@ Notable changes to OUIJA! (development name OuijaZX). The format follows [Keep a
 
 ## [Unreleased]
 
-Chat between two different networks works on the cartridge: FuseX on a home network and the cartridge on a phone hotspot see each other in the lobby and exchange messages in both directions. Scrolling the chat on send and the notice for a message that arrives while you read further up are checked on the cartridge. The user also confirmed on the cartridge that the shine moves more smoothly. The neon start-up, Alto's black shine, editing the name in CONFIG, the names of offline favourites, the new editor limit, the header with both names and reloading without a power cycle await a physical test. The measurements of each build and the test coverage are in the [dossier](specs/ouijazx.md#326-medidas-y-verificación).
+The first version, in development. Chat between two different networks has been tested on a real cartridge: one machine on a home network and the other on a phone hotspot saw each other in the lobby and exchanged messages in both directions. Some recent changes, such as the neon start-up, editing the name in CONFIG and reloading without a power cycle, still await a test on real hardware. The measurements of each build and the test coverage are in the [dossier](specs/ouijazx.md#326-medidas-y-verificación).
 
 ### Added
 

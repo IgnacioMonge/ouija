@@ -1978,3 +1978,37 @@ Auditoría profunda previa a la publicación (`bc59051`, 2026-12-11) en cuatro c
 
 - **Pila y overlays (ambos perfiles):** pila reservada `512 B` (`110 B` ejercitados en `test_ui.py`, `64 B` en el analizador MATCH). Ventana de overlays de `3.840 B`: `match` `3.025 B` (`700/768 B` BSS), `saved` `3.596 B` (`0 B` BSS), `panels` `1.517 B` (`0 B` BSS). Carga: `OuijaNeon` `929 B`, `OuijaCold` `3.663 B`, `OuijaStg` `7.302 B` (público) / `7.301 B` (LAN).
 - **Verificación:** Pasan en el perfil público final (y en la pasada sobre el perfil LAN) todas las comprobaciones: `test_layers.py --require-sdk --cartridge`, `test_client.py`, `test_net.py`, `test_build.py`, `test_renderer.py --compare-client` (span de `AppView` actualizado a `18 B`), `test_v40.py`, `test_ui.py` (**72 comprobaciones Z80**), `test_saved_io.py`, `test_chat_pages.py`, `test_resident_ops.py`, `test_archive.py` y `tools/archive.py native`. `git diff --check` limpio. **HW PENDING** para todo comportamiento en cartucho y FuseX.
+
+## 44. Preparación para abrir el repositorio
+
+Petición del usuario del 2026-12-11: «Prepara el repo para la release. Revisa la documentación y ve preparando todo para hacer publico el repo cuando esté todo listo.» Rama `claude/release-prep-1dda3e` sobre `8afefcb`, en un worktree creado por la aplicación. Solo documentación: **HW N/A**. No se cambia la visibilidad del repositorio, no se crea etiqueta ni release y no se reescribe el historial.
+
+### 44.1 Revisión
+
+- **Secretos.** El árbol y los 206 commits de todas las ramas no contienen tokens, claves privadas ni archivos `.env`, `.pem` o `.key`. Los valores de 16 dígitos hexadecimales del árbol y del historial son fixtures, hashes o las sondas sintéticas `probe-…` de `work/t24`. No aparece ningún serial real de cartucho.
+- **Direcciones.** Solo hay IP privadas de las redes de prueba (`192.168.0.211`, `192.168.0.101`, `192.168.1.20`, `192.168.202.x`, `10.0.0.2`) y direcciones de documentación (`192.0.2.x`, `198.51.100.7`). Están en el árbol y en el historial; no se alcanzan desde Internet. `build/lan/OuijaZX.tap` lleva `192.168.0.211` y el servicio `ouijazx.dev`.
+- **Datos personales.** 147 commits llevan como autor el correo personal del usuario, y 138 lo usan también como nombre. `HANDOFF.md` y `docs/sources/gemini-original.txt` contienen rutas locales con el nombre completo del usuario. La propuesta de Gemini no se modifica (`AGENTS.md`).
+- **GitHub.** `IgnacioMonge/ouija` es privado, con solo la rama `main` (`8afefcb`, igual que la local), 3 PR fusionadas, sin issues, etiquetas ni releases. GitHub detecta la licencia GPL-2.0. La descripción está en español y no hay topics.
+- **Enlaces.** Existen todos los destinos relativos de los README, la guía, el changelog, `THIRD_PARTY.md` y el dossier, anclas incluidas. Son públicos los repositorios enlazados: `IgnacioMonge/spectalkzx`, `SpectraNext`, `shatranj` y `NetManZX`, y `speccytools/fusex`. Se corrige el único enlace roto, en `work/external-audits/c6bf225/registro.md`, que apuntaba a un build sin versionar.
+- **Procedencia.** `SpecTalkZX-dev` y `NetChessZX`, cuyas revisiones fija `THIRD_PARTY.md`, son repositorios privados, y esas revisiones no están en `spectalkzx` ni en `shatranj`. `THIRD_PARTY.md` lo indica ahora y enlaza los públicos. Las rutas `C:/dev/…` pasan a nombres de repositorio.
+- **Guía de desarrollo.** Los comandos de `docs/desarrollo.md` usan `python` en lugar de la ruta de Python de una máquina concreta.
+- **Changelog.** El párrafo de `Unreleased` describe el estado para un lector externo, sin el parte interno de pruebas.
+
+### 44.2 Decisiones pendientes del usuario
+
+1. **TAP LAN versionado.** `build/lan/OuijaZX.tap` es del perfil de pruebas de casa. Recomendación: dejar de versionarlo y publicar el TAP público como asset de la release. Afecta a `.gitattributes`, a los enlaces de `HANDOFF.md` y a la regla de §31.2.
+2. **Material interno.** `AGENTS.md`, `HANDOFF.md`, `work/`, `docs/sources/gemini-original.txt` y las citas literales del usuario en este dossier. El README y el changelog enlazan el dossier y `work/asm-leaves/run.py`: si algo sale del árbol, hay que corregir esos enlaces.
+3. **Historial.** Publicar los 206 commits tal como están o abrir con un historial nuevo. Al hacerse público, el correo de autor queda visible en cada commit. Para los commits nuevos basta con configurar la dirección `noreply` de GitHub; los ya existentes solo cambian reescribiendo el historial.
+4. **Licencias por confirmar.** Bow Commander es de dominio público solo por declaración del usuario, sin texto de su autor. `assets/badge-spectranext.scr` no tiene licencia registrada. `assets/ouija.svg` no declara autor. `specs/mockups/spx-browser-2.1-scrollbar.png` es una captura del SPX Browser del firmware.
+5. **Versión.** Recomendación: mantener `1.0.0dev` hasta la prueba física del build de §43 y fijar entonces la primera versión.
+6. **Metadatos.** Descripción en inglés y topics del repositorio.
+
+### 44.3 Lista para publicar la primera versión
+
+1. Prueba física de §43 en el cartucho y en FuseX.
+2. Versión en `OUIJA_VERSION` (`src/messages.h`). En los 7 README hay que cambiar la cabecera, el apartado «What's new» y la línea que remite a compilar mientras no haya versión publicada, que pasará a enlazar el asset. Después se regeneran `about.png` y el resto de capturas con `tools/screenshots.py`.
+3. Mover `Unreleased` a `## [x.y.z] - AAAA-MM-DD`, abrir un `Unreleased` vacío y apuntar los enlaces a la etiqueta.
+4. Compilar el TAP público con `tools/build.py` y archivarlo con `tools/archive.py native`. El asset va acompañado de `SpectraNext-LICENSE.txt` (licencia MIT del SDK enlazado) y su SHA-256 figura en las notas.
+5. Pasar las comprobaciones de [docs/desarrollo.md](../docs/desarrollo.md#verificar) y `git diff --check`.
+6. Commit en `main`, push, etiqueta y release con notas sacadas del changelog.
+7. Cambiar la visibilidad a pública, como último paso.

@@ -2,7 +2,7 @@
 
 ## SpecTalkZX
 
-Origen: [IgnacioMonge/SpecTalkZX-dev](https://github.com/IgnacioMonge/SpecTalkZX-dev), revisión `e569156cd1a43154f47aec800861d2338b671900`, checkout limpio inspeccionado el 2026-11-04.
+Origen: repositorio de desarrollo privado `IgnacioMonge/SpecTalkZX-dev`, revisión `e569156cd1a43154f47aec800861d2338b671900`, checkout limpio inspeccionado el 2026-11-04. Esa revisión no está en el repositorio público [IgnacioMonge/spectalkzx](https://github.com/IgnacioMonge/spectalkzx), del mismo autor y con la misma licencia.
 
 Copyright (C) 2026 M. Ignacio Monge Garcia. El proyecto declara **GPL v2.0** en su README y GPL versión 2 en `src/main_build.c` y `src/spectalk.c`. OuijaZX conserva esa licencia en el código derivado; texto completo en [LICENSE](LICENSE). SpecTalkZX reconoce código derivado de BitchZX y trabajo de UART de Nihirash; este incremento no incorpora el driver UART.
 
@@ -44,7 +44,7 @@ Referencia: firmware Spectranext beta `beta-1.4-5217bab9-SPECTRAN.EXT` (canal OT
 
 ## Spectranext
 
-Autoridad externa `C:/dev/SpectraNext`, revisión `7b5440e0a7e3b79a823c659c86620b797e21520a`, API 0.15.0. `tools/build.py --spectranext RUTA` acepta cualquier checkout que contenga ese commit.
+Autoridad externa [IgnacioMonge/SpectraNext](https://github.com/IgnacioMonge/SpectraNext), revisión `7b5440e0a7e3b79a823c659c86620b797e21520a`, API 0.15.0. `tools/build.py --spectranext RUTA` acepta cualquier checkout que contenga ese commit.
 
 El build extrae los archivos del commit y ejecuta el objetivo `library` del SDK en un directorio temporal. z88dk enlaza las operaciones usadas desde `spectranext.lib` con ABI `sdcc_iy`, incluidos el puente ROM, resolución/TLS, envío por tramos, UDP, identidad y XFS. `build.json` registra los hashes de la extracción, de la biblioteca y de las cabeceras.
 
@@ -56,7 +56,7 @@ Copyright (c) 2026 M. Ignacio Monge García. El commit fijado declara licencia M
 
 ## NetChessZX / Shatranj
 
-Origen: `C:/dev/NetChessZX`, revisión `66150ddd79244ec2b909ad75013b63ff0fb5de6b`, GPL v2 según README y LICENSE. Los archivos reutilizados coinciden con esa revisión; hay cambios ajenos en otras partes del checkout que OuijaZX no modifica.
+Origen: repositorio de desarrollo privado `IgnacioMonge/NetChessZX`, revisión `66150ddd79244ec2b909ad75013b63ff0fb5de6b`, GPL v2 según README y LICENSE. Esa revisión no está en el repositorio público [IgnacioMonge/shatranj](https://github.com/IgnacioMonge/shatranj), del mismo autor y con la misma licencia. Los archivos reutilizados coinciden con esa revisión; hay cambios ajenos en otras partes del checkout que OuijaZX no modifica.
 
 - `src/spectrum/overlay/match_picker.inc`: campos de ancho fijo, caché de filas y selección incremental del lobby; la pantalla compartida selecciona mediante atributos del panel izquierdo.
 - `asm/spectrum/taboption.asm` y `timer_roll.asm`: motor original de opciones y animación Ikkle, descriptor fijo `taboption_menu` y callbacks OuijaZX; desde T-25, cinco pestañas (STATUS, USERS, THEME y las directas CONFIG y ABOUT) con etiquetas de 6 caracteres: producto por 6 en `taboption_label_ptr`, caché y tira de glifos de 6+8 bytes, pestañas cada 8 columnas, `_ui_menu_counts` exportado y `ui_menu_toggle`, propio de OuijaZX, que reescribe en RAM las etiquetas de las opciones binarias antes de abrir el menú. Se conservan recorridos y caché; desde T-23 las pestañas empiezan en la columna 0 y el cursor invierte un rectángulo alineado a la columna par de cada pestaña; los puntos de bombeo atienden la conexión del cliente entre fases. Desde T-27 el texto queda un píxel a la derecha de sus celdas: `tr_paint` rota cada fila y una celda impar termina en el bit 7 del byte siguiente, `tab_shift` (propio de OuijaZX) desplaza igual los nombres y el cursor invierte x = 4·col..4·col+4·len+2.

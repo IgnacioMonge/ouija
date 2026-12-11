@@ -53,6 +53,6 @@ Los enlaces incrementales reutilizaron el SDK fijado en `7b5440e` y objetos depe
 
 La corrección se dividió entre dos implementadores, uno para red y otro para avisos, con modelo solicitado gpt-6.1-sol y esfuerzo alto. El hilo principal integró, ajustó el tamaño y verificó los artefactos.
 
-Los ficheros auxiliares de la demo y del renderer que el checkout entregó con otros finales de línea se conservan con sus bytes originales. Las rutas y los hashes figuran en [las medidas exportadas](../../../build/auditoria-c6bf225/medidas.json).
+Los ficheros auxiliares de la demo y del renderer que el checkout entregó con otros finales de línea se conservan con sus bytes originales. Las rutas y los hashes figuraban en las medidas exportadas `build/auditoria-c6bf225/medidas.json`, sin versionar.
 
 El 2026-12-01 el usuario autorizó incorporar S1/O1 + S2. Integrado en `codex/desarrollo` en `55f3982`. El build LAN desde las fuentes integradas reprodujo el TAP del ensayo byte a byte, pasó 41 comprobaciones Z80 y validó los seis bloques TAP. Entrega en `build/lan/OuijaZX.tap`, con cargador local `build/DEV.zx`. Cartucho físico pendiente.
