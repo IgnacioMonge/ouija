@@ -1,6 +1,6 @@
 # Continuación de OuijaZX
 
-Recursos de Spectranext (2026-12-11, `main`). OUIJA! se carga con **Load Resource URL** desde `https://ignaciomonge.github.io/ouija/` (directo) o `…/install/` (instalador del SDK), y la raíz es la página de aterrizaje. `tools/pages.py` monta el sitio de la rama `gh-pages` y los 7 README empiezan el inicio rápido por estas direcciones. HW PENDING para la carga y la instalación en el cartucho. [Detalle en §45](specs/ouijazx.md#45-carga-desde-el-menú-de-spectranext).
+Recursos de Spectranext (2026-12-11, `main`). OUIJA! se carga con **Load Resource URL** desde `https://ignaciomonge.github.io/ouija/` (directo) o `…/install/` (instalador del SDK), y la raíz es la página de aterrizaje. `tools/pages.py` monta el sitio de la rama `gh-pages` y los 7 README empiezan el inicio rápido por estas direcciones. La carga directa arranca en FuseX, y su lobby y el del usuario se ven con el servicio público. HW PENDING para la carga y la instalación en el cartucho. [Detalle en §45](specs/ouijazx.md#45-carga-desde-el-menú-de-spectranext).
 
 Publicación de la 1.0.0 (2026-12-11, `main`, etiqueta `v1.0.0`). Primera versión publicada y repositorio público. TAP público de 41.992 B, SHA-256 `c9e1b1ef…`, publicado como asset de la release. El TAP LAN deja de versionarse: se compila en local en `build/lan/`. Siguen pendientes la prueba física de §43 y las decisiones de §44.2 que se publicaron sin cambios. [Detalle en §44.4](specs/ouijazx.md#444-publicación-de-la-100).
 
