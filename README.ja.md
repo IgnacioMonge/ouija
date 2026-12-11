@@ -145,11 +145,18 @@ OUIJA! は、Spectrum がこれまで持たなかったインスタントメッ�
 
 - Wi-Fi に接続設定済みの Spectranext カートリッジを挿した ZX Spectrum 48K、128K、+2、+3 のいずれか。カートリッジはどの機種も 48K モードで起動し、OUIJA! に必要なのはそれだけです。
 - MATCH ID を持つファームウェア。基準は `1.4-5217bab9` です。
-- `OuijaZX.tap`。[最新リリース](https://github.com/IgnacioMonge/ouija/releases/latest)から入手するか、[自分でビルドしてください](#ソースからビルド)。
+- ほかには何も要りません。カートリッジが Web から OUIJA! を読み込みます。`OuijaZX.tap` は[最新リリース](https://github.com/IgnacioMonge/ouija/releases/latest)のページにもあり、[自分でビルドする](#ソースからビルド)こともできます。
 
 **読み込む**
 
-`OuijaZX.tap` をカートリッジ自身のストレージにコピーします。Web ファイルブラウザーか `spx` ツールを使う方法が、Spectranext のドキュメントにあります。[コンピューターとの同期](https://docs.spectranext.net/development/syncing-with-computer) を参照してください。その後、Spectrum で次のように入力します。
+Spectranext のメニューで **Load Resource URL** を選び、次のいずれかのアドレスを入力します。
+
+- `https://ignaciomonge.github.io/ouija/` は何もインストールせずに、Web から直接 OUIJA! を起動します。
+- `https://ignaciomonge.github.io/ouija/install/` は OUIJA! をカートリッジ自身のストレージにインストールして起動します。以後はローカルストレージから `OUIJA.ZX` を起動します。更新するときは、同じアドレスをもう一度読み込みます。
+
+どちらの場合も、友だち、ブロック、設定、名前はカートリッジに残ります。[OUIJA! のページ](https://ignaciomonge.github.io/ouija/)にも同じ手順があります。
+
+TAP を手作業でコピーする場合は、`OuijaZX.tap` をカートリッジ自身のストレージに置きます。Web ファイルブラウザーか `spx` ツールを使う方法が、Spectranext のドキュメントにあります。[コンピューターとの同期](https://docs.spectranext.net/development/syncing-with-computer) を参照してください。その後、Spectrum で次のように入力します。
 
 ```
 %fs 0

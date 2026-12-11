@@ -2024,3 +2024,16 @@ Petición del usuario del 2026-12-11, tras leer la revisión: «Revisa el repo r
 - **Medidas del TAP público.** 41.992 B, residente 29.764 B, fin de BSS `$F24F`, 2.993 B hasta la pila y SHA-256 `c9e1b1ef2336e97c178a102c35e3bf0e0cd042966feeb84397a3866ae27c38bf`. Pasan todas las comprobaciones de [docs/desarrollo.md](../docs/desarrollo.md#verificar), entre ellas las 72 comprobaciones Z80 de `test_ui.py`, además de `test_resident_ops.py` y `tools/archive.py native`. `tools/screenshots.py` regenera las capturas con la versión nueva.
 - **Release.** Etiqueta `v1.0.0` sobre `main`. Los assets son `OuijaZX.tap`, su SHA-256 y `SpectraNext-LICENSE.txt` (MIT del SDK enlazado). La descripción del repositorio pasa al inglés, se añaden topics y la visibilidad cambia a pública.
 - **HW PENDING.** Lo que §43 deja pendiente de prueba física sigue pendiente.
+
+## 45. Carga desde el menú de Spectranext
+
+Petición del usuario del 2026-12-11: «Necesito también que crees los recursos para instalar y cargar Ouija desde el Spectranext, igual que hacen SpcetalkZX o Shtatranj. Crea también una página de aterrizaje para estos recursos.» y «Tendrás que modificar los README para que la carga de OuiJA sea más sencilla estos recursos.»
+
+- **Modelo.** Es el mismo que usan SpecTalkZX y Shatranj en sus ramas `gh-pages`. La raíz de `https://ignaciomonge.github.io/ouija/` es un recurso de carga directa y `install/` es el instalador guiado del SDK. Las dos direcciones se introducen con **Load Resource URL** y la de la raíz es también la página de aterrizaje. Herramientas: `tools/package_resource.py` y `tools/build_installer.py` de SpectraNext `fd0eb45`. Son herramientas de host y el TAP sigue enlazado con el SDK `7b5440e`.
+- **Lanzamiento.** Se usa el modo `tape`, con `%tapein` y `LOAD ""`. `direct_resource.py` y el modo `tape-compact` solo aceptan el cargador canónico de z88dk, y el TAP de OUIJA! tiene su propio cargador de varios bloques. El `boot.zx` de la raíz es el lanzador compacto del SDK, que hereda el montaje.
+- **Memoria.** El instalador reserva páginas de SRAM para preparar el paquete (30.888 B, 8 páginas) y las libera con `FREEPAGE` antes de devolver el control. OUIJA! dispone así de sus 18 páginas.
+- **Datos.** El instalador escribe `OUIJA.TAP`, `OUIJA.ZX` y `OUIJA.VER` en el slot 0. Los archivos `/OUIJAZX.*` y `/OZFR*.NAM` del cliente no cambian, y en ninguno de los dos modos se toca el `boot.zx` local.
+- **Firmware mínimo.** `1.4`, la referencia con identidad MATCH y tabla de páginas comprobadas (§36).
+- **Pantalla de carga.** `packaging/spectranext/loading.png` es el último destello del arranque de `docs/img/startup.gif`, con las filas inferiores libres para el panel del instalador.
+- **README.** En los 7 idiomas, el inicio rápido empieza por las dos direcciones. La copia manual del TAP y TNFS quedan como alternativas. Los 7 archivos conservan la misma estructura, línea por línea.
+- **Verificación.** El compilador del SDK descomprime cada bloque y comprueba el CRC de cada entrada. **HW PENDING:** carga directa e instalación en el cartucho, y arranque de `OUIJA.ZX` tras la instalación.

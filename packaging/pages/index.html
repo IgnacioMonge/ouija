@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OUIJA! 1.0.0: instant messaging for the ZX Spectrum</title>
+<meta name="description" content="Instant messaging for the ZX Spectrum over a Spectranext cartridge: a lobby, live presence and private peer-to-peer chats.">
+<style>
+  :root { --ink: #e7e7e7; --muted: #b0b0b0; --cyan: #00e5ff; --yellow: #ffd400; --magenta: #ff3dff; }
+  body { background: #000; color: var(--ink); font: 16px/1.6 ui-monospace, Consolas, Menlo, monospace;
+         max-width: 46rem; margin: 2.5rem auto; padding: 0 1rem; }
+  header { text-align: center; }
+  header img.logo { width: min(100%, 420px); }
+  .tag { color: var(--muted); margin: .4rem 0 1.6rem; }
+  h2 { color: #fff; font-size: 1.1rem; margin: 2.2rem 0 .6rem; border-left: 4px solid var(--cyan); padding-left: .6rem; }
+  img.shot { width: 100%; image-rendering: pixelated; }
+  code, pre { color: var(--cyan); }
+  .url { display: block; background: #111; border: 1px solid #333; padding: .7rem .9rem; margin: .5rem 0;
+         color: var(--yellow); font-size: 1.05rem; word-break: break-all; user-select: all; }
+  pre { background: #111; border: 1px solid #333; padding: .7rem .9rem; overflow-x: auto; }
+  a { color: var(--yellow); }
+  .muted { color: var(--muted); font-size: .9rem; }
+  ol li, ul li { margin: .3rem 0; }
+  footer { margin-top: 2.5rem; border-top: 1px solid #333; padding-top: 1rem; }
+</style>
+
+<header>
+  <img class="logo" src="https://raw.githubusercontent.com/IgnacioMonge/ouija/v1.0.0/docs/img/logo-dark.svg" alt="OUIJA!">
+  <p class="tag">Instant messaging for the ZX Spectrum · 1.0.0 · GPL-2.0-only</p>
+</header>
+
+<img class="shot" src="https://raw.githubusercontent.com/IgnacioMonge/ouija/v1.0.0/docs/img/hero.gif"
+     alt="A chat in OUIJA!: a message is typed, sent, acknowledged and answered">
+
+<p>Load one program and you land in a lobby with everyone else who did the same. You can see who is around, ask someone to chat and keep up to a dozen conversations going at once. It runs on a ZX Spectrum 48K, 128K, +2 or +3 with a <a href="https://docs.spectranext.net">Spectranext</a> cartridge, and it needs cartridge firmware with a MATCH identity.</p>
+
+<h2>Run it from the web</h2>
+<p>In the Spectranext menu, choose <strong>Load Resource URL</strong> and enter:</p>
+<code class="url">https://ignaciomonge.github.io/ouija/</code>
+<p>OUIJA! loads straight from this page and installs nothing. You always get the latest release.</p>
+
+<h2>Install it on the cartridge</h2>
+<p>Enter this address instead:</p>
+<code class="url">https://ignaciomonge.github.io/ouija/install/</code>
+<p>The installer copies OUIJA! to the cartridge's own storage (slot 0) and starts it. From then on, start <code>OUIJA.ZX</code> from local storage, with no connection to this page. To update, load the address again.</p>
+<p class="muted">Either way, your friends, blocked contacts, settings and lobby name stay on the cartridge.</p>
+
+<h2>Or copy the TAP yourself</h2>
+<p>Download <code>OuijaZX.tap</code> from the <a href="https://github.com/IgnacioMonge/ouija/releases/latest">latest release</a>, copy it to slot 0 with the Spectranext web file browser or the <code>spx</code> tool, and run:</p>
+<pre>%fs 0
+%tapein "OuijaZX.tap"
+LOAD ""</pre>
+
+<h2>Good to know</h2>
+<ul>
+  <li>There is no encryption between peers and no verified identity. When someone requests a chat, MATCH shares both public addresses before you answer Y or N.</li>
+  <li>A direct UDP path is required, because there is no relay. Two Spectrums behind the same router only connect if the router supports UDP hairpinning.</li>
+  <li>OUIJA! needs 18 of the 20 cartridge memory pages. If it says <code>No free SRAM</code>, power-cycle and load it before anything else.</li>
+</ul>
+
+<footer>
+  <a href="https://github.com/IgnacioMonge/ouija#readme">Documentation and controls</a> ·
+  <a href="https://github.com/IgnacioMonge/ouija/blob/main/CHANGELOG.md">Changelog</a> ·
+  <a href="https://github.com/IgnacioMonge/ouija">Source</a>
+  <p class="muted">© 2026 M. Ignacio Monge García. Free software under the GNU General Public License, version 2.</p>
+</footer>
+</html>

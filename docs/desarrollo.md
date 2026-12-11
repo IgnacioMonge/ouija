@@ -104,6 +104,21 @@ python tools/screenshots.py
 
 Las capturas que acompañan a un texto se exportan a 2× y las de ancho completo a 3×: GitHub no escala pixel art sin emborronarlo.
 
+## Publicar en Spectranext
+
+`packaging/spectranext/installer.json` describe el recurso: identificador `OUIJA`, versión, firmware mínimo, pantalla de carga (`loading.png`, el último destello del arranque) y el TAP público, que se instala como `OUIJA.TAP`. La versión debe coincidir con `OUIJA_VERSION`.
+
+```powershell
+python tools/pages.py --spectranext ../SpectraNext
+```
+
+El script toma `build/native/OuijaZX.tap`, así que antes hay que ejecutar `tools/build.py` y `tools/archive.py native`. Deja en `build/pages` el sitio de GitHub Pages:
+
+- **Raíz.** Es un recurso de carga directa: un `boot.zx` remoto que hace `%tapein "OUIJA.TAP"` y `LOAD ""` desde el montaje, junto con `OUIJA.TAP`, `index.txt` y `package.json` (`tools/package_resource.py` del SDK). La página de aterrizaje (`packaging/pages/index.html`) sustituye al `index.html` que genera el SDK.
+- **`install/`.** Es el instalador guiado del SDK (`tools/build_installer.py`). Copia `OUIJA.TAP`, `OUIJA.ZX` y `OUIJA.VER` al slot 0 y no toca `/OUIJAZX.*` ni `boot.zx`. Antes de arrancar el programa libera las páginas de SRAM en las que preparó el paquete. `build/installer-preview.png` muestra la pantalla con el panel del instalador.
+
+El contenido de `build/pages` se publica en la rama `gh-pages`. Direcciones: `https://ignaciomonge.github.io/ouija/` y `https://ignaciomonge.github.io/ouija/install/`.
+
 ## Más documentación
 
 - [Dossier de producto](../specs/ouijazx.md): requisitos, decisiones, medidas y cobertura.

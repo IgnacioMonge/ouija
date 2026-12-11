@@ -4,6 +4,10 @@ Notable changes to OUIJA! (development name OuijaZX). The format follows [Keep a
 
 ## [Unreleased]
 
+### Added
+
+- Load OUIJA! from the Spectranext menu with **Load Resource URL**: `https://ignaciomonge.github.io/ouija/` runs it from the web, and `https://ignaciomonge.github.io/ouija/install/` installs it in the cartridge's slot 0 and starts it, after which `OUIJA.ZX` starts it from local storage. The [project page](https://ignaciomonge.github.io/ouija/) shows both options, and the quick start in every README now begins with them. `tools/pages.py` stages the site from the archived public TAP with the Spectranext SDK's resource and installer tools.
+
 ## [1.0.0] - 2026-12-11
 
 The first public release. Chat between two different networks was tested with an earlier build: FuseX on a home network and a real cartridge on a phone hotspot saw each other in the lobby and exchanged messages in both directions. This release build, and recent changes such as the neon start-up, editing the name in CONFIG and reloading without a power cycle, still await a test on real hardware. The measurements of each build and the test coverage are in the [dossier](specs/ouijazx.md#326-medidas-y-verificación).

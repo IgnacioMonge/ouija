@@ -1,0 +1,20 @@
+{
+  "resource": "OUIJA!",
+  "stem": "OUIJA",
+  "version": "1.0.0",
+  "minimum_firmware": "1.4",
+  "screen": {
+    "source": "loading.png",
+    "placement": "bottom"
+  },
+  "launch": {
+    "tap": "OUIJA.TAP"
+  },
+  "files": [
+    {
+      "source": "../../build/native/OuijaZX.tap",
+      "name": "OUIJA.TAP",
+      "role": "TAPE"
+    }
+  ]
+}

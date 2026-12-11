@@ -145,11 +145,18 @@ OUIJA! 是 Spectrum 从未有过的即时通讯软件：九十年代末好友列
 
 - 一台 ZX Spectrum 48K、128K、+2 或 +3，插有已连上你的 Wi-Fi 的 Spectranext 卡带。卡带会让每种机型都以 48K 模式启动，OUIJA! 只需要这个模式。
 - 带有 MATCH 身份的固件。参考版本为 `1.4-5217bab9`。
-- `OuijaZX.tap`：从[最新版本](https://github.com/IgnacioMonge/ouija/releases/latest)下载，或[自行构建](#从源码构建)。
+- 无需其他东西：卡带会从网上加载 OUIJA!。`OuijaZX.tap` 也可以在[最新版本](https://github.com/IgnacioMonge/ouija/releases/latest)页面下载，或者[自行构建](#从源码构建)。
 
 **加载**
 
-把 `OuijaZX.tap` 复制到卡带自身的存储中。Spectranext 文档介绍了如何用它的网页文件浏览器或 `spx` 工具完成：[与电脑同步](https://docs.spectranext.net/development/syncing-with-computer)。然后在 Spectrum 上输入：
+在 Spectranext 菜单中选择 **Load Resource URL**，然后输入以下任一地址：
+
+- `https://ignaciomonge.github.io/ouija/` 直接从网上运行 OUIJA!，无需安装任何东西。
+- `https://ignaciomonge.github.io/ouija/install/` 把 OUIJA! 安装到卡带自身的存储中并启动它。之后从本地存储启动 `OUIJA.ZX`。要更新时，再次加载该地址即可。
+
+无论哪种方式，你的好友、屏蔽、设置和名字都保存在卡带上。[OUIJA! 页面](https://ignaciomonge.github.io/ouija/)上也有同样的步骤。
+
+如果想手动复制 TAP，请把 `OuijaZX.tap` 放到卡带自身的存储中。Spectranext 文档介绍了如何用它的网页文件浏览器或 `spx` 工具完成：[与电脑同步](https://docs.spectranext.net/development/syncing-with-computer)。然后在 Spectrum 上输入：
 
 ```
 %fs 0

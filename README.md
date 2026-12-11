@@ -145,11 +145,18 @@ The [Spectranext](https://docs.spectranext.net) cartridge brings the Wi-Fi and t
 
 - A ZX Spectrum 48K, 128K, +2 or +3 with a Spectranext cartridge, set up on your Wi-Fi. The cartridge starts every model in 48K mode, which is all OUIJA! needs.
 - Firmware with a MATCH identity. The reference is `1.4-5217bab9`.
-- `OuijaZX.tap`, from the [latest release](https://github.com/IgnacioMonge/ouija/releases/latest), or [build it](#build-from-source) yourself.
+- Nothing else: the cartridge loads OUIJA! from the web. `OuijaZX.tap` is also on the [latest release](https://github.com/IgnacioMonge/ouija/releases/latest) page, or you can [build it](#build-from-source).
 
 **Load it**
 
-Copy `OuijaZX.tap` to the cartridge's own storage. The Spectranext docs show how, with its web file browser or the `spx` tool: [syncing with a computer](https://docs.spectranext.net/development/syncing-with-computer). Then, on the Spectrum:
+In the Spectranext menu, choose **Load Resource URL** and enter one of these addresses:
+
+- `https://ignaciomonge.github.io/ouija/` runs OUIJA! straight from the web, without installing anything.
+- `https://ignaciomonge.github.io/ouija/install/` installs OUIJA! in the cartridge's own storage and starts it. Afterwards, start `OUIJA.ZX` from local storage. To update, load the address again.
+
+Either way, your friends, blocks, settings and name stay on the cartridge. The [OUIJA! page](https://ignaciomonge.github.io/ouija/) shows the same steps.
+
+To copy the TAP by hand instead, put `OuijaZX.tap` on the cartridge's own storage. The Spectranext docs show how, with its web file browser or the `spx` tool: [syncing with a computer](https://docs.spectranext.net/development/syncing-with-computer). Then, on the Spectrum:
 
 ```
 %fs 0
