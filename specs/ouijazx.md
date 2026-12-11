@@ -1100,7 +1100,7 @@ El pie del chat alinea a la derecha la ayuda correspondiente a la conexión, el 
 
 Cada icono del directorio ocupa hasta cinco píxeles de ancho y deja libres las tres columnas anteriores al nombre. El favorito se reconoce por una estrella. El mensaje sin leer alterna entre la figura de presencia y un sobre de contorno, con el mismo papel que el nombre durante ambas fases. El aspa de bloqueo conserva prioridad y la interrogación de solicitud se repite en el pie. En SPCTNX, con Ada ausente y favorita, la estrella ocupa 7 píxeles de tinta y el sobre 11. Se verificaron ambas fases y ambas posiciones del cursor en el binario.
 
-El [TAP LAN](../build/lan/OuijaZX.tap) ocupa 40.211 B. SHA256 `f8835724ae6e186da09997b09e030857bcf48f55b08b24209e74001faee43ecb`. Perfil de nombre del cartucho, servicio `ouijazx.dev`, STUN `192.168.0.211:3478` y UTC+1. El residente ocupa 36.173 B desde $5DC0 y la BSS, incluidos los búferes de red, 4.529 B hasta $FCBE. Quedan 154 B antes del suelo de pila en $FD58. La compilación con servicio de 32 caracteres y host de 63 deja 62 B. Pila reservada de 512 B, con 127 B ejercitados por la aplicación, 66 B por el parser MATCH y 79 B por el guardado. La página fría ocupa 3.914 B y hay cero overlays.
+El TAP LAN (`build/lan/OuijaZX.tap`, sin versionar) ocupa 40.211 B. SHA256 `f8835724ae6e186da09997b09e030857bcf48f55b08b24209e74001faee43ecb`. Perfil de nombre del cartucho, servicio `ouijazx.dev`, STUN `192.168.0.211:3478` y UTC+1. El residente ocupa 36.173 B desde $5DC0 y la BSS, incluidos los búferes de red, 4.529 B hasta $FCBE. Quedan 154 B antes del suelo de pila en $FD58. La compilación con servicio de 32 caracteres y host de 63 deja 62 B. Pila reservada de 512 B, con 127 B ejercitados por la aplicación, 66 B por el parser MATCH y 79 B por el guardado. La página fría ocupa 3.914 B y hay cero overlays.
 
 Pasaron 44 comprobaciones Z80 de interfaz en el cliente, con cero escrituras de vídeo en reposo. El renderer aislado coincide con tres pantallas completas. Los manifiestos locales `build/lan/build.json` y `build/lan/ui-tests.json` vinculan fuentes, configuración, mapa, CODE y TAP con las pruebas. Se verificaron los seis bloques del TAP archivado y sus dos cargas binarias. La revisión conserva las regresiones de §31.4. **HW PENDING**.
 
@@ -1112,7 +1112,7 @@ Cada uno de los 12 chats abiertos conserva por separado hasta 128 filas de histo
 
 El historial de la sesión vive solo en la SRAM del cartucho: cada chat tiene desde el arranque una página de 4 KiB con sus 128 filas de 32 B, y XFS ya no interviene (§32.5, decisión del 2026-12-07). Hasta esa fecha XFS guardaba el historial y la página SRAM era una copia opcional de 64 filas.
 
-El [TAP LAN verificado](../build/lan/OuijaZX.tap) ocupa 40.245 B, con SHA256 `2954a0892d7cbdf175ebf62339d01843379c8474f77ab47aa108ad4ebf02dd44`. Usa el nombre del cartucho, el servicio `ouijazx.dev`, STUN en `192.168.0.211:3478` y UTC+1. El residente ocupa 36.170 B desde $5DC0. La BSS ocupa 4.548 B y termina en $FCCE, a 138 B del suelo de pila. Con los nombres de servicio y servidor de longitud máxima quedan 46 B. Pila reservada de 512 B, con 126 B ejercitados por la aplicación, 66 B por MATCH y 79 B por el guardado. Página fría de 3.951 B. Cero overlays.
+El TAP LAN verificado (`build/lan/OuijaZX.tap`, sin versionar) ocupa 40.245 B, con SHA256 `2954a0892d7cbdf175ebf62339d01843379c8474f77ab47aa108ad4ebf02dd44`. Usa el nombre del cartucho, el servicio `ouijazx.dev`, STUN en `192.168.0.211:3478` y UTC+1. El residente ocupa 36.170 B desde $5DC0. La BSS ocupa 4.548 B y termina en $FCCE, a 138 B del suelo de pila. Con los nombres de servicio y servidor de longitud máxima quedan 46 B. Pila reservada de 512 B, con 126 B ejercitados por la aplicación, 66 B por MATCH y 79 B por el guardado. Página fría de 3.951 B. Cero overlays.
 
 Pasaron 46 comprobaciones del cliente Z80. La prueba de alternancia comparó los píxeles y los atributos de dos conversaciones con borradores distintos, cursores interiores e historial desplazado mientras llegaba un mensaje en segundo plano. La prueba de paginación restauró filas de los 16 chats sin llamadas XFS en caliente y comprobó el acceso con solo cuatro y cinco páginas totales. El movimiento de cursor al final de un borrador de 120 caracteres consumió 11.706 ciclos, dentro del límite de 15.000. También pasaron las pruebas host, el guardado con el puente XFS, las tres comparaciones de pantalla completa y la verificación de los seis bloques del TAP archivado. **HW PENDING**.
 
@@ -1403,7 +1403,7 @@ Los tres perfiles del 2026-12-09 se compilaron con el nombre leído de la ROM y 
 | LAN, `ouijazx.dev`, UTC+1 | 40.742 B | 28.771 B | 7.408 B | `$ED53` | 173 B | 4.269 B |
 | Servicio de 32 caracteres y STUN de 63, UTC+14 | 40.859 B | 28.884 B | 7.408 B | `$EDC4` | 60 B | 4.156 B |
 
-SHA-256 del público `83d7d6a68fbfc47395bfdd71cd8d582e372326e0f419380f8a477a950ddf514a`, del [TAP LAN](../build/lan/OuijaZX.tap) `5591422d5b27d7db6f62986aeef9bf861d553a8fff44205e7fe8cdfd86e5bd3c` y del perfil de longitud máxima `c4c512991777cf2d15eb2252d47495f7b768171e83279df832ce2fb3ff2bc55c`. El perfil LAN usa STUN en `192.168.0.211:3478`. Frente a `616e784`, el TAP LAN crece 658 B, el residente 420 B y la BSS 16 B. Los overlays MATCH, persistencia y paneles ocupan 2.988, 3.510 y 1.517 B en un hueco de 3.840 B. MATCH usa 700 B de los 768 B reservados de BSS. Persistencia y paneles usan cero. Los 416 B de nombres de favoritos caben en la página SRAM del directorio. El total sigue en 18 páginas.
+SHA-256 del público `83d7d6a68fbfc47395bfdd71cd8d582e372326e0f419380f8a477a950ddf514a`, del TAP LAN (`build/lan/OuijaZX.tap`, sin versionar) `5591422d5b27d7db6f62986aeef9bf861d553a8fff44205e7fe8cdfd86e5bd3c` y del perfil de longitud máxima `c4c512991777cf2d15eb2252d47495f7b768171e83279df832ce2fb3ff2bc55c`. El perfil LAN usa STUN en `192.168.0.211:3478`. Frente a `616e784`, el TAP LAN crece 658 B, el residente 420 B y la BSS 16 B. Los overlays MATCH, persistencia y paneles ocupan 2.988, 3.510 y 1.517 B en un hueco de 3.840 B. MATCH usa 700 B de los 768 B reservados de BSS. Persistencia y paneles usan cero. Los 416 B de nombres de favoritos caben en la página SRAM del directorio. El total sigue en 18 páginas.
 
 Como referencia histórica, la tabla siguiente compara `80df7c9` con `4af4243`, cuyo TAP ocupaba 41.828 B antes de la marca de desplazamiento y del trabajo posterior en ensamblador.
 
@@ -1553,7 +1553,7 @@ Detalles que cambian sin efecto visible:
 - Los títulos de panel y las cabeceras del lobby son tablas de ancho fijo (9 y 10 bytes), no punteros. Las ocho teclas de cursor del menú están en una tabla.
 - `draw_context` ya no comprueba si `view_peer` devuelve 0: `contacts_profile` nunca lo hace.
 
-**Medidas.** Build LAN completo con `tools/build.py`. [TAP LAN](../build/lan/OuijaZX.tap) de 38.198 B, SHA256 `d423aeb804c8ca095918c5ff4485f5dd52bebe6da7e8d1da620d510e50c7dc81`.
+**Medidas.** Build LAN completo con `tools/build.py`. TAP LAN (`build/lan/OuijaZX.tap`, sin versionar) de 38.198 B, SHA256 `d423aeb804c8ca095918c5ff4485f5dd52bebe6da7e8d1da620d510e50c7dc81`.
 
 | Medida | `0b80456` | Segundo lote |
 |---|---:|---:|
@@ -1615,7 +1615,7 @@ El usuario pidió el 2026-12-08 seguir con las dos líneas a la vez: «Sigue con
 
 El rebase tocó una función convertida: `2648f13` añadió `pair_mine` a `handle_reply`, y Git lo aplicó solo al gemelo C. El gemelo en ensamblador lo lleva ahora también (+8 B) y `diff_reply` incluye `pair_mine` en el estado que compara.
 
-**Medidas.** Build LAN completo con `tools/build.py`. [TAP LAN](../build/lan/OuijaZX.tap) de 37.268 B, SHA256 `95b10075a41f84dbe818777960f50e975386c12e4da0fa935122d7f575c401b8`.
+**Medidas.** Build LAN completo con `tools/build.py`. TAP LAN (`build/lan/OuijaZX.tap`, sin versionar) de 37.268 B, SHA256 `95b10075a41f84dbe818777960f50e975386c12e4da0fa935122d7f575c401b8`.
 
 | Medida | `fe1bf81` | Ahora |
 |---|---:|---:|

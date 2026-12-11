@@ -6,7 +6,7 @@ Notable changes to OUIJA! (development name OuijaZX). The format follows [Keep a
 
 ## [1.0.0] - 2026-12-11
 
-The first public release. Chat between two different networks has been tested on a real cartridge: one machine on a home network and the other on a phone hotspot saw each other in the lobby and exchanged messages in both directions. Some recent changes, such as the neon start-up, editing the name in CONFIG and reloading without a power cycle, still await a test on real hardware. The measurements of each build and the test coverage are in the [dossier](specs/ouijazx.md#326-medidas-y-verificación).
+The first public release. Chat between two different networks was tested with an earlier build: FuseX on a home network and a real cartridge on a phone hotspot saw each other in the lobby and exchanged messages in both directions. This release build, and recent changes such as the neon start-up, editing the name in CONFIG and reloading without a power cycle, still await a test on real hardware. The measurements of each build and the test coverage are in the [dossier](specs/ouijazx.md#326-medidas-y-verificación).
 
 ### Added
 
