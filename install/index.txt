@@ -1,0 +1,5 @@
+type=file name=boot.zx size=221
+type=file name=OUIJA.INS size=3317
+type=file name=OUIJA.PKG size=30888
+type=file name=OUIJA.SCR size=6912
+type=file name=package.json size=665

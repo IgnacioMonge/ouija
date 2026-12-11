@@ -1,0 +1,17 @@
+{
+  "files": [
+    {
+      "name": "boot.zx",
+      "sha256": "e51b75f17fe7c0a549fbb3fd5e8f001def36b423834b2c7a3691eb09b4394607",
+      "size": 52
+    },
+    {
+      "name": "OUIJA.TAP",
+      "sha256": "c9e1b1ef2336e97c178a102c35e3bf0e0cd042966feeb84397a3866ae27c38bf",
+      "size": 41992
+    }
+  ],
+  "minimum_firmware": "1.4",
+  "resource": "OUIJA!",
+  "version": "1.0.0"
+}

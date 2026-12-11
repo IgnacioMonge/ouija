@@ -1,0 +1,27 @@
+{
+  "files": [
+    {
+      "name": "boot.zx",
+      "sha256": "2c4734d917fa832cad264eed1fcddb22bee09230730a751818c0acd60ed9148b",
+      "size": 221
+    },
+    {
+      "name": "OUIJA.INS",
+      "sha256": "c70ac76b66be5292b4eb90827d736a8e20a94daad3524624b820a1fa1df3c837",
+      "size": 3317
+    },
+    {
+      "name": "OUIJA.PKG",
+      "sha256": "71c0c1a47c06be54f825b1d70a7b20c8b708717f7f9236527ffb95a0cbe0c7cb",
+      "size": 30888
+    },
+    {
+      "name": "OUIJA.SCR",
+      "sha256": "d6131e69b45c0d78d63f8e968ddd7d7b4b4ba323ecb94c5ffc35191405831beb",
+      "size": 6912
+    }
+  ],
+  "minimum_firmware": "1.4",
+  "resource": "OUIJA!",
+  "version": "1.0.0"
+}
